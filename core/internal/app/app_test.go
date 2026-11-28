@@ -430,3 +430,46 @@ func TestApp_ExchangeImportsNeedWritePermission(t *testing.T) {
 		}
 	}
 }
+
+// TestApp_POSRoutes: the fiscal tables answer reads but refuse every generic
+// write with 405 IMMUTABLE, and the device routes need their own permission.
+func TestApp_POSRoutes(t *testing.T) {
+	c := buildApp(t)
+	id := uuid.NewString()
+	for _, tt := range []struct{ method, path string }{
+		{http.MethodPost, "/api/v1/pos_ticket"},
+		{http.MethodPut, "/api/v1/pos_ticket/" + id},
+		{http.MethodDelete, "/api/v1/pos_event/" + id},
+		{http.MethodPost, "/api/v1/pos_closure/" + id + "/restore"},
+		{http.MethodPut, "/api/v1/pos_device/" + id},
+		{http.MethodDelete, "/api/v1/pos_session/" + id},
+	} {
+		if code, body := c.do(tt.method, tt.path, map[string]any{}); code != http.StatusMethodNotAllowed || !bytes.Contains(body, []byte("IMMUTABLE")) {
+			t.Errorf("%s %s: %d %s, want 405 IMMUTABLE", tt.method, tt.path, code, body)
+		}
+	}
+	for _, p := range []string{"/api/v1/pos_ticket", "/api/v1/pos_device", "/api/v1/pos/archive"} {
+		if code, body := c.do(http.MethodGet, p, nil); code == http.StatusNotFound || code >= 500 {
+			t.Errorf("GET %s: %d %s", p, code, body)
+		}
+	}
+	if code, _ := c.do(http.MethodGet, "/api/v1/settings/integrations/sumup", nil); code != http.StatusOK {
+		t.Errorf("sumup settings: %d", code)
+	}
+	// Public callback: no JWT; an unknown payment is not an auth failure.
+	anon := &client{t: t, h: c.h}
+	if code, _ := anon.do(http.MethodPost, "/api/v1/public/pos/card_payments/"+id+"/notify", map[string]any{}); code == http.StatusUnauthorized || code == http.StatusMethodNotAllowed {
+		t.Errorf("public notify not mounted: %d", code)
+	}
+
+	user := auth.Users{TenantID: auth.DevTenantID}
+	user.ID = uuid.New()
+	tok, err := auth.NewTokenService(testdb.Config(t)).IssueAccess(user, []string{"pos-no-rights-" + uuid.NewString()}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.token = tok
+	if code, body := c.do(http.MethodPost, "/api/v1/pos/sync", map[string]any{}); code != http.StatusForbidden {
+		t.Errorf("sync without pos:sync:write: %d %s, want 403", code, body)
+	}
+}

@@ -53,6 +53,8 @@ import (
 	cronmodule "core/modules/cron"
 	eventmodule "core/modules/event"
 	paymentstripe "core/modules/payment_stripe"
+	paymentsumup "core/modules/payment_sumup"
+	"core/modules/pos"
 	projectmodule "core/modules/project"
 	"core/modules/propertymanagement"
 	"core/modules/sale"
@@ -399,6 +401,9 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	stripe := paymentstripe.Use(settings.NewRepository(app.DB))
 	settingsGroup.GET("/integrations/stripe", stripe.GetSettings(moduleRuntime.IsActive))
 	settingsGroup.PUT("/integrations/stripe", stripe.PutSettings)
+	sumup := paymentsumup.Use(settings.NewRepository(app.DB))
+	settingsGroup.GET("/integrations/sumup", sumup.GetSettings(moduleRuntime.IsActive))
+	settingsGroup.PUT("/integrations/sumup", sumup.PutSettings)
 	// Email templates (internal/mail, ADR-027): settings:mail_templates:*, route-derived.
 	mailTemplates := mail.NewTemplateHandler(app.DB)
 	settingsGroup.GET("/mail_templates", mailTemplates.List)
@@ -933,6 +938,24 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	srv.Echo().PUT("/api/v1/event_session/:id", sessionH.Update, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware(), eventmodule.ValidateSessionBody, eventH.GuardSessionUpdate)
 	srv.Echo().DELETE("/api/v1/event_session/:id", eventH.DeleteSession, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
 
+	// Point of sale: device-only routes (sync, cards), plus read-only generic
+	// surface for the fiscal tables (a stored ticket is never rewritten).
+	posBase := configContent.SiteURL
+	if posBase == "" {
+		posBase = configContent.FrontendBaseURL
+	}
+	posH := pos.NewHandler(app.DB, configContent.MasterPassword, posBase)
+	posH.SetNotifier(posNotifier{notifySvc})
+	posH.Mount(srv.Echo(), jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
+	for _, t := range append([]string{"pos_device", "pos_session"}, pos.ImmutableTables...) {
+		srv.Echo().POST("/api/v1/"+t, posH.RefuseWrite, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
+		srv.Echo().PUT("/api/v1/"+t+"/:id", posH.RefuseWrite, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
+		srv.Echo().DELETE("/api/v1/"+t+"/:id", posH.RefuseWrite, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
+		srv.Echo().POST("/api/v1/"+t+"/:id/restore", posH.RefuseWrite, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
+	}
+	// The card provider's callback: no JWT, the tenant comes from the payment row.
+	posH.MountPublic(srv.Echo().Group("/api/v1/public", ormserver.AuthRateLimiter(publicRateLimit(configContent))))
+
 	// project tables: visible same-project references, manager-only project/
 	// member/stage writes, timesheet authorship, delete guards, task move,
 	// and GET /project/:id/can_manage (project:project:read).
@@ -1357,6 +1380,7 @@ func (a *App) Run(ctx context.Context) error {
 	// reminder_hours), expire unclaimed waiting-list offers (their seats pass to
 	// the next in line) and release unpaid payment holds. Same inline-ticker
 	// shape as above.
+	go a.runPOSClosures(ctx)
 	eventSvc := eventmodule.NewService(app.DB, chatter.NewRepository(app.DB), a.cfg.SiteURL)
 	go func() {
 		ticker := time.NewTicker(5 * time.Minute)
