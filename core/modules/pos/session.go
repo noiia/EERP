@@ -80,7 +80,7 @@ func (h *Handler) CloseSession(c *echo.Context) error {
 			Scan(&rep.DeviceCode, &devLast, &rep.GrandTotal); err != nil {
 			return err
 		}
-		if err := tx.QueryRow(ctx, `SELECT opened_at, closed_at, opening_float FROM pos_session WHERE id=$1 FOR UPDATE`, id).
+		if err := tx.QueryRow(ctx, `SELECT opened_at, closed_at, opening_float FROM pos_session WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NULL FOR UPDATE`, id, tenant).
 			Scan(&opened, &closedAt, &float); err != nil {
 			return err
 		}

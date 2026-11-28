@@ -9,9 +9,11 @@ import (
 	"fmt"
 	"time"
 
+	"core/internal/common"
 	"core/orm"
 
 	"github.com/google/uuid"
+	"go.uber.org/zap"
 )
 
 // closurePayload is the signed content of a closure. A fixed struct keeps the
@@ -33,12 +35,21 @@ func hmacHex(key, data []byte) string {
 	return hex.EncodeToString(m.Sum(nil))
 }
 
+// HeldPeriod is an elapsed period not sealed because a session opened in it is still open.
+type HeldPeriod struct {
+	TenantID, DeviceID uuid.UUID
+	DeviceCode, Period string
+	SessionID          uuid.UUID
+}
+
 // RunClosures seals every fully elapsed month and year that has tickets and no
 // closure yet. Idempotent: the unique (device_id, kind, period) index makes a
-// re-run (or a second process) a no-op.
+// re-run (or a second process) a no-op. Periods held back by an open session
+// are logged and returned, so the caller can notify.
 //
 // shortcut: periods in UTC, upgrade to the company timezone if an auditor requires local months.
-func RunClosures(ctx context.Context, db *orm.DB, masterKey []byte, now time.Time) error {
+func RunClosures(ctx context.Context, db *orm.DB, masterKey []byte, now time.Time) ([]HeldPeriod, error) {
+	var held []HeldPeriod
 	now = now.UTC()
 	for _, kind := range []struct{ name, format, start, step string }{
 		{"month", "YYYY-MM", "date_trunc('month', issued_at AT TIME ZONE 'UTC')", "1 month"},
@@ -50,32 +61,41 @@ func RunClosures(ctx context.Context, db *orm.DB, masterKey []byte, now time.Tim
 			cutoff = time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
 		}
 		rows, err := db.Query(ctx, fmt.Sprintf(`SELECT t.tenant_id, t.device_id, d.code, to_char(t.pstart, '%s'), sum(t.total_ttc), sum(t.total_tax), count(*),
-				(array_agg(t.grand_total ORDER BY t.number DESC))[1]
+				(array_agg(t.grand_total ORDER BY t.number DESC))[1],
+				-- a till may not have synced the period's tickets yet while a session from then is still open
+				(SELECT s.id FROM pos_session s WHERE s.device_id = t.device_id AND s.closed_at IS NULL AND s.deleted_at IS NULL
+					AND s.opened_at < (t.pstart + interval '%s') AT TIME ZONE 'UTC' ORDER BY s.opened_at LIMIT 1)
 			FROM (SELECT *, %s AS pstart FROM pos_ticket WHERE issued_at < $1) t JOIN pos_device d ON d.id = t.device_id
 			GROUP BY t.tenant_id, t.device_id, d.code, t.pstart
-			-- a till may not have synced the period's tickets yet while a session from then is still open
-			HAVING NOT EXISTS (SELECT 1 FROM pos_session s WHERE s.device_id = t.device_id AND s.closed_at IS NULL
-				AND s.opened_at < (t.pstart + interval '%s') AT TIME ZONE 'UTC')
-			ORDER BY 2, 4`, kind.format, kind.start, kind.step), cutoff)
+			ORDER BY 2, 4`, kind.format, kind.step, kind.start), cutoff)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		type row struct {
 			tenant, device uuid.UUID
 			p              closurePayload
+			blocker        *uuid.UUID
 		}
 		var todo []row
 		for rows.Next() {
 			r := row{p: closurePayload{Kind: kind.name}}
-			if err := rows.Scan(&r.tenant, &r.device, &r.p.DeviceCode, &r.p.Period, &r.p.TotalTTC, &r.p.TotalTax, &r.p.Tickets, &r.p.GrandTotal); err != nil {
+			if err := rows.Scan(&r.tenant, &r.device, &r.p.DeviceCode, &r.p.Period, &r.p.TotalTTC, &r.p.TotalTax, &r.p.Tickets, &r.p.GrandTotal, &r.blocker); err != nil {
 				rows.Close()
-				return err
+				return nil, err
+			}
+			if r.blocker != nil {
+				h := HeldPeriod{r.tenant, r.device, r.p.DeviceCode, r.p.Kind + " " + r.p.Period, *r.blocker}
+				held = append(held, h)
+				if l := common.Logger; l != nil {
+					l.Warn("pos: closure held by an open session", zap.String("tenant", h.TenantID.String()), zap.String("device", h.DeviceCode), zap.String("period", h.Period), zap.String("session", h.SessionID.String()))
+				}
+				continue
 			}
 			todo = append(todo, r)
 		}
 		rows.Close()
 		if err := rows.Err(); err != nil {
-			return err
+			return nil, err
 		}
 		for _, r := range todo {
 			r.p.DeviceID = r.device.String()
@@ -83,9 +103,9 @@ func RunClosures(ctx context.Context, db *orm.DB, masterKey []byte, now time.Tim
 			if _, err := db.Exec(ctx, `INSERT INTO pos_closure (tenant_id, device_id, kind, period, total_ttc, total_tax, grand_total, tickets, signature, payload)
 				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT (device_id, kind, period) DO NOTHING`,
 				r.tenant, r.device, kind.name, r.p.Period, r.p.TotalTTC, r.p.TotalTax, r.p.GrandTotal, r.p.Tickets, hmacHex(masterKey, raw), string(raw)); err != nil {
-				return err
+				return nil, err
 			}
 		}
 	}
-	return nil
+	return held, nil
 }

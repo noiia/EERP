@@ -111,7 +111,7 @@ func TestRunClosures_Idempotent(t *testing.T) {
 	now := time.Date(2026, 11, 28, 0, 0, 0, 0, time.UTC)
 	key := []byte("master")
 	for i := 0; i < 2; i++ {
-		if err := RunClosures(context.Background(), app.DB, key, now); err != nil {
+		if _, err := RunClosures(context.Background(), app.DB, key, now); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -127,7 +127,7 @@ func TestRunClosures_Idempotent(t *testing.T) {
 	}
 	// Once 2026 has elapsed and the session is closed the year is sealed too.
 	closeSession(t, tl, app, tenant, 3, 0)
-	_ = RunClosures(context.Background(), app.DB, key, time.Date(2027, 1, 2, 0, 0, 0, 0, time.UTC))
+	_, _ = RunClosures(context.Background(), app.DB, key, time.Date(2027, 1, 2, 0, 0, 0, 0, time.UTC))
 	if n := count(t, app, tenant, "pos_closure"); n != 2 {
 		t.Errorf("closures %d", n)
 	}
@@ -136,7 +136,7 @@ func TestRunClosures_Idempotent(t *testing.T) {
 func TestArchive_ManifestMatchesFiles(t *testing.T) {
 	app, tenant, tl := synced(t)
 	closeSession(t, tl, app, tenant, 3, 0)
-	_ = RunClosures(context.Background(), app.DB, []byte("master"), time.Now().AddDate(2, 0, 0))
+	_, _ = RunClosures(context.Background(), app.DB, []byte("master"), time.Now().AddDate(2, 0, 0))
 	day := time.Now().UTC().Format("2006-01-02")
 	rec := call(t, app, tenant, "GET", "/api/v1/pos/archive?device="+tl.dev.ID.String()+"&from="+day+"&to="+day, "")
 	if rec.Code != 200 || rec.Header().Get("Content-Type") != "application/zip" {
@@ -221,12 +221,12 @@ func TestRunClosures_WaitsForOpenSession(t *testing.T) {
 		return err
 	})
 	now := time.Date(2026, 11, 28, 0, 0, 0, 0, time.UTC)
-	_ = RunClosures(context.Background(), app.DB, []byte("k"), now)
+	_, _ = RunClosures(context.Background(), app.DB, []byte("k"), now)
 	if n := count(t, app, tenant, "pos_closure"); n != 0 {
 		t.Fatalf("closure sealed while a session is open: %d", n)
 	}
 	closeSession(t, tl, app, tenant, 3, 0)
-	_ = RunClosures(context.Background(), app.DB, []byte("k"), now)
+	_, _ = RunClosures(context.Background(), app.DB, []byte("k"), now)
 	if n := count(t, app, tenant, "pos_closure"); n != 1 {
 		t.Errorf("closures %d", n)
 	}
@@ -275,5 +275,35 @@ func TestArchive_ChainsReverify(t *testing.T) {
 		if n != 2 {
 			t.Errorf("%s rows %d", name, n)
 		}
+	}
+}
+
+func TestRunClosures_ReportsHeldPeriod(t *testing.T) {
+	app, tenant, tl := synced(t)
+	backdate(t, app, tl, "2026-10-15T10:00:00Z")
+	setOpened(t, app, tl, "2026-10-15T08:00:00Z", false)
+	held, err := RunClosures(context.Background(), app.DB, []byte("k"), time.Date(2026, 11, 28, 0, 0, 0, 0, time.UTC))
+	if err != nil || len(held) != 1 {
+		t.Fatalf("%v %v", held, err)
+	}
+	if h := held[0]; h.TenantID != tenant || h.DeviceID != tl.dev.ID || h.DeviceCode != tl.dev.Code || h.Period != "month 2026-10" || h.SessionID != tl.session {
+		t.Errorf("held %+v", h)
+	}
+}
+
+func TestRunClosures_DeletedOpenSessionDoesNotBlock(t *testing.T) {
+	app, tenant, tl := synced(t)
+	backdate(t, app, tl, "2026-10-15T10:00:00Z")
+	setOpened(t, app, tl, "2026-10-15T08:00:00Z", true)
+	held, err := RunClosures(context.Background(), app.DB, []byte("k"), time.Date(2026, 11, 28, 0, 0, 0, 0, time.UTC))
+	if err != nil || len(held) != 0 || count(t, app, tenant, "pos_closure") != 1 {
+		t.Errorf("%v %v", held, err)
+	}
+}
+
+func setOpened(t *testing.T, app *orm.App, tl *till, at string, deleted bool) {
+	t.Helper()
+	if _, err := app.DB.Exec(context.Background(), `UPDATE pos_session SET opened_at=$2, deleted_at=CASE WHEN $3 THEN now() END WHERE id=$1`, tl.session, at, deleted); err != nil {
+		t.Fatal(err)
 	}
 }

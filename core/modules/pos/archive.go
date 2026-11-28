@@ -10,11 +10,13 @@ import (
 	"net/http"
 	"time"
 
+	"core/internal/common"
 	"core/internal/version"
 	"core/orm"
 
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
+	"go.uber.org/zap"
 )
 
 type manifestFile struct {
@@ -47,7 +49,7 @@ const verifyMD = `# Verifying this archive
 5. closures.jsonl: "signature" = HMAC-SHA256(master key, "payload") (hex).
 `
 
-func (h *Handler) Archive(c *echo.Context) error {
+func (h *Handler) Archive(c *echo.Context) (err error) {
 	ctx, tenant := c.Request().Context(), tenantOf(c)
 	dev, err := uuid.Parse(c.QueryParam("device"))
 	if err != nil {
@@ -68,6 +70,14 @@ func (h *Handler) Archive(c *echo.Context) error {
 		return err
 	}
 
+	// The response is committed from here on: the server's error handler would skip a failure, so log it.
+	defer func() {
+		if err != nil {
+			if l := common.Logger; l != nil {
+				l.Error("pos: archive failed mid-stream", zap.String("tenant", tenant.String()), zap.String("device", d.Code), zap.Error(err))
+			}
+		}
+	}()
 	resp := c.Response()
 	resp.Header().Set("Content-Type", "application/zip")
 	resp.Header().Set("Content-Disposition", `attachment; filename="pos-`+d.Code+`-`+c.QueryParam("from")+`-`+c.QueryParam("to")+`.zip"`)
