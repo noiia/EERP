@@ -542,3 +542,22 @@ func TestCardPayment_CancelOnlyTheNewest(t *testing.T) {
 		t.Errorf("terminate %v", env.term.cancels)
 	}
 }
+
+func TestCardPayment_UnknownStartNeverAbandoned(t *testing.T) {
+	env := newCardEnv(t, "rdr_1")
+	env.term.startErr = errors.New("context deadline exceeded")
+	code, m := env.do(t, env.tenant, "POST", "/api/v1/pos/card_payments",
+		`{"device_id":"`+env.device.String()+`","market_id":"`+env.market.String()+`","amount":300}`)
+	if code != 202 {
+		t.Fatalf("start: %d %v", code, m)
+	}
+	id := m["id"].(string)
+	env.term.statusErr = payment.ErrNoTransaction
+	env.backdate(t, id, "11 minutes")
+	if _, m := env.do(t, env.tenant, "GET", "/api/v1/pos/card_payments/"+id, ""); m["status"] != "pending" {
+		t.Errorf("unknown start auto-finalised: %v", m)
+	}
+	if len(env.term.cancels) != 0 {
+		t.Errorf("terminate %v", env.term.cancels)
+	}
+}

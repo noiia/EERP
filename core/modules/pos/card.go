@@ -91,7 +91,8 @@ func (h *Handler) refresh(ctx context.Context, r cardRow, force bool) {
 	}
 	st, err := p.Status(context.WithoutCancel(ctx), r.Tenant, r.ClientTx, r.ID.String())
 	if errors.Is(err, payment.ErrNoTransaction) {
-		if time.Since(r.CreatedAt) < cardAbandonAfter {
+		// shortcut: a start whose answer was lost (no client_transaction_id) is only found through foreign_transaction_id, a link not yet confirmed on a live SumUp account, so it is never abandoned: it stays pending for manual reconciliation until a lookup finds its transaction. Abandon it too once the link is confirmed.
+		if r.ClientTx == "" || time.Since(r.CreatedAt) < cardAbandonAfter {
 			return
 		}
 		h.terminateIfNewest(ctx, r, p)
