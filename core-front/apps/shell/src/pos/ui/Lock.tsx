@@ -29,20 +29,47 @@ export async function verifyPassword(pw: string, secret: Bootstrap['secret']): P
   return diff === 0
 }
 
+// UX friction, not a security control: the hash lives on the device, so anyone with
+// the device can read it. The counter survives a reload only to stop casual guessing.
+const keyOf = (marketId: string) => `eerp.pos.lock.${marketId}`
+interface Saved { failures: number; until: number }
+function load(marketId: string): Saved {
+  try {
+    const v = JSON.parse(sessionStorage.getItem(keyOf(marketId)) ?? 'null') as Saved | null
+    if (v && Number.isFinite(v.failures) && Number.isFinite(v.until)) return v
+  } catch { /* storage unavailable: start clean */ }
+  return { failures: 0, until: 0 }
+}
+function save(marketId: string, v: Saved) {
+  try { sessionStorage.setItem(keyOf(marketId), JSON.stringify(v)) } catch { /* storage unavailable */ }
+}
+
 /** Store-agnostic password gate: the till supplies the secret and logs `onFailed`. */
-export function Lock({ secret, onUnlock, onFailed }: { secret: Bootstrap['secret']; onUnlock: () => void; onFailed: () => void }) {
+export function Lock({ marketId, secret, onUnlock, onFailed }: { marketId: string; secret: Bootstrap['secret']; onUnlock: () => void; onFailed: () => void }) {
   const t = useT()
   const [pw, setPw] = useState('')
   const [wrong, setWrong] = useState(false)
   const [locked, setLocked] = useState(false)
   const failures = useRef(0)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  useEffect(() => () => clearTimeout(timer.current), [])
+  const lockFor = (ms: number) => {
+    setLocked(true)
+    clearTimeout(timer.current)
+    timer.current = setTimeout(() => setLocked(false), ms)
+  }
+  useEffect(() => {
+    const saved = load(marketId)
+    failures.current = saved.failures
+    if (saved.until > Date.now()) lockFor(saved.until - Date.now())
+    return () => clearTimeout(timer.current)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [marketId])
 
   async function submit() {
     if (locked || !pw) return
     if (await verifyPassword(pw, secret)) {
       failures.current = 0
+      save(marketId, { failures: 0, until: 0 })
       setPw('')
       onUnlock()
       return
@@ -52,9 +79,9 @@ export function Lock({ secret, onUnlock, onFailed }: { secret: Bootstrap['secret
     setWrong(true)
     if (++failures.current >= MAX_FAILURES) {
       failures.current = 0
-      setLocked(true)
-      timer.current = setTimeout(() => setLocked(false), LOCKOUT_MS)
-    }
+      save(marketId, { failures: 0, until: Date.now() + LOCKOUT_MS })
+      lockFor(LOCKOUT_MS)
+    } else save(marketId, { failures: failures.current, until: 0 })
   }
 
   const error = locked

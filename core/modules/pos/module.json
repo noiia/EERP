@@ -14,11 +14,11 @@
     "is_service": false,
     "menu_icon": "shopping-cart",
     "name": "pos",
-    "type": "go",
-    "version": "0.0.1",
     "static_files": {
         "views": [
             "PosViews.ts"
         ]
-    }
+    },
+    "type": "go",
+    "version": "0.0.1"
 }

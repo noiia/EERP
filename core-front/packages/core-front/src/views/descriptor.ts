@@ -1198,6 +1198,11 @@ export interface ViewDescriptor<T = Record<string, unknown>> {
   entity: string
   viewType: ViewType
   fields: FieldDescriptor[]
+  /**
+   * Append-only entity (e.g. POS tickets): the form shows no Save, Reset or Delete and
+   * the list no bulk Delete, whatever the caller's grants. Display only; Go enforces.
+   */
+  readOnly?: boolean
   /** Required when viewType is 'catalog' (validateCatalogDescriptor enforces
    * it); meaningless otherwise. */
   catalog?: CatalogDescriptor

@@ -17,8 +17,8 @@ const rel = (name: string, label: string, entity: string, labelField: string): F
 /** A read-only tree + form pair; `formPath` makes rows clickable, never a Create button. */
 function readOnlyRoutes(entity: string, base: string, fields: FieldDescriptor[], opts: { hidden?: boolean } = {}): FrontRoute[] {
   const permission = `${entity}:${entity}:read`
-  const tree: ViewDescriptor = { entity, viewType: 'tree', fields, formPath: `${base}/:id`, permissions: [permission], ...(opts.hidden ? { hideFromTopBar: true } : {}) }
-  const form: ViewDescriptor = { entity, viewType: 'form', fields, permissions: [permission] }
+  const tree: ViewDescriptor = { entity, viewType: 'tree', fields, readOnly: true, formPath: `${base}/:id`, permissions: [permission], ...(opts.hidden ? { hideFromTopBar: true } : {}) }
+  const form: ViewDescriptor = { entity, viewType: 'form', fields, readOnly: true, permissions: [permission] }
   return [
     { path: base, descriptor: tree, permission },
     { path: `${base}/:id`, descriptor: form, permission },

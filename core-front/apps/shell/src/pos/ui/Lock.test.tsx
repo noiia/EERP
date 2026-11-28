@@ -19,6 +19,7 @@ describe('Lock', () => {
   const onUnlock = vi.fn()
   const onFailed = vi.fn()
   beforeEach(() => {
+    sessionStorage.clear()
     onUnlock.mockReset()
     onFailed.mockReset()
   })
@@ -33,14 +34,14 @@ describe('Lock', () => {
   }
 
   it('unlocks on the right password', async () => {
-    render(<Lock secret={secret} onUnlock={onUnlock} onFailed={onFailed} />)
+    render(<Lock marketId="m1" secret={secret} onUnlock={onUnlock} onFailed={onFailed} />)
     await attempt('hunter2')
     await waitFor(() => expect(onUnlock).toHaveBeenCalledOnce())
     expect(onFailed).not.toHaveBeenCalled()
   })
 
   it('shows an error on a wrong password', async () => {
-    render(<Lock secret={secret} onUnlock={onUnlock} onFailed={onFailed} />)
+    render(<Lock marketId="m1" secret={secret} onUnlock={onUnlock} onFailed={onFailed} />)
     await attempt('nope')
     expect(await screen.findByText('Wrong password.')).toBeTruthy()
     expect(onFailed).toHaveBeenCalledOnce()
@@ -48,8 +49,8 @@ describe('Lock', () => {
   })
 
   it('locks input for 30 s after the 5th failure', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-    render(<Lock secret={secret} onUnlock={onUnlock} onFailed={onFailed} />)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    render(<Lock marketId="m1" secret={secret} onUnlock={onUnlock} onFailed={onFailed} />)
     for (let i = 0; i < 5; i++) await attempt('nope')
     expect(onFailed).toHaveBeenCalledTimes(5)
     expect(input().disabled).toBe(true)
@@ -58,5 +59,27 @@ describe('Lock', () => {
       vi.advanceTimersByTime(LOCKOUT_MS)
     })
     expect(input().disabled).toBe(false)
+  })
+
+  it('stays locked after a reload until the time has passed', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    const first = render(<Lock marketId="m1" secret={secret} onUnlock={onUnlock} onFailed={onFailed} />)
+    for (let i = 0; i < 5; i++) await attempt('nope')
+    first.unmount()
+    render(<Lock marketId="m1" secret={secret} onUnlock={onUnlock} onFailed={onFailed} />)
+    expect(input().disabled).toBe(true)
+    await act(async () => {
+      vi.advanceTimersByTime(LOCKOUT_MS)
+    })
+    expect(input().disabled).toBe(false)
+  })
+
+  it('keeps the failure count across a reload', async () => {
+    const first = render(<Lock marketId="m1" secret={secret} onUnlock={onUnlock} onFailed={onFailed} />)
+    for (let i = 0; i < 4; i++) await attempt('nope')
+    first.unmount()
+    render(<Lock marketId="m1" secret={secret} onUnlock={onUnlock} onFailed={onFailed} />)
+    await attempt('nope')
+    expect(input().disabled).toBe(true)
   })
 })

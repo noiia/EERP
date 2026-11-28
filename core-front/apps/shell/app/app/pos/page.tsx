@@ -10,5 +10,5 @@ export default async function PosPage() {
   const identity = await requireAuth('/pos')
   if (!(await activeModuleNames()).has('pos')) notFound()
   const markets = await createServerApiClient().list<MarketRow>('pos_market', { order: 'name' })
-  return <PosMarkets markets={markets} canSetPassword={hasPermission(identity.permissions, 'pos_market:pos_market:write')} />
+  return <PosMarkets markets={markets} canSetPassword={hasPermission(identity.permissions, 'pos:markets:write')} />
 }

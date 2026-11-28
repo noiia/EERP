@@ -29,6 +29,11 @@ describe('pos views', () => {
     }
   })
 
+  it('marks every immutable entity view readOnly, and markets not', () => {
+    for (const r of posModule.routes.filter((r) => r.descriptor.entity !== 'pos_market' && r.path !== '/pos')) expect(r.descriptor.readOnly).toBe(true)
+    expect(byPath('/pos/markets/:id').descriptor.readOnly).toBeUndefined()
+  })
+
   it('shows the ticket lines and payments on its form', () => {
     const names = byPath('/pos/tickets/:id').descriptor.fields.map((f) => f.name)
     expect(names).toEqual(expect.arrayContaining(['lines', 'payments']))
