@@ -179,8 +179,8 @@ export function Payment({ store, boot, device, session, basket, online, onBack, 
   async function discard(c: { id: string; amount: number }) {
     setDiscarding(null)
     try {
-      await store.logEvent('card_discarded', { id: c.id, amount: c.amount })
-      await persist((cs) => cs.filter((x) => x.id !== c.id))
+      await store.discardCard(c.id, c.amount) // card removed and event logged together: a retry never logs twice
+      sale.current = await store.cardSale()
       setSt((s) => dropCard(s, c.id))
       setResumed((rs) => rs.filter((x) => x.id !== c.id))
     } catch (e) {

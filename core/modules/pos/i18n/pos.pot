@@ -7,6 +7,9 @@ msgstr ""
 msgid "A card payment is still in progress on this reader"
 msgstr ""
 
+msgid "A card payment is still in progress — check the SumUp app"
+msgstr ""
+
 msgid "Accept card"
 msgstr ""
 
@@ -86,6 +89,9 @@ msgid "Confirm"
 msgstr ""
 
 msgid "Connect once to set up this till"
+msgstr ""
+
+msgid "Connect to check the card payment before discarding it."
 msgstr ""
 
 msgid "Could not reach the server. Check the reader before trying again."
@@ -341,4 +347,7 @@ msgid "Yes"
 msgstr ""
 
 msgid "Z report"
+msgstr ""
+
+msgid "an earlier sale"
 msgstr ""

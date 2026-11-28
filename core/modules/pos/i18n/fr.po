@@ -8,6 +8,9 @@ msgstr ""
 msgid "A card payment is still in progress on this reader"
 msgstr "Un paiement par carte est encore en cours sur ce lecteur"
 
+msgid "A card payment is still in progress — check the SumUp app"
+msgstr "Un paiement par carte est encore en cours — vérifiez l'application SumUp"
+
 msgid "Accept card"
 msgstr "Accepter la carte"
 
@@ -88,6 +91,9 @@ msgstr "Confirmer"
 
 msgid "Connect once to set up this till"
 msgstr "Connectez-vous une fois pour configurer cette caisse"
+
+msgid "Connect to check the card payment before discarding it."
+msgstr "Connectez-vous pour vérifier le paiement par carte avant de l'écarter."
 
 msgid "Could not reach the server. Check the reader before trying again."
 msgstr "Serveur injoignable. Vérifiez le lecteur avant de réessayer."
@@ -343,3 +349,6 @@ msgstr "Oui"
 
 msgid "Z report"
 msgstr "Ticket Z"
+
+msgid "an earlier sale"
+msgstr "une vente antérieure"

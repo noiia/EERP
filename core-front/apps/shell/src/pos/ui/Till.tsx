@@ -67,6 +67,8 @@ export function Till({ marketId, client = posClient, openStore = openPosStore }:
   const [resume, setResume] = useState(false) // this market's interrupted card sale: back to Payment after unlock
   const [other, setOther] = useState<CardSale | null>(null) // another market's: shown, never applied here
   const [discarding, setDiscarding] = useState(false)
+  const [otherNotice, setOtherNotice] = useState<string | null>(null)
+  const t = useT()
   const theme = useTheme()
   const layerZ = theme.zIndex.modal + 1 // above ERP dialogs, so none can sit on an unlocked till
   const tillTheme = useMemo<Theme>(() => ({ ...theme, zIndex: { ...theme.zIndex, drawer: layerZ + 1, modal: layerZ + 2 } }), [theme, layerZ])
@@ -139,13 +141,35 @@ export function Till({ marketId, client = posClient, openStore = openPosStore }:
     setPhase('home')
   }
 
+  // Never discard a charge that may still go through: pending cards are re-read first.
+  async function checkOther() {
+    if (!store || !other) return
+    setOtherNotice(null)
+    if (!online) { setOtherNotice(t('Connect to check the card payment before discarding it.')); return }
+    const cards: CardSale['cards'] = []
+    for (const c of other.cards) {
+      if (c.status !== 'pending') { cards.push(c); continue }
+      try {
+        const r = await client.cardStatus(c.id)
+        if (r.status === 'successful') cards.push({ ...c, amount: r.amount, status: 'successful' })
+        else if (r.status === 'pending') cards.push(c) // failed/cancelled: dropped silently
+      } catch {
+        cards.push(c) // unknown: still blocks
+      }
+    }
+    const next = cards.length ? { ...other, cards } : null
+    await store.saveCardSale(next)
+    setOther(next)
+    if (cards.some((c) => c.status === 'pending')) setOtherNotice(t('A card payment is still in progress — check the SumUp app'))
+    else if (next) setDiscarding(true)
+  }
+
   async function discardOther() {
     setDiscarding(false)
     if (!store || !other) return
     try {
-      for (const c of other.cards) await store.logEvent('card_discarded', { id: c.id, amount: c.amount })
-      await store.saveCardSale(null)
-      setOther(null)
+      for (const c of other.cards) if (c.status === 'successful') await store.discardCard(c.id, c.amount)
+      setOther(await store.cardSale())
     } catch (e) {
       setError({ code: 'ERROR', message: e instanceof Error ? e.message : String(e) })
     }
@@ -181,7 +205,7 @@ export function Till({ marketId, client = posClient, openStore = openPosStore }:
         onDone={() => { setBasket([]); setPhase('collection') }} />
     )
   }
-  const otherTotal = other ? other.cards.reduce((a, c) => a + c.amount, 0) : 0
+  const otherTotal = other ? other.cards.filter((c) => c.status === 'successful').reduce((a, c) => a + c.amount, 0) : 0
   const cur = boot?.currency ?? 'EUR'
   return (
     // The till's own drawers and dialogs stack above its layer.
@@ -190,10 +214,11 @@ export function Till({ marketId, client = posClient, openStore = openPosStore }:
         <Stack sx={{ position: 'fixed', inset: 0, zIndex: layerZ, bgcolor: 'background.default', overflow: 'hidden' }}>
           <BannerSlot />
           {other && unlocked && (
-            <Banner status="warning" action={<Button color="inherit" sx={{ minHeight: 56 }} onClick={() => setDiscarding(true)}><T text="Refunded in SumUp, discard" /></Button>}>
-              <T text="Unresolved card payment from another market:" /> {other.marketName} · {money(otherTotal, cur)}
+            <Banner status="warning" action={<Button color="inherit" sx={{ minHeight: 56 }} onClick={() => void checkOther()}><T text="Refunded in SumUp, discard" /></Button>}>
+              <T text="Unresolved card payment from another market:" /> {other.marketName || t('an earlier sale')} · {money(otherTotal, cur)}
             </Banner>
           )}
+          {other && unlocked && otherNotice && <Banner status="warning">{otherNotice}</Banner>}
           <Box sx={{ flex: 1, minHeight: 0 }}>{body}</Box>
           <Dialog open={discarding} onClose={() => setDiscarding(false)}>
             <DialogTitle><T text="Discard this card payment?" /></DialogTitle>

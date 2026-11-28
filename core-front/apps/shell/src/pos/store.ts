@@ -19,6 +19,8 @@ export interface PosStore {
   /** `clearCardSale` drops the stored card sale in the same transaction as the ticket. */
   issueTicket(draft: TicketDraft, opts?: { clearCardSale?: boolean }): Promise<WireTicket>
   logEvent(kind: string, payload: object): Promise<WireEvent>
+  /** Removes one card from the card sale and logs `card_discarded` in one transaction; false when it was already gone. */
+  discardCard(id: string, amount: number): Promise<boolean>
   pending(): Promise<{ sessions: SessionDraft[]; events: WireEvent[]; tickets: WireTicket[] }>
   markSynced(lastNumber: number, lastEventSeq: number, sessionIds: string[]): Promise<void>
   resetDevice(): Promise<void>
@@ -46,7 +48,27 @@ export function openPosStore(): Promise<PosStore> {
     db.createObjectStore('events', { keyPath: 'seq' })
     db.createObjectStore('sessions', { keyPath: 'id' })
   }
-  return req(open).then((db) => makeStore(db))
+  return req(open).then(async (db) => { await migrateLegacyCard(db); return makeStore(db) })
+}
+
+async function buildEvent(d: DeviceState, kind: string, payload: object): Promise<WireEvent> {
+  const e: WireEvent = { device_code: d.code, seq: d.lastEventSeq + 1, kind, at: new Date().toISOString(), payload: JSON.stringify(payload), prev_hash: d.lastEventHash, hash: '', signature: '' }
+  e.hash = await chainHash(canonicalEvent(e), e.prev_hash)
+  e.signature = await signHash(d.key.privateKey, e.hash)
+  return e
+}
+
+/** Before card sales, a bare card id was stored under `pendingCard`: keep it as a card sale of an unknown market
+ *  (blocks Card on every market until it is checked and resolved). */
+async function migrateLegacyCard(db: IDBDatabase): Promise<void> {
+  const t = db.transaction(['meta'], 'readwrite')
+  const meta = t.objectStore('meta')
+  const id = await req<string | undefined>(meta.get('pendingCard'))
+  if (id) {
+    if (!(await req(meta.get('cardSale')))) meta.put({ marketId: '', marketName: '', basket: [], cards: [{ id, amount: 0, status: 'pending' }] } satisfies CardSale, 'cardSale')
+    meta.delete('pendingCard')
+  }
+  await done(t)
 }
 
 function makeStore(db: IDBDatabase): PosStore {
@@ -64,7 +86,8 @@ function makeStore(db: IDBDatabase): PosStore {
 
   // Sign outside any IDB transaction (async crypto would auto-commit it), then commit
   // record + head atomically, retrying if the head moved meanwhile.
-  async function append<T>(build: (d: DeviceState) => Promise<{ record: T; head: Partial<DeviceState>; store: 'tickets' | 'events' }>, clearMeta?: string): Promise<T> {
+  // `withMeta` runs inside the same transaction, before the record is written; false aborts it (append returns null).
+  async function append<T>(build: (d: DeviceState) => Promise<{ record: T; head: Partial<DeviceState>; store: 'tickets' | 'events' }>, withMeta?: (meta: IDBObjectStore) => Promise<boolean>): Promise<T | null> {
     for (;;) {
       const d = await get<DeviceState>('meta', 'device')
       if (!d) throw new Error('device not registered')
@@ -73,9 +96,9 @@ function makeStore(db: IDBDatabase): PosStore {
       const cur = await req<DeviceState | undefined>(t.objectStore('meta').get('device'))
       if (!cur) { t.abort(); await done(t).catch(() => undefined); throw new Error('device not registered') }
       if (cur.lastNumber !== d.lastNumber || cur.lastEventSeq !== d.lastEventSeq) { t.abort(); await done(t).catch(() => undefined); continue }
+      if (withMeta && !(await withMeta(t.objectStore('meta')))) { t.abort(); await done(t).catch(() => undefined); return null }
       t.objectStore(store).put(record)
       t.objectStore('meta').put({ ...cur, ...head }, 'device')
-      if (clearMeta) t.objectStore('meta').delete(clearMeta)
       await done(t)
       return record
     }
@@ -99,14 +122,23 @@ function makeStore(db: IDBDatabase): PosStore {
       t.hash = await chainHash(canonicalTicket(t), t.prev_hash)
       t.signature = await signHash(d.key.privateKey, t.hash)
       return { record: t, store: 'tickets' as const, head: { lastNumber: number, lastHash: t.hash, grandTotal: t.grand_total } }
-    }, opts?.clearCardSale ? 'cardSale' : undefined)),
+    }, opts?.clearCardSale ? async (meta) => { meta.delete('cardSale'); return true } : undefined)) as Promise<WireTicket>,
 
     logEvent: (kind, payload) => serial(() => append(async (d) => {
-      const e: WireEvent = { device_code: d.code, seq: d.lastEventSeq + 1, kind, at: new Date().toISOString(), payload: JSON.stringify(payload), prev_hash: d.lastEventHash, hash: '', signature: '' }
-      e.hash = await chainHash(canonicalEvent(e), e.prev_hash)
-      e.signature = await signHash(d.key.privateKey, e.hash)
+      const e = await buildEvent(d, kind, payload)
       return { record: e, store: 'events' as const, head: { lastEventSeq: e.seq, lastEventHash: e.hash } }
-    })),
+    })) as Promise<WireEvent>,
+
+    discardCard: (id, amount) => serial(async () => (await append(async (d) => {
+      const e = await buildEvent(d, 'card_discarded', { id, amount })
+      return { record: e, store: 'events' as const, head: { lastEventSeq: e.seq, lastEventHash: e.hash } }
+    }, async (meta) => {
+      const sale = await req<CardSale | undefined>(meta.get('cardSale'))
+      if (!sale?.cards.some((c) => c.id === id)) return false // already discarded: never log twice
+      const cards = sale.cards.filter((c) => c.id !== id)
+      if (cards.length) meta.put({ ...sale, cards }, 'cardSale'); else meta.delete('cardSale')
+      return true
+    })) !== null),
 
     pending,
 
@@ -125,7 +157,8 @@ function makeStore(db: IDBDatabase): PosStore {
         req(t.objectStore('tickets').count()), req(t.objectStore('events').count()),
         req(t.objectStore('meta').get('cardSale')), req<StoredSession[]>(t.objectStore('sessions').getAll()),
       ])
-      if (tickets || events || card || sessions.some((x) => !x.synced)) { t.abort(); await done(t).catch(() => undefined); throw new UnsyncedError() }
+      const legacy = await req(t.objectStore('meta').get('pendingCard'))
+      if (tickets || events || card || legacy || sessions.some((x) => !x.synced)) { t.abort(); await done(t).catch(() => undefined); throw new UnsyncedError() }
       t.objectStore('meta').clear()
       t.objectStore('sessions').clear()
       await done(t)

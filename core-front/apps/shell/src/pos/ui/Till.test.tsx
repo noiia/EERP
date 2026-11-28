@@ -91,6 +91,36 @@ describe('Till', () => {
     expect((await store.pending()).events.map((e) => [e.kind, JSON.parse(e.payload)])).toEqual([['card_discarded', { id: 'x', amount: 1200 }]])
   })
 
+  it('never discards a pending card: refused until it turns successful, then only that card is logged', async () => {
+    await store.saveCardSale({ marketId: 'm2', marketName: 'Sunday market', basket, cards: [{ id: 'p', amount: 900, status: 'pending' }, { id: 'f', amount: 300, status: 'pending' }] })
+    client.cardStatus.mockImplementation(async (id: string) => ({ id, status: id === 'f' ? 'failed' : 'pending', amount: id === 'p' ? 900 : 300 }))
+    await lockedOffline()
+    await unlock()
+    expect(await screen.findByText(/Unresolved card payment from another market:/)).toHaveTextContent('Sunday market · 0,00 €') // only successful cards count
+    fireEvent.click(screen.getByRole('button', { name: 'Refunded in SumUp, discard' }))
+    expect(await screen.findByText('A card payment is still in progress — check the SumUp app')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Discard' })).toBeNull()
+    expect((await store.cardSale())!.cards).toEqual([{ id: 'p', amount: 900, status: 'pending' }]) // the failed one dropped silently
+    client.cardStatus.mockResolvedValue({ id: 'p', status: 'successful', amount: 950 })
+    fireEvent.click(screen.getByRole('button', { name: 'Refunded in SumUp, discard' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard' }))
+    await waitFor(async () => expect(await store.cardSale()).toBeNull())
+    expect((await store.pending()).events.map((e) => [e.kind, JSON.parse(e.payload)])).toEqual([['card_discarded', { id: 'p', amount: 950 }]])
+  })
+
+  it('refuses to check a discard offline', async () => {
+    await store.saveCardSale({ marketId: '', marketName: '', basket: [], cards: [{ id: 'old', amount: 0, status: 'pending' }] })
+    await lockedOffline()
+    await unlock()
+    expect(await screen.findByText(/Unresolved card payment from another market:/)).toHaveTextContent('an earlier sale')
+    Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false })
+    act(() => { window.dispatchEvent(new Event('offline')) })
+    fireEvent.click(screen.getByRole('button', { name: 'Refunded in SumUp, discard' }))
+    expect(await screen.findByText('Connect to check the card payment before discarding it.')).toBeInTheDocument()
+    expect(client.cardStatus).not.toHaveBeenCalled()
+    expect(await store.cardSale()).not.toBeNull()
+  })
+
   it('Back in the browser relocks the till; leaving asks first', async () => {
     await lockedOffline()
     await unlock()

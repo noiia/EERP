@@ -91,6 +91,30 @@ describe('PosStore', () => {
     expect(await s.cardSale()).toBeNull()
   })
 
+  it('discardCard drops the card and logs it in one transaction, never twice', async () => {
+    await s.saveCardSale({ ...sale, cards: [{ id: 'c1', amount: 100, status: 'successful' }, { id: 'c2', amount: 50, status: 'successful' }] })
+    expect(await s.discardCard('c1', 100)).toBe(true)
+    expect((await s.cardSale())!.cards.map((c) => c.id)).toEqual(['c2'])
+    expect(await s.discardCard('c1', 100)).toBe(false)
+    expect(await s.discardCard('c2', 50)).toBe(true)
+    expect(await s.cardSale()).toBeNull()
+    expect((await s.pending()).events.map((e) => [e.kind, JSON.parse(e.payload)])).toEqual([['card_discarded', { id: 'c1', amount: 100 }], ['card_discarded', { id: 'c2', amount: 50 }]])
+  })
+
+  it('turns a legacy bare pendingCard into a card sale of an unknown market, and resetDevice refuses the legacy key', async () => {
+    const raw = async (fn: (meta: IDBObjectStore) => void) => {
+      const db = await new Promise<IDBDatabase>((ok, ko) => { const r = indexedDB.open('eerp-pos', 1); r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error) })
+      const t = db.transaction(['meta'], 'readwrite'); fn(t.objectStore('meta'))
+      await new Promise((ok) => { t.oncomplete = ok }); db.close()
+    }
+    await raw((m) => m.put('old', 'pendingCard'))
+    await expect(s.resetDevice()).rejects.toBeInstanceOf(UnsyncedError)
+    const s2 = await openPosStore()
+    expect(await s2.cardSale()).toEqual({ marketId: '', marketName: '', basket: [], cards: [{ id: 'old', amount: 0, status: 'pending' }] })
+    await s2.saveCardSale(null)
+    await s2.resetDevice() // legacy key gone
+  })
+
   it('markSynced only marks the sessions named', async () => {
     await s.openSession({ id: 'a', market_id: 'm', opened_at: 'x', opening_float: 0 })
     await s.openSession({ id: 'b', market_id: 'm', opened_at: 'y', opening_float: 0 })
