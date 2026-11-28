@@ -1,0 +1,60 @@
+[
+  {
+    "name": "plain 20% excluded",
+    "unit_price": 10,
+    "variant_price": null,
+    "variant_rate": null,
+    "taxes": [{"kind": "percentage", "rate": 0.2, "amount": 0}],
+    "included": false,
+    "want_unit_ttc_cents": 1200,
+    "want_unit_tax_cents": 200,
+    "want_rate_bp": 2000
+  },
+  {
+    "name": "variant price override",
+    "unit_price": 10,
+    "variant_price": 8,
+    "variant_rate": 0.1,
+    "taxes": [],
+    "included": false,
+    "want_unit_ttc_cents": 880,
+    "want_unit_tax_cents": 80,
+    "want_rate_bp": 1000
+  },
+  {
+    "name": "included 20%",
+    "unit_price": 12,
+    "variant_price": null,
+    "variant_rate": null,
+    "taxes": [{"kind": "percentage", "rate": 0.2, "amount": 0}],
+    "included": true,
+    "want_unit_ttc_cents": 1200,
+    "want_unit_tax_cents": 200,
+    "want_rate_bp": 2000
+  },
+  {
+    "name": "percentage and fixed tax",
+    "unit_price": 10,
+    "variant_price": null,
+    "variant_rate": null,
+    "taxes": [
+      {"kind": "percentage", "rate": 0.1, "amount": 0},
+      {"kind": "fixed", "rate": 0, "amount": 0.5}
+    ],
+    "included": false,
+    "want_unit_ttc_cents": 1150,
+    "want_unit_tax_cents": 150,
+    "want_rate_bp": 1000
+  },
+  {
+    "name": "5.5% rounds at the cent",
+    "unit_price": 1.15,
+    "variant_price": null,
+    "variant_rate": null,
+    "taxes": [{"kind": "percentage", "rate": 0.055, "amount": 0}],
+    "included": false,
+    "want_unit_ttc_cents": 121,
+    "want_unit_tax_cents": 6,
+    "want_rate_bp": 550
+  }
+]
