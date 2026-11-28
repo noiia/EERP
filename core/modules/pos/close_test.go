@@ -1,0 +1,197 @@
+package pos
+
+import (
+	"archive/zip"
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"io"
+	"testing"
+	"time"
+
+	"core/orm"
+
+	"github.com/google/uuid"
+)
+
+func closeSession(t *testing.T, tl *till, app *orm.App, tenant uuid.UUID, last, count int64) (int, map[string]any) {
+	t.Helper()
+	rec := call(t, app, tenant, "POST", "/api/v1/pos/sessions/"+tl.session.String()+"/close",
+		`{"last_number":`+json.Number(itoa(last)).String()+`,"closing_count":`+itoa(count)+`}`)
+	var m map[string]any
+	_ = json.Unmarshal(rec.Body.Bytes(), &m)
+	return rec.Code, m
+}
+
+func itoa(n int64) string { b, _ := json.Marshal(n); return string(b) }
+
+// synced plays a session of two sales (one split with change) and a cancel of the first.
+func synced(t *testing.T) (*orm.App, uuid.UUID, *till) {
+	app, tenant := setup(t)
+	tl := newTill(t, app, tenant)
+	s1 := tl.sale(t, [2]int64{2, 600})                                                                                                  // 1200 cash
+	s2 := tl.ticket(t, "sale", nil, []WirePayment{{Method: "card", Amount: 500}, {Method: "cash", Amount: 1000}}, 0, [2]int64{1, 1500}) // 500 card + 1000 cash
+	ref := tl.dev.Code + "-000001"
+	c := tl.ticket(t, "cancel", &ref, []WirePayment{{Method: "cash", Amount: -1200}}, 0, [2]int64{-2, 600})
+	if rec := postSync(t, app, tenant, nil, tl.body(t, nil, s1, s2, c)); rec.Code != 200 {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	return app, tenant, tl
+}
+
+func TestClose_ComputesZ(t *testing.T) {
+	app, tenant, tl := synced(t)
+	code, m := closeSession(t, tl, app, tenant, 3, 6300)
+	if code != 200 {
+		t.Fatalf("%d %v", code, m)
+	}
+	// total 1200+1500-1200; cash 1200+1000-1200 = 1000, float 5000
+	if m["tickets"] != 3.0 || m["total_ttc"] != 1500.0 || m["cancels"] != 1.0 || m["expected_cash"] != 6000.0 ||
+		m["difference"] != 300.0 || m["grand_total"] != 1500.0 {
+		t.Errorf("report %v", m)
+	}
+	if br := m["by_rate"].([]any); len(br) != 1 || br[0].(map[string]any)["rate_bp"] != 2000.0 || br[0].(map[string]any)["ttc"] != 1500.0 || br[0].(map[string]any)["tax"] != 250.0 {
+		t.Errorf("by_rate %v", br)
+	}
+	got := map[string]float64{}
+	for _, x := range m["by_method"].([]any) {
+		got[x.(map[string]any)["method"].(string)] = x.(map[string]any)["amount"].(float64)
+	}
+	if got["cash"] != 1000 || got["card"] != 500 {
+		t.Errorf("by_method %v", got)
+	}
+	var report string
+	var closed *time.Time
+	_ = app.DB.QueryRow(context.Background(), `SELECT report, closed_at FROM pos_session WHERE id=$1`, tl.session).Scan(&report, &closed)
+	if closed == nil || report == "" {
+		t.Errorf("not stored: %q %v", report, closed)
+	}
+}
+
+func TestClose_NotSynced409(t *testing.T) {
+	app, tenant, tl := synced(t)
+	if code, m := closeSession(t, tl, app, tenant, 2, 0); code != 409 || m["error"].(map[string]any)["code"] != "NOT_SYNCED" {
+		t.Errorf("%d %v", code, m)
+	}
+}
+
+func TestClose_Twice409(t *testing.T) {
+	app, tenant, tl := synced(t)
+	closeSession(t, tl, app, tenant, 3, 0)
+	if code, m := closeSession(t, tl, app, tenant, 3, 0); code != 409 || m["error"].(map[string]any)["code"] != "ALREADY_CLOSED" {
+		t.Errorf("%d %v", code, m)
+	}
+}
+
+func TestClose_Unknown404(t *testing.T) {
+	app, tenant := setup(t)
+	if rec := call(t, app, tenant, "POST", "/api/v1/pos/sessions/"+uuid.NewString()+"/close", `{}`); rec.Code != 404 {
+		t.Errorf("%d", rec.Code)
+	}
+}
+
+func backdate(t *testing.T, app *orm.App, tl *till, at string) {
+	t.Helper()
+	_ = orm.Transact(context.Background(), app.DB, func(tx *orm.Tx) error {
+		ctx := context.Background()
+		_, _ = tx.Exec(ctx, `SET LOCAL session_replication_role = replica`)
+		_, err := tx.Exec(ctx, `UPDATE pos_ticket SET issued_at=$2 WHERE device_id=$1`, tl.dev.ID, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return nil
+	})
+}
+
+func TestRunClosures_Idempotent(t *testing.T) {
+	app, tenant, tl := synced(t)
+	backdate(t, app, tl, "2026-10-15T10:00:00Z")
+	now := time.Date(2026, 11, 28, 0, 0, 0, 0, time.UTC)
+	key := []byte("master")
+	for i := 0; i < 2; i++ {
+		if err := RunClosures(context.Background(), app.DB, key, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var payload, sig string
+	var n int
+	var ttc int64
+	if err := app.DB.QueryRow(context.Background(), `SELECT count(*), max(total_ttc) FROM pos_closure WHERE tenant_id=$1`, tenant).Scan(&n, &ttc); err != nil || n != 1 || ttc != 1500 {
+		t.Fatalf("closures %d total %d %v (month only: 2026 isn't over)", n, ttc, err)
+	}
+	_ = app.DB.QueryRow(context.Background(), `SELECT payload, signature FROM pos_closure WHERE tenant_id=$1`, tenant).Scan(&payload, &sig)
+	if sig != hmacHex(key, []byte(payload)) {
+		t.Errorf("signature mismatch")
+	}
+	// Once 2026 has elapsed the year is sealed too.
+	_ = RunClosures(context.Background(), app.DB, key, time.Date(2027, 1, 2, 0, 0, 0, 0, time.UTC))
+	if n := count(t, app, tenant, "pos_closure"); n != 2 {
+		t.Errorf("closures %d", n)
+	}
+}
+
+func TestArchive_ManifestMatchesFiles(t *testing.T) {
+	app, tenant, tl := synced(t)
+	_ = RunClosures(context.Background(), app.DB, []byte("master"), time.Now().AddDate(2, 0, 0))
+	day := time.Now().UTC().Format("2006-01-02")
+	rec := call(t, app, tenant, "GET", "/api/v1/pos/archive?device="+tl.dev.ID.String()+"&from="+day+"&to="+day, "")
+	if rec.Code != 200 || rec.Header().Get("Content-Type") != "application/zip" {
+		t.Fatalf("%d %s", rec.Code, rec.Header())
+	}
+	zr, err := zip.NewReader(bytes.NewReader(rec.Body.Bytes()), int64(rec.Body.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string][]byte{}
+	for _, f := range zr.File {
+		r, _ := f.Open()
+		files[f.Name], _ = io.ReadAll(r)
+		r.Close()
+	}
+	var m archiveManifest
+	if err := json.Unmarshal(files["manifest.json"], &m); err != nil {
+		t.Fatal(err)
+	}
+	if len(m.Files) != 5 {
+		t.Errorf("files %v", m.Files)
+	}
+	for _, f := range m.Files {
+		sum := sha256.Sum256(files[f.Name])
+		if hex.EncodeToString(sum[:]) != f.SHA256 {
+			t.Errorf("%s hash mismatch", f.Name)
+		}
+	}
+	sig := m.Signature
+	m.Signature = ""
+	raw, _ := json.Marshal(m)
+	if sig == "" || sig != hmacHex([]byte("master"), raw) {
+		t.Errorf("manifest signature mismatch")
+	}
+	if n := bytes.Count(files["tickets.jsonl"], []byte("\n")); n != 3 {
+		t.Errorf("ticket rows %d", n)
+	}
+	if bytes.Count(files["closures.jsonl"], []byte("\n")) == 0 {
+		t.Errorf("no closures")
+	}
+}
+
+func TestArchive_BadInput(t *testing.T) {
+	app, tenant := setup(t)
+	tl := newTill(t, app, tenant)
+	d := tl.dev.ID.String()
+	for _, c := range []struct {
+		q    string
+		code int
+	}{
+		{"device=" + d + "&from=2026-02-01&to=2026-01-01", 400},
+		{"device=" + d + "&from=x&to=2026-01-01", 400},
+		{"device=zz&from=2026-01-01&to=2026-01-02", 400},
+		{"device=" + uuid.NewString() + "&from=2026-01-01&to=2026-01-02", 404},
+	} {
+		if rec := call(t, app, tenant, "GET", "/api/v1/pos/archive?"+c.q, ""); rec.Code != c.code {
+			t.Errorf("%s: %d", c.q, rec.Code)
+		}
+	}
+}

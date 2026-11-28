@@ -32,6 +32,8 @@ func (h *Handler) Mount(e *echo.Echo, mw ...echo.MiddlewareFunc) {
 	g.POST("/devices", h.PostDevice)
 	g.PUT("/products/:id/visibility", h.SetVisibility)
 	g.POST("/sync", h.Sync)
+	g.POST("/sessions/:id/close", h.CloseSession)
+	g.GET("/archive", h.Archive)
 }
 
 // RefuseWrite answers 405 on the immutable tables' generic write verbs.
