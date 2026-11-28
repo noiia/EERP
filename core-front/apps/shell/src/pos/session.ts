@@ -73,8 +73,10 @@ export async function closeSession(store: PosStore, api: Pick<PosClient, 'sync' 
       await store.closeSession(new Date().toISOString()) // closed by an earlier attempt: its Z is in the ERP
       throw new PosRefusal('ALREADY_CLOSED', 'This session was already closed: its Z report is in the ERP')
     }
-    if (e instanceof PosApiError && e.status >= 400 && e.status < 500) { // a definite refusal: selling may go on
-      await store.markClosing(cur.id, false)
+    if (e instanceof PosApiError && e.status >= 400 && e.status < 500) {
+      // A first call's refusal means it closed nothing. On a retry the lost first call may have closed it
+      // (a 401 next morning proves nothing); only NOT_SYNCED proves it open (Go checks closed first).
+      if (e.code === 'NOT_SYNCED' || !cur.closing) await store.markClosing(cur.id, false)
       if (e.code === 'NOT_SYNCED') throw new NotSynced()
     }
     throw e

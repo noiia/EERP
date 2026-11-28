@@ -101,6 +101,10 @@ describe('closeSession', () => {
     a.closeSession.mockRejectedValue(new PosApiError('x', 503, undefined))
     await expect(closeSession(s, a, 1000, 'EUR')).rejects.toBeInstanceOf(NeedsConnection) // still unknown
     expect((await s.currentSession())!.closing).toBe(true)
+    a.closeSession.mockRejectedValue(new PosApiError('expired', 401, 'UNAUTHENTICATED'))
+    await expect(closeSession(s, a, 1000, 'EUR')).rejects.toMatchObject({ status: 401 }) // a refused retry proves nothing
+    expect((await s.currentSession())!.closing).toBe(true)
+    await expect(s.issueTicket(sale())).rejects.toBeInstanceOf(SessionClosing)
     a.closeSession.mockRejectedValue(new PosApiError('x', 409, 'ALREADY_CLOSED'))
     await expect(closeSession(s, a, 1000, 'EUR')).rejects.toMatchObject({ code: 'ALREADY_CLOSED' })
     expect(await s.currentSession()).toBeNull()
