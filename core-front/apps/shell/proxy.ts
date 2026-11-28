@@ -33,7 +33,7 @@ import { SITE_ACCESS_COOKIE, SITE_REFRESH_COOKIE } from '@/lib/site-session'
 // which must stream instead of being buffered into memory.
 export const config = {
   matcher:
-    ['/((?!_next/static|_next/image|favicon.ico|api/auth|api/site-auth|api/pictures|api/attachments|api/teams|api/pos|api/exchange).*)'],
+    ['/((?!_next/static|_next/image|favicon.ico|api/auth|api/site-auth|api/pictures|api/attachments|api/teams|api/pos|api/exchange|pos-sw.js).*)'],
 }
 
 // First path segment of every ERP page that used to live at the root (website

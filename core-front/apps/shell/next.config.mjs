@@ -65,6 +65,13 @@ const nextConfig = {
   async rewrites() {
     return [{ source: `/api/v${apiVersion}/auth/:path*`, destination: '/api/auth/:path*' }]
   },
+  // The till's service worker lives at the root but controls only /app/pos/.
+  async headers() {
+    return [{ source: '/pos-sw.js', headers: [
+      { key: 'Service-Worker-Allowed', value: '/app/pos/' },
+      { key: 'Cache-Control', value: 'no-cache' },
+    ] }]
+  },
   // Bundler + standalone trace rooted at the monorepo (see projectRoot above).
   outputFileTracingRoot: projectRoot,
   // The engine is a workspace package; let Next transpile it directly.
