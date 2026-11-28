@@ -202,6 +202,8 @@ func (m *posModule) Migrate(ctx context.Context, db *orm.DB) error {
 		// A sale is cancelled at most once, even by two tills syncing at the same time.
 		`CREATE UNIQUE INDEX IF NOT EXISTS uq_pos_ticket_cancels ON pos_ticket (tenant_id, cancels_ref) WHERE kind = 'cancel'`,
 		`ALTER TABLE pos_event ADD COLUMN IF NOT EXISTS canonical text NOT NULL DEFAULT ''`,
+		// A card payment settles one ticket payment at most (sync checks it first).
+		`CREATE UNIQUE INDEX IF NOT EXISTS uq_pos_ticket_payment_card ON pos_ticket_payment (card_payment_id) WHERE card_payment_id IS NOT NULL`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS uq_pos_closure_period ON pos_closure (device_id, kind, period)`,
 		`CREATE OR REPLACE FUNCTION pos_immutable() RETURNS trigger LANGUAGE plpgsql AS $f$
 			BEGIN RAISE EXCEPTION 'pos: immutable %', TG_TABLE_NAME; END $f$`,

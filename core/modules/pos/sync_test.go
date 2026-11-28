@@ -44,7 +44,7 @@ func newTill(t *testing.T, app *orm.App, tenant uuid.UUID) *till {
 		t.Fatal(err)
 	}
 	der, _ := x509.MarshalPKIXPublicKey(&k.PublicKey)
-	d, err := NewHandler(app.DB, "m").RegisterDevice(context.Background(), tenant, "till", base64.StdEncoding.EncodeToString(der))
+	d, err := NewHandler(app.DB, "m", "").RegisterDevice(context.Background(), tenant, "till", base64.StdEncoding.EncodeToString(der))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +131,7 @@ func (f *fakeNotifier) ChainError(_ context.Context, _, _ uuid.UUID, device, det
 func postSync(t *testing.T, app *orm.App, tenant uuid.UUID, n Notifier, body string) *httptest.ResponseRecorder {
 	t.Helper()
 	e := echo.New()
-	h := NewHandler(app.DB, "master")
+	h := NewHandler(app.DB, "master", "")
 	if n != nil {
 		h.SetNotifier(n)
 	}
@@ -162,7 +162,7 @@ func TestSync_AcceptsChain(t *testing.T) {
 	tl := newTill(t, app, tenant)
 	evs := []WireEvent{tl.event(t, "session_open"), tl.event(t, "drawer_open")}
 	t1 := tl.sale(t, [2]int64{2, 600})
-	t2 := tl.ticket(t, "sale", nil, []WirePayment{{Method: "card", Amount: 550, CardPaymentID: sp(uuid.NewString())}}, 0, [2]int64{1, 550})
+	t2 := tl.ticket(t, "sale", nil, []WirePayment{{Method: "card", Amount: 550, CardPaymentID: seedCard(t, app, tenant, tl, 550, "successful")}}, 0, [2]int64{1, 550})
 	t3 := tl.ticket(t, "sale", nil, []WirePayment{{Method: "cash", Amount: 2000}}, 800, [2]int64{1, 1200})
 	rec := postSync(t, app, tenant, nil, tl.body(t, evs, t3, t1, t2)) // out of order on purpose
 	if rec.Code != 200 {

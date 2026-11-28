@@ -43,7 +43,7 @@ func call(t *testing.T, app *orm.App, tenant uuid.UUID, method, path, body strin
 			return next(c)
 		}
 	}
-	NewHandler(app.DB, "master").Mount(e, asCaller)
+	NewHandler(app.DB, "master", "").Mount(e, asCaller)
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()

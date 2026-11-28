@@ -31,8 +31,8 @@ func itoa(n int64) string { b, _ := json.Marshal(n); return string(b) }
 func synced(t *testing.T) (*orm.App, uuid.UUID, *till) {
 	app, tenant := setup(t)
 	tl := newTill(t, app, tenant)
-	s1 := tl.sale(t, [2]int64{2, 600})                                                                                                  // 1200 cash
-	s2 := tl.ticket(t, "sale", nil, []WirePayment{{Method: "card", Amount: 500}, {Method: "cash", Amount: 1000}}, 0, [2]int64{1, 1500}) // 500 card + 1000 cash
+	s1 := tl.sale(t, [2]int64{2, 600})                                                                                                                                                                  // 1200 cash
+	s2 := tl.ticket(t, "sale", nil, []WirePayment{{Method: "card", Amount: 500, CardPaymentID: seedCard(t, app, tenant, tl, 500, "successful")}, {Method: "cash", Amount: 1000}}, 0, [2]int64{1, 1500}) // 500 card + 1000 cash
 	ref := tl.dev.Code + "-000001"
 	c := tl.ticket(t, "cancel", &ref, []WirePayment{{Method: "cash", Amount: -1200}}, 0, [2]int64{-2, 600})
 	if rec := postSync(t, app, tenant, nil, tl.body(t, nil, s1, s2, c)); rec.Code != 200 {

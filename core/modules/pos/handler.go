@@ -7,21 +7,29 @@ import (
 	"strings"
 
 	"core/internal/auth"
+	"core/internal/payment"
 	"core/orm"
 
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
 )
 
-// Handler serves the till's HTTP surface under /api/v1/pos. Later tasks add card payments.
+// Handler serves the till's HTTP surface under /api/v1/pos.
 type Handler struct {
 	db        *orm.DB
 	masterKey []byte
 	notifier  Notifier
+	// publicBaseURL is the origin the card provider calls back (site_url or
+	// frontend_base_url); empty or non-https sends no return_url, polling still works.
+	publicBaseURL string
+	// terminal and lookup reach the card terminal providers (payment package; swapped in tests).
+	terminal func(ctx context.Context, tenant uuid.UUID) (payment.RegisteredTerminal, bool, error)
+	lookup   func(module string) (payment.TerminalProvider, bool)
 }
 
-func NewHandler(db *orm.DB, masterKey string) *Handler {
-	return &Handler{db: db, masterKey: []byte(masterKey)}
+func NewHandler(db *orm.DB, masterKey, publicBaseURL string) *Handler {
+	return &Handler{db: db, masterKey: []byte(masterKey), publicBaseURL: publicBaseURL,
+		terminal: payment.AvailableTerminal, lookup: payment.LookupTerminal}
 }
 
 // Mount registers the routes with the caller's middleware (JWT, permissions, active gate).
@@ -34,6 +42,16 @@ func (h *Handler) Mount(e *echo.Echo, mw ...echo.MiddlewareFunc) {
 	g.POST("/sync", h.Sync)
 	g.POST("/sessions/:id/close", h.CloseSession)
 	g.GET("/archive", h.Archive)
+	g.POST("/card_payments", h.StartCard)
+	g.GET("/card_payments/:id", h.GetCard)
+	g.POST("/card_payments/:id/cancel", h.CancelCard)
+	g.POST("/markets/:id/readers", h.PairReader)
+}
+
+// MountPublic registers the card provider's callback on the app's public,
+// rate-limited group (no JWT: the tenant comes from the row).
+func (h *Handler) MountPublic(g *echo.Group) {
+	g.POST("/pos/card_payments/:id/notify", h.NotifyCard)
 }
 
 // RefuseWrite answers 405 on the immutable tables' generic write verbs.
