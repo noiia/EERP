@@ -106,20 +106,29 @@ func Genesis(deviceID uuid.UUID) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// VerifySignature checks a WebCrypto ECDSA P-256/SHA-256 signature (raw r||s)
-// over the 32 hash bytes. WebCrypto digests its input, so we verify sha256(hashBytes).
-func VerifySignature(publicKeyB64, hashHex, sigB64 string) error {
+// parsePublicKey decodes a std-base64 SPKI DER ECDSA P-256 public key.
+func parsePublicKey(publicKeyB64 string) (*ecdsa.PublicKey, error) {
 	der, err := base64.StdEncoding.DecodeString(publicKeyB64)
 	if err != nil {
-		return errors.New("pos: public key is not base64")
+		return nil, errors.New("pos: public key is not base64")
 	}
 	parsed, err := x509.ParsePKIXPublicKey(der)
 	if err != nil {
-		return errors.New("pos: public key is not SPKI DER")
+		return nil, errors.New("pos: public key is not SPKI DER")
 	}
 	pub, ok := parsed.(*ecdsa.PublicKey)
 	if !ok || pub.Curve != elliptic.P256() {
-		return errors.New("pos: public key is not ECDSA P-256")
+		return nil, errors.New("pos: public key is not ECDSA P-256")
+	}
+	return pub, nil
+}
+
+// VerifySignature checks a WebCrypto ECDSA P-256/SHA-256 signature (raw r||s)
+// over the 32 hash bytes. WebCrypto digests its input, so we verify sha256(hashBytes).
+func VerifySignature(publicKeyB64, hashHex, sigB64 string) error {
+	pub, err := parsePublicKey(publicKeyB64)
+	if err != nil {
+		return err
 	}
 	hb, err := hex.DecodeString(hashHex)
 	if err != nil || len(hb) != 32 {

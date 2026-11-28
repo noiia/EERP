@@ -28,8 +28,11 @@ type Company struct {
 	AddressCity       string `db:"address_city"`
 	AddressState      string `db:"address_state"`
 	AddressCountry    string `db:"address_country"`
-	Phone             string `db:"phone"`
-	Email             string `db:"email"`
+	// Siret and Vat are the legal identifiers printed on POS tickets; nullable.
+	Siret *string `db:"siret"`
+	Vat   *string `db:"vat"`
+	Phone string  `db:"phone"`
+	Email string  `db:"email"`
 	// Currency is this company's own global currency (e.g. "USD") — the
 	// single source of truth sale.Invoice/sale.Quote used to duplicate as a
 	// per-document field. A document's currency is now implicit: whichever
