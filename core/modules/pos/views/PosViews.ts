@@ -10,7 +10,6 @@ const ro = (f: FieldDescriptor): FieldDescriptor => ({ ...f, readOnly: true })
 const text = (name: string, label: string) => ro({ name, label, type: 'text' })
 const num = (name: string, label: string) => ro({ name, label, type: 'number' })
 const when = (name: string, label: string) => ro({ name, label, type: 'date', widget: 'datetime' })
-const flag = (name: string, label: string) => ro({ name, label, type: 'boolean' })
 const rel = (name: string, label: string, entity: string, labelField: string): FieldDescriptor =>
   ro({ name, label, type: 'relation', relation: { entity, kind: 'many2one', labelField } })
 
