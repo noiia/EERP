@@ -10,6 +10,16 @@ const need = (kind: string, api: string) => {
 const BT_SERVICES = ['000018f0-0000-1000-8000-00805f9b34fb', 'e7810a71-73ae-499d-8c15-faa9aef0c3f2']
 const BT_CHUNK = 180
 
+/** Runs writes one after the other, so two prints in flight never contend for the device. */
+const queued = (fn: (d: Uint8Array) => Promise<void>) => {
+  let tail: Promise<unknown> = Promise.resolve()
+  return (d: Uint8Array): Promise<void> => {
+    const r = tail.then(() => fn(d))
+    tail = r.catch(() => {}) // a failed write must not block the next one
+    return r
+  }
+}
+
 async function usbTransport(dev: any): Promise<PrinterTransport> {
   await dev.open()
   if (!dev.configuration) await dev.selectConfiguration(1)
@@ -20,38 +30,42 @@ async function usbTransport(dev: any): Promise<PrinterTransport> {
     if (!ep) continue
     await dev.claimInterface(i.interfaceNumber)
     return { kind: 'usb', saved: { kind: 'usb', usbVendorId: dev.vendorId, usbProductId: dev.productId },
-      write: async (d) => {
+      write: queued(async (d) => {
         const r = await dev.transferOut(ep.endpointNumber, d)
         if (r?.status !== 'ok') throw new Error(`USB transfer failed: ${r?.status}`)
-      } }
+      }) }
   }
   throw new Error('No bulk OUT endpoint found on this USB device')
 }
 
 async function serialTransport(port: any, baudRate: number, info: { usbVendorId?: number; usbProductId?: number }): Promise<PrinterTransport> {
   if (!port.writable) await port.open({ baudRate }) // already open when reconnecting a granted port
-  return { kind: 'serial', saved: { kind: 'serial', baudRate, ...info }, write: async (d) => {
+  return { kind: 'serial', saved: { kind: 'serial', baudRate, ...info }, write: queued(async (d) => {
     const w = port.writable.getWriter()
     try { await w.write(d) } finally { w.releaseLock() }
-  } }
+  }) }
+}
+
+async function btCharacteristic(server: any): Promise<any> {
+  for (const s of await server.getPrimaryServices()) {
+    for (const c of await s.getCharacteristics()) if (c.properties.write || c.properties.writeWithoutResponse) return c
+  }
+  throw new Error('No writable Bluetooth characteristic found')
 }
 
 async function btTransport(dev: any): Promise<PrinterTransport> {
-  const server = dev.gatt.connected ? dev.gatt : await dev.gatt.connect()
-  for (const s of await server.getPrimaryServices()) {
-    for (const c of await s.getCharacteristics()) {
-      if (!c.properties.write && !c.properties.writeWithoutResponse) continue
-      return { kind: 'bluetooth', saved: { kind: 'bluetooth', bluetoothId: dev.id },
-        write: async (d) => {
-          if (!dev.gatt.connected) return (await btTransport(dev)).write(d) // link dropped: reconnect and fetch a fresh characteristic
-          for (let i = 0; i < d.length; i += BT_CHUNK) {
-            const part = d.slice(i, i + BT_CHUNK)
-            await (c.properties.writeWithoutResponse ? c.writeValueWithoutResponse(part) : c.writeValue(part))
-          }
-        } }
+  let c = await btCharacteristic(dev.gatt.connected ? dev.gatt : await dev.gatt.connect())
+  return { kind: 'bluetooth', saved: { kind: 'bluetooth', bluetoothId: dev.id }, write: queued(async (d) => {
+    if (!dev.gatt.connected) { // link dropped: one reconnect attempt, then the write fails
+      const server = await dev.gatt.connect()
+      if (!dev.gatt.connected) throw new Error('Bluetooth printer is disconnected')
+      c = await btCharacteristic(server)
     }
-  }
-  throw new Error('No writable Bluetooth characteristic found')
+    for (let i = 0; i < d.length; i += BT_CHUNK) {
+      const part = d.slice(i, i + BT_CHUNK)
+      await (c.properties.writeWithoutResponse ? c.writeValueWithoutResponse(part) : c.writeValue(part))
+    }
+  }) }
 }
 
 export async function connectPrinter(kind: SavedPrinter['kind'], baudRate = 9600): Promise<PrinterTransport> {

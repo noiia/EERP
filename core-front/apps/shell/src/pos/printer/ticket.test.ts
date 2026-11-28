@@ -134,6 +134,22 @@ describe('transports', () => {
     await tr.write(new Uint8Array(1))
     expect(gatt.connect).toHaveBeenCalledTimes(2); expect(wv).toHaveBeenCalled()
   })
+  it('Bluetooth: one reconnect attempt, then the write fails', async () => {
+    const gatt = { connected: true, connect: vi.fn(async () => gatt), getPrimaryServices: async () => [{ getCharacteristics: async () => [{ properties: { write: true }, writeValue: vi.fn() }] }] }
+    setNav({ bluetooth: { requestDevice: vi.fn().mockResolvedValue({ id: 'b', gatt }) } })
+    const tr = await connectPrinter('bluetooth')
+    gatt.connected = false
+    await expect(tr.write(new Uint8Array(1))).rejects.toThrow('disconnected')
+    expect(gatt.connect).toHaveBeenCalledTimes(1)
+  })
+  it('serializes writes and survives a failed one', async () => {
+    let active = 0, max = 0
+    const d = { ...usbDev(), transferOut: vi.fn(async () => { max = Math.max(max, ++active); await new Promise((r) => setTimeout(r, 5)); active--; return { status: d.transferOut.mock.calls.length === 1 ? 'stall' : 'ok' } }) }
+    setNav({ usb: { requestDevice: vi.fn().mockResolvedValue(d) } })
+    const tr = await connectPrinter('usb')
+    const r = await Promise.allSettled([tr.write(new Uint8Array(1)), tr.write(new Uint8Array(1)), tr.write(new Uint8Array(1))])
+    expect(r.map((x) => x.status)).toEqual(['rejected', 'fulfilled', 'fulfilled']); expect(max).toBe(1)
+  })
   const btDev = (props: Record<string, boolean>, w: unknown) => {
     const gatt = { connected: true, connect: async () => gatt, getPrimaryServices: async () => [{ getCharacteristics: async () => [{ properties: { read: true } }, { properties: props, ...(w as object) }] }] }
     return { id: 'bt1', gatt }
