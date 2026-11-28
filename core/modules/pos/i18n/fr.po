@@ -1,0 +1,192 @@
+# Point of Sale module — French. Locale = this file's basename ('fr').
+msgid ""
+msgstr ""
+"Project-Id-Version: pos 0.0.1\n"
+"Language: fr\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "Accept card"
+msgstr "Accepter la carte"
+
+msgid "Accept cash"
+msgstr "Accepter les espèces"
+
+msgid "Accept check"
+msgstr "Accepter les chèques"
+
+msgid "Amount (cents)"
+msgstr "Montant (centimes)"
+
+msgid "At"
+msgstr "Le"
+
+msgid "Cancel"
+msgstr "Annuler"
+
+msgid "Cancels"
+msgstr "Annule"
+
+msgid "Card reader"
+msgstr "Lecteur de carte"
+
+msgid "Change (cents)"
+msgstr "Monnaie rendue (centimes)"
+
+msgid "Closed"
+msgstr "Clôture"
+
+msgid "Closing count (cents)"
+msgstr "Comptage de clôture (centimes)"
+
+msgid "Code"
+msgstr "Code"
+
+msgid "Company"
+msgstr "Société"
+
+msgid "Details"
+msgstr "Détails"
+
+msgid "Event"
+msgstr "Événement"
+
+msgid "Expected cash (cents)"
+msgstr "Espèces attendues (centimes)"
+
+msgid "First ticket"
+msgstr "Premier ticket"
+
+msgid "Genesis hash"
+msgstr "Empreinte initiale"
+
+msgid "Grand total (cents)"
+msgstr "Grand total (centimes)"
+
+msgid "Hash"
+msgstr "Empreinte"
+
+msgid "Hidden from the till"
+msgstr "Masqué de la caisse"
+
+msgid "Issued"
+msgstr "Émis le"
+
+msgid "Kind"
+msgstr "Type"
+
+msgid "Last event"
+msgstr "Dernier événement"
+
+msgid "Last ticket"
+msgstr "Dernier ticket"
+
+msgid "Lines"
+msgstr "Lignes"
+
+msgid "Market"
+msgstr "Marché"
+
+msgid "Method"
+msgstr "Moyen de paiement"
+
+msgid "Name"
+msgstr "Nom"
+
+msgid "New password"
+msgstr "Nouveau mot de passe"
+
+msgid "No market yet. Create one in Markets."
+msgstr "Aucun marché. Créez-en un dans Marchés."
+
+msgid "Open the till"
+msgstr "Ouvrir la caisse"
+
+msgid "Opened"
+msgstr "Ouverture"
+
+msgid "Opening float (cents)"
+msgstr "Fond de caisse (centimes)"
+
+msgid "Password"
+msgstr "Mot de passe"
+
+msgid "Payments"
+msgstr "Paiements"
+
+msgid "Period"
+msgstr "Période"
+
+msgid "Point of Sale"
+msgstr "Point de vente"
+
+msgid "Previous hash"
+msgstr "Empreinte précédente"
+
+msgid "Product"
+msgstr "Produit"
+
+msgid "Public key"
+msgstr "Clé publique"
+
+msgid "Quantity"
+msgstr "Quantité"
+
+msgid "Reprints"
+msgstr "Réimpressions"
+
+msgid "Save"
+msgstr "Enregistrer"
+
+msgid "Sequence"
+msgstr "Séquence"
+
+msgid "Set password"
+msgstr "Définir le mot de passe"
+
+msgid "Signature"
+msgstr "Signature"
+
+msgid "Tax (cents)"
+msgstr "TVA (centimes)"
+
+msgid "Tax rate (basis points)"
+msgstr "Taux de TVA (points de base)"
+
+msgid "Ticket"
+msgstr "Ticket"
+
+msgid "Ticket footer"
+msgstr "Pied du ticket"
+
+msgid "Ticket header"
+msgstr "En-tête du ticket"
+
+msgid "Tickets"
+msgstr "Tickets"
+
+msgid "Till"
+msgstr "Caisse"
+
+msgid "Till locked"
+msgstr "Caisse verrouillée"
+
+msgid "Too many attempts. Try again in 30 seconds."
+msgstr "Trop de tentatives. Réessayez dans 30 secondes."
+
+msgid "Total (cents)"
+msgstr "Total (centimes)"
+
+msgid "Total incl. tax (cents)"
+msgstr "Total TTC (centimes)"
+
+msgid "Unit price (cents)"
+msgstr "Prix unitaire (centimes)"
+
+msgid "Unlock"
+msgstr "Déverrouiller"
+
+msgid "Wrong password."
+msgstr "Mot de passe incorrect."
+
+msgid "Z report"
+msgstr "Ticket Z"

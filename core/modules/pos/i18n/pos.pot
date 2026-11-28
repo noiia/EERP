@@ -1,0 +1,191 @@
+# Point of Sale module — translation template. Copy to <locale>.po per language.
+msgid ""
+msgstr ""
+"Project-Id-Version: pos 0.0.1\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "Accept card"
+msgstr ""
+
+msgid "Accept cash"
+msgstr ""
+
+msgid "Accept check"
+msgstr ""
+
+msgid "Amount (cents)"
+msgstr ""
+
+msgid "At"
+msgstr ""
+
+msgid "Cancel"
+msgstr ""
+
+msgid "Cancels"
+msgstr ""
+
+msgid "Card reader"
+msgstr ""
+
+msgid "Change (cents)"
+msgstr ""
+
+msgid "Closed"
+msgstr ""
+
+msgid "Closing count (cents)"
+msgstr ""
+
+msgid "Code"
+msgstr ""
+
+msgid "Company"
+msgstr ""
+
+msgid "Details"
+msgstr ""
+
+msgid "Event"
+msgstr ""
+
+msgid "Expected cash (cents)"
+msgstr ""
+
+msgid "First ticket"
+msgstr ""
+
+msgid "Genesis hash"
+msgstr ""
+
+msgid "Grand total (cents)"
+msgstr ""
+
+msgid "Hash"
+msgstr ""
+
+msgid "Hidden from the till"
+msgstr ""
+
+msgid "Issued"
+msgstr ""
+
+msgid "Kind"
+msgstr ""
+
+msgid "Last event"
+msgstr ""
+
+msgid "Last ticket"
+msgstr ""
+
+msgid "Lines"
+msgstr ""
+
+msgid "Market"
+msgstr ""
+
+msgid "Method"
+msgstr ""
+
+msgid "Name"
+msgstr ""
+
+msgid "New password"
+msgstr ""
+
+msgid "No market yet. Create one in Markets."
+msgstr ""
+
+msgid "Open the till"
+msgstr ""
+
+msgid "Opened"
+msgstr ""
+
+msgid "Opening float (cents)"
+msgstr ""
+
+msgid "Password"
+msgstr ""
+
+msgid "Payments"
+msgstr ""
+
+msgid "Period"
+msgstr ""
+
+msgid "Point of Sale"
+msgstr ""
+
+msgid "Previous hash"
+msgstr ""
+
+msgid "Product"
+msgstr ""
+
+msgid "Public key"
+msgstr ""
+
+msgid "Quantity"
+msgstr ""
+
+msgid "Reprints"
+msgstr ""
+
+msgid "Save"
+msgstr ""
+
+msgid "Sequence"
+msgstr ""
+
+msgid "Set password"
+msgstr ""
+
+msgid "Signature"
+msgstr ""
+
+msgid "Tax (cents)"
+msgstr ""
+
+msgid "Tax rate (basis points)"
+msgstr ""
+
+msgid "Ticket"
+msgstr ""
+
+msgid "Ticket footer"
+msgstr ""
+
+msgid "Ticket header"
+msgstr ""
+
+msgid "Tickets"
+msgstr ""
+
+msgid "Till"
+msgstr ""
+
+msgid "Till locked"
+msgstr ""
+
+msgid "Too many attempts. Try again in 30 seconds."
+msgstr ""
+
+msgid "Total (cents)"
+msgstr ""
+
+msgid "Total incl. tax (cents)"
+msgstr ""
+
+msgid "Unit price (cents)"
+msgstr ""
+
+msgid "Unlock"
+msgstr ""
+
+msgid "Wrong password."
+msgstr ""
+
+msgid "Z report"
+msgstr ""
