@@ -92,12 +92,13 @@ func (h *Handler) PostDevice(c *echo.Context) error {
 	if err := c.Bind(&req); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "malformed body")
 	}
-	if strings.TrimSpace(req.Name) == "" {
-		return echo.NewHTTPError(http.StatusUnprocessableEntity, "name is required")
+	req.Name = strings.TrimSpace(req.Name)
+	if req.Name == "" || len([]rune(req.Name)) > 100 {
+		return echo.NewHTTPError(http.StatusUnprocessableEntity, "name is required, 100 characters at most")
 	}
 	d, err := h.RegisterDevice(c.Request().Context(), tenantOf(c), req.Name, req.PublicKey)
 	if err != nil {
-		if strings.HasPrefix(err.Error(), "pos: public key") {
+		if errors.Is(err, ErrBadPublicKey) {
 			return echo.NewHTTPError(http.StatusUnprocessableEntity, err.Error())
 		}
 		return err
@@ -171,7 +172,10 @@ func (h *Handler) Bootstrap(c *echo.Context) error {
 	var sec MarketSecret
 	if err := h.db.QueryRow(ctx, `SELECT salt, iterations, hash FROM pos_market_secret WHERE market_id=$1 AND tenant_id=$2 AND deleted_at IS NULL`, id, tenant).
 		Scan(&sec.Salt, &sec.Iterations, &sec.Hash); err != nil {
-		return echo.NewHTTPError(http.StatusConflict, "the market has no password yet")
+		if errors.Is(err, orm.ErrNotFound) {
+			return echo.NewHTTPError(http.StatusConflict, "the market has no password yet")
+		}
+		return err
 	}
 
 	co, currency, taxIncluded, err := h.issuer(ctx, tenant, m.CompanyID)

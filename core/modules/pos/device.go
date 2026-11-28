@@ -2,6 +2,7 @@ package pos
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"core/orm"
@@ -9,11 +10,14 @@ import (
 	"github.com/google/uuid"
 )
 
+// ErrBadPublicKey marks a key that isn't a base64 SPKI ECDSA P-256 key.
+var ErrBadPublicKey = errors.New("pos: public key")
+
 // RegisterDevice stores a till's key and assigns the tenant's next T<nn> code.
 // A second registration from the same browser is a new device, by design.
 func (h *Handler) RegisterDevice(ctx context.Context, tenant uuid.UUID, name, publicKey string) (Device, error) {
 	if _, err := parsePublicKey(publicKey); err != nil {
-		return Device{}, err
+		return Device{}, fmt.Errorf("%w: %v", ErrBadPublicKey, err)
 	}
 	d := Device{Name: name, PublicKey: publicKey}
 	d.ID = uuid.New()
@@ -23,8 +27,8 @@ func (h *Handler) RegisterDevice(ctx context.Context, tenant uuid.UUID, name, pu
 			return err
 		}
 		var n int
-		// Live and deleted rows both count: the unique (tenant, code) index spans them.
-		if err := tx.QueryRow(ctx, `SELECT count(*) FROM pos_device WHERE tenant_id = $1`, tenant).Scan(&n); err != nil {
+		// max, not count: the unique (tenant, code) index spans deleted rows and a hard delete must not collide.
+		if err := tx.QueryRow(ctx, `SELECT coalesce(max(substring(code from 2)::int), 0) FROM pos_device WHERE tenant_id = $1`, tenant).Scan(&n); err != nil {
 			return err
 		}
 		d.Code = fmt.Sprintf("T%02d", n+1)

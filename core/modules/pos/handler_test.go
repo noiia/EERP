@@ -206,3 +206,90 @@ func TestRefuseWrite(t *testing.T) {
 		t.Errorf("%d %s", rec.Code, rec.Body)
 	}
 }
+
+func TestRegisterDevice_AfterHardDelete(t *testing.T) {
+	app, tenant := setup(t)
+	k := `{"name":"till","public_key":"` + pubKey(t, elliptic.P256()) + `"}`
+	call(t, app, tenant, "POST", "/api/v1/pos/devices", k)
+	call(t, app, tenant, "POST", "/api/v1/pos/devices", k)
+	if _, err := app.DB.Exec(context.Background(), `DELETE FROM pos_device WHERE tenant_id=$1 AND code='T01'`, tenant); err != nil {
+		t.Fatal(err)
+	}
+	rec := call(t, app, tenant, "POST", "/api/v1/pos/devices", k)
+	if rec.Code != 201 || !strings.Contains(rec.Body.String(), `"T03"`) {
+		t.Errorf("%d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestRegisterDevice_NameTooLong(t *testing.T) {
+	app, tenant := setup(t)
+	rec := call(t, app, tenant, "POST", "/api/v1/pos/devices", `{"name":"`+strings.Repeat("a", 101)+`","public_key":"`+pubKey(t, elliptic.P256())+`"}`)
+	if rec.Code != 422 {
+		t.Errorf("%d", rec.Code)
+	}
+}
+
+func TestBootstrap_MapsCatalogAndIssuer(t *testing.T) {
+	app, tenant := setup(t)
+	ctx := context.Background()
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := app.DB.Exec(ctx, sql, args...); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
+	co, uom, pid, vid, t1, t2 := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	t.Cleanup(func() {
+		for _, tbl := range []string{"app_settings", "product_tax", "sale_tax", "product_variant", "product", "product_uoms", "company"} {
+			_, _ = app.DB.Exec(ctx, `DELETE FROM `+tbl+` WHERE tenant_id=$1`, tenant)
+		}
+	})
+	exec(`INSERT INTO company (id, tenant_id, name, currency, is_default, siret, vat, address_number, address_street, address_zip_code, address_city)
+		VALUES ($1,$2,'Acme','USD',true,'12345678900011','FR123',5,'rue X','31000','Toulouse')`, co, tenant)
+	exec(`INSERT INTO app_settings (tenant_id, company_id, key, value) VALUES ($1,$2,'tax.price_mode','tax_included')`, tenant, co)
+	exec(`INSERT INTO product_uoms (id, tenant_id, name, type, symbol) VALUES ($1,$2,'Kilogram','weight','kg')`, uom, tenant)
+	exec(`INSERT INTO product (id, tenant_id, name, reference, unit_price, uom_id) VALUES ($1,$2,'Apple','PRD-1',2.5,$3)`, pid, tenant, uom)
+	exec(`INSERT INTO product_variant (id, tenant_id, product_id, name, unit_price, tax_rate) VALUES ($1,$2,$3,'Big',3.5,0.1)`, vid, tenant, pid)
+	exec(`INSERT INTO sale_tax (id, tenant_id, name, kind, rate, amount) VALUES ($1,$3,'VAT','percentage',0.2,0),($2,$3,'Eco','fixed',0,0.05)`, t1, t2, tenant)
+	exec(`INSERT INTO product_tax (tenant_id, product_id, sale_tax_id) VALUES ($1,$2,$3),($1,$2,$4)`, tenant, pid, t1, t2)
+	m := seedMarket(t, app, tenant)
+	call(t, app, tenant, "PUT", "/api/v1/pos/markets/"+m.String()+"/password", `{"password":"1234"}`)
+
+	rec := call(t, app, tenant, "GET", "/api/v1/pos/markets/"+m.String()+"/bootstrap", "")
+	if rec.Code != 200 {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	var got struct {
+		Company     map[string]string
+		Currency    string
+		TaxIncluded bool `json:"tax_included"`
+		Products    []struct {
+			Name, Reference, UOM string
+			UnitPrice            float64 `json:"unit_price"`
+			Taxes                []bootTax
+			Variants             []bootVariant
+		}
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &got)
+	if got.Company["name"] != "Acme" || got.Company["siret"] != "12345678900011" || got.Company["vat"] != "FR123" ||
+		!strings.Contains(got.Company["address"], "Toulouse") || got.Currency != "USD" || !got.TaxIncluded {
+		t.Errorf("issuer = %+v %q %v", got.Company, got.Currency, got.TaxIncluded)
+	}
+	if len(got.Products) != 1 {
+		t.Fatalf("products = %+v", got.Products)
+	}
+	p := got.Products[0]
+	if p.Name != "Apple" || p.Reference != "PRD-1" || p.UOM != "kg" || p.UnitPrice != 2.5 || len(p.Taxes) != 2 {
+		t.Errorf("product = %+v", p)
+	}
+	kinds := map[string]bootTax{}
+	for _, x := range p.Taxes {
+		kinds[x.Kind] = x
+	}
+	if kinds["percentage"].Rate != 0.2 || kinds["fixed"].Amount != 0.05 {
+		t.Errorf("taxes = %+v", p.Taxes)
+	}
+	if len(p.Variants) != 1 || *p.Variants[0].UnitPrice != 3.5 || *p.Variants[0].TaxRate != 0.1 || p.Variants[0].ID != vid {
+		t.Errorf("variants = %+v", p.Variants)
+	}
+}
