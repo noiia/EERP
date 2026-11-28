@@ -58,7 +58,7 @@ describe('PosStore', () => {
     await s.openSession({ id: 'a', market_id: 'm', opened_at: 'x', opening_float: 0 })
     await s.issueTicket(draft(1)); await s.issueTicket(draft(1)); await s.logEvent('k', {})
     expect((await s.pending()).sessions).toHaveLength(1)
-    await s.markSynced(1, 1)
+    await s.markSynced(1, 1, ['a'])
     const p = await s.pending()
     expect(p.tickets.map((t) => t.number)).toEqual([2])
     expect(p.events).toHaveLength(0)
@@ -68,9 +68,24 @@ describe('PosStore', () => {
   it('resetDevice refuses while unsynced, then clears', async () => {
     await s.issueTicket(draft(1))
     await expect(s.resetDevice()).rejects.toBeInstanceOf(UnsyncedError)
-    await s.markSynced(1, 0)
+    await s.markSynced(1, 0, [])
     await s.resetDevice()
     expect(await s.device()).toBeNull()
+  })
+
+  it('resetDevice refuses with a pending card or unsynced session', async () => {
+    await s.setPendingCard('c')
+    await expect(s.resetDevice()).rejects.toBeInstanceOf(UnsyncedError)
+    await s.setPendingCard(null)
+    await s.openSession({ id: 'a', market_id: 'm', opened_at: 'x', opening_float: 0 })
+    await expect(s.resetDevice()).rejects.toBeInstanceOf(UnsyncedError)
+  })
+
+  it('markSynced only marks the sessions named', async () => {
+    await s.openSession({ id: 'a', market_id: 'm', opened_at: 'x', opening_float: 0 })
+    await s.openSession({ id: 'b', market_id: 'm', opened_at: 'y', opening_float: 0 })
+    await s.markSynced(0, 0, ['a'])
+    expect((await s.pending()).sessions.map((x) => x.id)).toEqual(['b'])
   })
 
   it('stores catalog, pending card and sessions', async () => {

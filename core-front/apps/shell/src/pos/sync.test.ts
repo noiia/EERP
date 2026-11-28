@@ -45,8 +45,42 @@ describe('syncOnce', () => {
     await expect(syncOnce(s, { sync: () => Promise.reject(new PosApiError('x', 409, 'OTHER')) })).rejects.toThrow('x')
   })
 
+  it('keeps a session opened mid-sync in the queue', async () => {
+    const sync = vi.fn(async (_b: { sessions: { id: string }[] }) => {
+      await s.openSession({ id: 'late', market_id: 'm', opened_at: 'y', opening_float: 0 })
+      return { last_number: 2, last_event_seq: 1 }
+    })
+    await syncOnce(s, { sync })
+    // the next batch carries it; it was never marked synced unsent
+    expect(sync.mock.calls[1][0].sessions.map((x: { id: string }) => x.id)).toEqual(['late'])
+    expect((await s.pending()).sessions).toHaveLength(0)
+  })
+
+  it('sends 450 tickets in chunks of 200, in order', async () => {
+    for (let i = 0; i < 448; i++) await s.issueTicket(draft)
+    const sizes: number[][] = []
+    const sync = vi.fn(async (b: { tickets: { number: number }[] }) => {
+      sizes.push([b.tickets[0].number, b.tickets.length])
+      return { last_number: b.tickets.at(-1)!.number, last_event_seq: 1 }
+    })
+    expect(await syncOnce(s, { sync })).toBe('synced')
+    expect(sizes).toEqual([[1, 200], [201, 200], [401, 50]])
+    expect((await s.pending()).tickets).toHaveLength(0)
+  })
+
+  it('stops when the server makes no progress', async () => {
+    const sync = vi.fn().mockResolvedValue({ last_number: 0, last_event_seq: 0 })
+    await syncOnce(s, { sync })
+    expect(sync).toHaveBeenCalledTimes(2) // 1st marks the session, 2nd shows no progress
+  })
+
+  it('treats aborts, timeouts and 502/503/504 as offline', async () => {
+    for (const e of [new DOMException('x', 'AbortError'), new DOMException('x', 'TimeoutError'), new PosApiError('g', 503)])
+      expect(await syncOnce(s, { sync: () => Promise.reject(e) })).toBe('offline')
+  })
+
   it('does nothing without a device', async () => {
-    await s.markSynced(2, 1); await s.resetDevice()
+    await s.markSynced(2, 1, ['a']); await s.resetDevice()
     const sync = vi.fn()
     expect(await syncOnce(s, { sync })).toBe('synced')
     expect(sync).not.toHaveBeenCalled()
@@ -67,9 +101,11 @@ describe('startSyncLoop', () => {
     await vi.waitFor(() => expect(states.at(-1)).toEqual({ state: 'synced', pending: 0 }))
     expect(states[0]).toMatchObject({ state: 'syncing', pending: 4 })
     stop()
+    const n = states.length
     window.dispatchEvent(new Event('online'))
     await new Promise((r) => setTimeout(r, 20))
     expect(sync).toHaveBeenCalledTimes(1)
+    expect(states.length).toBe(n)
   })
 
   it('reports offline, chain errors, and failures', async () => {

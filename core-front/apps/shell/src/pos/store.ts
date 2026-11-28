@@ -17,7 +17,7 @@ export interface PosStore {
   issueTicket(draft: TicketDraft): Promise<WireTicket>
   logEvent(kind: string, payload: object): Promise<WireEvent>
   pending(): Promise<{ sessions: SessionDraft[]; events: WireEvent[]; tickets: WireTicket[] }>
-  markSynced(lastNumber: number, lastEventSeq: number): Promise<void>
+  markSynced(lastNumber: number, lastEventSeq: number, sessionIds: string[]): Promise<void>
   resetDevice(): Promise<void>
   pendingCard(): Promise<string | null>
   setPendingCard(id: string | null): Promise<void>
@@ -66,7 +66,8 @@ function makeStore(db: IDBDatabase): PosStore {
       if (!d) throw new Error('device not registered')
       const { record, head, store } = await build(d)
       const t = tx(['meta', 'tickets', 'events'], 'readwrite')
-      const cur = await req<DeviceState>(t.objectStore('meta').get('device'))
+      const cur = await req<DeviceState | undefined>(t.objectStore('meta').get('device'))
+      if (!cur) { t.abort(); await done(t).catch(() => undefined); throw new Error('device not registered') }
       if (cur.lastNumber !== d.lastNumber || cur.lastEventSeq !== d.lastEventSeq) { t.abort(); await done(t).catch(() => undefined); continue }
       t.objectStore(store).put(record)
       t.objectStore('meta').put({ ...cur, ...head }, 'device')
@@ -104,23 +105,26 @@ function makeStore(db: IDBDatabase): PosStore {
 
     pending,
 
-    async markSynced(lastNumber, lastEventSeq) {
+    async markSynced(lastNumber, lastEventSeq, sessionIds) {
       const t = tx(['tickets', 'events', 'sessions'], 'readwrite')
       t.objectStore('tickets').delete(IDBKeyRange.upperBound(lastNumber))
       t.objectStore('events').delete(IDBKeyRange.upperBound(lastEventSeq))
       const ss = t.objectStore('sessions')
-      for (const s of await req<StoredSession[]>(ss.getAll())) if (!s.synced) ss.put({ ...s, synced: true })
+      for (const s of await req<StoredSession[]>(ss.getAll())) if (!s.synced && sessionIds.includes(s.id)) ss.put({ ...s, synced: true })
       await done(t)
     },
 
-    async resetDevice() {
-      const p = await pending()
-      if (p.sessions.length || p.events.length || p.tickets.length) throw new UnsyncedError()
-      const t = tx(['meta', 'sessions'], 'readwrite')
+    resetDevice: () => serial(async () => {
+      const t = tx(['meta', 'tickets', 'events', 'sessions'], 'readwrite')
+      const [tickets, events, card, sessions] = await Promise.all([
+        req(t.objectStore('tickets').count()), req(t.objectStore('events').count()),
+        req(t.objectStore('meta').get('pendingCard')), req<StoredSession[]>(t.objectStore('sessions').getAll()),
+      ])
+      if (tickets || events || card || sessions.some((x) => !x.synced)) { t.abort(); await done(t).catch(() => undefined); throw new UnsyncedError() }
       t.objectStore('meta').clear()
       t.objectStore('sessions').clear()
       await done(t)
-    },
+    }),
 
     async pendingCard() { return (await get<string>('meta', 'pendingCard')) ?? null },
     async setPendingCard(id) {
