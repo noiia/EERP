@@ -54,7 +54,7 @@ describe('Payment', () => {
     const p = await store.pending()
     expect(p.tickets).toHaveLength(1)
     expect(p.tickets[0]).toMatchObject({ number: 1, session_id: 's1', total_ttc: 1000, total_tax: 0, change: 0, payments: [{ method: 'card', amount: 1000, card_payment_id: 'c1' }] })
-    expect(p.events.map((e) => [e.kind, JSON.parse(e.payload)])).toEqual([['sale', { ref: 'T01-000001', total: 1000 }]])
+    await waitFor(async () => expect((await store.pending()).events.map((e) => [e.kind, JSON.parse(e.payload)])).toEqual([['sale', { ref: 'T01-000001', total: 1000 }]])) // logged after the prompt shows
     expect(await store.cardSale()).toBeNull()
     fireEvent.click(btn('No'))
     expect(onDone).toHaveBeenCalledOnce()

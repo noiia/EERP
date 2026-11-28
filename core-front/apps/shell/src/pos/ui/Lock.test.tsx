@@ -31,6 +31,8 @@ describe('Lock', () => {
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Unlock' }))
     })
+    // PBKDF2 runs off the main thread: under load it outlasts act's flush. setImmediate isn't faked.
+    for (let i = 0; i < 200 && input().value !== ''; i++) await act(() => new Promise<void>((r) => setImmediate(r)))
   }
 
   it('unlocks on the right password', async () => {
