@@ -10,7 +10,7 @@ const t: WireTicket = { device_code: 'T01', number: 123, session_id: 's', market
 const p: TicketPrint = { company: { name: 'Ferme Dupont', address: '1 rue des Prés 31000 Toulouse', siret: '12345678900012', vat: 'FR12345678901' }, market: 'Marché Saint-Cyprien', footer: 'Merci !', currency: 'EUR', ticket: t, version: '1.2.3' }
 
 describe('ticketText', () => {
-  const lines = ticketText({ ...p, reprint: 2 }, 48)
+  const lines = ticketText({ ...p, reprint: 2 })
   const all = lines.join('\n')
   it('has the mandatory content', () => {
     for (const s of ['Ferme Dupont', '12345678900012', 'FR12345678901', 'Marché Saint-Cyprien', 'T01-000123', '05/03/2026 10:07', 'DUPLICATA n°2', 'EERP 1.2.3', 'abcdef01', 'Merci !', 'Espèces', 'Rendu', '20 %', '5,5 %', '25,10 €', '1 200']) expect(all).toContain(s.replace('1 200', '12,00'))
@@ -36,14 +36,33 @@ describe('outputs', () => {
   it('ESC/POS ends with a cut', () => expect(Array.from(ticketEscPos(p).slice(-3))).toEqual([0x1d, 0x56, 0])
   )
   it('Z report', () => {
-    const z = zReportText({ session_id: 's', device_code: 'T01', opened_at: '2026-03-05T08:00:00', closed_at: '2026-03-05T18:00:00', tickets: 4, total_ttc: 5000, by_rate: [{ rate_bp: 2000, ttc: 5000, tax: 833 }], by_method: [{ method: 'card', amount: 5000 }], cancels: 1, expected_cash: 10000, closing_count: 9900, difference: -100, grand_total: 7000 }).join('\n')
+    const z = zReportText({ session_id: 's', device_code: 'T01', opened_at: '2026-03-05T08:00:00', closed_at: '2026-03-05T18:00:00', tickets: 4, total_ttc: 5000, by_rate: [{ rate_bp: 2000, ttc: 5000, tax: 833 }], by_method: [{ method: 'card', amount: 5000 }], cancels: 1, expected_cash: 10000, closing_count: 9900, difference: -100, grand_total: 7000 }, 'EUR').join('\n')
     for (const s of ['Z - CLÔTURE', 'Carte', '50,00 €', '-1,00 €', '20 %', 'Tickets']) expect(z).toContain(s)
   })
-  it('printHtml prints a hidden iframe', () => {
-    const print = vi.fn()
-    const spy = vi.spyOn(HTMLIFrameElement.prototype, 'contentWindow', 'get').mockReturnValue({ focus() {}, print } as unknown as Window)
+  it('printHtml prints once loaded and cleans up after printing', () => {
+    const print = vi.fn(); let after: () => void = () => {}
+    const spy = vi.spyOn(HTMLIFrameElement.prototype, 'contentWindow', 'get').mockReturnValue({ focus() {}, print, addEventListener: (_: string, f: () => void) => { after = f } } as unknown as Window)
     printHtml(p)
-    expect(print).toHaveBeenCalled(); spy.mockRestore()
+    const f = document.querySelector('iframe')!
+    expect(f.srcdoc).toContain('white-space:pre')
+    f.onload!(new Event('load'))
+    expect(print).toHaveBeenCalled()
+    after(); expect(document.querySelector('iframe')).toBeNull(); spy.mockRestore()
+  })
+  it('substitutes oe before wrapping and keeps rows within 48 columns', () => {
+    const big = { ...t, lines: [{ ...t.lines[0], name: 'œ'.repeat(30), unit_ttc: 1234567, total_ttc: 2469134, tax: 411522 }], total_ttc: 2469134 }
+    const l = ticketText({ ...p, ticket: big })
+    expect(l.join('\n')).toContain('oe'.repeat(24)); expect(l.join('\n')).not.toContain('œ')
+    expect(Math.max(...l.map((x) => x.length))).toBeLessThanOrEqual(48)
+    expect(l.join('\n')).toContain('24 691,34 €')
+  })
+  it('lays out a cancel ticket with negative lines and VAT', () => {
+    const c = ticketText({ ...p, ticket: { ...t, kind: 'cancel', cancels_ref: 'T01-000100', change: 0,
+      lines: [{ ...t.lines[0], quantity: -1, unit_ttc: 1200, total_ttc: -1200, tax: -200 }], payments: [{ method: 'card', amount: -1200, card_payment_id: null }], total_ttc: -1200, total_tax: -200 } })
+    const s = c.join('\n')
+    expect(s).toContain('ANNULATION de T01-000100'); expect(s).toMatch(/20 %\s+-10,00 €\s+-2,00 €\s+-12,00 €/)
+    expect(s).toMatch(/TOTAL TTC\s+-12,00 €/); expect(s).toMatch(/Carte\s+-12,00 €/)
+    expect(Math.max(...c.map((x) => x.length))).toBeLessThanOrEqual(48)
   })
 })
 
@@ -56,7 +75,7 @@ describe('transports', () => {
     await expect(connectPrinter('bluetooth')).rejects.toThrow('bluetooth printer')
   })
   const usbDev = () => ({ vendorId: 1, productId: 2, configuration: { interfaces: [{ interfaceNumber: 0, alternates: [{ endpoints: [{ direction: 'in', type: 'bulk' }] }] }, { interfaceNumber: 1, alternates: [{ endpoints: [{ direction: 'out', type: 'bulk', endpointNumber: 3 }] }] }] },
-    open: vi.fn(), selectConfiguration: vi.fn(), claimInterface: vi.fn(), transferOut: vi.fn() })
+    open: vi.fn(), selectConfiguration: vi.fn(), claimInterface: vi.fn(), transferOut: vi.fn().mockResolvedValue({ status: 'ok' }) })
   it('USB: claims the interface with a bulk OUT endpoint and writes', async () => {
     const d = usbDev()
     setNav({ usb: { requestDevice: vi.fn().mockResolvedValue(d), getDevices: vi.fn().mockResolvedValue([d]) } })
@@ -76,16 +95,49 @@ describe('transports', () => {
     expect(d.selectConfiguration).toHaveBeenCalledWith(1)
   })
   it('Serial: opens at the baud rate and writes', async () => {
-    const write = vi.fn()
-    const port = { open: vi.fn(), writable: { getWriter: () => ({ write }) }, getInfo: () => ({ usbVendorId: 5, usbProductId: 6 }) }
+    const write = vi.fn(); const release = vi.fn()
+    const port = { open: vi.fn(), writable: null as unknown, getInfo: () => ({ usbVendorId: 5, usbProductId: 6 }) }
     setNav({ serial: { requestPort: vi.fn().mockResolvedValue(port), getPorts: vi.fn().mockResolvedValue([port]) } })
+    port.open.mockImplementation(async () => { port.writable = { getWriter: () => ({ write, releaseLock: release }) } })
     const tr = await connectPrinter('serial', 19200)
     expect(port.open).toHaveBeenCalledWith({ baudRate: 19200 })
     await tr.write(new Uint8Array([2])); expect(write).toHaveBeenCalled()
+    expect(release).toHaveBeenCalled()
     expect(await reconnectPrinter({ kind: 'serial', usbVendorId: 5, usbProductId: 6 })).not.toBeNull()
     expect(await reconnectPrinter({ kind: 'serial', usbVendorId: 7 })).toBeNull()
   })
-  const btDev = (props: Record<string, boolean>, w: unknown) => ({ id: 'bt1', gatt: { connect: async () => ({ getPrimaryServices: async () => [{ getCharacteristics: async () => [{ properties: { read: true } }, { properties: props, ...(w as object) }] }] }) } })
+  it('Serial: two transports on one open port both print', async () => {
+    const write = vi.fn(); let locked = false
+    const port = { open: vi.fn(), writable: null as unknown, getInfo: () => ({}) }
+    port.open.mockImplementation(async () => { port.writable = { getWriter: () => { if (locked) throw new Error('locked'); locked = true; return { write, releaseLock: () => { locked = false } } } } })
+    setNav({ serial: { requestPort: vi.fn().mockResolvedValue(port), getPorts: vi.fn().mockResolvedValue([port]) } })
+    const a = await connectPrinter('serial'); const b = (await reconnectPrinter({ kind: 'serial' }))!
+    await a.write(new Uint8Array([1])); await b.write(new Uint8Array([2]))
+    expect(port.open).toHaveBeenCalledTimes(1); expect(write).toHaveBeenCalledTimes(2)
+  })
+  it('USB: prefers the printer class and rejects a failed transfer', async () => {
+    const d = usbDev()
+    d.configuration.interfaces = [{ interfaceNumber: 5, alternates: [{ interfaceClass: 255, endpoints: [{ direction: 'out', type: 'bulk', endpointNumber: 1 }] }] },
+      { interfaceNumber: 6, alternates: [{ interfaceClass: 7, endpoints: [{ direction: 'out', type: 'bulk', endpointNumber: 2 }] }] }] as never
+    d.transferOut.mockResolvedValue({ status: 'stall' })
+    setNav({ usb: { requestDevice: vi.fn().mockResolvedValue(d) } })
+    const tr = await connectPrinter('usb')
+    expect(d.claimInterface).toHaveBeenCalledWith(6)
+    await expect(tr.write(new Uint8Array([1]))).rejects.toThrow('stall')
+  })
+  it('Bluetooth: reconnects a dropped GATT link before writing', async () => {
+    const wv = vi.fn()
+    const gatt = { connected: false, connect: vi.fn(async () => { gatt.connected = true; return gatt }), getPrimaryServices: async () => [{ getCharacteristics: async () => [{ properties: { writeWithoutResponse: true }, writeValueWithoutResponse: wv }] }] }
+    setNav({ bluetooth: { requestDevice: vi.fn().mockResolvedValue({ id: 'b', gatt }) } })
+    const tr = await connectPrinter('bluetooth')
+    gatt.connected = false
+    await tr.write(new Uint8Array(1))
+    expect(gatt.connect).toHaveBeenCalledTimes(2); expect(wv).toHaveBeenCalled()
+  })
+  const btDev = (props: Record<string, boolean>, w: unknown) => {
+    const gatt = { connected: true, connect: async () => gatt, getPrimaryServices: async () => [{ getCharacteristics: async () => [{ properties: { read: true } }, { properties: props, ...(w as object) }] }] }
+    return { id: 'bt1', gatt }
+  }
   it('Bluetooth: writes in chunks of at most 180 bytes', async () => {
     const writeValueWithoutResponse = vi.fn()
     const d = btDev({ writeWithoutResponse: true }, { writeValueWithoutResponse })

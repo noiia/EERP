@@ -13,30 +13,37 @@ const BT_CHUNK = 180
 async function usbTransport(dev: any): Promise<PrinterTransport> {
   await dev.open()
   if (!dev.configuration) await dev.selectConfiguration(1)
-  for (const i of dev.configuration.interfaces) {
+  const ifaces = [...dev.configuration.interfaces].sort((a: any, b: any) => Number(b.alternates[0].interfaceClass === 7) - Number(a.alternates[0].interfaceClass === 7)) // printer class first
+  for (const i of ifaces) {
     const alt = i.alternates[0]
     const ep = alt.endpoints.find((x: any) => x.direction === 'out' && x.type === 'bulk')
     if (!ep) continue
     await dev.claimInterface(i.interfaceNumber)
     return { kind: 'usb', saved: { kind: 'usb', usbVendorId: dev.vendorId, usbProductId: dev.productId },
-      write: async (d) => { await dev.transferOut(ep.endpointNumber, d) } }
+      write: async (d) => {
+        const r = await dev.transferOut(ep.endpointNumber, d)
+        if (r?.status !== 'ok') throw new Error(`USB transfer failed: ${r?.status}`)
+      } }
   }
   throw new Error('No bulk OUT endpoint found on this USB device')
 }
 
 async function serialTransport(port: any, baudRate: number, info: { usbVendorId?: number; usbProductId?: number }): Promise<PrinterTransport> {
-  await port.open({ baudRate })
-  const w = port.writable.getWriter()
-  return { kind: 'serial', saved: { kind: 'serial', baudRate, ...info }, write: (d) => w.write(d) }
+  if (!port.writable) await port.open({ baudRate }) // already open when reconnecting a granted port
+  return { kind: 'serial', saved: { kind: 'serial', baudRate, ...info }, write: async (d) => {
+    const w = port.writable.getWriter()
+    try { await w.write(d) } finally { w.releaseLock() }
+  } }
 }
 
 async function btTransport(dev: any): Promise<PrinterTransport> {
-  const server = await dev.gatt.connect()
+  const server = dev.gatt.connected ? dev.gatt : await dev.gatt.connect()
   for (const s of await server.getPrimaryServices()) {
     for (const c of await s.getCharacteristics()) {
       if (!c.properties.write && !c.properties.writeWithoutResponse) continue
       return { kind: 'bluetooth', saved: { kind: 'bluetooth', bluetoothId: dev.id },
         write: async (d) => {
+          if (!dev.gatt.connected) return (await btTransport(dev)).write(d) // link dropped: reconnect and fetch a fresh characteristic
           for (let i = 0; i < d.length; i += BT_CHUNK) {
             const part = d.slice(i, i + BT_CHUNK)
             await (c.properties.writeWithoutResponse ? c.writeValueWithoutResponse(part) : c.writeValue(part))
