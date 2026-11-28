@@ -93,18 +93,21 @@ export function zReportText(r: ZReport, currency: string): string[] {
   return out
 }
 
-export function ticketEscPos(p: TicketPrint): Uint8Array {
+export const ticketEscPos = (p: TicketPrint): Uint8Array => linesEscPos(ticketText(p))
+export const printHtml = (p: TicketPrint): void => printLinesHtml(ticketText(p))
+
+export function linesEscPos(lines: string[]): Uint8Array {
   const e = new EscPos().init().codepage858()
-  for (const l of ticketText(p)) e.line(l)
+  for (const l of lines) e.line(l)
   return e.line().line().line().cut().bytes()
 }
 
-export function printHtml(p: TicketPrint): void {
+export function printLinesHtml(lines: string[]): void {
   const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;')
   const f = document.createElement('iframe')
   f.style.cssText = 'position:fixed;width:0;height:0;border:0'
   // 9.5px monospace is ~5.7px a glyph: 48 columns fit the 76 mm printable width
-  f.srcdoc = `<!doctype html><meta charset="utf-8"><style>@page{size:80mm auto;margin:0}body{margin:2mm;width:76mm}pre{font:9.5px/1.2 monospace;white-space:pre;margin:0}</style><pre>${esc(ticketText(p).join('\n'))}</pre>`
+  f.srcdoc = `<!doctype html><meta charset="utf-8"><style>@page{size:80mm auto;margin:0}body{margin:2mm;width:76mm}pre{font:9.5px/1.2 monospace;white-space:pre;margin:0}</style><pre>${esc(lines.join('\n'))}</pre>`
   f.onload = () => {
     const w = f.contentWindow!
     w.addEventListener('afterprint', () => f.remove())

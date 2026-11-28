@@ -4,10 +4,16 @@ msgstr ""
 "Project-Id-Version: pos 0.0.1\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 
+msgid "A cancellation cannot be cancelled"
+msgstr ""
+
 msgid "A card payment is still in progress on this reader"
 msgstr ""
 
 msgid "A card payment is still in progress — check the SumUp app"
+msgstr ""
+
+msgid "A session from an earlier day is still open: close it in Former collections first"
 msgstr ""
 
 msgid "Accept card"
@@ -40,6 +46,15 @@ msgstr ""
 msgid "Cancel on reader"
 msgstr ""
 
+msgid "Cancel ticket"
+msgstr ""
+
+msgid "Cancellation"
+msgstr ""
+
+msgid "Cancelled"
+msgstr ""
+
 msgid "Cancels"
 msgstr ""
 
@@ -47,6 +62,9 @@ msgid "Card"
 msgstr ""
 
 msgid "Card is unavailable offline."
+msgstr ""
+
+msgid "Card part: refund it in the SumUp app"
 msgstr ""
 
 msgid "Card payment from an interrupted sale:"
@@ -61,6 +79,9 @@ msgstr ""
 msgid "Cash"
 msgstr ""
 
+msgid "Cash counted (€)"
+msgstr ""
+
 msgid "Change"
 msgstr ""
 
@@ -70,10 +91,19 @@ msgstr ""
 msgid "Check"
 msgstr ""
 
+msgid "Close"
+msgstr ""
+
+msgid "Close session"
+msgstr ""
+
 msgid "Close the session of the other market first"
 msgstr ""
 
 msgid "Closed"
+msgstr ""
+
+msgid "Closing a session needs a connection"
 msgstr ""
 
 msgid "Closing count (cents)"
@@ -88,10 +118,19 @@ msgstr ""
 msgid "Confirm"
 msgstr ""
 
+msgid "Connect"
+msgstr ""
+
 msgid "Connect once to set up this till"
 msgstr ""
 
+msgid "Connect to change the products on the till"
+msgstr ""
+
 msgid "Connect to check the card payment before discarding it."
+msgstr ""
+
+msgid "Connect to pair a reader"
 msgstr ""
 
 msgid "Could not reach the server. Check the reader before trying again."
@@ -103,19 +142,34 @@ msgstr ""
 msgid "Details"
 msgstr ""
 
+msgid "Device"
+msgstr ""
+
 msgid "Discard"
 msgstr ""
 
 msgid "Discard this card payment?"
 msgstr ""
 
+msgid "Done"
+msgstr ""
+
 msgid "Event"
+msgstr ""
+
+msgid "Everything is sent"
 msgstr ""
 
 msgid "Expected cash (cents)"
 msgstr ""
 
 msgid "First ticket"
+msgstr ""
+
+msgid "Forget printer"
+msgstr ""
+
+msgid "Former collections"
 msgstr ""
 
 msgid "Genesis hash"
@@ -146,6 +200,9 @@ msgid "Kind"
 msgstr ""
 
 msgid "Last event"
+msgstr ""
+
+msgid "Last number"
 msgstr ""
 
 msgid "Last ticket"
@@ -181,13 +238,34 @@ msgstr ""
 msgid "No market yet. Create one in Markets."
 msgstr ""
 
+msgid "No printer saved: tickets print through the browser"
+msgstr ""
+
 msgid "No product matches."
+msgstr ""
+
+msgid "No reader paired"
+msgstr ""
+
+msgid "No session is open"
+msgstr ""
+
+msgid "No session yet."
+msgstr ""
+
+msgid "No ticket in this session."
+msgstr ""
+
+msgid "Not sent yet"
 msgstr ""
 
 msgid "OK"
 msgstr ""
 
 msgid "Offline"
+msgstr ""
+
+msgid "Offline: nothing was sent"
 msgstr ""
 
 msgid "Online"
@@ -200,6 +278,9 @@ msgid "Open"
 msgstr ""
 
 msgid "Open a session"
+msgstr ""
+
+msgid "Open a session to cancel a ticket"
 msgstr ""
 
 msgid "Open the till"
@@ -217,7 +298,19 @@ msgstr ""
 msgid "PAY"
 msgstr ""
 
+msgid "Pair"
+msgstr ""
+
+msgid "Pairing code"
+msgstr ""
+
 msgid "Password"
+msgstr ""
+
+msgid "Password for the settings"
+msgstr ""
+
+msgid "Password to cancel this ticket"
 msgstr ""
 
 msgid "Payments"
@@ -235,16 +328,28 @@ msgstr ""
 msgid "Previous hash"
 msgstr ""
 
+msgid "Print"
+msgstr ""
+
 msgid "Print ticket?"
 msgstr ""
 
+msgid "Printer"
+msgstr ""
+
 msgid "Product"
+msgstr ""
+
+msgid "Products on the till"
 msgstr ""
 
 msgid "Public key"
 msgstr ""
 
 msgid "Quantity"
+msgstr ""
+
+msgid "Reader"
 msgstr ""
 
 msgid "Refunded in SumUp, discard"
@@ -259,7 +364,19 @@ msgstr ""
 msgid "Remove one"
 msgstr ""
 
+msgid "Reprint"
+msgstr ""
+
 msgid "Reprints"
+msgstr ""
+
+msgid "Reset"
+msgstr ""
+
+msgid "Reset this device"
+msgstr ""
+
+msgid "Reset this device?"
 msgstr ""
 
 msgid "Resolve the other market's card payment first."
@@ -268,22 +385,43 @@ msgstr ""
 msgid "Save"
 msgstr ""
 
+msgid "Saved printer"
+msgstr ""
+
 msgid "Search products…"
 msgstr ""
 
 msgid "Sequence"
 msgstr ""
 
+msgid "Serial"
+msgstr ""
+
 msgid "Set password"
 msgstr ""
 
+msgid "Settings"
+msgstr ""
+
 msgid "Signature"
+msgstr ""
+
+msgid "Some sales are not sent yet — try again"
+msgstr ""
+
+msgid "Some sales are not sent yet: sync before resetting this device"
+msgstr ""
+
+msgid "Sync now"
 msgstr ""
 
 msgid "Tax (cents)"
 msgstr ""
 
 msgid "Tax rate (basis points)"
+msgstr ""
+
+msgid "Test print"
 msgstr ""
 
 msgid "The basket is empty."
@@ -293,6 +431,18 @@ msgid "The card payment did not go through. Pick another method."
 msgstr ""
 
 msgid "The card payment is larger than this basket: add products or check the reader."
+msgstr ""
+
+msgid "The printer is not reachable: connect it again"
+msgstr ""
+
+msgid "The till forgets its device, sessions and saved printer. It registers again as a new device."
+msgstr ""
+
+msgid "This session was already closed: its Z report is in the ERP"
+msgstr ""
+
+msgid "This ticket is already cancelled"
 msgstr ""
 
 msgid "Ticket"
@@ -344,6 +494,9 @@ msgid "Wrong password."
 msgstr ""
 
 msgid "Yes"
+msgstr ""
+
+msgid "You can't change the products on the till"
 msgstr ""
 
 msgid "Z report"

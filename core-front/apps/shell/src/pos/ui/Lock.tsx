@@ -44,8 +44,9 @@ function save(marketId: string, v: Saved) {
   try { sessionStorage.setItem(keyOf(marketId), JSON.stringify(v)) } catch { /* storage unavailable */ }
 }
 
-/** Store-agnostic password gate: the till supplies the secret and logs `onFailed`. */
-export function Lock({ marketId, secret, onUnlock, onFailed }: { marketId: string; secret: Bootstrap['secret']; onUnlock: () => void; onFailed: () => void }) {
+/** Store-agnostic password gate: the till supplies the secret and logs `onFailed`. Also asks the password again
+ *  before Settings and a cancellation (`title` + `onCancel`); the lockout counter is shared. */
+export function Lock({ marketId, secret, onUnlock, onFailed, title, onCancel }: { marketId: string; secret: Bootstrap['secret']; onUnlock: () => void; onFailed: () => void; title?: string; onCancel?: () => void }) {
   const t = useT()
   const [pw, setPw] = useState('')
   const [wrong, setWrong] = useState(false)
@@ -100,7 +101,7 @@ export function Lock({ marketId, secret, onUnlock, onFailed }: { marketId: strin
           void submit()
         }}
       >
-        <Typography variant="h4" component="h1"><T text="Till locked" /></Typography>
+        <Typography variant="h4" component="h1">{title ?? <T text="Till locked" />}</Typography>
         <TextField
           type="password"
           label={t('Password')}
@@ -118,6 +119,7 @@ export function Lock({ marketId, secret, onUnlock, onFailed }: { marketId: strin
         <Button type="submit" variant="contained" size="large" disabled={locked || !pw} sx={{ minHeight: 56, fontSize: 20 }}>
           <T text="Unlock" />
         </Button>
+        {onCancel && <Button size="large" sx={{ minHeight: 56 }} onClick={onCancel}><T text="Back" /></Button>}
       </Stack>
     </Box>
   )

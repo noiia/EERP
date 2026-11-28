@@ -5,11 +5,17 @@ msgstr ""
 "Language: fr\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 
+msgid "A cancellation cannot be cancelled"
+msgstr "Une annulation ne peut pas être annulée"
+
 msgid "A card payment is still in progress on this reader"
 msgstr "Un paiement par carte est encore en cours sur ce lecteur"
 
 msgid "A card payment is still in progress — check the SumUp app"
 msgstr "Un paiement par carte est encore en cours — vérifiez l'application SumUp"
+
+msgid "A session from an earlier day is still open: close it in Former collections first"
+msgstr "Une session d'un jour précédent est encore ouverte : clôturez-la d'abord dans Encaissements précédents"
 
 msgid "Accept card"
 msgstr "Accepter la carte"
@@ -41,6 +47,15 @@ msgstr "Annuler"
 msgid "Cancel on reader"
 msgstr "Annuler sur le lecteur"
 
+msgid "Cancel ticket"
+msgstr "Annuler le ticket"
+
+msgid "Cancellation"
+msgstr "Annulation"
+
+msgid "Cancelled"
+msgstr "Annulé"
+
 msgid "Cancels"
 msgstr "Annule"
 
@@ -49,6 +64,9 @@ msgstr "Carte"
 
 msgid "Card is unavailable offline."
 msgstr "La carte est indisponible hors ligne."
+
+msgid "Card part: refund it in the SumUp app"
+msgstr "Part carte : remboursez-la dans l'application SumUp"
 
 msgid "Card payment from an interrupted sale:"
 msgstr "Paiement par carte d'une vente interrompue :"
@@ -62,6 +80,9 @@ msgstr "Lecteur de carte"
 msgid "Cash"
 msgstr "Espèces"
 
+msgid "Cash counted (€)"
+msgstr "Espèces comptées (€)"
+
 msgid "Change"
 msgstr "Rendu"
 
@@ -71,11 +92,20 @@ msgstr "Monnaie rendue (centimes)"
 msgid "Check"
 msgstr "Chèque"
 
+msgid "Close"
+msgstr "Clôturer"
+
+msgid "Close session"
+msgstr "Clôturer la session"
+
 msgid "Close the session of the other market first"
 msgstr "Clôturez d'abord la session de l'autre marché"
 
 msgid "Closed"
 msgstr "Clôture"
+
+msgid "Closing a session needs a connection"
+msgstr "La clôture d'une session nécessite une connexion"
 
 msgid "Closing count (cents)"
 msgstr "Comptage de clôture (centimes)"
@@ -89,11 +119,20 @@ msgstr "Société"
 msgid "Confirm"
 msgstr "Confirmer"
 
+msgid "Connect"
+msgstr "Connecter"
+
 msgid "Connect once to set up this till"
 msgstr "Connectez-vous une fois pour configurer cette caisse"
 
+msgid "Connect to change the products on the till"
+msgstr "Connectez-vous pour changer les produits de la caisse"
+
 msgid "Connect to check the card payment before discarding it."
 msgstr "Connectez-vous pour vérifier le paiement par carte avant de l'écarter."
+
+msgid "Connect to pair a reader"
+msgstr "Connectez-vous pour appairer un lecteur"
 
 msgid "Could not reach the server. Check the reader before trying again."
 msgstr "Serveur injoignable. Vérifiez le lecteur avant de réessayer."
@@ -104,20 +143,35 @@ msgstr "Effacer"
 msgid "Details"
 msgstr "Détails"
 
+msgid "Device"
+msgstr "Appareil"
+
 msgid "Discard"
 msgstr "Écarter"
 
 msgid "Discard this card payment?"
 msgstr "Écarter ce paiement par carte ?"
 
+msgid "Done"
+msgstr "Terminé"
+
 msgid "Event"
 msgstr "Événement"
+
+msgid "Everything is sent"
+msgstr "Tout est envoyé"
 
 msgid "Expected cash (cents)"
 msgstr "Espèces attendues (centimes)"
 
 msgid "First ticket"
 msgstr "Premier ticket"
+
+msgid "Forget printer"
+msgstr "Oublier l'imprimante"
+
+msgid "Former collections"
+msgstr "Encaissements précédents"
 
 msgid "Genesis hash"
 msgstr "Empreinte initiale"
@@ -148,6 +202,9 @@ msgstr "Type"
 
 msgid "Last event"
 msgstr "Dernier événement"
+
+msgid "Last number"
+msgstr "Dernier numéro"
 
 msgid "Last ticket"
 msgstr "Dernier ticket"
@@ -182,14 +239,35 @@ msgstr "Aucun lecteur de carte sur ce marché."
 msgid "No market yet. Create one in Markets."
 msgstr "Aucun marché. Créez-en un dans Marchés."
 
+msgid "No printer saved: tickets print through the browser"
+msgstr "Aucune imprimante enregistrée : les tickets s'impriment via le navigateur"
+
 msgid "No product matches."
 msgstr "Aucun produit ne correspond."
+
+msgid "No reader paired"
+msgstr "Aucun lecteur appairé"
+
+msgid "No session is open"
+msgstr "Aucune session n'est ouverte"
+
+msgid "No session yet."
+msgstr "Aucune session pour l'instant."
+
+msgid "No ticket in this session."
+msgstr "Aucun ticket dans cette session."
+
+msgid "Not sent yet"
+msgstr "Pas encore envoyés"
 
 msgid "OK"
 msgstr "OK"
 
 msgid "Offline"
 msgstr "Hors ligne"
+
+msgid "Offline: nothing was sent"
+msgstr "Hors ligne : rien n'a été envoyé"
 
 msgid "Online"
 msgstr "En ligne"
@@ -202,6 +280,9 @@ msgstr "Ouvrir"
 
 msgid "Open a session"
 msgstr "Ouvrir une session"
+
+msgid "Open a session to cancel a ticket"
+msgstr "Ouvrez une session pour annuler un ticket"
 
 msgid "Open the till"
 msgstr "Ouvrir la caisse"
@@ -218,8 +299,20 @@ msgstr "Fond de caisse (€)"
 msgid "PAY"
 msgstr "PAYER"
 
+msgid "Pair"
+msgstr "Appairer"
+
+msgid "Pairing code"
+msgstr "Code d'appairage"
+
 msgid "Password"
 msgstr "Mot de passe"
+
+msgid "Password for the settings"
+msgstr "Mot de passe des réglages"
+
+msgid "Password to cancel this ticket"
+msgstr "Mot de passe pour annuler ce ticket"
 
 msgid "Payments"
 msgstr "Paiements"
@@ -236,17 +329,29 @@ msgstr "Point de vente"
 msgid "Previous hash"
 msgstr "Empreinte précédente"
 
+msgid "Print"
+msgstr "Imprimer"
+
 msgid "Print ticket?"
 msgstr "Imprimer le ticket ?"
 
+msgid "Printer"
+msgstr "Imprimante"
+
 msgid "Product"
 msgstr "Produit"
+
+msgid "Products on the till"
+msgstr "Produits de la caisse"
 
 msgid "Public key"
 msgstr "Clé publique"
 
 msgid "Quantity"
 msgstr "Quantité"
+
+msgid "Reader"
+msgstr "Lecteur"
 
 msgid "Refunded in SumUp, discard"
 msgstr "Remboursé dans SumUp, écarter"
@@ -260,8 +365,20 @@ msgstr "Retirer"
 msgid "Remove one"
 msgstr "Retirer un"
 
+msgid "Reprint"
+msgstr "Réimprimer"
+
 msgid "Reprints"
 msgstr "Réimpressions"
+
+msgid "Reset"
+msgstr "Réinitialiser"
+
+msgid "Reset this device"
+msgstr "Réinitialiser cet appareil"
+
+msgid "Reset this device?"
+msgstr "Réinitialiser cet appareil ?"
 
 msgid "Resolve the other market's card payment first."
 msgstr "Réglez d'abord le paiement par carte de l'autre marché."
@@ -269,23 +386,44 @@ msgstr "Réglez d'abord le paiement par carte de l'autre marché."
 msgid "Save"
 msgstr "Enregistrer"
 
+msgid "Saved printer"
+msgstr "Imprimante enregistrée"
+
 msgid "Search products…"
 msgstr "Rechercher des produits…"
 
 msgid "Sequence"
 msgstr "Séquence"
 
+msgid "Serial"
+msgstr "Série"
+
 msgid "Set password"
 msgstr "Définir le mot de passe"
 
+msgid "Settings"
+msgstr "Réglages"
+
 msgid "Signature"
 msgstr "Signature"
+
+msgid "Some sales are not sent yet — try again"
+msgstr "Certaines ventes ne sont pas encore envoyées — réessayez"
+
+msgid "Some sales are not sent yet: sync before resetting this device"
+msgstr "Certaines ventes ne sont pas encore envoyées : synchronisez avant de réinitialiser cet appareil"
+
+msgid "Sync now"
+msgstr "Synchroniser maintenant"
 
 msgid "Tax (cents)"
 msgstr "TVA (centimes)"
 
 msgid "Tax rate (basis points)"
 msgstr "Taux de TVA (points de base)"
+
+msgid "Test print"
+msgstr "Impression de test"
 
 msgid "The basket is empty."
 msgstr "Le panier est vide."
@@ -295,6 +433,18 @@ msgstr "Le paiement par carte n'a pas abouti. Choisissez un autre moyen."
 
 msgid "The card payment is larger than this basket: add products or check the reader."
 msgstr "Le paiement par carte dépasse ce panier : ajoutez des produits ou vérifiez le lecteur."
+
+msgid "The printer is not reachable: connect it again"
+msgstr "L'imprimante est injoignable : connectez-la à nouveau"
+
+msgid "The till forgets its device, sessions and saved printer. It registers again as a new device."
+msgstr "La caisse oublie son appareil, ses sessions et son imprimante. Elle s'enregistre à nouveau comme un nouvel appareil."
+
+msgid "This session was already closed: its Z report is in the ERP"
+msgstr "Cette session est déjà clôturée : son ticket Z est dans l'ERP"
+
+msgid "This ticket is already cancelled"
+msgstr "Ce ticket est déjà annulé"
 
 msgid "Ticket"
 msgstr "Ticket"
@@ -346,6 +496,9 @@ msgstr "Mot de passe incorrect."
 
 msgid "Yes"
 msgstr "Oui"
+
+msgid "You can't change the products on the till"
+msgstr "Vous ne pouvez pas changer les produits de la caisse"
 
 msgid "Z report"
 msgstr "Ticket Z"

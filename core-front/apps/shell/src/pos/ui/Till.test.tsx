@@ -216,4 +216,18 @@ describe('Till', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Lock' }))
     expect(await screen.findByText('Till locked')).toBeInTheDocument()
   })
+
+  it('opens Former collections, and Settings behind the password', async () => {
+    await lockedOffline()
+    await unlock()
+    fireEvent.click(await screen.findByRole('button', { name: 'Former collections' }))
+    expect(await screen.findByText('No session yet.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Settings' }))
+    expect(await screen.findByText('Password for the settings')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Settings' }))
+    await unlock()
+    expect(await screen.findByRole('button', { name: 'Reset this device' })).toBeInTheDocument()
+  })
 })

@@ -9,6 +9,7 @@ import Stack from '@mui/material/Stack'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
 import { BannerScope, BannerSlot, ErrorAlert, T, useT } from '@eerp/core-front'
+import { checkOpenSession, openSession as openTodaySession, PosRefusal } from '../session'
 import type { PosStore } from '../store'
 import type { SessionDraft } from '../types'
 import { TOUCH } from './Collection'
@@ -20,7 +21,7 @@ export function parseCents(s: string): number | null {
 }
 
 /** Home: New collection opens a session first (opening float) when none is open. */
-export function Home({ store, marketId, title, header, onCollect, onLock }: { store: PosStore; marketId: string; title: string; header?: ReactNode; onCollect: (s: SessionDraft) => void; onLock: () => void }) {
+export function Home({ store, marketId, title, header, onCollect, onLock, onFormer, onSettings }: { store: PosStore; marketId: string; title: string; header?: ReactNode; onCollect: (s: SessionDraft) => void; onLock: () => void; onFormer?: () => void; onSettings?: () => void }) {
   const t = useT()
   const [asking, setAsking] = useState(false)
   const [float, setFloat] = useState('')
@@ -29,23 +30,22 @@ export function Home({ store, marketId, title, header, onCollect, onLock }: { st
 
   const [refused, setRefused] = useState<{ code: string; message: string } | null>(null)
   async function start() {
+    setRefused(null)
     const cur = await store.currentSession()
-    if (cur && cur.market_id !== marketId) setRefused({ code: 'OTHER_MARKET_SESSION', message: t('Close the session of the other market first') })
-    else if (cur) onCollect(cur)
-    else setAsking(true)
+    if (!cur) { setAsking(true); return }
+    try { checkOpenSession(cur, marketId); onCollect(cur) } catch (e) {
+      if (e instanceof PosRefusal) setRefused({ code: e.code, message: t(e.message) }); else throw e
+    }
   }
   async function openSession() {
     const cents = parseCents(float)
     if (cents === null) return
     try {
-      const s: SessionDraft = { id: crypto.randomUUID(), market_id: marketId, opened_at: new Date().toISOString(), opening_float: cents }
-      await store.openSession(s)
+      const s = await openTodaySession(store, marketId, cents)
       setAsking(false)
       onCollect(s)
-      // Best-effort: the session is open either way, the event only records it.
-      store.logEvent('session_open', { session: s.id, float: cents }).catch(() => undefined)
     } catch (e) {
-      setError({ code: 'ERROR', message: e instanceof Error ? e.message : String(e) })
+      setError(e instanceof PosRefusal ? { code: e.code, message: t(e.message) } : { code: 'ERROR', message: e instanceof Error ? e.message : String(e) })
     }
   }
 
@@ -57,6 +57,8 @@ export function Home({ store, marketId, title, header, onCollect, onLock }: { st
       </Stack>
       <ErrorAlert error={refused} />
       <Button variant="contained" sx={big} onClick={() => void start()}><T text="New collection" /></Button>
+      {onFormer && <Button variant="outlined" sx={big} onClick={onFormer}><T text="Former collections" /></Button>}
+      {onSettings && <Button variant="outlined" sx={big} onClick={onSettings}><T text="Settings" /></Button>}
       <Button variant="outlined" sx={big} onClick={onLock}><T text="Lock" /></Button>
       <Dialog open={asking} onClose={() => setAsking(false)} fullWidth maxWidth="xs">
         <DialogTitle><T text="Open a session" /></DialogTitle>

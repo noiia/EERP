@@ -18,11 +18,13 @@ import { startSyncLoop, type SyncState } from '../sync'
 import { money } from '../printer/ticket'
 import { PosApiError, type Bootstrap, type CardSale, type SessionDraft } from '../types'
 import { Collection, type BasketItem } from './Collection'
+import { Former } from './Former'
 import { Home } from './Home'
 import { Lock } from './Lock'
 import { Payment } from './Payment'
+import { Settings } from './Settings'
 
-type Phase = 'loading' | 'setup' | 'locked' | 'home' | 'collection' | 'payment'
+type Phase = 'loading' | 'setup' | 'locked' | 'home' | 'collection' | 'payment' | 'former' | 'settingsLock' | 'settings'
 
 /** "Till (Android)" from the user agent, else "Till". */
 export function deviceName(ua: string): string {
@@ -120,7 +122,7 @@ export function Till({ marketId, client = posClient, openStore = openPosStore }:
   }, [marketId, client, openStore])
 
   // Leaving needs the password: Back relocks, and closing or reloading asks first.
-  const unlocked = phase === 'home' || phase === 'collection' || phase === 'payment'
+  const unlocked = !['loading', 'setup', 'locked'].includes(phase)
   useEffect(() => {
     if (!unlocked) return
     history.pushState(history.state, '') // a guard entry, keeping the router's state
@@ -195,7 +197,18 @@ export function Till({ marketId, client = posClient, openStore = openPosStore }:
         onUnlock={() => void afterUnlock()} />
     )
   } else if (phase === 'home') {
-    body = <Home store={store} marketId={marketId} title={boot.market.name} header={status} onCollect={(s) => { setSession(s); setPhase('collection') }} onLock={() => setPhase('locked')} />
+    body = <Home store={store} marketId={marketId} title={boot.market.name} header={status} onCollect={(s) => { setSession(s); setPhase('collection') }} onLock={() => setPhase('locked')}
+      onFormer={() => setPhase('former')} onSettings={() => setPhase('settingsLock')} />
+  } else if (phase === 'former') {
+    body = <Former store={store} boot={boot} header={status} client={client} onBack={() => setPhase('home')} />
+  } else if (phase === 'settingsLock') {
+    body = (
+      <Lock marketId={marketId} secret={boot.secret} title={t('Password for the settings')}
+        onFailed={() => void store.logEvent('password_failed', { market: marketId })}
+        onCancel={() => setPhase('home')} onUnlock={() => setPhase('settings')} />
+    )
+  } else if (phase === 'settings') {
+    body = <Settings store={store} boot={boot} device={device} online={online} header={status} client={client} onBoot={setBoot} onBack={() => setPhase('home')} />
   } else if (phase === 'collection' || !session) {
     body = <Collection boot={boot} basket={basket} onChange={setBasket} onPay={() => setPhase('payment')} header={<><Button sx={{ minHeight: 56 }} onClick={() => setPhase('home')}><T text="Home" /></Button>{status}</>} />
   } else {

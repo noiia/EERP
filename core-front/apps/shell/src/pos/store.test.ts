@@ -67,6 +67,30 @@ describe('PosStore', () => {
     expect(p.sessions).toHaveLength(0)
   })
 
+  it('markSynced moves tickets to history; tickets() lists queued + history newest first, per session', async () => {
+    await s.issueTicket(draft(1)); await s.issueTicket({ ...draft(2), session_id: 'other' }); await s.issueTicket(draft(3))
+    await s.markSynced(2, 0, [])
+    expect((await s.pending()).tickets.map((t) => t.number)).toEqual([3])
+    expect((await s.tickets('s')).map((t) => t.number)).toEqual([3, 1])
+    expect((await s.tickets()).map((t) => t.number)).toEqual([3, 2, 1])
+  })
+
+  it('prunes history older than 60 days on open', async () => {
+    await s.issueTicket({ ...draft(1), issued_at: new Date(Date.now() - 61 * 86_400_000).toISOString() })
+    await s.issueTicket({ ...draft(1), issued_at: new Date().toISOString() })
+    await s.markSynced(2, 0, [])
+    const again = await openPosStore()
+    expect((await again.tickets()).map((t) => t.number)).toEqual([2])
+  })
+
+  it('sessions() lists local sessions newest first, with their Z', async () => {
+    await s.openSession({ id: 'a', market_id: 'm', opened_at: '2026-01-01T08:00:00Z', opening_float: 0 })
+    await s.closeSession('2026-01-01T18:00:00Z', { total_ttc: 5 } as never)
+    await s.openSession({ id: 'b', market_id: 'm', opened_at: '2026-01-02T08:00:00Z', opening_float: 0 })
+    expect((await s.sessions()).map((x) => [x.id, x.z?.total_ttc])).toEqual([['b', undefined], ['a', 5]])
+    expect((await s.pending()).sessions[1]).not.toHaveProperty('z')
+  })
+
   it('resetDevice refuses while unsynced, then clears', async () => {
     await s.issueTicket(draft(1))
     await expect(s.resetDevice()).rejects.toBeInstanceOf(UnsyncedError)
@@ -103,7 +127,7 @@ describe('PosStore', () => {
 
   it('turns a legacy bare pendingCard into a card sale of an unknown market, and resetDevice refuses the legacy key', async () => {
     const raw = async (fn: (meta: IDBObjectStore) => void) => {
-      const db = await new Promise<IDBDatabase>((ok, ko) => { const r = indexedDB.open('eerp-pos', 1); r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error) })
+      const db = await new Promise<IDBDatabase>((ok, ko) => { const r = indexedDB.open('eerp-pos', 2); r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error) })
       const t = db.transaction(['meta'], 'readwrite'); fn(t.objectStore('meta'))
       await new Promise((ok) => { t.oncomplete = ok }); db.close()
     }
