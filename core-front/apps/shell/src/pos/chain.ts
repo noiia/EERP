@@ -8,9 +8,10 @@ export interface WireEvent { device_code: string; seq: number; kind: string; at:
 
 type Item = string | number | null | Item[]
 
+// Needs String.prototype.toWellFormed: Chrome/Edge 111+.
 // Go's JSON decode turns lone surrogates into U+FFFD and its encoder always escapes
 // U+2028/U+2029; JSON.stringify does neither on its own.
-const wf = (s: string | null): string | null => (s === null ? null : (s as string & { toWellFormed(): string }).toWellFormed()) // lib is below es2024
+const wf = (s: string | null | undefined): string | null => (s == null ? null : (s as string & { toWellFormed(): string }).toWellFormed()) // lib is below es2024
 const encode = (v: Item[]): string =>
   JSON.stringify(v).replaceAll('\u2028', '\\u2028').replaceAll('\u2029', '\\u2029')
 
@@ -28,8 +29,7 @@ export function canonicalEvent(e: WireEvent): string {
 const hex = (b: ArrayBuffer | Uint8Array): string =>
   Array.from(new Uint8Array(b), (x) => x.toString(16).padStart(2, '0')).join('')
 const b64 = (b: ArrayBuffer): string => btoa(String.fromCharCode(...new Uint8Array(b)))
-const sha256 = (s: string | Uint8Array) =>
-  crypto.subtle.digest('SHA-256', typeof s === 'string' ? new TextEncoder().encode(s) : (s as BufferSource))
+const sha256 = (s: string) => crypto.subtle.digest('SHA-256', new TextEncoder().encode(s))
 
 /** hex(sha256(canonical || prev)) */
 export async function chainHash(canonical: string, prev: string): Promise<string> {
@@ -48,7 +48,7 @@ export async function generateDeviceKey(): Promise<{ key: CryptoKeyPair; publicK
 
 /** Signs the 32 hash bytes (WebCrypto digests them again, as the server expects); raw r||s, base64. */
 export async function signHash(priv: CryptoKey, hashHex: string): Promise<string> {
-  const bytes = Uint8Array.from(hashHex.match(/../g) ?? [], (h) => parseInt(h, 16))
+  const bytes = Uint8Array.from(hashHex.match(/../g)!, (h) => parseInt(h, 16))
   return b64(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, priv, bytes))
 }
 

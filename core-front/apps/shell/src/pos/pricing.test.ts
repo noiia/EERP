@@ -20,3 +20,8 @@ it('buildLine multiplies by quantity', () => {
     product_id: 'p', variant_id: 'v', name: 'Miel', quantity: 3, unit_ttc: 1200, total_ttc: 3600, tax: 600, rate_bp: 2000 })
   expect(buildLine(p, null, 1, false).variant_id).toBeNull()
 })
+
+it('buildLine rounds tax per line, not per unit', () => {
+  const p = { id: 'p', name: 'x', unit_price: 1, taxes: [{ kind: 'percentage', rate: 0.2, amount: 0 }] as PosTax[] }
+  expect(buildLine(p, null, 3, true)).toMatchObject({ unit_ttc: 100, total_ttc: 300, tax: 50 })
+})

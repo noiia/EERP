@@ -7,11 +7,11 @@ export interface PosTax { kind: 'percentage' | 'fixed'; rate: number; amount: nu
 /** Round half away from zero, like Go's math.Round (Math.round rounds -0.5 up). */
 export const roundHalfAway = (x: number): number => Math.sign(x) * Math.round(Math.abs(x))
 
-export function unitPrice(
+function compute(
   p: { unit_price: number; taxes: PosTax[] },
   v: { unit_price: number | null; tax_rate: number | null } | null,
   included: boolean,
-): { unit_ttc: number; tax: number; rate_bp: number } {
+) {
   const base = v?.unit_price ?? p.unit_price
   const legacy = v?.tax_rate ?? 0
   let rate = legacy
@@ -23,11 +23,16 @@ export function unitPrice(
   }
   const subtotal = included ? (base - fixed) / (1 + rate) : base
   const total = included ? base : base + base * rate + fixed
-  return {
-    unit_ttc: roundHalfAway(total * 100),
-    tax: roundHalfAway((total - subtotal) * 100),
-    rate_bp: roundHalfAway((legacy + pct) * 10000),
-  }
+  return { total, subtotal, rate_bp: roundHalfAway((legacy + pct) * 10000) }
+}
+
+export function unitPrice(
+  p: { unit_price: number; taxes: PosTax[] },
+  v: { unit_price: number | null; tax_rate: number | null } | null,
+  included: boolean,
+): { unit_ttc: number; tax: number; rate_bp: number } {
+  const c = compute(p, v, included)
+  return { unit_ttc: roundHalfAway(c.total * 100), tax: roundHalfAway((c.total - c.subtotal) * 100), rate_bp: c.rate_bp }
 }
 
 export function buildLine(
@@ -36,9 +41,11 @@ export function buildLine(
   quantity: number,
   included: boolean,
 ): WireLine {
-  const u = unitPrice(product, variant, included)
+  const c = compute(product, variant, included)
+  const unit_ttc = roundHalfAway(c.total * 100)
   return {
     product_id: product.id, variant_id: variant?.id ?? null, name: product.name, quantity,
-    unit_ttc: u.unit_ttc, total_ttc: u.unit_ttc * quantity, tax: u.tax * quantity, rate_bp: u.rate_bp,
+    unit_ttc, total_ttc: unit_ttc * quantity, // tax rounds per line, from the unrounded unit figures
+    tax: roundHalfAway((c.total - c.subtotal) * quantity * 100), rate_bp: c.rate_bp,
   }
 }
