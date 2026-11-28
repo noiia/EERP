@@ -20,8 +20,11 @@ const version = new URLSearchParams(self.location ? self.location.search : '').g
 const CACHE = 'eerp-pos-v' + version
 self.__route = route
 
-// The cache key ignores the query string so ?market=X variants share one shell.
-const keyOf = (req) => new URL(req.url).origin + new URL(req.url).pathname
+// The till page renders the market from ?market=, so the key keeps the query.
+const keyOf = (req) => req.url
+// Only a page that names a market is cached: never the "Pick a market first" page.
+const cacheable = (req) => new URL(req.url).searchParams.has('market')
+// Limits: only chunks fetched online get cached; caches survive logout (fine on a dedicated till).
 
 if (self.addEventListener) {
   self.addEventListener('install', () => self.skipWaiting())
@@ -46,7 +49,7 @@ if (self.addEventListener) {
           if (hit) return hit
         }
         const net = fetch(r).then((res) => {
-          if (res.ok) c.put(key, res.clone())
+          if (res.ok && (s !== 'network-first' || cacheable(r))) e.waitUntil(c.put(key, res.clone()).catch(() => {}))
           return res
         })
         if (s === 'swr') {

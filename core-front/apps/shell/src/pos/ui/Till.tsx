@@ -76,8 +76,8 @@ export function Till({ marketId, client = posClient, openStore = openPosStore }:
   const tillTheme = useMemo<Theme>(() => ({ ...theme, zIndex: { ...theme.zIndex, drawer: layerZ + 1, modal: layerZ + 2 } }), [theme, layerZ])
 
   useEffect(() => {
-    // Offline shell: failures (no support, insecure origin) just mean no offline reload.
-    void navigator.serviceWorker?.register(`/pos-sw.js?v=${process.env.EERP_VERSION ?? 'dev'}`, { scope: '/app/pos/' }).catch(() => {})
+    // Offline shell (production only: dev chunks aren't content-hashed): failures (no support, insecure origin) just mean no offline reload.
+    if (process.env.NODE_ENV === 'production') void navigator.serviceWorker?.register(`/pos-sw.js?v=${process.env.EERP_VERSION ?? 'dev'}`, { scope: '/app/pos/' }).catch(() => {})
   }, [])
 
   useEffect(() => {
