@@ -7,7 +7,7 @@ import type { Bootstrap } from './types'
 const draft = (total: number): TicketDraft => ({ session_id: 's', market_id: 'm', kind: 'sale', cancels_ref: null, issued_at: '2026-01-01T00:00:00Z', lines: [], payments: [], total_ttc: total, total_tax: 0, change: 0 })
 
 async function fresh(): Promise<PosStore> {
-  indexedDB = new IDBFactory()
+  globalThis.indexedDB = new IDBFactory()
   const s = await openPosStore()
   const g = await genesis('dev')
   await s.saveDevice({ id: 'dev', code: 'T01', key: (await generateDeviceKey()).key, lastNumber: 0, lastHash: g, lastEventSeq: 0, lastEventHash: g, grandTotal: 0 })
@@ -96,6 +96,9 @@ describe('PosStore', () => {
     expect(await s.pendingCard()).toBeNull()
     await s.setPendingCard('c1'); expect(await s.pendingCard()).toBe('c1')
     await s.setPendingCard(null); expect(await s.pendingCard()).toBeNull()
+    expect(await s.printer()).toBeNull()
+    await s.savePrinter({ kind: 'usb', usbVendorId: 1, usbProductId: 2 }); expect(await s.printer()).toEqual({ kind: 'usb', usbVendorId: 1, usbProductId: 2 })
+    await s.savePrinter(null); expect(await s.printer()).toBeNull()
     expect(await s.currentSession()).toBeNull()
     await s.closeSession('z')
     await s.openSession({ id: 'a', market_id: 'm', opened_at: 'x', opening_float: 5 })

@@ -62,7 +62,6 @@ export function Lock({ marketId, secret, onUnlock, onFailed }: { marketId: strin
     failures.current = saved.failures
     if (saved.until > Date.now()) lockFor(saved.until - Date.now())
     return () => clearTimeout(timer.current)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [marketId])
 
   async function submit() {

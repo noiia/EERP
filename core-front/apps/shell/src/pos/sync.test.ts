@@ -8,7 +8,7 @@ import { PosApiError, type SyncApi } from './types'
 const draft: TicketDraft = { session_id: 's', market_id: 'm', kind: 'sale', cancels_ref: null, issued_at: '2026-01-01T00:00:00Z', lines: [], payments: [], total_ttc: 1, total_tax: 0, change: 0 }
 let s: PosStore
 beforeEach(async () => {
-  indexedDB = new IDBFactory()
+  globalThis.indexedDB = new IDBFactory()
   s = await openPosStore()
   const g = await genesis('dev')
   await s.saveDevice({ id: 'dev', code: 'T01', key: (await generateDeviceKey()).key, lastNumber: 0, lastHash: g, lastEventSeq: 0, lastEventHash: g, grandTotal: 0 })
@@ -46,7 +46,7 @@ describe('syncOnce', () => {
   })
 
   it('keeps a session opened mid-sync in the queue', async () => {
-    const sync = vi.fn(async (_b: { sessions: { id: string }[] }) => {
+    const sync = vi.fn<(b: { sessions: { id: string }[] }) => Promise<{ last_number: number; last_event_seq: number }>>(async () => {
       await s.openSession({ id: 'late', market_id: 'm', opened_at: 'y', opening_float: 0 })
       return { last_number: 2, last_event_seq: 1 }
     })

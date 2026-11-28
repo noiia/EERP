@@ -1,9 +1,11 @@
 import { canonicalEvent, canonicalTicket, chainHash, signHash, type WireEvent, type WireTicket } from './chain'
+import type { SavedPrinter } from './printer/transports'
 import type { Bootstrap, SessionDraft } from './types'
 
 export interface DeviceState { id: string; code: string; key: CryptoKeyPair; lastNumber: number; lastHash: string; lastEventSeq: number; lastEventHash: string; grandTotal: number }
 export type TicketDraft = Omit<WireTicket, 'device_code' | 'number' | 'prev_hash' | 'hash' | 'signature' | 'grand_total'>
 type StoredSession = SessionDraft & { synced: boolean }
+const draftOf = (s: StoredSession): SessionDraft => { const d: Partial<StoredSession> = { ...s }; delete d.synced; return d as SessionDraft }
 
 export class UnsyncedError extends Error {
   constructor() { super('unsynced tickets, events or sessions remain'); this.name = 'UnsyncedError' }
@@ -21,13 +23,14 @@ export interface PosStore {
   resetDevice(): Promise<void>
   pendingCard(): Promise<string | null>
   setPendingCard(id: string | null): Promise<void>
+  printer(): Promise<SavedPrinter | null>
+  savePrinter(p: SavedPrinter | null): Promise<void>
   openSession(s: SessionDraft): Promise<void>
   currentSession(): Promise<SessionDraft | null>
   closeSession(closedAt: string): Promise<void>
 }
 
-const STORES = ['meta', 'catalog', 'tickets', 'events', 'sessions'] as const
-type StoreName = (typeof STORES)[number]
+type StoreName = 'meta' | 'catalog' | 'tickets' | 'events' | 'sessions'
 
 const req = <T>(r: IDBRequest<T>): Promise<T> => new Promise((ok, ko) => { r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error) })
 const done = (t: IDBTransaction): Promise<void> => new Promise((ok, ko) => { t.oncomplete = () => ok(); t.onerror = () => ko(t.error); t.onabort = () => ko(t.error) })
@@ -77,7 +80,7 @@ function makeStore(db: IDBDatabase): PosStore {
   }
 
   const pending: PosStore['pending'] = async () => ({
-    sessions: (await all<StoredSession>('sessions')).filter((s) => !s.synced).map(({ synced: _s, ...s }) => s),
+    sessions: (await all<StoredSession>('sessions')).filter((s) => !s.synced).map(draftOf),
     events: await all<WireEvent>('events'),
     tickets: await all<WireTicket>('tickets'),
   })
@@ -133,6 +136,13 @@ function makeStore(db: IDBDatabase): PosStore {
       await done(t)
     },
 
+    async printer() { return (await get<SavedPrinter>('meta', 'printer')) ?? null },
+    async savePrinter(p) {
+      const t = tx(['meta'], 'readwrite')
+      if (p === null) t.objectStore('meta').delete('printer'); else t.objectStore('meta').put(p, 'printer')
+      await done(t)
+    },
+
     async openSession(s) {
       const t = tx(['meta', 'sessions'], 'readwrite')
       t.objectStore('sessions').put({ ...s, synced: false })
@@ -144,8 +154,7 @@ function makeStore(db: IDBDatabase): PosStore {
       if (!id) return null
       const s = await get<StoredSession>('sessions', id)
       if (!s || s.closed_at) return null
-      const { synced: _s, ...draft } = s
-      return draft
+      return draftOf(s)
     },
     async closeSession(closedAt) {
       const id = await get<string>('meta', 'currentSession')

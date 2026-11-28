@@ -29,7 +29,7 @@ export const posClient = {
     call<ZReport>('POST', `/sessions/${id(sessionId)}/close`, body),
   startCard: (body: { device_id: string; market_id: string; amount: number }) => call<CardPayment>('POST', '/card_payments', body),
   cardStatus: (cardId: string) => call<CardPayment>('GET', `/card_payments/${id(cardId)}`),
-  cancelCard: (cardId: string) => call<void>('POST', `/card_payments/${id(cardId)}/cancel`),
+  cancelCard: (cardId: string) => call<CardPayment>('POST', `/card_payments/${id(cardId)}/cancel`),
   pairReader: (marketId: string, pairingCode: string, name: string) =>
     call<{ id: string; name: string; status: string }>('POST', `/markets/${id(marketId)}/readers`, { pairing_code: pairingCode, name }),
   setVisibility: (productId: string, hidden: boolean) => call<void>('PUT', `/products/${id(productId)}/visibility`, { hidden }),
