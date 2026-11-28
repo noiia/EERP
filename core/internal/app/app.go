@@ -82,6 +82,7 @@ type App struct {
 	userRepo    *auth.UserRepository
 	permRepo    *auth.PermissionRepository
 	presenceHub *presence.Hub
+	modules     *module.Registry
 	notify      *notify.Service
 	startedAt   time.Time       // when Build began: activities created before it are from a previous process
 	cache       *orm.QueryCache // nil when redis_url is unset/unreachable
@@ -238,6 +239,7 @@ func Build(ctx context.Context, cfg *types.Config, configPath string, debug bool
 	app.DB.SetQueryCache(qc)
 
 	a := &App{cfg: configContent, configPath: configPath, db: app, engine: engine, linker: linker, cache: qc, startedAt: buildStart, rates: website.NewLiveRates(website.ECBDailyURL)}
+	a.modules = moduleRuntime
 	if err := a.mountRoutes(moduleRuntime); err != nil {
 		_ = app.Close()
 		return nil, err
@@ -946,7 +948,7 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	}
 	posH := pos.NewHandler(app.DB, configContent.MasterPassword, posBase)
 	posH.SetNotifier(posNotifier{notifySvc})
-	posH.Mount(srv.Echo(), jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
+	posH.Mount(srv.Echo(), jwtMw, permMw, posGate(moduleRuntime.IsActive, http.StatusForbidden, "MODULE_INACTIVE", "This module is currently deactivated."))
 	for _, t := range append([]string{"pos_device", "pos_session"}, pos.ImmutableTables...) {
 		srv.Echo().POST("/api/v1/"+t, posH.RefuseWrite, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
 		srv.Echo().PUT("/api/v1/"+t+"/:id", posH.RefuseWrite, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
@@ -954,7 +956,8 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 		srv.Echo().POST("/api/v1/"+t+"/:id/restore", posH.RefuseWrite, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
 	}
 	// The card provider's callback: no JWT, the tenant comes from the payment row.
-	posH.MountPublic(srv.Echo().Group("/api/v1/public", ormserver.AuthRateLimiter(publicRateLimit(configContent))))
+	posH.MountPublic(srv.Echo().Group("/api/v1/public", ormserver.AuthRateLimiter(publicRateLimit(configContent)),
+		posGate(moduleRuntime.IsActive, http.StatusNotFound, "NOT_FOUND", "Not found.")))
 
 	// project tables: visible same-project references, manager-only project/
 	// member/stage writes, timesheet authorship, delete guards, task move,

@@ -448,10 +448,14 @@ func TestApp_POSRoutes(t *testing.T) {
 			t.Errorf("%s %s: %d %s, want 405 IMMUTABLE", tt.method, tt.path, code, body)
 		}
 	}
-	for _, p := range []string{"/api/v1/pos_ticket", "/api/v1/pos_device", "/api/v1/pos/archive"} {
-		if code, body := c.do(http.MethodGet, p, nil); code == http.StatusNotFound || code >= 500 {
-			t.Errorf("GET %s: %d %s", p, code, body)
-		}
+	if code, body := c.do(http.MethodGet, "/api/v1/pos_ticket", nil); code != http.StatusOK || decode(t, body)["data"] == nil {
+		t.Errorf("GET pos_ticket: %d %s, want 200 with data", code, body)
+	}
+	if code, body := c.do(http.MethodGet, "/api/v1/pos_device", nil); code != http.StatusOK {
+		t.Errorf("GET pos_device: %d %s", code, body)
+	}
+	if code, body := c.do(http.MethodGet, "/api/v1/pos/archive", nil); code == http.StatusNotFound || code >= 500 {
+		t.Errorf("GET pos/archive: %d %s", code, body)
 	}
 	if code, _ := c.do(http.MethodGet, "/api/v1/settings/integrations/sumup", nil); code != http.StatusOK {
 		t.Errorf("sumup settings: %d", code)
@@ -471,5 +475,23 @@ func TestApp_POSRoutes(t *testing.T) {
 	c.token = tok
 	if code, body := c.do(http.MethodPost, "/api/v1/pos/sync", map[string]any{}); code != http.StatusForbidden {
 		t.Errorf("sync without pos:sync:write: %d %s, want 403", code, body)
+	}
+}
+
+// TestApp_POSInactive: ActiveGateMiddleware can't see "pos" (no table), so the
+// pos routes carry their own gate.
+func TestApp_POSInactive(t *testing.T) {
+	c := buildApp(t)
+	ctx := context.Background()
+	if _, err := c.a.modules.SetActive(ctx, "pos", false); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = c.a.modules.SetActive(ctx, "pos", true) })
+	if code, body := c.do(http.MethodPost, "/api/v1/pos/sync", map[string]any{}); code != http.StatusForbidden || !bytes.Contains(body, []byte("MODULE_INACTIVE")) {
+		t.Errorf("sync while inactive: %d %s, want 403 MODULE_INACTIVE", code, body)
+	}
+	anon := &client{t: t, h: c.h}
+	if code, _ := anon.do(http.MethodPost, "/api/v1/public/pos/card_payments/"+uuid.NewString()+"/notify", map[string]any{}); code != http.StatusNotFound {
+		t.Errorf("public notify while inactive: %d, want 404", code)
 	}
 }
