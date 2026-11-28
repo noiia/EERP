@@ -1,0 +1,78 @@
+# Point of Sale: setup guide
+
+The Point of Sale app sells at markets from a tablet or touch PC and keeps working
+offline for cash. Why it is built this way and the French compliance mapping:
+[ADR-045](adr/ADR-045-point-of-sale.md).
+
+## Setup
+
+1. Activate the **Point of Sale** module (Settings → Apps). Product catalog comes from
+   Warehouse; every product is on the till unless *Hidden from the till* is ticked.
+2. Settings → Integrations → SumUp: API key, merchant code, affiliate key (write-only).
+   For development use SumUp's **Virtual Solo**.
+3. Create a **market** (name, ticket header/footer, payment methods), then *Set password*.
+4. On the till device (Chrome or Edge 111+): open `/app/pos`, pick the market, register
+   the device once online (it gets a code such as `T01` and a non-extractable key).
+5. Till → Settings: pair the printer, enter the Solo's pairing code, test print.
+
+## Sync and card flow
+
+Tickets are signed on the device and synced in batches (see the sequence diagram in the
+ADR). Card payments need the connection; the till polls the status every 2 s.
+
+```mermaid
+flowchart LR
+    Pay[Pay by card] -->|online| Start[POST card_payments]
+    Start --> Wait{status}
+    Wait -->|successful| Ticket[Ticket signed]
+    Wait -->|failed or cancelled| Pay
+    Wait -->|pending > 2 min| Choice[Keep waiting / Cancel on reader]
+```
+
+## Permissions of a cashier role
+
+Derived from the routes (`module:resource:action`):
+
+| Permission | Why |
+|---|---|
+| `pos:markets:read` | market bootstrap (catalog, taxes, company) |
+| `pos:markets:write` | pair the SumUp reader (and set the password) |
+| `pos:devices:write` | register the browser |
+| `pos:sync:write` | sync tickets and events |
+| `pos:sessions:write` | close a session (Z report) |
+| `pos:card_payments:read`, `pos:card_payments:write` | start, poll and cancel card payments |
+| `pos:products:write` | show or hide products from Settings |
+| `pos:archive:read` | fiscal archive download (managers) |
+| `product:product:read` | the Settings product list |
+| `pos_market:pos_market:read`, `pos_session…`, `pos_ticket…`, `pos_ticket_line…`, `pos_ticket_payment…`, `pos_event…`, `pos_device…`, `pos_closure…` `:read` | the ERP lists |
+
+A role without `pos:markets:read` cannot open the till. Admins (`*:*:*`) have all of it.
+
+## Printers
+
+Buy an **80 mm ESC/POS** printer with **USB and BLE**. Browser support differs per
+transport: WebUSB (Android Chrome; Windows needs the WinUSB driver), Web Serial (desktop;
+USB-serial/COM driver, or Bluetooth Classic RFCOMM), Web Bluetooth (BLE printers).
+**Classic-Bluetooth-only printers do not work from an Android browser.** No printer model
+has been hardware-tested for this module: verify a candidate against these criteria
+before buying a fleet. Without a paired printer the till falls back to the browser's
+80 mm print dialog. Paper tickets print only when the customer asks.
+
+## Kiosk hardening
+
+The market password only adds friction; lock the device itself: Android **screen
+pinning**, or Chrome/Edge `--kiosk` on desktop pointing at `/app/pos/till?market=<id>`.
+
+## Pitfalls
+
+- Clearing site data loses unsynced tickets and the device key. Never do it before a sync.
+- Closing a session needs the connection and an empty queue.
+- Refunds are done in the SumUp app; the cancellation ticket only records them.
+- A card payment that stays pending may still succeed: check SumUp before cashing again.
+- Lost-answer card rows (start answered nothing) may need manual reconciliation; the
+  lookup by reference is unconfirmed on a live account.
+- Archives and monthly/yearly closures: download with `GET /api/v1/pos/archive` and keep
+  them with your backups ([ADR-044](adr/ADR-044-automated-backups.md)).
+
+Not exposed to MCP: device, sync, session-close, archive and card routes (see
+[mcp.md](mcp.md)).
