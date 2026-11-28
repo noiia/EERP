@@ -1,14 +1,19 @@
 {
     "active": true,
-    "type": "go",
-    "name": "pos",
-    "display_name": "Point of Sale",
-    "version": "0.0.1",
-    "author": "",
-    "description": "Point of Sale: tamper-evident tickets, sessions and cash register closures",
-    "depends": ["company", "warehouse", "sale"],
-    "is_service": false,
-    "auto_install": false,
     "app_mode": true,
-    "menu_icon": "shopping-cart"
+    "author": "",
+    "auto_install": false,
+    "depends": [
+        "company",
+        "warehouse",
+        "sale"
+    ],
+    "description": "Point of Sale: tamper-evident tickets, sessions and cash register closures",
+    "display_name": "Point of Sale",
+    "id": "pos",
+    "is_service": false,
+    "menu_icon": "shopping-cart",
+    "name": "pos",
+    "type": "go",
+    "version": "0.0.1"
 }
