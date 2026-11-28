@@ -13,10 +13,11 @@ import (
 	"github.com/labstack/echo/v5"
 )
 
-// Handler serves the till's HTTP surface under /api/v1/pos. Later tasks add sync and card payments.
+// Handler serves the till's HTTP surface under /api/v1/pos. Later tasks add card payments.
 type Handler struct {
 	db        *orm.DB
 	masterKey []byte
+	notifier  Notifier
 }
 
 func NewHandler(db *orm.DB, masterKey string) *Handler {
@@ -30,6 +31,7 @@ func (h *Handler) Mount(e *echo.Echo, mw ...echo.MiddlewareFunc) {
 	g.GET("/markets/:id/bootstrap", h.Bootstrap)
 	g.POST("/devices", h.PostDevice)
 	g.PUT("/products/:id/visibility", h.SetVisibility)
+	g.POST("/sync", h.Sync)
 }
 
 // RefuseWrite answers 405 on the immutable tables' generic write verbs.
