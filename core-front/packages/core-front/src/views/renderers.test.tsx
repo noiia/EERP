@@ -650,20 +650,34 @@ describe('EntityView', () => {
       })
 
       it('a readOnly descriptor offers no Save, Reset or Delete even with every grant', () => {
-      useSessionStore.setState({ identity: identityWith(['crm:crm:delete', 'crm:crm:write']) })
-      render(
-        <EntityView
-          descriptor={{ ...formDescriptor, readOnly: true }}
-          initialData={[{ id: 'c1', name: 'Ada' }]}
-          actions={{ ...noopActions, remove: vi.fn(async () => {}) }}
-        />,
-      )
-      expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
-      expect(screen.queryByRole('button', { name: 'Reset' })).toBeNull()
-      expect(screen.getByRole('button', { name: 'Options' })).toBeDisabled()
-    })
+        useSessionStore.setState({ identity: identityWith(['crm:crm:delete', 'crm:crm:write']) })
+        render(
+          <EntityView
+            descriptor={{ ...formDescriptor, readOnly: true }}
+            initialData={[{ id: 'c1', name: 'Ada' }]}
+            actions={{ ...noopActions, remove: vi.fn(async () => {}) }}
+          />,
+        )
+        expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
+        expect(screen.queryByRole('button', { name: 'Reset' })).toBeNull()
+        expect(screen.getByRole('button', { name: 'Options' })).toBeDisabled()
+      })
 
-    it('hidden with permission but no bound remove Server Action', () => {
+      it('a readOnly list offers no bulk Delete even with the grant and a bound remove', () => {
+        useSessionStore.setState({ identity: identityWith(['crm:crm:delete']) })
+        render(
+          <EntityView
+            descriptor={{ ...treeDescriptor, readOnly: true }}
+            initialData={rows}
+            actions={{ ...noopActions, remove: vi.fn(async () => {}) }}
+          />,
+        )
+        fireEvent.click(screen.getByRole('button', { name: 'Select all' }))
+        fireEvent.click(screen.getByRole('button', { name: 'Actions' }))
+        expect(screen.queryByRole('menuitem', { name: /Delete/ })).not.toBeInTheDocument()
+      })
+
+      it('hidden with permission but no bound remove Server Action', () => {
         useSessionStore.setState({ identity: identityWith(['crm:crm:delete']) })
         render(<EntityView descriptor={treeDescriptor} initialData={rows} actions={noopActions} />)
         fireEvent.click(screen.getByRole('button', { name: 'Select all' }))
@@ -881,7 +895,7 @@ describe('EntityView', () => {
       expect(screen.getByRole('button', { name: 'Options' })).toBeDisabled()
     })
 
-    it('hidden with permission but no bound remove Server Action', () => {
+      it('hidden with permission but no bound remove Server Action', () => {
       useSessionStore.setState({ identity: identityWith(['crm:crm:delete']) })
       render(
         <EntityView descriptor={formDescriptor} initialData={[{ id: 'c1', name: 'Ada' }]} actions={noopActions} />,
