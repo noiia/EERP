@@ -3,6 +3,7 @@ package paymentsumup
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -131,6 +132,12 @@ func TestSumup_Checkout(t *testing.T) {
 	if _, ok := s.body["return_url"]; ok {
 		t.Error("an empty return_url must be left out")
 	}
+	if _, err := p.StartPayment(context.Background(), uuid.New(), "rdr_1", payment.TerminalPayment{Amount: 500, Currency: "JPY"}); err != nil {
+		t.Fatal(err)
+	}
+	if amt, _ := s.body["total_amount"].(map[string]any); amt["minor_unit"] != 0.0 {
+		t.Errorf("JPY minor_unit %v, want 0", amt["minor_unit"])
+	}
 }
 
 func TestSumup_CheckoutRejected(t *testing.T) {
@@ -139,8 +146,8 @@ func TestSumup_CheckoutRejected(t *testing.T) {
 		body string
 	}{"POST /v0.1/merchants/MC1/readers/rdr_1/checkout": {422, `{"title":"Reader Offline"}`},
 		"POST /v0.1/merchants/MC1/readers/rdr_2/checkout": {201, `{"data":{}}`}})
-	if _, err := p.StartPayment(context.Background(), uuid.New(), "rdr_1", payment.TerminalPayment{Amount: 1, Currency: "EUR"}); err == nil {
-		t.Error("a 422 must fail")
+	if _, err := p.StartPayment(context.Background(), uuid.New(), "rdr_1", payment.TerminalPayment{Amount: 1, Currency: "EUR"}); !errors.Is(err, payment.ErrTerminalRefused) {
+		t.Errorf("a 422 must be a definite refusal: %v", err)
 	}
 	if _, err := p.StartPayment(context.Background(), uuid.New(), "rdr_2", payment.TerminalPayment{Amount: 1, Currency: "EUR"}); err == nil {
 		t.Error("an answer without client_transaction_id must fail")
@@ -150,14 +157,14 @@ func TestSumup_CheckoutRejected(t *testing.T) {
 func TestSumup_Status(t *testing.T) {
 	for in, want := range map[string]payment.TerminalStatus{
 		"SUCCESSFUL": payment.TerminalSuccessful, "FAILED": payment.TerminalFailed, "CANCELLED": payment.TerminalCancelled,
-		"PENDING": payment.TerminalPending, "REFUNDED": payment.TerminalSuccessful, "SOMETHING_NEW": payment.TerminalPending,
+		"PENDING": payment.TerminalPending, "REFUNDED": payment.TerminalFailed, "SOMETHING_NEW": payment.TerminalPending,
 	} {
 		t.Run(in, func(t *testing.T) {
 			p, s := fake(t, map[string]struct {
 				code int
 				body string
 			}{"GET /v2.1/merchants/MC1/transactions": {200, `{"id":"t1","status":"` + in + `"}`}})
-			got, err := p.Status(context.Background(), uuid.New(), "ctx_1")
+			got, err := p.Status(context.Background(), uuid.New(), "ctx_1", "pay-1")
 			if err != nil || got != want {
 				t.Errorf("%s -> %q %v, want %q", in, got, err, want)
 			}
@@ -166,17 +173,28 @@ func TestSumup_Status(t *testing.T) {
 			}
 		})
 	}
-	// Not created yet on SumUp's side: still pending, not an error.
+	// Not created yet on SumUp's side: pending, flagged as no transaction.
 	p, _ := fake(t, nil)
-	if got, err := p.Status(context.Background(), uuid.New(), "ctx_1"); err != nil || got != payment.TerminalPending {
+	if got, err := p.Status(context.Background(), uuid.New(), "ctx_1", ""); !errors.Is(err, payment.ErrNoTransaction) || got != payment.TerminalPending {
 		t.Errorf("404 -> %q %v", got, err)
+	}
+	// No client_transaction_id (a lost checkout answer): looked up by our reference.
+	p, s := fake(t, map[string]struct {
+		code int
+		body string
+	}{"GET /v2.1/merchants/MC1/transactions": {200, `{"status":"SUCCESSFUL"}`}})
+	if got, err := p.Status(context.Background(), uuid.New(), "", "pay-1"); err != nil || got != payment.TerminalSuccessful {
+		t.Errorf("by reference -> %q %v", got, err)
+	}
+	if s.query != "foreign_transaction_id=pay-1" {
+		t.Errorf("query %q", s.query)
 	}
 	p, _ = fake(t, map[string]struct {
 		code int
 		body string
 	}{"GET /v2.1/merchants/MC1/transactions": {500, `{}`}})
-	if _, err := p.Status(context.Background(), uuid.New(), "ctx_1"); err == nil {
-		t.Error("a 500 must be an error")
+	if _, err := p.Status(context.Background(), uuid.New(), "ctx_1", ""); err == nil || errors.Is(err, payment.ErrTerminalRefused) {
+		t.Errorf("a 500 must be an ambiguous error: %v", err)
 	}
 }
 
@@ -205,7 +223,7 @@ func TestSumup_NotConfigured(t *testing.T) {
 		t.Error("not registered as a terminal provider")
 	}
 	ctx := context.Background()
-	if _, err := p.Status(ctx, uuid.New(), "x"); err == nil {
+	if _, err := p.Status(ctx, uuid.New(), "x", ""); err == nil {
 		t.Error("status without keys must fail")
 	}
 	if _, err := p.Readers(ctx, uuid.New()); err == nil {

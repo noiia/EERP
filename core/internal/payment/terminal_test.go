@@ -17,7 +17,7 @@ func (fakeTerminal) Readers(context.Context, uuid.UUID) ([]Reader, error) { retu
 func (fakeTerminal) StartPayment(context.Context, uuid.UUID, string, TerminalPayment) (string, error) {
 	return "", nil
 }
-func (fakeTerminal) Status(context.Context, uuid.UUID, string) (TerminalStatus, error) {
+func (fakeTerminal) Status(context.Context, uuid.UUID, string, string) (TerminalStatus, error) {
 	return TerminalPending, nil
 }
 func (fakeTerminal) Cancel(context.Context, uuid.UUID, string) error { return nil }

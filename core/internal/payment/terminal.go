@@ -7,6 +7,7 @@ package payment
 
 import (
 	"context"
+	"errors"
 
 	"github.com/google/uuid"
 )
@@ -32,13 +33,22 @@ const (
 	TerminalCancelled  TerminalStatus = "cancelled"
 )
 
-// TerminalProvider is one card-present payment service.
+// ErrTerminalRefused: the provider definitely refused the request (a 4xx).
+// Any other StartPayment error is ambiguous: the charge may have been taken.
+var ErrTerminalRefused = errors.New("payment: refused by the terminal provider")
+
+// ErrNoTransaction: Status found no transaction (yet) for the payment.
+var ErrNoTransaction = errors.New("payment: no such terminal transaction")
+
+// TerminalProvider is one card-present payment service. Status looks the
+// payment up by clientTxID, or by the TerminalPayment's Reference when
+// clientTxID is empty (a start whose answer was lost).
 type TerminalProvider interface {
 	Configured(ctx context.Context, tenant uuid.UUID) (bool, error)
 	PairReader(ctx context.Context, tenant uuid.UUID, pairingCode, name string) (Reader, error)
 	Readers(ctx context.Context, tenant uuid.UUID) ([]Reader, error)
 	StartPayment(ctx context.Context, tenant uuid.UUID, readerID string, req TerminalPayment) (clientTxID string, err error)
-	Status(ctx context.Context, tenant uuid.UUID, clientTxID string) (TerminalStatus, error)
+	Status(ctx context.Context, tenant uuid.UUID, clientTxID, reference string) (TerminalStatus, error)
 	Cancel(ctx context.Context, tenant uuid.UUID, readerID string) error
 }
 

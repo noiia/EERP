@@ -9,9 +9,11 @@ import (
 	"net/http"
 	"net/url"
 
+	"core/internal/common"
 	"core/internal/payment"
 
 	"github.com/google/uuid"
+	"go.uber.org/zap"
 )
 
 // call sends one Cloud API request with the tenant's API key (Bearer) and
@@ -48,6 +50,9 @@ func (p *Provider) call(ctx context.Context, tenant uuid.UUID, method, path stri
 		if res.StatusCode == c {
 			return s, c, nil
 		}
+	}
+	if res.StatusCode >= 400 && res.StatusCode <= 499 {
+		return s, res.StatusCode, fmt.Errorf("%w: sumup %s %s: %d %s", payment.ErrTerminalRefused, method, path, res.StatusCode, bytes.TrimSpace(raw))
 	}
 	if res.StatusCode < 200 || res.StatusCode > 299 {
 		return s, res.StatusCode, fmt.Errorf("sumup: %s %s: %d %s", method, path, res.StatusCode, bytes.TrimSpace(raw))
@@ -107,8 +112,12 @@ func (p *Provider) StartPayment(ctx context.Context, tenant uuid.UUID, readerID 
 	if req.Reference != "" {
 		aff["foreign_transaction_id"] = req.Reference
 	}
+	minor := 2
+	if payment.MinorUnits(1, req.Currency) == 1 { // a zero-decimal currency
+		minor = 0
+	}
 	in := map[string]any{
-		"total_amount": map[string]any{"value": req.Amount, "currency": req.Currency, "minor_unit": 2},
+		"total_amount": map[string]any{"value": req.Amount, "currency": req.Currency, "minor_unit": minor},
 		"affiliate":    aff,
 	}
 	if req.Description != "" {
@@ -132,26 +141,37 @@ func (p *Provider) StartPayment(ctx context.Context, tenant uuid.UUID, readerID 
 	return out.Data.ClientTransactionID, nil
 }
 
-// Status reads the transaction by client_transaction_id. Not found yet (the
-// cardholder hasn't started) is pending; REFUNDED means the charge went
-// through (a refund is recorded by a cancellation ticket); unknown values stay pending.
-func (p *Provider) Status(ctx context.Context, tenant uuid.UUID, clientTxID string) (payment.TerminalStatus, error) {
+// Status reads the transaction by client_transaction_id, else by
+// foreign_transaction_id (the reference sent with the checkout). Not found
+// (the cardholder hasn't started) is pending with ErrNoTransaction; REFUNDED
+// is failed (logged: a sale must never be settled by refunded money);
+// unknown values stay pending.
+func (p *Provider) Status(ctx context.Context, tenant uuid.UUID, clientTxID, reference string) (payment.TerminalStatus, error) {
 	s, err := p.load(ctx, tenant)
 	if err != nil {
 		return "", err
 	}
+	q := url.Values{"client_transaction_id": {clientTxID}}
+	if clientTxID == "" {
+		q = url.Values{"foreign_transaction_id": {reference}}
+	}
 	var out struct{ Status string }
-	_, code, err := p.call(ctx, tenant, http.MethodGet, "/v2.1/merchants/"+url.PathEscape(s.MerchantCode)+"/transactions?client_transaction_id="+
-		url.QueryEscape(clientTxID), nil, &out, http.StatusNotFound)
+	_, code, err := p.call(ctx, tenant, http.MethodGet, "/v2.1/merchants/"+url.PathEscape(s.MerchantCode)+"/transactions?"+q.Encode(),
+		nil, &out, http.StatusNotFound)
 	if err != nil {
 		return "", err
 	}
 	if code == http.StatusNotFound {
-		return payment.TerminalPending, nil
+		return payment.TerminalPending, payment.ErrNoTransaction
 	}
 	switch out.Status {
-	case "SUCCESSFUL", "REFUNDED":
+	case "SUCCESSFUL":
 		return payment.TerminalSuccessful, nil
+	case "REFUNDED":
+		if l := common.Logger; l != nil {
+			l.Warn("sumup: a pending card payment reads REFUNDED, recorded as failed", zap.String("client_transaction_id", clientTxID), zap.String("reference", reference))
+		}
+		return payment.TerminalFailed, nil
 	case "FAILED":
 		return payment.TerminalFailed, nil
 	case "CANCELLED":

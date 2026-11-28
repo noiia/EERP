@@ -393,7 +393,7 @@ func storeTicket(ctx context.Context, tx *orm.Tx, tenant uuid.UUID, dev *Device,
 		}
 	}
 	for _, p := range t.Payments {
-		if err := checkCard(ctx, tx, tenant, dev.ID, t.Kind, p); err != nil {
+		if err := checkCard(ctx, tx, tenant, dev.ID, t, p); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO pos_ticket_payment (tenant_id, ticket_id, method, amount, card_payment_id) VALUES ($1,$2,$3,$4,$5)`,
@@ -406,13 +406,13 @@ func storeTicket(ctx context.Context, tx *orm.Tx, tenant uuid.UUID, dev *Device,
 }
 
 // checkCard: a sale's card payment names a successful card payment of this
-// device, of the same amount, on no other ticket. A cancel's card line is a
+// device and market, of the same amount, on no other ticket. A cancel's card line is a
 // refund done by hand on the terminal, so it names none.
-func checkCard(ctx context.Context, tx *orm.Tx, tenant, device uuid.UUID, kind string, p WirePayment) error {
+func checkCard(ctx context.Context, tx *orm.Tx, tenant, device uuid.UUID, t WireTicket, p WirePayment) error {
 	if p.Method != "card" {
 		return nil
 	}
-	if kind == "cancel" {
+	if t.Kind == "cancel" {
 		if p.CardPaymentID != nil {
 			return chainf("card_payment_id on a cancel ticket")
 		}
@@ -426,10 +426,10 @@ func checkCard(ctx context.Context, tx *orm.Tx, tenant, device uuid.UUID, kind s
 	var amount int64
 	var used bool
 	err := tx.QueryRow(ctx, `SELECT status, amount, EXISTS (SELECT 1 FROM pos_ticket_payment tp WHERE tp.tenant_id=$1 AND tp.card_payment_id=cp.id)
-		FROM pos_card_payment cp WHERE cp.id=$2 AND cp.tenant_id=$1 AND cp.device_id=$3 AND cp.deleted_at IS NULL`, tenant, id, device).Scan(&status, &amount, &used)
+		FROM pos_card_payment cp WHERE cp.id=$2 AND cp.tenant_id=$1 AND cp.device_id=$3 AND cp.market_id=$4 AND cp.deleted_at IS NULL`, tenant, id, device, t.MarketID).Scan(&status, &amount, &used)
 	switch {
 	case errors.Is(err, orm.ErrNotFound):
-		return chainf("card payment %s is not this device's", id)
+		return chainf("card payment %s is not this device's at this market", id)
 	case err != nil:
 		return err
 	case status != string(payment.TerminalSuccessful):

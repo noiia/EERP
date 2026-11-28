@@ -5,6 +5,7 @@ import (
 	"crypto/elliptic"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http/httptest"
 	"strings"
 	"sync"
@@ -27,6 +28,7 @@ type fakeTerm struct {
 	statusErr   error
 	starts      []payment.TerminalPayment
 	statusCalls int
+	lookups     [][2]string // (clientTxID, reference) per Status call
 	cancels     []string
 }
 
@@ -44,10 +46,11 @@ func (f *fakeTerm) StartPayment(_ context.Context, _ uuid.UUID, _ string, req pa
 	f.starts = append(f.starts, req)
 	return "ctx_" + req.Reference, f.startErr
 }
-func (f *fakeTerm) Status(context.Context, uuid.UUID, string) (payment.TerminalStatus, error) {
+func (f *fakeTerm) Status(_ context.Context, _ uuid.UUID, clientTx, ref string) (payment.TerminalStatus, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.statusCalls++
+	f.lookups = append(f.lookups, [2]string{clientTx, ref})
 	return f.status, f.statusErr
 }
 func (f *fakeTerm) Cancel(_ context.Context, _ uuid.UUID, reader string) error {
@@ -236,6 +239,11 @@ func TestNotify_RefreshesStatus(t *testing.T) {
 	env := newCardEnv(t, "rdr_1")
 	id := env.start(t, "700")
 	env.term.status = payment.TerminalFailed
+	// Within 2 s of the start the callback is throttled like a poll.
+	if code, _ := env.do(t, uuid.Nil, "POST", "/api/v1/public/pos/card_payments/"+id+"/notify", "{}"); code != 200 || env.term.statusCalls != 0 {
+		t.Fatalf("throttled notify: %d, %d status calls", code, env.term.statusCalls)
+	}
+	env.age(t, id)
 	if code, _ := env.do(t, uuid.Nil, "POST", "/api/v1/public/pos/card_payments/"+id+"/notify", `{"payload":{"status":"successful"}}`); code != 200 {
 		t.Fatalf("notify %d", code)
 	}
@@ -307,7 +315,7 @@ func TestCardPayment_Refusals(t *testing.T) {
 	// The provider refuses: the row is failed, nothing left pending.
 	env.term.status = payment.TerminalCancelled
 	env.age(t, id)
-	env.term.startErr = errors.New("reader offline")
+	env.term.startErr = fmt.Errorf("%w: 422 reader offline", payment.ErrTerminalRefused)
 	code, body = post(d, m, "200")
 	if code != 502 || body["status"] != "failed" {
 		t.Errorf("refused checkout: %d %v", code, body)
@@ -396,6 +404,13 @@ func TestSync_CardPayments(t *testing.T) {
 			other := newTill(t, app, tenant)
 			return []WireTicket{tl.ticket(t, "sale", nil, card(seedCard(t, app, tenant, other, 550, "successful"), 550), 0, [2]int64{1, 550})}
 		}, "is not this device's"},
+		{"another market's card payment", func(t *testing.T, app *orm.App, tenant uuid.UUID, tl *till) []WireTicket {
+			id := seedCard(t, app, tenant, tl, 550, "successful")
+			if _, err := app.DB.Exec(context.Background(), `UPDATE pos_card_payment SET market_id=$2 WHERE id=$1`, *id, uuid.New()); err != nil {
+				t.Fatal(err)
+			}
+			return []WireTicket{tl.ticket(t, "sale", nil, card(id, 550), 0, [2]int64{1, 550})}
+		}, "is not this device's"},
 		{"still pending", func(t *testing.T, app *orm.App, tenant uuid.UUID, tl *till) []WireTicket {
 			return []WireTicket{tl.ticket(t, "sale", nil, card(seedCard(t, app, tenant, tl, 550, "pending"), 550), 0, [2]int64{1, 550})}
 		}, "is pending"},
@@ -444,5 +459,86 @@ func TestCardPayment_ProviderTroubleKeepsPending(t *testing.T) {
 	env.h.lookup = func(string) (payment.TerminalProvider, bool) { return nil, false }
 	if _, m := env.do(t, env.tenant, "POST", "/api/v1/pos/card_payments/"+id+"/cancel", ""); m["status"] != "pending" {
 		t.Errorf("unregistered provider: %v", m)
+	}
+}
+
+// backdate moves the row's start (and last refresh) into the past.
+func (env *cardEnv) backdate(t *testing.T, id, by string) {
+	t.Helper()
+	if _, err := env.app.DB.Exec(context.Background(), `UPDATE pos_card_payment SET created_at = now() - $2::interval,
+		updated_at = now() - $2::interval WHERE id=$1`, id, by); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCardPayment_LostAnswerResolvedByReference(t *testing.T) {
+	env := newCardEnv(t, "rdr_1")
+	env.term.startErr = errors.New("context deadline exceeded")
+	body := `{"device_id":"` + env.device.String() + `","market_id":"` + env.market.String() + `","amount":1200}`
+	code, m := env.do(t, env.tenant, "POST", "/api/v1/pos/card_payments", body)
+	if code != 202 || m["status"] != "pending" {
+		t.Fatalf("ambiguous start: %d %v", code, m)
+	}
+	id := m["id"].(string)
+	if env.dbStatus(t, id) != "pending" {
+		t.Fatal("an ambiguous start must stay pending")
+	}
+	// The reader is busy with it: a new start is refused, never re-sent.
+	env.term.startErr = nil
+	if code, _ := env.do(t, env.tenant, "POST", "/api/v1/pos/card_payments", body); code != 409 {
+		t.Errorf("second start: %d", code)
+	}
+	env.term.status = payment.TerminalSuccessful
+	env.age(t, id)
+	if _, m := env.do(t, env.tenant, "GET", "/api/v1/pos/card_payments/"+id, ""); m["status"] != "successful" {
+		t.Fatalf("poll: %v", m)
+	}
+	last := env.term.lookups[len(env.term.lookups)-1]
+	if last != [2]string{"", id} {
+		t.Errorf("status lookup %v, want by reference %s", last, id)
+	}
+}
+
+func TestCardPayment_AbandonedBecomesCancelled(t *testing.T) {
+	env := newCardEnv(t, "rdr_1")
+	old := env.start(t, "100")
+	env.term.statusErr = payment.ErrNoTransaction
+	env.backdate(t, old, "9 minutes")
+	if _, m := env.do(t, env.tenant, "GET", "/api/v1/pos/card_payments/"+old, ""); m["status"] != "pending" {
+		t.Errorf("9 minutes without a transaction: %v", m)
+	}
+	env.backdate(t, old, "11 minutes")
+	if _, m := env.do(t, env.tenant, "GET", "/api/v1/pos/card_payments/"+old, ""); m["status"] != "cancelled" {
+		t.Errorf("11 minutes without a transaction: %v", m)
+	}
+	if len(env.term.cancels) != 1 || env.term.cancels[0] != "rdr_1" {
+		t.Errorf("terminate %v", env.term.cancels)
+	}
+	// A transaction that exists (only not final) is never abandoned.
+	env.term.statusErr = nil
+	id := env.start(t, "200")
+	env.backdate(t, id, "11 minutes")
+	if _, m := env.do(t, env.tenant, "GET", "/api/v1/pos/card_payments/"+id, ""); m["status"] != "pending" {
+		t.Errorf("pending transaction: %v", m)
+	}
+}
+
+func TestCardPayment_CancelOnlyTheNewest(t *testing.T) {
+	env := newCardEnv(t, "rdr_1")
+	older := env.start(t, "100")
+	env.backdate(t, older, "3 minutes") // past the start guard
+	newer := env.start(t, "200")
+	if _, m := env.do(t, env.tenant, "POST", "/api/v1/pos/card_payments/"+older+"/cancel", ""); m["status"] != "pending" {
+		t.Errorf("older cancel: %v", m)
+	}
+	if len(env.term.cancels) != 0 {
+		t.Fatalf("an older payment terminated the reader's newer checkout: %v", env.term.cancels)
+	}
+	env.term.afterCancel = payment.TerminalCancelled
+	if _, m := env.do(t, env.tenant, "POST", "/api/v1/pos/card_payments/"+newer+"/cancel", ""); m["status"] != "cancelled" {
+		t.Errorf("newer cancel: %v", m)
+	}
+	if len(env.term.cancels) != 1 {
+		t.Errorf("terminate %v", env.term.cancels)
 	}
 }
