@@ -56,5 +56,41 @@
     "want_unit_ttc_cents": 121,
     "want_unit_tax_cents": 6,
     "want_rate_bp": 550
+  },
+  {
+    "name": "5.5% rounds up at the cent",
+    "unit_price": 1.1,
+    "variant_price": null,
+    "variant_rate": null,
+    "taxes": [{"kind": "percentage", "rate": 0.055, "amount": 0}],
+    "included": false,
+    "want_unit_ttc_cents": 116,
+    "want_unit_tax_cents": 6,
+    "want_rate_bp": 550
+  },
+  {
+    "name": "included 20% with fixed tax",
+    "unit_price": 12.5,
+    "variant_price": null,
+    "variant_rate": null,
+    "taxes": [
+      {"kind": "percentage", "rate": 0.2, "amount": 0},
+      {"kind": "fixed", "rate": 0, "amount": 0.5}
+    ],
+    "included": true,
+    "want_unit_ttc_cents": 1250,
+    "want_unit_tax_cents": 250,
+    "want_rate_bp": 2000
+  },
+  {
+    "name": "variant rate with 20% tax",
+    "unit_price": 10,
+    "variant_price": null,
+    "variant_rate": 0.05,
+    "taxes": [{"kind": "percentage", "rate": 0.2, "amount": 0}],
+    "included": false,
+    "want_unit_ttc_cents": 1250,
+    "want_unit_tax_cents": 250,
+    "want_rate_bp": 2500
   }
 ]
