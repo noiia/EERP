@@ -5,6 +5,9 @@ msgstr ""
 "Language: fr\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 
+msgid "A card payment is still in progress on this reader"
+msgstr "Un paiement par carte est encore en cours sur ce lecteur"
+
 msgid "Accept card"
 msgstr "Accepter la carte"
 
@@ -14,23 +17,53 @@ msgstr "Accepter les espèces"
 msgid "Accept check"
 msgstr "Accepter les chèques"
 
+msgid "Add one"
+msgstr "Ajouter un"
+
 msgid "Amount (cents)"
 msgstr "Montant (centimes)"
 
 msgid "At"
 msgstr "Le"
 
+msgid "Back"
+msgstr "Retour"
+
+msgid "Basket"
+msgstr "Panier"
+
 msgid "Cancel"
 msgstr "Annuler"
+
+msgid "Cancel on reader"
+msgstr "Annuler sur le lecteur"
 
 msgid "Cancels"
 msgstr "Annule"
 
+msgid "Card"
+msgstr "Carte"
+
+msgid "Card is unavailable offline."
+msgstr "La carte est indisponible hors ligne."
+
+msgid "Card payment status unknown — check the SumUp app"
+msgstr "État du paiement par carte inconnu — vérifiez l'application SumUp"
+
 msgid "Card reader"
 msgstr "Lecteur de carte"
 
+msgid "Cash"
+msgstr "Espèces"
+
+msgid "Change"
+msgstr "Rendu"
+
 msgid "Change (cents)"
 msgstr "Monnaie rendue (centimes)"
+
+msgid "Check"
+msgstr "Chèque"
 
 msgid "Closed"
 msgstr "Clôture"
@@ -43,6 +76,12 @@ msgstr "Code"
 
 msgid "Company"
 msgstr "Société"
+
+msgid "Connect once to set up this till"
+msgstr "Connectez-vous une fois pour configurer cette caisse"
+
+msgid "Could not reach the server. Check the reader before trying again."
+msgstr "Serveur injoignable. Vérifiez le lecteur avant de réessayer."
 
 msgid "Details"
 msgstr "Détails"
@@ -68,8 +107,14 @@ msgstr "Empreinte"
 msgid "Hidden from the till"
 msgstr "Masqué de la caisse"
 
+msgid "Home"
+msgstr "Accueil"
+
 msgid "Issued"
 msgstr "Émis le"
+
+msgid "Keep waiting"
+msgstr "Continuer d'attendre"
 
 msgid "Kind"
 msgstr "Type"
@@ -83,6 +128,9 @@ msgstr "Dernier ticket"
 msgid "Lines"
 msgstr "Lignes"
 
+msgid "Lock"
+msgstr "Verrouiller"
+
 msgid "Market"
 msgstr "Marché"
 
@@ -92,11 +140,38 @@ msgstr "Moyen de paiement"
 msgid "Name"
 msgstr "Nom"
 
+msgid "New collection"
+msgstr "Nouvel encaissement"
+
 msgid "New password"
 msgstr "Nouveau mot de passe"
 
+msgid "No"
+msgstr "Non"
+
+msgid "No card reader on this market."
+msgstr "Aucun lecteur de carte sur ce marché."
+
 msgid "No market yet. Create one in Markets."
 msgstr "Aucun marché. Créez-en un dans Marchés."
+
+msgid "No product matches."
+msgstr "Aucun produit ne correspond."
+
+msgid "OK"
+msgstr "OK"
+
+msgid "Offline"
+msgstr "Hors ligne"
+
+msgid "Online"
+msgstr "En ligne"
+
+msgid "Open"
+msgstr "Ouvrir"
+
+msgid "Open a session"
+msgstr "Ouvrir une session"
 
 msgid "Open the till"
 msgstr "Ouvrir la caisse"
@@ -107,6 +182,12 @@ msgstr "Ouverture"
 msgid "Opening float (cents)"
 msgstr "Fond de caisse (centimes)"
 
+msgid "Opening float (€)"
+msgstr "Fond de caisse (€)"
+
+msgid "PAY"
+msgstr "PAYER"
+
 msgid "Password"
 msgstr "Mot de passe"
 
@@ -116,11 +197,17 @@ msgstr "Paiements"
 msgid "Period"
 msgstr "Période"
 
+msgid "Pick a market first."
+msgstr "Choisissez d'abord un marché."
+
 msgid "Point of Sale"
 msgstr "Point de vente"
 
 msgid "Previous hash"
 msgstr "Empreinte précédente"
+
+msgid "Print ticket?"
+msgstr "Imprimer le ticket ?"
 
 msgid "Product"
 msgstr "Produit"
@@ -131,11 +218,23 @@ msgstr "Clé publique"
 msgid "Quantity"
 msgstr "Quantité"
 
+msgid "Remaining"
+msgstr "Reste à payer"
+
+msgid "Remove"
+msgstr "Retirer"
+
+msgid "Remove one"
+msgstr "Retirer un"
+
 msgid "Reprints"
 msgstr "Réimpressions"
 
 msgid "Save"
 msgstr "Enregistrer"
+
+msgid "Search products…"
+msgstr "Rechercher des produits…"
 
 msgid "Sequence"
 msgstr "Séquence"
@@ -151,6 +250,15 @@ msgstr "TVA (centimes)"
 
 msgid "Tax rate (basis points)"
 msgstr "Taux de TVA (points de base)"
+
+msgid "The basket is empty."
+msgstr "Le panier est vide."
+
+msgid "The card payment did not go through. Pick another method."
+msgstr "Le paiement par carte n'a pas abouti. Choisissez un autre moyen."
+
+msgid "The card payment is larger than this basket: add products or check the reader."
+msgstr "Le paiement par carte dépasse ce panier : ajoutez des produits ou vérifiez le lecteur."
 
 msgid "Ticket"
 msgstr "Ticket"
@@ -176,8 +284,14 @@ msgstr "Trop de tentatives. Réessayez dans 30 secondes."
 msgid "Total (cents)"
 msgstr "Total (centimes)"
 
+msgid "Total incl. tax"
+msgstr "Total TTC"
+
 msgid "Total incl. tax (cents)"
 msgstr "Total TTC (centimes)"
+
+msgid "Try again"
+msgstr "Réessayer"
 
 msgid "Unit price (cents)"
 msgstr "Prix unitaire (centimes)"
@@ -185,8 +299,14 @@ msgstr "Prix unitaire (centimes)"
 msgid "Unlock"
 msgstr "Déverrouiller"
 
+msgid "Waiting for the card reader…"
+msgstr "En attente du lecteur de carte…"
+
 msgid "Wrong password."
 msgstr "Mot de passe incorrect."
+
+msgid "Yes"
+msgstr "Oui"
 
 msgid "Z report"
 msgstr "Ticket Z"

@@ -1,0 +1,133 @@
+import 'fake-indexeddb/auto'
+import { pbkdf2Sync } from 'node:crypto'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { genesis, generateDeviceKey } from '../chain'
+import type { PosClient } from '../client'
+import { openPosStore, type PosStore } from '../store'
+import { PosApiError, type Bootstrap } from '../types'
+import { deviceName, loginUrl, Till } from './Till'
+
+const salt = Buffer.from('0123456789abcdef')
+const secret = { salt: salt.toString('base64'), iterations: 1000, hash: pbkdf2Sync('hunter2', salt, 1000, 32, 'sha256').toString('base64') }
+const boot = {
+  market: { id: 'm1', name: 'Saturday market', company_id: null, reader_id: 'r1', header: '', footer: '', allow_cash: true, allow_card: true, allow_check: true },
+  secret, company: { name: 'Co', address: '', siret: '', vat: '' }, currency: 'EUR', tax_included: true,
+  products: [{ id: 'p1', name: 'Miel', reference: 'R1', picture: false, unit_price: 8, uom: '', taxes: [], variants: [] }],
+} as Bootstrap
+
+let store: PosStore
+const client = { bootstrap: vi.fn(), registerDevice: vi.fn(), sync: vi.fn(), startCard: vi.fn(), cardStatus: vi.fn(), cancelCard: vi.fn() }
+const assign = vi.fn()
+const realLocation = window.location
+
+beforeEach(async () => {
+  globalThis.indexedDB = new IDBFactory()
+  store = await openPosStore()
+  for (const f of Object.values(client)) f.mockReset()
+  client.sync.mockRejectedValue(new TypeError('offline'))
+  assign.mockReset()
+  Object.defineProperty(window, 'location', { configurable: true, value: { ...realLocation, assign, reload: vi.fn() } })
+  sessionStorage.clear()
+})
+afterEach(() => {
+  Object.defineProperty(window, 'location', { configurable: true, value: realLocation })
+  delete (navigator as { onLine?: boolean }).onLine // back to jsdom's own getter
+})
+
+const mount = () => render(<Till marketId="m1" client={client as unknown as PosClient} openStore={async () => store} />)
+async function saveDevice() {
+  const g = await genesis('dev')
+  await store.saveDevice({ id: 'dev', code: 'T07', key: (await generateDeviceKey()).key, lastNumber: 0, lastHash: g, lastEventSeq: 0, lastEventHash: g, grandTotal: 0 })
+}
+async function unlock(pw = 'hunter2') {
+  fireEvent.change(await screen.findByLabelText('Password'), { target: { value: pw } })
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Unlock' })) })
+}
+
+describe('Till helpers', () => {
+  it('names the device from the user agent', () => {
+    expect(deviceName('Mozilla/5.0 (Linux; Android 14) Chrome/130')).toBe('Till (Android)')
+    expect(deviceName('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)')).toBe('Till (macOS)')
+    expect(deviceName('Mozilla/5.0 (X11; CrOS x86_64)')).toBe('Till (ChromeOS)')
+    expect(deviceName('curl')).toBe('Till')
+  })
+  it('builds the login URL back to the till', () => {
+    expect(loginUrl('m 1')).toBe('/app/login?next=%2Fapp%2Fpos%2Ftill%3Fmarket%3Dm%25201')
+  })
+})
+
+describe('Till', () => {
+  it('registers a new device online, caches the catalog and locks', async () => {
+    client.bootstrap.mockResolvedValue(boot)
+    client.registerDevice.mockResolvedValue({ id: 'dev9', code: 'T09', genesis: 'ignored' })
+    mount()
+    expect(await screen.findByText('Till locked')).toBeInTheDocument()
+    const d = (await store.device())!
+    expect(d).toMatchObject({ id: 'dev9', code: 'T09', lastNumber: 0, lastHash: await genesis('dev9'), lastEventHash: await genesis('dev9') })
+    expect(client.registerDevice).toHaveBeenCalledWith(expect.stringMatching(/^Till/), expect.any(String))
+    expect((await store.catalog('m1'))!.market.name).toBe('Saturday market')
+  })
+
+  it('redirects to the login on a 401', async () => {
+    client.bootstrap.mockRejectedValue(new PosApiError('no', 401))
+    mount()
+    await waitFor(() => expect(assign).toHaveBeenCalledWith(loginUrl('m1')))
+  })
+
+  it('offline with nothing cached asks to connect once', async () => {
+    client.bootstrap.mockRejectedValue(new TypeError('Failed to fetch'))
+    mount()
+    expect(await screen.findByText('Connect once to set up this till')).toBeInTheDocument()
+  })
+
+  it('shows a server error on the setup screen', async () => {
+    client.bootstrap.mockRejectedValue(new PosApiError('Market not found', 404, 'NOT_FOUND'))
+    mount()
+    expect(await screen.findByText('Connect once to set up this till')).toBeInTheDocument()
+  })
+
+  it('offline uses the cached catalog: logs a failed password, unlocks fullscreen, opens a session and sells', async () => {
+    await saveDevice()
+    await store.saveCatalog(boot)
+    client.bootstrap.mockRejectedValue(new TypeError('Failed to fetch'))
+    const fs = vi.fn().mockRejectedValue(new Error('denied'))
+    document.documentElement.requestFullscreen = fs
+    mount()
+    await unlock('nope')
+    await waitFor(async () => expect((await store.pending()).events.map((e) => e.kind)).toEqual(['password_failed']))
+    await unlock()
+    await waitFor(() => expect(fs).toHaveBeenCalled())
+    expect(await screen.findByRole('heading', { name: 'Saturday market' })).toBeInTheDocument()
+    expect(screen.getByText('T07')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'New collection' }))
+    fireEvent.change(await screen.findByLabelText('Opening float (€)'), { target: { value: '50,5' } })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Open' })) })
+    await waitFor(async () => expect((await store.pending()).events.map((e) => e.kind)).toEqual(['password_failed', 'session_open']))
+    expect(await store.currentSession()).toMatchObject({ market_id: 'm1', opening_float: 5050 })
+
+    fireEvent.click(await screen.findByRole('button', { name: /^Miel/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'PAY' }))
+    expect(await screen.findByTestId('remaining')).toHaveTextContent('8,00')
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Card' })).toBeEnabled()) // online: nothing to sync yet
+    Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false })
+    act(() => { window.dispatchEvent(new Event('offline')) })
+    expect(screen.getByRole('button', { name: 'Card' })).toBeDisabled()
+    expect(screen.getByRole('status', { name: 'Offline' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'PAY' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Cash' })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: 'Cash' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'No' }))
+    expect(await screen.findByText('The basket is empty.')).toBeInTheDocument()
+    expect((await store.pending()).tickets).toHaveLength(1)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Home' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'New collection' }))
+    expect(await screen.findByRole('button', { name: 'PAY' })).toBeInTheDocument() // session already open: no float asked
+    fireEvent.click(screen.getByRole('button', { name: 'Home' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Lock' }))
+    expect(await screen.findByText('Till locked')).toBeInTheDocument()
+  })
+})

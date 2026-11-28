@@ -28,6 +28,8 @@ const projectRoot = repoRoot ?? workspaceRoot
 const apiVersion = process.env.API_VERSION || (config ? backendApiVersion(config) : undefined) || '1'
 const serverEnv = {
   API_VERSION: apiVersion,
+  // Inlined for client code too (the till prints it on every ticket); CI sets it at build.
+  EERP_VERSION: process.env.EERP_VERSION || 'dev',
 }
 
 // API_BASE is deliberately NOT put through the inlined `env` below: that key bakes a

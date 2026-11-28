@@ -4,6 +4,9 @@ msgstr ""
 "Project-Id-Version: pos 0.0.1\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 
+msgid "A card payment is still in progress on this reader"
+msgstr ""
+
 msgid "Accept card"
 msgstr ""
 
@@ -13,22 +16,52 @@ msgstr ""
 msgid "Accept check"
 msgstr ""
 
+msgid "Add one"
+msgstr ""
+
 msgid "Amount (cents)"
 msgstr ""
 
 msgid "At"
 msgstr ""
 
+msgid "Back"
+msgstr ""
+
+msgid "Basket"
+msgstr ""
+
 msgid "Cancel"
+msgstr ""
+
+msgid "Cancel on reader"
 msgstr ""
 
 msgid "Cancels"
 msgstr ""
 
+msgid "Card"
+msgstr ""
+
+msgid "Card is unavailable offline."
+msgstr ""
+
+msgid "Card payment status unknown — check the SumUp app"
+msgstr ""
+
 msgid "Card reader"
 msgstr ""
 
+msgid "Cash"
+msgstr ""
+
+msgid "Change"
+msgstr ""
+
 msgid "Change (cents)"
+msgstr ""
+
+msgid "Check"
 msgstr ""
 
 msgid "Closed"
@@ -41,6 +74,12 @@ msgid "Code"
 msgstr ""
 
 msgid "Company"
+msgstr ""
+
+msgid "Connect once to set up this till"
+msgstr ""
+
+msgid "Could not reach the server. Check the reader before trying again."
 msgstr ""
 
 msgid "Details"
@@ -67,7 +106,13 @@ msgstr ""
 msgid "Hidden from the till"
 msgstr ""
 
+msgid "Home"
+msgstr ""
+
 msgid "Issued"
+msgstr ""
+
+msgid "Keep waiting"
 msgstr ""
 
 msgid "Kind"
@@ -82,6 +127,9 @@ msgstr ""
 msgid "Lines"
 msgstr ""
 
+msgid "Lock"
+msgstr ""
+
 msgid "Market"
 msgstr ""
 
@@ -91,10 +139,37 @@ msgstr ""
 msgid "Name"
 msgstr ""
 
+msgid "New collection"
+msgstr ""
+
 msgid "New password"
 msgstr ""
 
+msgid "No"
+msgstr ""
+
+msgid "No card reader on this market."
+msgstr ""
+
 msgid "No market yet. Create one in Markets."
+msgstr ""
+
+msgid "No product matches."
+msgstr ""
+
+msgid "OK"
+msgstr ""
+
+msgid "Offline"
+msgstr ""
+
+msgid "Online"
+msgstr ""
+
+msgid "Open"
+msgstr ""
+
+msgid "Open a session"
 msgstr ""
 
 msgid "Open the till"
@@ -106,6 +181,12 @@ msgstr ""
 msgid "Opening float (cents)"
 msgstr ""
 
+msgid "Opening float (€)"
+msgstr ""
+
+msgid "PAY"
+msgstr ""
+
 msgid "Password"
 msgstr ""
 
@@ -115,10 +196,16 @@ msgstr ""
 msgid "Period"
 msgstr ""
 
+msgid "Pick a market first."
+msgstr ""
+
 msgid "Point of Sale"
 msgstr ""
 
 msgid "Previous hash"
+msgstr ""
+
+msgid "Print ticket?"
 msgstr ""
 
 msgid "Product"
@@ -130,10 +217,22 @@ msgstr ""
 msgid "Quantity"
 msgstr ""
 
+msgid "Remaining"
+msgstr ""
+
+msgid "Remove"
+msgstr ""
+
+msgid "Remove one"
+msgstr ""
+
 msgid "Reprints"
 msgstr ""
 
 msgid "Save"
+msgstr ""
+
+msgid "Search products…"
 msgstr ""
 
 msgid "Sequence"
@@ -149,6 +248,15 @@ msgid "Tax (cents)"
 msgstr ""
 
 msgid "Tax rate (basis points)"
+msgstr ""
+
+msgid "The basket is empty."
+msgstr ""
+
+msgid "The card payment did not go through. Pick another method."
+msgstr ""
+
+msgid "The card payment is larger than this basket: add products or check the reader."
 msgstr ""
 
 msgid "Ticket"
@@ -175,7 +283,13 @@ msgstr ""
 msgid "Total (cents)"
 msgstr ""
 
+msgid "Total incl. tax"
+msgstr ""
+
 msgid "Total incl. tax (cents)"
+msgstr ""
+
+msgid "Try again"
 msgstr ""
 
 msgid "Unit price (cents)"
@@ -184,7 +298,13 @@ msgstr ""
 msgid "Unlock"
 msgstr ""
 
+msgid "Waiting for the card reader…"
+msgstr ""
+
 msgid "Wrong password."
+msgstr ""
+
+msgid "Yes"
 msgstr ""
 
 msgid "Z report"
