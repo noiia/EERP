@@ -16,6 +16,10 @@ import (
 	"core/orm"
 	"core/orm/model"
 
+	// Register() extends warehouse's product table, so warehouse must init (and
+	// register) first: Go runs package inits in import order, not depends order.
+	_ "core/modules/warehouse"
+
 	"github.com/google/uuid"
 )
 
