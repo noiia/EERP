@@ -23,7 +23,16 @@ export interface CardSale {
   cards: { id: string; amount: number; status: 'pending' | 'successful' }[]
 }
 
-export interface SessionDraft { id: string; market_id: string; opened_at: string; opening_float: number; closed_at?: string | null }
+/** `closing`: a close was sent and its outcome is unknown; nothing may be sold into it until the close resolves. */
+export interface SessionDraft { id: string; market_id: string; opened_at: string; opening_float: number; closed_at?: string | null; closing?: boolean }
+
+/** A refusal the till shows as is (translated); `code` names it for ErrorAlert. */
+export class PosRefusal extends Error {
+  constructor(public code: string, message: string) { super(message); this.name = code }
+}
+export class SessionClosing extends PosRefusal {
+  constructor() { super('SESSION_CLOSING', 'Closing in progress — retry the close') }
+}
 
 export interface SyncBatch { device_id: string; sessions: SessionDraft[]; events: WireEvent[]; tickets: WireTicket[] }
 export interface SyncApi { sync(batch: SyncBatch): Promise<{ last_number: number; last_event_seq: number }> }

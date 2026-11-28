@@ -1,6 +1,6 @@
 import { canonicalEvent, canonicalTicket, chainHash, signHash, type WireEvent, type WireTicket } from './chain'
 import type { SavedPrinter } from './printer/transports'
-import type { Bootstrap, CardSale, SessionDraft, ZReport } from './types'
+import { SessionClosing, type Bootstrap, type CardSale, type SessionDraft, type ZReport } from './types'
 
 export interface DeviceState { id: string; code: string; key: CryptoKeyPair; lastNumber: number; lastHash: string; lastEventSeq: number; lastEventHash: string; grandTotal: number }
 export type TicketDraft = Omit<WireTicket, 'device_code' | 'number' | 'prev_hash' | 'hash' | 'signature' | 'grand_total'>
@@ -25,7 +25,8 @@ export interface PosStore {
   catalog(marketId: string): Promise<Bootstrap | null>
   saveCatalog(b: Bootstrap): Promise<void>
   /** `clearCardSale` drops the stored card sale in the same transaction as the ticket.
-   *  A cancel draft throws AlreadyCancelled when a cancel of the same ref is already stored. */
+   *  A cancel draft throws AlreadyCancelled when a cancel of the same ref is already stored;
+   *  a draft for a session marked closing (or closed) throws SessionClosing. */
   issueTicket(draft: TicketDraft, opts?: { clearCardSale?: boolean }): Promise<WireTicket>
   logEvent(kind: string, payload: object): Promise<WireEvent>
   /** Removes one card from the card sale and logs `card_discarded` in one transaction; false when it was already gone. */
@@ -45,7 +46,9 @@ export interface PosStore {
   savePrinter(p: SavedPrinter | null): Promise<void>
   openSession(s: SessionDraft): Promise<void>
   currentSession(): Promise<SessionDraft | null>
+  /** Closes the current session; clears its `closing` mark. */
   closeSession(closedAt: string, z?: ZReport): Promise<void>
+  markClosing(sessionId: string, on: boolean): Promise<void>
 }
 
 type StoreName = 'meta' | 'catalog' | 'tickets' | 'events' | 'sessions' | 'history'
@@ -118,7 +121,7 @@ function makeStore(db: IDBDatabase): PosStore {
       const d = await get<DeviceState>('meta', 'device')
       if (!d) throw new Error('device not registered')
       const { record, head, store } = await build(d)
-      const t = tx(['meta', 'tickets', 'events', 'history'], 'readwrite')
+      const t = tx(['meta', 'tickets', 'events', 'history', 'sessions'], 'readwrite')
       const cur = await req<DeviceState | undefined>(t.objectStore('meta').get('device'))
       if (!cur) { t.abort(); await done(t).catch(() => undefined); throw new Error('device not registered') }
       if (cur.lastNumber !== d.lastNumber || cur.lastEventSeq !== d.lastEventSeq) { t.abort(); await done(t).catch(() => undefined); continue }
@@ -148,13 +151,17 @@ function makeStore(db: IDBDatabase): PosStore {
     async catalog(id) { return (await get<Bootstrap>('catalog', id)) ?? null },
     async saveCatalog(b) { const t = tx(['catalog'], 'readwrite'); t.objectStore('catalog').put(b, b.market.id); await done(t) },
 
-    issueTicket: (draft, opts) => serial(async () => { const r = await append(async (d) => {
+    issueTicket: (draft, opts) => serial(async () => {
+      let refusal: Error = new AlreadyCancelled(draft.cancels_ref ?? '')
+      const r = await append(async (d) => {
       const number = d.lastNumber + 1
       const t: WireTicket = { ...draft, device_code: d.code, number, prev_hash: d.lastHash, grand_total: d.grandTotal + draft.total_ttc, hash: '', signature: '' }
       t.hash = await chainHash(canonicalTicket(t), t.prev_hash)
       t.signature = await signHash(d.key.privateKey, t.hash)
       return { record: t, store: 'tickets' as const, head: { lastNumber: number, lastHash: t.hash, grandTotal: t.grand_total } }
     }, async (t) => {
+      const ss = await req<StoredSession | undefined>(t.objectStore('sessions').get(draft.session_id))
+      if (ss?.closing || ss?.closed_at) { refusal = new SessionClosing(); return false } // also across tabs
       if (draft.kind === 'cancel') {
         const [q, h] = await Promise.all([req<WireTicket[]>(t.objectStore('tickets').getAll()), req<WireTicket[]>(t.objectStore('history').getAll())])
         if ([...q, ...h].some((x) => x.kind === 'cancel' && x.cancels_ref === draft.cancels_ref)) return false
@@ -162,7 +169,7 @@ function makeStore(db: IDBDatabase): PosStore {
       if (opts?.clearCardSale) t.objectStore('meta').delete('cardSale')
       return true
     })
-    if (!r) throw new AlreadyCancelled(draft.cancels_ref ?? '')
+    if (!r) throw refusal
     return r }),
 
     logEvent: (kind, payload) => serial(() => append(async (d) => {
@@ -254,12 +261,18 @@ function makeStore(db: IDBDatabase): PosStore {
       if (!s || s.closed_at) return null
       return draftOf(s)
     },
+    async markClosing(id, on) {
+      const t = tx(['sessions'], 'readwrite')
+      const s = await req<StoredSession | undefined>(t.objectStore('sessions').get(id))
+      if (s) t.objectStore('sessions').put({ ...s, closing: on })
+      await done(t)
+    },
     async closeSession(closedAt, z) {
       const id = await get<string>('meta', 'currentSession')
       const s = id ? await get<StoredSession>('sessions', id) : undefined
       if (!s) return
       const t = tx(['meta', 'sessions'], 'readwrite')
-      t.objectStore('sessions').put({ ...s, closed_at: closedAt, ...(z ? { z } : {}) })
+      t.objectStore('sessions').put({ ...s, closed_at: closedAt, closing: false, ...(z ? { z } : {}) })
       t.objectStore('meta').delete('currentSession')
       await done(t)
     },

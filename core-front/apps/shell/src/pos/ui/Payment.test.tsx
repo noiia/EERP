@@ -40,6 +40,15 @@ const btn = (name: string | RegExp) => screen.getByRole('button', { name })
 const printPrompt = () => screen.findByText('Print ticket?', {}, { timeout: 3000 })
 
 describe('Payment', () => {
+  it('refuses to take a payment into a closing session', async () => {
+    await store.openSession(session)
+    await store.markClosing('s1', true)
+    show(1000)
+    expect(await screen.findByText('Closing in progress — retry the close')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Card' })?.hasAttribute('disabled') ?? true).toBe(true)
+    expect(client.startCard).not.toHaveBeenCalled()
+  })
+
   it('card success completes and issues the ticket', async () => {
     client.startCard.mockResolvedValue({ id: 'c1', status: 'pending' })
     client.cardStatus.mockResolvedValueOnce({ id: 'c1', status: 'pending', amount: 1000 }).mockResolvedValue({ id: 'c1', status: 'successful', amount: 1000 })

@@ -40,6 +40,9 @@ msgstr ""
 msgid "Basket"
 msgstr ""
 
+msgid "Can't read the product list (permission product read needed)"
+msgstr ""
+
 msgid "Cancel"
 msgstr ""
 
@@ -109,6 +112,9 @@ msgstr ""
 msgid "Closing count (cents)"
 msgstr ""
 
+msgid "Closing in progress — retry the close"
+msgstr ""
+
 msgid "Code"
 msgstr ""
 
@@ -161,6 +167,9 @@ msgid "Everything is sent"
 msgstr ""
 
 msgid "Expected cash (cents)"
+msgstr ""
+
+msgid "First 1000 shown"
 msgstr ""
 
 msgid "First ticket"
@@ -380,6 +389,9 @@ msgid "Reset this device?"
 msgstr ""
 
 msgid "Resolve the other market's card payment first."
+msgstr ""
+
+msgid "Retry close"
 msgstr ""
 
 msgid "Save"

@@ -15,7 +15,7 @@ import { addCash, addCheck, canAddCard, change, dropCard, isComplete, overpaid, 
 import { money, printHtml, ticketEscPos, type TicketPrint } from '../printer/ticket'
 import { reconnectPrinter } from '../printer/transports'
 import type { DeviceState, PosStore } from '../store'
-import { PosApiError, type BasketItem, type Bootstrap, type CardSale, type SessionDraft } from '../types'
+import { PosApiError, PosRefusal, type BasketItem, type Bootstrap, type CardSale, type SessionDraft } from '../types'
 import { basketLines, TOUCH } from './Collection'
 
 export const POLL_MS = 2000
@@ -89,6 +89,10 @@ export function Payment({ store, boot, device, session, basket, online, onBack, 
   useEffect(() => {
     let live = true
     void (async () => {
+      if ((await store.currentSession())?.closing) { // never ready: nothing can be paid into a closing session
+        if (live) setError({ code: 'SESSION_CLOSING', message: t('Closing in progress — retry the close') })
+        return
+      }
       let c = await store.cardSale()
       if (c && c.marketId !== boot.market.id) { // another market's charge: never applied here
         if (live) { setBlocked(true); setReady(true) }
@@ -114,7 +118,7 @@ export function Payment({ store, boot, device, session, basket, online, onBack, 
       setReady(true)
     })()
     return () => { live = false }
-  }, [store, boot.market.id])
+  }, [store, boot.market.id, t])
 
   const apply = useCallback(async (r: CardPayment) => {
     if (r.status === 'failed' || r.status === 'cancelled') {
@@ -200,7 +204,7 @@ export function Payment({ store, boot, device, session, basket, online, onBack, 
       }, { clearCardSale: sale.current !== null })
     } catch (e) {
       issuing.current = false // nothing was stored: retrying is safe
-      setError({ code: 'TICKET_ERROR', message: e instanceof Error ? e.message : String(e) })
+      setError(e instanceof PosRefusal ? { code: e.code, message: t(e.message) } : { code: 'TICKET_ERROR', message: e instanceof Error ? e.message : String(e) })
       return
     }
     // A ticket is stored: from here nothing may issue again (issuing stays set).
@@ -211,7 +215,7 @@ export function Payment({ store, boot, device, session, basket, online, onBack, 
     } catch (e) {
       setError({ code: 'EVENT_ERROR', message: e instanceof Error ? e.message : String(e) })
     }
-  }, [store, session.id, boot.market.id, lines])
+  }, [store, session.id, boot.market.id, lines, t])
 
   const complete = ready && isComplete(st)
   useEffect(() => { if (complete) void issue(st) }, [complete, issue, st])

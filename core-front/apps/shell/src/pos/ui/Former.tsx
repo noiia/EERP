@@ -86,7 +86,11 @@ export function Former({ store, boot, header, onBack, client = posClient }: { st
       const ss = await reload()
       setSession(ss.find((x) => x.id === session?.id) ?? null)
       setZ(r)
-    } catch (e) { fail(e) } finally { setBusy(false) }
+    } catch (e) {
+      fail(e)
+      const ss = await reload().catch(() => null) // the closing mark may have changed
+      if (ss) setSession(ss.find((x) => x.id === session?.id) ?? null)
+    } finally { setBusy(false) }
   }
 
   if (gate && ticket) {
@@ -116,7 +120,7 @@ export function Former({ store, boot, header, onBack, client = posClient }: { st
     body = (
       <Stack spacing={2}>
         <Stack direction="row" spacing={1}>
-          {open && <Button variant="contained" sx={{ minHeight: TOUCH }} onClick={() => setClosing(true)}><T text="Close session" /></Button>}
+          {open && <Button variant="contained" sx={{ minHeight: TOUCH }} onClick={() => setClosing(true)}>{session.closing ? <T text="Retry close" /> : <T text="Close session" />}</Button>}
           {session.z && <Button variant="outlined" sx={{ minHeight: TOUCH }} onClick={() => setZ(session.z!)}><T text="Z report" /></Button>}
         </Stack>
         {rows.length === 0 && <Typography color="text.secondary"><T text="No ticket in this session." /></Typography>}

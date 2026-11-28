@@ -11,7 +11,7 @@ import Stack from '@mui/material/Stack'
 import Switch from '@mui/material/Switch'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
-import { BannerScope, BannerSlot, ErrorAlert, hasPermission, T, unwrapActionResult, useSessionStore, useT } from '@eerp/core-front'
+import { ApiError, BannerScope, BannerSlot, ErrorAlert, hasPermission, T, unwrapActionResult, useSessionStore, useT } from '@eerp/core-front'
 import { listRecords } from '@/lib/relation-actions'
 import { posClient, type PosClient } from '../client'
 import { linesEscPos } from '../printer/ticket'
@@ -25,14 +25,15 @@ type Err = { code: string; message: string } | null
 type ProductRow = { id: string; name: string; pos_hidden?: boolean | null }
 const READ_CAP = 1000
 
-async function allProducts(): Promise<ProductRow[]> {
+/** Pages the product list until a short page; `capped` once READ_CAP rows are read (more may exist). */
+async function allProducts(): Promise<{ rows: ProductRow[]; capped: boolean }> {
   const out: ProductRow[] = []
   for (let page = 1; out.length < READ_CAP; page++) {
     const rows = unwrapActionResult(await listRecords('product', { order: 'name', page, pageSize: 200 })) as ProductRow[]
     out.push(...rows)
-    if (rows.length < 200) break
+    if (rows.length < 200) return { rows: out, capped: false }
   }
-  return out
+  return { rows: out, capped: true }
 }
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -68,6 +69,7 @@ export function Settings({ store, boot, device, online, onBoot, onBack, header, 
   const [printer, setPrinter] = useState<SavedPrinter | null>(null)
   const [code, setCode] = useState('')
   const [products, setProducts] = useState<ProductRow[] | null>(null)
+  const [capped, setCapped] = useState(false)
   const [pending, setPending] = useState(0)
   const [dev, setDev] = useState(device)
   const [resetting, setResetting] = useState(false)
@@ -86,8 +88,13 @@ export function Settings({ store, boot, device, online, onBoot, onBack, header, 
     })()
   }, [store])
   useEffect(() => {
-    if (online && canHide) allProducts().then(setProducts).catch(fail)
-  }, [online, canHide])
+    if (!online || !canHide) return
+    allProducts().then((r) => { setProducts(r.rows); setCapped(r.capped) }).catch((e: unknown) => {
+      const status = e instanceof ApiError ? e.status : 0
+      if (status === 403) setError({ code: 'FORBIDDEN', message: t("Can't read the product list (permission product read needed)") })
+      else setError({ code: 'ERROR', message: e instanceof Error ? e.message : String(e) })
+    })
+  }, [online, canHide, t])
 
   async function refreshCatalog() {
     const b = await client.bootstrap(boot.market.id)
@@ -188,9 +195,12 @@ export function Settings({ store, boot, device, online, onBoot, onBack, header, 
         <Section title={t('Products on the till')}>
           {!canHide ? <Typography color="text.secondary"><T text="You can't change the products on the till" /></Typography>
             : !online ? <Typography color="text.secondary"><T text="Connect to change the products on the till" /></Typography>
-              : products?.map((p) => (
-                <FormControlLabel key={p.id} label={p.name} control={<Switch checked={!p.pos_hidden} onChange={(e) => void toggle(p, e.target.checked)} />} />
-              ))}
+              : <>
+                {products?.map((p) => (
+                  <FormControlLabel key={p.id} label={p.name} control={<Switch checked={!p.pos_hidden} onChange={(e) => void toggle(p, e.target.checked)} />} />
+                ))}
+                {capped && <Typography variant="caption" color="text.secondary"><T text="First 1000 shown" /></Typography>}
+              </>}
         </Section>
 
         <Section title={t('Device')}>

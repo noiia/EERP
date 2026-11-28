@@ -4,12 +4,9 @@ import { linesEscPos, printLinesHtml, zReportText } from './printer/ticket'
 import { reconnectPrinter } from './printer/transports'
 import type { PosStore } from './store'
 import { syncOnce } from './sync'
-import { PosApiError, type SessionDraft, type ZReport } from './types'
+import { PosApiError, PosRefusal, SessionClosing, type SessionDraft, type ZReport } from './types'
 
-/** A refusal the till shows as is; `code` names it for ErrorAlert. */
-export class PosRefusal extends Error {
-  constructor(public code: string, message: string) { super(message); this.name = code }
-}
+export { PosRefusal, SessionClosing }
 export class PreviousSessionOpen extends PosRefusal {
   constructor() { super('PREVIOUS_SESSION_OPEN', 'A session from an earlier day is still open: close it in Former collections first') }
 }
@@ -24,6 +21,7 @@ const localDay = (d: Date) => d.getFullYear() * 10000 + (d.getMonth() + 1) * 100
 
 /** Throws when `cur` can't be collected on for `marketId` today. */
 export function checkOpenSession(cur: SessionDraft, marketId: string, now = new Date()): void {
+  if (cur.closing) throw new SessionClosing()
   if (localDay(new Date(cur.opened_at)) < localDay(now)) throw new PreviousSessionOpen()
   if (cur.market_id !== marketId) throw new PosRefusal('OTHER_MARKET_SESSION', 'Close the session of the other market first')
 }
@@ -51,7 +49,9 @@ export async function printLines(store: Pick<PosStore, 'printer'>, lines: string
   printLinesHtml(lines)
 }
 
-/** Sends everything, closes the open session on the server, keeps and prints its Z report. */
+/** Sends everything, closes the open session on the server, keeps and prints its Z report.
+ *  The session is marked `closing` before the call: if the answer is lost, nothing more is sold into a
+ *  session the server may have closed; a retry resolves it (success or ALREADY_CLOSED). */
 export async function closeSession(store: PosStore, api: Pick<PosClient, 'sync' | 'closeSession'>, closingCount: number, currency: string): Promise<ZReport> {
   const cur = await store.currentSession()
   if (!cur) throw new PosRefusal('NO_SESSION', 'No session is open')
@@ -60,16 +60,22 @@ export async function closeSession(store: PosStore, api: Pick<PosClient, 'sync' 
   if (typeof r === 'object') throw new PosRefusal('CHAIN_ERROR', r.chainError)
   const p = await store.pending()
   if (p.tickets.length || p.sessions.length) throw new NotSynced()
+  await store.markClosing(cur.id, true)
+  // Another tab may have issued a ticket between the sync and the mark.
+  if ((await store.pending()).tickets.length) { await store.markClosing(cur.id, false); throw new NotSynced() }
   const dev = await store.device()
   let z: ZReport
   try {
     z = await api.closeSession(cur.id, { last_number: dev!.lastNumber, closing_count: closingCount })
   } catch (e) {
-    if (e instanceof TypeError) throw new NeedsConnection()
-    if (e instanceof PosApiError && e.code === 'NOT_SYNCED') throw new NotSynced()
+    if (e instanceof TypeError || (e instanceof PosApiError && [502, 503, 504].includes(e.status))) throw new NeedsConnection() // outcome unknown: stays closing
     if (e instanceof PosApiError && e.code === 'ALREADY_CLOSED') {
       await store.closeSession(new Date().toISOString()) // closed by an earlier attempt: its Z is in the ERP
       throw new PosRefusal('ALREADY_CLOSED', 'This session was already closed: its Z report is in the ERP')
+    }
+    if (e instanceof PosApiError && e.status >= 400 && e.status < 500) { // a definite refusal: selling may go on
+      await store.markClosing(cur.id, false)
+      if (e.code === 'NOT_SYNCED') throw new NotSynced()
     }
     throw e
   }
@@ -93,6 +99,7 @@ export async function cancelTicket(store: PosStore, original: WireTicket): Promi
   if (original.kind === 'cancel') throw new PosRefusal('CANCEL_OF_CANCEL', 'A cancellation cannot be cancelled')
   const cur = await store.currentSession()
   if (!cur) throw new PosRefusal('NO_SESSION', 'Open a session to cancel a ticket')
+  // checkOpenSession refuses a closing session too (the store re-checks in the ticket's transaction)
   checkOpenSession(cur, cur.market_id)
   const tk = await store.issueTicket({
     session_id: cur.id, market_id: cur.market_id, kind: 'cancel', cancels_ref: ref, issued_at: new Date().toISOString(),

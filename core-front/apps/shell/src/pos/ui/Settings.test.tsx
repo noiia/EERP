@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { useSessionStore } from '@eerp/core-front'
+import { ApiError, useSessionStore } from '@eerp/core-front'
 import { generateDeviceKey, genesis } from '../chain'
 import { openPosStore, type DeviceState, type PosStore } from '../store'
 import type { Bootstrap } from '../types'
@@ -46,6 +46,18 @@ describe('Settings', () => {
     expect(client.setVisibility).toHaveBeenCalledWith('p1', true)
     await waitFor(() => expect(onBoot).toHaveBeenCalled())
     expect((await store.catalog('m1'))!.market.reader_id).toBe('rdr-9')
+  })
+
+  it('says which permission is missing on a 403, and captions a capped list', async () => {
+    listRecords.mockRejectedValueOnce(new ApiError({ code: 'FORBIDDEN', message: 'no', status: 403 }))
+    const r = mount()
+    expect(await screen.findByText("Can't read the product list (permission product read needed)")).toBeInTheDocument()
+    r.unmount()
+    listRecords.mockReset()
+    listRecords.mockImplementation(async () => Array.from({ length: 200 }, (_, i) => ({ id: `p${Math.random()}${i}`, name: 'P', pos_hidden: null })))
+    mount()
+    expect(await screen.findByText('First 1000 shown')).toBeInTheDocument()
+    expect(listRecords).toHaveBeenCalledTimes(5)
   })
 
   it('offline, products cannot be changed', async () => {

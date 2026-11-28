@@ -41,6 +41,9 @@ msgstr "Retour"
 msgid "Basket"
 msgstr "Panier"
 
+msgid "Can't read the product list (permission product read needed)"
+msgstr "Impossible de lire la liste des produits (permission de lecture des produits requise)"
+
 msgid "Cancel"
 msgstr "Annuler"
 
@@ -110,6 +113,9 @@ msgstr "La clôture d'une session nécessite une connexion"
 msgid "Closing count (cents)"
 msgstr "Comptage de clôture (centimes)"
 
+msgid "Closing in progress — retry the close"
+msgstr "Clôture en cours — relancez la clôture"
+
 msgid "Code"
 msgstr "Code"
 
@@ -163,6 +169,9 @@ msgstr "Tout est envoyé"
 
 msgid "Expected cash (cents)"
 msgstr "Espèces attendues (centimes)"
+
+msgid "First 1000 shown"
+msgstr "1000 premiers affichés"
 
 msgid "First ticket"
 msgstr "Premier ticket"
@@ -382,6 +391,9 @@ msgstr "Réinitialiser cet appareil ?"
 
 msgid "Resolve the other market's card payment first."
 msgstr "Réglez d'abord le paiement par carte de l'autre marché."
+
+msgid "Retry close"
+msgstr "Relancer la clôture"
 
 msgid "Save"
 msgstr "Enregistrer"

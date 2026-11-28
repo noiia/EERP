@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { generateDeviceKey, genesis, type WireTicket } from './chain'
 import { cancelTicket, closeSession, NeedsConnection, NotSynced, PosRefusal, PreviousSessionOpen, openSession, printLines, reprint } from './session'
 import { AlreadyCancelled, openPosStore, type PosStore, type TicketDraft } from './store'
-import { PosApiError, type ZReport } from './types'
+import { PosApiError, SessionClosing, type ZReport } from './types'
 
 const printLinesHtml = vi.fn()
 const reconnectPrinter = vi.fn()
@@ -87,6 +87,42 @@ describe('closeSession', () => {
     await vi.waitFor(async () => expect(await events()).toEqual([['session_close', { session: SESSION, total_ttc: 1600, expected_cash: 1000, closing_count: 1000 }]]))
     expect(printLinesHtml).toHaveBeenCalledWith(expect.arrayContaining(['Z - CLÔTURE DE SESSION']))
   })
+  const synced = (a: ReturnType<typeof api>) => a.sync.mockImplementation(async () => { const n = (await s.device())!.lastNumber; await s.markSynced(n, 0, [SESSION]); return { last_number: n, last_event_seq: 0 } })
+
+  it('a lost answer leaves the session closing: no sale, no cancel, no reopen; a retry with ALREADY_CLOSED closes it', async () => {
+    const tk = await s.issueTicket(sale())
+    const a = api(); synced(a)
+    a.closeSession.mockRejectedValue(new TypeError('Failed to fetch'))
+    await expect(closeSession(s, a, 1000, 'EUR')).rejects.toBeInstanceOf(NeedsConnection)
+    expect((await s.currentSession())!.closing).toBe(true)
+    await expect(s.issueTicket(sale())).rejects.toBeInstanceOf(SessionClosing)
+    await expect(cancelTicket(s, tk)).rejects.toBeInstanceOf(SessionClosing)
+    await expect(openSession(s, 'm', 0)).rejects.toBeInstanceOf(SessionClosing)
+    a.closeSession.mockRejectedValue(new PosApiError('x', 503, undefined))
+    await expect(closeSession(s, a, 1000, 'EUR')).rejects.toBeInstanceOf(NeedsConnection) // still unknown
+    expect((await s.currentSession())!.closing).toBe(true)
+    a.closeSession.mockRejectedValue(new PosApiError('x', 409, 'ALREADY_CLOSED'))
+    await expect(closeSession(s, a, 1000, 'EUR')).rejects.toMatchObject({ code: 'ALREADY_CLOSED' })
+    expect(await s.currentSession()).toBeNull()
+  })
+  it('NOT_SYNCED and other 4xx clear the closing mark', async () => {
+    const a = api(); synced(a)
+    a.closeSession.mockRejectedValue(new PosApiError('x', 409, 'NOT_SYNCED'))
+    await expect(closeSession(s, a, 1000, 'EUR')).rejects.toBeInstanceOf(NotSynced)
+    expect((await s.currentSession())!.closing).toBe(false)
+    await s.issueTicket(sale()) // selling goes on
+    a.closeSession.mockRejectedValue(new PosApiError('nope', 422, 'VALIDATION_ERROR'))
+    await expect(closeSession(s, a, 1000, 'EUR')).rejects.toMatchObject({ status: 422 })
+    expect((await s.currentSession())!.closing).toBe(false)
+  })
+  it('a ticket slipped in between the sync and the mark unmarks and reports NOT_SYNCED', async () => {
+    const a = api(); synced(a)
+    const mark = s.markClosing.bind(s)
+    s.markClosing = async (id, on) => { if (on) await s.issueTicket(sale()); await mark(id, on) } // another tab sells just before the mark
+    await expect(closeSession(s, a, 1000, 'EUR')).rejects.toBeInstanceOf(NotSynced)
+    expect((await s.currentSession())!.closing).toBe(false)
+    expect(a.closeSession).not.toHaveBeenCalled()
+  })
   it('without a session refuses', async () => {
     await s.closeSession('z')
     await expect(closeSession(s, api(), 0, 'EUR')).rejects.toMatchObject({ code: 'NO_SESSION' })
@@ -116,9 +152,10 @@ describe('cancelTicket', () => {
   it('refuses cancelling a cancel, or with no session open', async () => {
     const c = await cancelTicket(s, original)
     await expect(cancelTicket(s, c)).rejects.toMatchObject({ code: 'CANCEL_OF_CANCEL' })
-    await s.closeSession('z')
     const other = await s.issueTicket(sale())
+    await s.closeSession('z')
     await expect(cancelTicket(s, other)).rejects.toBeInstanceOf(PosRefusal)
+    await expect(s.issueTicket(sale())).rejects.toBeInstanceOf(SessionClosing) // closed: nothing more goes into it
   })
 })
 

@@ -90,6 +90,19 @@ describe('Former', () => {
     expect(printLinesHtml).toHaveBeenCalled()
   })
 
+  it('a lost close answer turns the button into Retry close', async () => {
+    client.sync.mockImplementation(async () => { await store.markSynced(1, 0, [S]); return { last_number: 1, last_event_seq: 0 } })
+    client.closeSession.mockRejectedValue(new TypeError('Failed to fetch'))
+    mount()
+    fireEvent.click(await screen.findByText('Open'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Close session' }))
+    fireEvent.change(screen.getByLabelText('Cash counted (€)'), { target: { value: '0' } })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Close' })) })
+    expect(await screen.findByText('Closing a session needs a connection')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(await screen.findByRole('button', { name: 'Retry close' })).toBeInTheDocument()
+  })
+
   it('shows NOT_SYNCED as "try again" in the close dialog', async () => {
     client.sync.mockImplementation(async () => { await store.markSynced(1, 0, [S]); return { last_number: 1, last_event_seq: 0 } })
     client.closeSession.mockRejectedValue(new PosApiError('x', 409, 'NOT_SYNCED'))

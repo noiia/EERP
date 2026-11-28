@@ -193,7 +193,7 @@ export function Till({ marketId, client = posClient, openStore = openPosStore }:
   } else if (phase === 'locked') {
     body = (
       <Lock marketId={marketId} secret={boot.secret}
-        onFailed={() => void store.logEvent('password_failed', { market: marketId })}
+        onFailed={() => void store.logEvent('password_failed', { market: marketId }).catch(() => {})}
         onUnlock={() => void afterUnlock()} />
     )
   } else if (phase === 'home') {
@@ -204,7 +204,7 @@ export function Till({ marketId, client = posClient, openStore = openPosStore }:
   } else if (phase === 'settingsLock') {
     body = (
       <Lock marketId={marketId} secret={boot.secret} title={t('Password for the settings')}
-        onFailed={() => void store.logEvent('password_failed', { market: marketId })}
+        onFailed={() => void store.logEvent('password_failed', { market: marketId }).catch(() => {})}
         onCancel={() => setPhase('home')} onUnlock={() => setPhase('settings')} />
     )
   } else if (phase === 'settings') {
