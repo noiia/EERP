@@ -302,7 +302,19 @@ func TestSync_Rejects(t *testing.T) {
 		{"session of another market tenant", func(t *testing.T, tl *till) (string, string) {
 			tl.market = uuid.New()
 			return "", tl.body(t, nil, tl.sale(t, [2]int64{1, 100}))
-		}, `CHAIN_ERROR`, "unknown market"},
+		}, `"session":"`, "unknown market"},
+		{"session without opened_at", func(t *testing.T, tl *till) (string, string) {
+			return "", strings.Replace(tl.body(t, nil), `"opened_at":"2026-11-28T08:00:00Z"`, `"opened_at":"0001-01-01T00:00:00Z"`, 1)
+		}, `"session":"`, "opened_at is missing"},
+		{"session with negative float", func(t *testing.T, tl *till) (string, string) {
+			return "", strings.Replace(tl.body(t, nil), `"opening_float":5000`, `"opening_float":-1`, 1)
+		}, `"session":"`, "opening_float -1"},
+		{"sale with negative quantity", func(t *testing.T, tl *till) (string, string) {
+			return "", tl.body(t, nil, tl.ticket(t, "sale", nil, []WirePayment{{Method: "cash", Amount: -100}}, 0, [2]int64{-1, 100}))
+		}, `"number":1`, "only a cancel may be negative"},
+		{"sale with negative unit", func(t *testing.T, tl *till) (string, string) {
+			return "", tl.body(t, nil, tl.ticket(t, "sale", nil, []WirePayment{{Method: "cash", Amount: -100}}, 0, [2]int64{1, -100}))
+		}, `"number":1`, "only a cancel may be negative"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -350,6 +362,39 @@ func TestSync_SessionOfAnotherDevice(t *testing.T) {
 	b.session, b.market = a.session, a.market
 	if rec := postSync(t, app, tenant, nil, b.body(t, nil)); rec.Code != 409 || !strings.Contains(rec.Body.String(), "another device") {
 		t.Errorf("%d %s", rec.Code, rec.Body)
+	}
+}
+
+// Two tills cancel one sale at once: exactly one wins, the other gets a chain
+// error (from the EXISTS check or, when both pass it, the unique index).
+func TestSync_ConcurrentCancel(t *testing.T) {
+	app, tenant := setup(t)
+	a, b := newTill(t, app, tenant), newTill(t, app, tenant)
+	s := a.sale(t, [2]int64{1, 100})
+	if rec := postSync(t, app, tenant, nil, a.body(t, nil, s)); rec.Code != 200 {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	ref := sp(a.dev.Code + "-000001")
+	bodies := []string{a.body(t, nil, a.ticket(t, "cancel", ref, nil, 0, [2]int64{-1, 100})), b.body(t, nil, b.ticket(t, "cancel", ref, nil, 0, [2]int64{-1, 100}))}
+	codes := make(chan int, 2)
+	msgs := make(chan string, 2)
+	for _, body := range bodies {
+		go func(body string) {
+			rec := postSync(t, app, tenant, nil, body)
+			codes <- rec.Code
+			msgs <- rec.Body.String()
+		}(body)
+	}
+	got := map[int]int{}
+	for i := 0; i < 2; i++ {
+		c, m := <-codes, <-msgs
+		got[c]++
+		if c == 409 && !strings.Contains(m, "already cancelled") {
+			t.Errorf("409 body %s", m)
+		}
+	}
+	if got[200] != 1 || got[409] != 1 {
+		t.Errorf("codes %v, want one 200 and one 409", got)
 	}
 }
 

@@ -15,6 +15,7 @@ import (
 	"core/orm"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/labstack/echo/v5"
 	"go.uber.org/zap"
 )
@@ -114,6 +115,10 @@ func VerifyTicket(dev Device, t WireTicket) error {
 
 	totals, taxes := []int64{}, []int64{}
 	for _, l := range t.Lines {
+		// With every sale line >= 0 and the sum check below, a sale's total_ttc is >= 0 too.
+		if t.Kind == "sale" && (l.Quantity <= 0 || l.UnitTTC < 0) {
+			return chainf("sale line quantity %d, unit %d: only a cancel may be negative", l.Quantity, l.UnitTTC)
+		}
 		if !safe(l.Quantity, l.UnitTTC, l.TotalTTC, l.Tax, l.RateBP) {
 			return chainf("a line amount is beyond 2^53")
 		}
@@ -197,11 +202,11 @@ type syncSession struct {
 	OpeningFloat int64     `json:"opening_float"`
 }
 
-// batchError locates a chain error in the batch: key is "number" or "seq".
+// batchError locates a chain error in the batch: key is "number", "seq" or "session".
 type batchError struct {
 	err error
 	key string
-	at  int64
+	at  any
 }
 
 func (e *batchError) Error() string { return e.err.Error() }
@@ -234,7 +239,7 @@ func (h *Handler) Sync(c *echo.Context) error {
 		}
 		for _, s := range req.Sessions {
 			if err := storeSession(ctx, tx, id.TenantID, dev.ID, s); err != nil {
-				return err
+				return &batchError{err, "session", s.ID.String()}
 			}
 		}
 		sort.SliceStable(req.Events, func(i, j int) bool { return req.Events[i].Seq < req.Events[j].Seq })
@@ -275,8 +280,11 @@ func (h *Handler) Sync(c *echo.Context) error {
 }
 
 func storeSession(ctx context.Context, tx *orm.Tx, tenant, device uuid.UUID, s syncSession) error {
-	if !safe(s.OpeningFloat) {
-		return chainf("session %s: opening_float is beyond 2^53", s.ID)
+	if !safe(s.OpeningFloat) || s.OpeningFloat < 0 {
+		return chainf("session %s: opening_float %d is out of range", s.ID, s.OpeningFloat)
+	}
+	if s.OpenedAt.IsZero() {
+		return chainf("session %s: opened_at is missing", s.ID)
 	}
 	var ok bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pos_market WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NULL)`, s.MarketID, tenant).Scan(&ok); err != nil {
@@ -367,6 +375,10 @@ func storeTicket(ctx context.Context, tx *orm.Tx, tenant uuid.UUID, dev *Device,
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
 		ticketID, tenant, dev.ID, t.SessionID, t.MarketID, t.Number, fmt.Sprintf("%s-%06d", dev.Code, t.Number), t.Kind, t.CancelsRef, issued,
 		t.TotalTTC, t.TotalTax, t.Change, t.GrandTotal, t.PrevHash, t.Hash, t.Signature, string(CanonicalTicket(t))); err != nil {
+		// Another till's cancel of the same sale committed while this one ran.
+		if pe := (*pgconn.PgError)(nil); errors.As(err, &pe) && pe.Code == "23505" && pe.ConstraintName == "uq_pos_ticket_cancels" {
+			return chainf("sale %s is already cancelled", *t.CancelsRef)
+		}
 		return err
 	}
 	for _, l := range t.Lines {
