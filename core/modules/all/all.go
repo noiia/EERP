@@ -21,6 +21,7 @@ import (
 	_ "core/modules/notebook"
 	_ "core/modules/notify"
 	_ "core/modules/payment_stripe"
+	_ "core/modules/payment_sumup"
 	_ "core/modules/pictures"
 	_ "core/modules/pos"
 	_ "core/modules/presence"

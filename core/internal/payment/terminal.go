@@ -15,9 +15,11 @@ import (
 type Reader struct{ ID, Name, Status string }
 
 // TerminalPayment is one card-present charge, in minor units (cents).
+// Reference is the caller's own id for it, sent to the provider when it can
+// carry one (reconciliation if an answer is lost).
 type TerminalPayment struct {
-	Amount                           int64
-	Currency, Description, ReturnURL string
+	Amount                                      int64
+	Currency, Description, ReturnURL, Reference string
 }
 
 // TerminalStatus is the state of a card-present payment.
