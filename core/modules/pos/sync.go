@@ -326,8 +326,8 @@ func storeEvent(ctx context.Context, tx *orm.Tx, tenant uuid.UUID, dev *Device, 
 		return err
 	}
 	at, _ := time.Parse(time.RFC3339, e.At)
-	if _, err := tx.Exec(ctx, `INSERT INTO pos_event (tenant_id, device_id, seq, kind, at, payload, prev_hash, hash, signature)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, tenant, dev.ID, e.Seq, e.Kind, at, e.Payload, e.PrevHash, e.Hash, e.Signature); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO pos_event (tenant_id, device_id, seq, kind, at, payload, prev_hash, hash, signature, canonical)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, tenant, dev.ID, e.Seq, e.Kind, at, e.Payload, e.PrevHash, e.Hash, e.Signature, string(CanonicalEvent(e))); err != nil {
 		return err
 	}
 	dev.LastEventSeq, dev.LastEventHash = e.Seq, e.Hash
@@ -342,7 +342,11 @@ func storeTicket(ctx context.Context, tx *orm.Tx, tenant uuid.UUID, dev *Device,
 		return err
 	}
 	var market uuid.UUID
-	err := tx.QueryRow(ctx, `SELECT market_id FROM pos_session WHERE id=$1 AND tenant_id=$2 AND device_id=$3`, t.SessionID, tenant, dev.ID).Scan(&market)
+	var closedAt *time.Time
+	err := tx.QueryRow(ctx, `SELECT market_id, closed_at FROM pos_session WHERE id=$1 AND tenant_id=$2 AND device_id=$3`, t.SessionID, tenant, dev.ID).Scan(&market, &closedAt)
+	if err == nil && closedAt != nil {
+		return chainf("session %s closed", t.SessionID)
+	}
 	if errors.Is(err, orm.ErrNotFound) || (err == nil && market.String() != t.MarketID) {
 		return chainf("session %s is not this device's session at market %s", t.SessionID, t.MarketID)
 	}

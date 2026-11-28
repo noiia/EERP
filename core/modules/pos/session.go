@@ -67,15 +67,21 @@ func (h *Handler) CloseSession(c *echo.Context) error {
 	err = orm.Transact(ctx, h.db, func(tx *orm.Tx) error {
 		var opened time.Time
 		var closedAt *time.Time
-		var float, devLast int64
+		var float, devLast, change int64
 		var device uuid.UUID
-		if err := tx.QueryRow(ctx, `SELECT s.device_id, s.opened_at, s.closed_at, s.opening_float, d.code, d.last_number, d.grand_total
-			FROM pos_session s JOIN pos_device d ON d.id = s.device_id
-			WHERE s.id=$1 AND s.tenant_id=$2 AND s.deleted_at IS NULL FOR UPDATE OF s`, id, tenant).
-			Scan(&device, &opened, &closedAt, &float, &rep.DeviceCode, &devLast, &rep.GrandTotal); err != nil {
+		// Lock order = sync's (device, then session), so a sync can't commit tickets after the checks below.
+		if err := tx.QueryRow(ctx, `SELECT device_id FROM pos_session WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NULL`, id, tenant).Scan(&device); err != nil {
 			if errors.Is(err, orm.ErrNotFound) {
 				return errNotFound
 			}
+			return err
+		}
+		if err := tx.QueryRow(ctx, `SELECT code, last_number, grand_total FROM pos_device WHERE id=$1 FOR UPDATE`, device).
+			Scan(&rep.DeviceCode, &devLast, &rep.GrandTotal); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `SELECT opened_at, closed_at, opening_float FROM pos_session WHERE id=$1 FOR UPDATE`, id).
+			Scan(&opened, &closedAt, &float); err != nil {
 			return err
 		}
 		if closedAt != nil {
@@ -88,9 +94,8 @@ func (h *Handler) CloseSession(c *echo.Context) error {
 		}
 		now := time.Now().UTC()
 		rep.SessionID, rep.OpenedAt, rep.ClosedAt = id, opened.UTC().Format(time.RFC3339), now.Format(time.RFC3339)
-		if err := tx.QueryRow(ctx, `SELECT count(*), coalesce(sum(total_ttc),0), count(*) FILTER (WHERE kind='cancel'),
-				coalesce(min(number),0), coalesce(max(number),$2)
-			FROM pos_ticket WHERE session_id=$1`, id, req.LastNumber).Scan(&rep.Tickets, &rep.TotalTTC, &rep.Cancels, new(int64), new(int64)); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT count(*), coalesce(sum(total_ttc),0), count(*) FILTER (WHERE kind='cancel'), coalesce(sum("change"),0)
+			FROM pos_ticket WHERE session_id=$1`, id).Scan(&rep.Tickets, &rep.TotalTTC, &rep.Cancels, &change); err != nil {
 			return err
 		}
 		rep.ByRate, rep.ByMethod = []rateTotal{}, []methodTotal{}
@@ -131,10 +136,6 @@ func (h *Handler) CloseSession(c *echo.Context) error {
 		rows.Close()
 		if rows.Err() != nil {
 			return rows.Err()
-		}
-		var change int64
-		if err := tx.QueryRow(ctx, `SELECT coalesce(sum("change"),0) FROM pos_ticket WHERE session_id=$1`, id).Scan(&change); err != nil {
-			return err
 		}
 		rep.ExpectedCash = float + cash - change
 		rep.ClosingCount = req.ClosingCount

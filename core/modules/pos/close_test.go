@@ -125,7 +125,8 @@ func TestRunClosures_Idempotent(t *testing.T) {
 	if sig != hmacHex(key, []byte(payload)) {
 		t.Errorf("signature mismatch")
 	}
-	// Once 2026 has elapsed the year is sealed too.
+	// Once 2026 has elapsed and the session is closed the year is sealed too.
+	closeSession(t, tl, app, tenant, 3, 0)
 	_ = RunClosures(context.Background(), app.DB, key, time.Date(2027, 1, 2, 0, 0, 0, 0, time.UTC))
 	if n := count(t, app, tenant, "pos_closure"); n != 2 {
 		t.Errorf("closures %d", n)
@@ -134,6 +135,7 @@ func TestRunClosures_Idempotent(t *testing.T) {
 
 func TestArchive_ManifestMatchesFiles(t *testing.T) {
 	app, tenant, tl := synced(t)
+	closeSession(t, tl, app, tenant, 3, 0)
 	_ = RunClosures(context.Background(), app.DB, []byte("master"), time.Now().AddDate(2, 0, 0))
 	day := time.Now().UTC().Format("2006-01-02")
 	rec := call(t, app, tenant, "GET", "/api/v1/pos/archive?device="+tl.dev.ID.String()+"&from="+day+"&to="+day, "")
@@ -192,6 +194,86 @@ func TestArchive_BadInput(t *testing.T) {
 	} {
 		if rec := call(t, app, tenant, "GET", "/api/v1/pos/archive?"+c.q, ""); rec.Code != c.code {
 			t.Errorf("%s: %d", c.q, rec.Code)
+		}
+	}
+}
+
+func TestSync_AfterClose_ChainError(t *testing.T) {
+	app, tenant, tl := synced(t)
+	if code, _ := closeSession(t, tl, app, tenant, 3, 0); code != 200 {
+		t.Fatal(code)
+	}
+	late := tl.sale(t, [2]int64{1, 100})
+	rec := postSync(t, app, tenant, nil, tl.body(t, nil, late))
+	if rec.Code != 409 || !bytes.Contains(rec.Body.Bytes(), []byte("closed")) {
+		t.Errorf("%d %s", rec.Code, rec.Body)
+	}
+	if n := count(t, app, tenant, "pos_ticket"); n != 3 {
+		t.Errorf("tickets %d", n)
+	}
+}
+
+func TestRunClosures_WaitsForOpenSession(t *testing.T) {
+	app, tenant, tl := synced(t)
+	backdate(t, app, tl, "2026-10-15T10:00:00Z")
+	_ = orm.Transact(context.Background(), app.DB, func(tx *orm.Tx) error {
+		_, err := tx.Exec(context.Background(), `UPDATE pos_session SET opened_at='2026-10-15T08:00:00Z' WHERE id=$1`, tl.session)
+		return err
+	})
+	now := time.Date(2026, 11, 28, 0, 0, 0, 0, time.UTC)
+	_ = RunClosures(context.Background(), app.DB, []byte("k"), now)
+	if n := count(t, app, tenant, "pos_closure"); n != 0 {
+		t.Fatalf("closure sealed while a session is open: %d", n)
+	}
+	closeSession(t, tl, app, tenant, 3, 0)
+	_ = RunClosures(context.Background(), app.DB, []byte("k"), now)
+	if n := count(t, app, tenant, "pos_closure"); n != 1 {
+		t.Errorf("closures %d", n)
+	}
+}
+
+func TestArchive_ChainsReverify(t *testing.T) {
+	app, tenant := setup(t)
+	tl := newTill(t, app, tenant)
+	evs := []WireEvent{tl.event(t, "session_open"), tl.event(t, "drawer_open")}
+	s1, s2 := tl.sale(t, [2]int64{1, 300}), tl.sale(t, [2]int64{2, 300})
+	if rec := postSync(t, app, tenant, nil, tl.body(t, evs, s1, s2)); rec.Code != 200 {
+		t.Fatal(rec.Body)
+	}
+	day := time.Now().UTC().Format("2006-01-02")
+	rec := call(t, app, tenant, "GET", "/api/v1/pos/archive?device="+tl.dev.ID.String()+"&from="+day+"&to="+day, "")
+	zr, err := zip.NewReader(bytes.NewReader(rec.Body.Bytes()), int64(rec.Body.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(name string) []byte {
+		for _, f := range zr.File {
+			if f.Name == name {
+				r, _ := f.Open()
+				defer r.Close()
+				b, _ := io.ReadAll(r)
+				return b
+			}
+		}
+		t.Fatalf("no %s", name)
+		return nil
+	}
+	var dv struct{ Genesis string }
+	_ = json.Unmarshal(read("device.json"), &dv)
+	for _, name := range []string{"tickets.jsonl", "events.jsonl"} {
+		prev, n := dv.Genesis, 0
+		for _, line := range bytes.Split(bytes.TrimSpace(read(name)), []byte("\n")) {
+			var r struct{ Canonical, Hash string }
+			if err := json.Unmarshal(line, &r); err != nil {
+				t.Fatal(err)
+			}
+			if got := ChainHash([]byte(r.Canonical), prev); got != r.Hash {
+				t.Errorf("%s line %d: hash %s, rebuilt %s", name, n, r.Hash, got)
+			}
+			prev, n = r.Hash, n+1
+		}
+		if n != 2 {
+			t.Errorf("%s rows %d", name, n)
 		}
 	}
 }

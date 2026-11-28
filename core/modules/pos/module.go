@@ -131,6 +131,7 @@ type Event struct {
 	PrevHash  string    `db:"prev_hash" json:"prev_hash"`
 	Hash      string    `db:"hash" json:"hash"`
 	Signature string    `db:"signature" json:"signature"`
+	Canonical string    `db:"canonical" json:"canonical"`
 }
 
 // Closure is a sealed monthly or yearly total of a device.
@@ -200,6 +201,7 @@ func (m *posModule) Migrate(ctx context.Context, db *orm.DB) error {
 		`CREATE INDEX IF NOT EXISTS ix_pos_ticket_ref ON pos_ticket (tenant_id, ref)`,
 		// A sale is cancelled at most once, even by two tills syncing at the same time.
 		`CREATE UNIQUE INDEX IF NOT EXISTS uq_pos_ticket_cancels ON pos_ticket (tenant_id, cancels_ref) WHERE kind = 'cancel'`,
+		`ALTER TABLE pos_event ADD COLUMN IF NOT EXISTS canonical text NOT NULL DEFAULT ''`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS uq_pos_closure_period ON pos_closure (device_id, kind, period)`,
 		`CREATE OR REPLACE FUNCTION pos_immutable() RETURNS trigger LANGUAGE plpgsql AS $f$
 			BEGIN RAISE EXCEPTION 'pos: immutable %', TG_TABLE_NAME; END $f$`,

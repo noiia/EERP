@@ -2,11 +2,11 @@ package pos
 
 import (
 	"archive/zip"
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"time"
 
@@ -60,7 +60,7 @@ func (h *Handler) Archive(c *echo.Context) error {
 	}
 	end := to.AddDate(0, 0, 1) // inclusive day
 	var d Device
-	if err := h.db.QueryRow(ctx, `SELECT code, public_key, genesis FROM pos_device WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NULL`, dev, tenant).
+	if err := h.db.QueryRow(ctx, `SELECT code, public_key, genesis FROM pos_device WHERE id=$1 AND tenant_id=$2`, dev, tenant).
 		Scan(&d.Code, &d.PublicKey, &d.Genesis); err != nil {
 		if errors.Is(err, orm.ErrNotFound) {
 			return errNotFound
@@ -68,39 +68,54 @@ func (h *Handler) Archive(c *echo.Context) error {
 		return err
 	}
 
-	files := map[string][]byte{}
-	order := []string{"tickets.jsonl", "events.jsonl", "closures.jsonl", "device.json", "VERIFY.md"}
-	jl := func(name, sql string, args ...any) error {
-		var buf bytes.Buffer
-		rows, err := h.db.Query(ctx, sql, args...)
+	resp := c.Response()
+	resp.Header().Set("Content-Type", "application/zip")
+	resp.Header().Set("Content-Disposition", `attachment; filename="pos-`+d.Code+`-`+c.QueryParam("from")+`-`+c.QueryParam("to")+`.zip"`)
+	zw := zip.NewWriter(resp)
+	m := archiveManifest{GeneratedAt: time.Now().UTC().Format(time.RFC3339), Version: version.Version}
+	// entry streams one zip file, hashing what it writes for the manifest.
+	entry := func(name string, fill func(w io.Writer) error) error {
+		zf, err := zw.Create(name)
 		if err != nil {
 			return err
 		}
-		defer rows.Close()
-		enc := json.NewEncoder(&buf)
-		enc.SetEscapeHTML(false)
-		for rows.Next() {
-			vals, err := rows.Values()
+		sum := sha256.New()
+		if err := fill(io.MultiWriter(zf, sum)); err != nil {
+			return err
+		}
+		m.Files = append(m.Files, manifestFile{name, hex.EncodeToString(sum.Sum(nil))})
+		return nil
+	}
+	jl := func(name, sql string, args ...any) error {
+		return entry(name, func(w io.Writer) error {
+			rows, err := h.db.Query(ctx, sql, args...)
 			if err != nil {
 				return err
 			}
-			names := rows.FieldDescriptions()
-			m := map[string]any{}
-			for i, v := range vals {
-				m[names[i].Name] = v
+			defer rows.Close()
+			enc := json.NewEncoder(w)
+			enc.SetEscapeHTML(false)
+			for rows.Next() {
+				vals, err := rows.Values()
+				if err != nil {
+					return err
+				}
+				row := map[string]any{}
+				for i, v := range vals {
+					row[rows.FieldDescriptions()[i].Name] = v
+				}
+				if err := enc.Encode(row); err != nil {
+					return err
+				}
 			}
-			if err := enc.Encode(m); err != nil {
-				return err
-			}
-		}
-		files[name] = buf.Bytes()
-		return rows.Err()
+			return rows.Err()
+		})
 	}
 	if err := jl("tickets.jsonl", `SELECT number, ref, canonical, hash, signature FROM pos_ticket
 		WHERE device_id=$1 AND tenant_id=$2 AND issued_at >= $3 AND issued_at < $4 ORDER BY number`, dev, tenant, from, end); err != nil {
 		return err
 	}
-	if err := jl("events.jsonl", `SELECT seq, kind, at, payload, prev_hash, hash, signature FROM pos_event
+	if err := jl("events.jsonl", `SELECT seq, kind, canonical, hash, signature FROM pos_event
 		WHERE device_id=$1 AND tenant_id=$2 AND at >= $3 AND at < $4 ORDER BY seq`, dev, tenant, from, end); err != nil {
 		return err
 	}
@@ -109,32 +124,22 @@ func (h *Handler) Archive(c *echo.Context) error {
 		WHERE device_id=$1 AND tenant_id=$2 ORDER BY kind, period`, dev, tenant); err != nil {
 		return err
 	}
-	files["device.json"], _ = json.Marshal(map[string]string{"code": d.Code, "public_key": d.PublicKey, "genesis": d.Genesis})
-	files["VERIFY.md"] = []byte(verifyMD)
-
-	m := archiveManifest{GeneratedAt: time.Now().UTC().Format(time.RFC3339), Version: version.Version}
-	for _, n := range order {
-		sum := sha256.Sum256(files[n])
-		m.Files = append(m.Files, manifestFile{n, hex.EncodeToString(sum[:])})
+	if err := entry("device.json", func(w io.Writer) error {
+		return json.NewEncoder(w).Encode(map[string]string{"code": d.Code, "public_key": d.PublicKey, "genesis": d.Genesis})
+	}); err != nil {
+		return err
+	}
+	if err := entry("VERIFY.md", func(w io.Writer) error { _, err := io.WriteString(w, verifyMD); return err }); err != nil {
+		return err
 	}
 	raw, _ := json.Marshal(m)
 	m.Signature = hmacHex(h.masterKey, raw)
-	files["manifest.json"], _ = json.Marshal(m)
-
-	var out bytes.Buffer
-	zw := zip.NewWriter(&out)
-	for _, n := range append(order, "manifest.json") {
-		w, err := zw.Create(n)
-		if err != nil {
-			return err
-		}
-		if _, err := w.Write(files[n]); err != nil {
-			return err
-		}
-	}
-	if err := zw.Close(); err != nil {
+	zf, err := zw.Create("manifest.json")
+	if err != nil {
 		return err
 	}
-	c.Response().Header().Set("Content-Disposition", `attachment; filename="pos-`+d.Code+`-`+c.QueryParam("from")+`-`+c.QueryParam("to")+`.zip"`)
-	return c.Blob(http.StatusOK, "application/zip", out.Bytes())
+	if err := json.NewEncoder(zf).Encode(m); err != nil {
+		return err
+	}
+	return zw.Close()
 }
