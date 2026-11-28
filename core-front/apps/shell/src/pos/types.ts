@@ -13,6 +13,16 @@ export interface Bootstrap {
   products: BootProduct[]
 }
 
+export interface BasketItem { product: BootProduct; variant: BootVariant | null; quantity: number }
+
+/** The card parts of a sale in progress, kept until its ticket is issued so a reload or crash never loses a charge. */
+export interface CardSale {
+  marketId: string
+  marketName: string
+  basket: BasketItem[]
+  cards: { id: string; amount: number; status: 'pending' | 'successful' }[]
+}
+
 export interface SessionDraft { id: string; market_id: string; opened_at: string; opening_float: number; closed_at?: string | null }
 
 export interface SyncBatch { device_id: string; sessions: SessionDraft[]; events: WireEvent[]; tickets: WireTicket[] }

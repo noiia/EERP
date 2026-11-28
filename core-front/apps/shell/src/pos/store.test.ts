@@ -2,9 +2,11 @@ import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { canonicalEvent, canonicalTicket, chainHash, generateDeviceKey, genesis, type WireEvent } from './chain'
 import { openPosStore, UnsyncedError, type PosStore, type TicketDraft } from './store'
-import type { Bootstrap } from './types'
+import type { Bootstrap, CardSale } from './types'
 
 const draft = (total: number): TicketDraft => ({ session_id: 's', market_id: 'm', kind: 'sale', cancels_ref: null, issued_at: '2026-01-01T00:00:00Z', lines: [], payments: [], total_ttc: total, total_tax: 0, change: 0 })
+
+const sale: CardSale = { marketId: 'm', marketName: 'M', basket: [], cards: [{ id: 'c1', amount: 100, status: 'pending' }] }
 
 async function fresh(): Promise<PosStore> {
   globalThis.indexedDB = new IDBFactory()
@@ -74,11 +76,19 @@ describe('PosStore', () => {
   })
 
   it('resetDevice refuses with a pending card or unsynced session', async () => {
-    await s.setPendingCard('c')
+    await s.saveCardSale(sale)
     await expect(s.resetDevice()).rejects.toBeInstanceOf(UnsyncedError)
-    await s.setPendingCard(null)
+    await s.saveCardSale(null)
     await s.openSession({ id: 'a', market_id: 'm', opened_at: 'x', opening_float: 0 })
     await expect(s.resetDevice()).rejects.toBeInstanceOf(UnsyncedError)
+  })
+
+  it('issueTicket can drop the card sale in the same transaction', async () => {
+    await s.saveCardSale(sale)
+    await s.issueTicket(draft(100))
+    expect(await s.cardSale()).toEqual(sale)
+    await s.issueTicket(draft(100), { clearCardSale: true })
+    expect(await s.cardSale()).toBeNull()
   })
 
   it('markSynced only marks the sessions named', async () => {
@@ -93,9 +103,9 @@ describe('PosStore', () => {
     expect(await s.catalog('m1')).toBeNull()
     await s.saveCatalog(b)
     expect((await s.catalog('m1'))!.market.id).toBe('m1')
-    expect(await s.pendingCard()).toBeNull()
-    await s.setPendingCard('c1'); expect(await s.pendingCard()).toBe('c1')
-    await s.setPendingCard(null); expect(await s.pendingCard()).toBeNull()
+    expect(await s.cardSale()).toBeNull()
+    await s.saveCardSale(sale); expect(await s.cardSale()).toEqual(sale)
+    await s.saveCardSale(null); expect(await s.cardSale()).toBeNull()
     expect(await s.printer()).toBeNull()
     await s.savePrinter({ kind: 'usb', usbVendorId: 1, usbProductId: 2 }); expect(await s.printer()).toEqual({ kind: 'usb', usbVendorId: 1, usbProductId: 2 })
     await s.savePrinter(null); expect(await s.printer()).toBeNull()

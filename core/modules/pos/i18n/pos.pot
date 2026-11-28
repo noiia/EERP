@@ -46,6 +46,9 @@ msgstr ""
 msgid "Card is unavailable offline."
 msgstr ""
 
+msgid "Card payment from an interrupted sale:"
+msgstr ""
+
 msgid "Card payment status unknown — check the SumUp app"
 msgstr ""
 
@@ -64,6 +67,9 @@ msgstr ""
 msgid "Check"
 msgstr ""
 
+msgid "Close the session of the other market first"
+msgstr ""
+
 msgid "Closed"
 msgstr ""
 
@@ -76,13 +82,25 @@ msgstr ""
 msgid "Company"
 msgstr ""
 
+msgid "Confirm"
+msgstr ""
+
 msgid "Connect once to set up this till"
 msgstr ""
 
 msgid "Could not reach the server. Check the reader before trying again."
 msgstr ""
 
+msgid "Delete"
+msgstr ""
+
 msgid "Details"
+msgstr ""
+
+msgid "Discard"
+msgstr ""
+
+msgid "Discard this card payment?"
 msgstr ""
 
 msgid "Event"
@@ -95,6 +113,9 @@ msgid "First ticket"
 msgstr ""
 
 msgid "Genesis hash"
+msgstr ""
+
+msgid "Give this change?"
 msgstr ""
 
 msgid "Grand total (cents)"
@@ -166,6 +187,9 @@ msgstr ""
 msgid "Online"
 msgstr ""
 
+msgid "Only do this once the customer has been refunded in the SumUp app."
+msgstr ""
+
 msgid "Open"
 msgstr ""
 
@@ -217,6 +241,9 @@ msgstr ""
 msgid "Quantity"
 msgstr ""
 
+msgid "Refunded in SumUp, discard"
+msgstr ""
+
 msgid "Remaining"
 msgstr ""
 
@@ -227,6 +254,9 @@ msgid "Remove one"
 msgstr ""
 
 msgid "Reprints"
+msgstr ""
+
+msgid "Resolve the other market's card payment first."
 msgstr ""
 
 msgid "Save"
@@ -296,6 +326,9 @@ msgid "Unit price (cents)"
 msgstr ""
 
 msgid "Unlock"
+msgstr ""
+
+msgid "Unresolved card payment from another market:"
 msgstr ""
 
 msgid "Waiting for the card reader…"

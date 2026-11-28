@@ -15,9 +15,9 @@ import { T, useT } from '@eerp/core-front'
 import type { WireLine } from '../chain'
 import { buildLine, unitPrice } from '../pricing'
 import { money } from '../printer/ticket'
-import type { BootProduct, BootVariant, Bootstrap } from '../types'
+import type { BasketItem, BootProduct, BootVariant, Bootstrap } from '../types'
 
-export interface BasketItem { product: BootProduct; variant: BootVariant | null; quantity: number }
+export type { BasketItem }
 
 export const TOUCH = 56
 const LONG_PRESS_MS = 500
@@ -65,8 +65,8 @@ function Basket({ boot, basket, onChange, onPay }: { boot: Bootstrap; basket: Ba
       <Box sx={{ flex: 1, overflowY: 'auto' }}>
         {lines.length === 0 && <Typography color="text.secondary" sx={{ p: 2 }}><T text="The basket is empty." /></Typography>}
         {lines.map((l, i) => (
-          <Stack key={`${l.product_id}:${l.variant_id ?? ''}`} direction="row" spacing={1} sx={{ alignItems: 'center', px: 1, py: 0.5, userSelect: 'none' }} {...longPress(i)} data-testid="basket-line">
-            <Box sx={{ flex: 1, minWidth: 0 }}>
+          <Stack key={`${l.product_id}:${l.variant_id ?? ''}`} direction="row" spacing={1} sx={{ alignItems: 'center', px: 1, py: 0.5, userSelect: 'none' }}>
+            <Box sx={{ flex: 1, minWidth: 0 }} {...longPress(i)} data-testid="basket-line">
               <Typography noWrap>{l.name}</Typography>
               <Typography variant="body2" color="text.secondary">{l.quantity} × {m(l.unit_ttc)} = {m(l.total_ttc)}</Typography>
             </Box>

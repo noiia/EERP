@@ -47,6 +47,9 @@ msgstr "Carte"
 msgid "Card is unavailable offline."
 msgstr "La carte est indisponible hors ligne."
 
+msgid "Card payment from an interrupted sale:"
+msgstr "Paiement par carte d'une vente interrompue :"
+
 msgid "Card payment status unknown — check the SumUp app"
 msgstr "État du paiement par carte inconnu — vérifiez l'application SumUp"
 
@@ -65,6 +68,9 @@ msgstr "Monnaie rendue (centimes)"
 msgid "Check"
 msgstr "Chèque"
 
+msgid "Close the session of the other market first"
+msgstr "Clôturez d'abord la session de l'autre marché"
+
 msgid "Closed"
 msgstr "Clôture"
 
@@ -77,14 +83,26 @@ msgstr "Code"
 msgid "Company"
 msgstr "Société"
 
+msgid "Confirm"
+msgstr "Confirmer"
+
 msgid "Connect once to set up this till"
 msgstr "Connectez-vous une fois pour configurer cette caisse"
 
 msgid "Could not reach the server. Check the reader before trying again."
 msgstr "Serveur injoignable. Vérifiez le lecteur avant de réessayer."
 
+msgid "Delete"
+msgstr "Effacer"
+
 msgid "Details"
 msgstr "Détails"
+
+msgid "Discard"
+msgstr "Écarter"
+
+msgid "Discard this card payment?"
+msgstr "Écarter ce paiement par carte ?"
 
 msgid "Event"
 msgstr "Événement"
@@ -97,6 +115,9 @@ msgstr "Premier ticket"
 
 msgid "Genesis hash"
 msgstr "Empreinte initiale"
+
+msgid "Give this change?"
+msgstr "Rendre cette monnaie ?"
 
 msgid "Grand total (cents)"
 msgstr "Grand total (centimes)"
@@ -167,6 +188,9 @@ msgstr "Hors ligne"
 msgid "Online"
 msgstr "En ligne"
 
+msgid "Only do this once the customer has been refunded in the SumUp app."
+msgstr "Ne le faites qu'une fois le client remboursé dans l'application SumUp."
+
 msgid "Open"
 msgstr "Ouvrir"
 
@@ -218,6 +242,9 @@ msgstr "Clé publique"
 msgid "Quantity"
 msgstr "Quantité"
 
+msgid "Refunded in SumUp, discard"
+msgstr "Remboursé dans SumUp, écarter"
+
 msgid "Remaining"
 msgstr "Reste à payer"
 
@@ -229,6 +256,9 @@ msgstr "Retirer un"
 
 msgid "Reprints"
 msgstr "Réimpressions"
+
+msgid "Resolve the other market's card payment first."
+msgstr "Réglez d'abord le paiement par carte de l'autre marché."
 
 msgid "Save"
 msgstr "Enregistrer"
@@ -298,6 +328,9 @@ msgstr "Prix unitaire (centimes)"
 
 msgid "Unlock"
 msgstr "Déverrouiller"
+
+msgid "Unresolved card payment from another market:"
+msgstr "Paiement par carte non résolu d'un autre marché :"
 
 msgid "Waiting for the card reader…"
 msgstr "En attente du lecteur de carte…"

@@ -1,17 +1,23 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import Dialog from '@mui/material/Dialog'
+import DialogActions from '@mui/material/DialogActions'
+import DialogContent from '@mui/material/DialogContent'
+import DialogTitle from '@mui/material/DialogTitle'
+import { ThemeProvider, useTheme, type Theme } from '@mui/material/styles'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import CircularProgress from '@mui/material/CircularProgress'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
-import { erpPath, ErrorAlert, T, useT } from '@eerp/core-front'
+import { Banner, BannerScope, BannerSlot, erpPath, ErrorAlert, T, useT } from '@eerp/core-front'
 import { generateDeviceKey, genesis } from '../chain'
 import { posClient, type PosClient } from '../client'
 import { openPosStore, type DeviceState, type PosStore } from '../store'
 import { startSyncLoop, type SyncState } from '../sync'
-import { PosApiError, type Bootstrap, type SessionDraft } from '../types'
-import { basketLines, Collection, type BasketItem } from './Collection'
+import { money } from '../printer/ticket'
+import { PosApiError, type Bootstrap, type CardSale, type SessionDraft } from '../types'
+import { Collection, type BasketItem } from './Collection'
 import { Home } from './Home'
 import { Lock } from './Lock'
 import { Payment } from './Payment'
@@ -58,6 +64,12 @@ export function Till({ marketId, client = posClient, openStore = openPosStore }:
   const [basket, setBasket] = useState<BasketItem[]>([])
   const [navOnline, setNavOnline] = useState(true)
   const [sync, setSync] = useState<SyncState | null>(null)
+  const [resume, setResume] = useState(false) // this market's interrupted card sale: back to Payment after unlock
+  const [other, setOther] = useState<CardSale | null>(null) // another market's: shown, never applied here
+  const [discarding, setDiscarding] = useState(false)
+  const theme = useTheme()
+  const layerZ = theme.zIndex.modal + 1 // above ERP dialogs, so none can sit on an unlocked till
+  const tillTheme = useMemo<Theme>(() => ({ ...theme, zIndex: { ...theme.zIndex, drawer: layerZ + 1, modal: layerZ + 2 } }), [theme, layerZ])
 
   useEffect(() => {
     const on = () => setNavOnline(navigator.onLine)
@@ -90,6 +102,9 @@ export function Till({ marketId, client = posClient, openStore = openPosStore }:
         }
         if (!live) return
         if (!b || !d) { setPhase('setup'); return }
+        const cs = await s.cardSale()
+        if (!live) return
+        if (cs && cs.marketId === marketId) { setBasket(cs.basket); setResume(true) } else if (cs) setOther(cs)
         setStore(s); setBoot(b); setDevice(d)
         stop = startSyncLoop(s, client, (st) => { if (live) setSync(st) })
         setPhase('locked')
@@ -101,6 +116,40 @@ export function Till({ marketId, client = posClient, openStore = openPosStore }:
     })()
     return () => { live = false; stop?.() }
   }, [marketId, client, openStore])
+
+  // Leaving needs the password: Back relocks, and closing or reloading asks first.
+  const unlocked = phase === 'home' || phase === 'collection' || phase === 'payment'
+  useEffect(() => {
+    if (!unlocked) return
+    history.pushState(history.state, '') // a guard entry, keeping the router's state
+    const onPop = () => { history.pushState(history.state, ''); setPhase('locked') }
+    const onUnload = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = '' }
+    window.addEventListener('popstate', onPop)
+    window.addEventListener('beforeunload', onUnload)
+    return () => { window.removeEventListener('popstate', onPop); window.removeEventListener('beforeunload', onUnload) }
+  }, [unlocked])
+
+  async function afterUnlock() {
+    document.documentElement.requestFullscreen?.().catch(() => undefined)
+    if (resume && store) {
+      setResume(false)
+      const cur = await store.currentSession()
+      if (cur && cur.market_id === marketId) { setSession(cur); setPhase('payment'); return }
+    }
+    setPhase('home')
+  }
+
+  async function discardOther() {
+    setDiscarding(false)
+    if (!store || !other) return
+    try {
+      for (const c of other.cards) await store.logEvent('card_discarded', { id: c.id, amount: c.amount })
+      await store.saveCardSale(null)
+      setOther(null)
+    } catch (e) {
+      setError({ code: 'ERROR', message: e instanceof Error ? e.message : String(e) })
+    }
+  }
 
   const online = navOnline && sync?.state !== 'offline'
   const status = <Status online={online} sync={sync} code={device?.code ?? ''} />
@@ -119,10 +168,7 @@ export function Till({ marketId, client = posClient, openStore = openPosStore }:
     body = (
       <Lock marketId={marketId} secret={boot.secret}
         onFailed={() => void store.logEvent('password_failed', { market: marketId })}
-        onUnlock={() => {
-          document.documentElement.requestFullscreen?.().catch(() => undefined)
-          setPhase('home')
-        }} />
+        onUnlock={() => void afterUnlock()} />
     )
   } else if (phase === 'home') {
     body = <Home store={store} marketId={marketId} title={boot.market.name} header={status} onCollect={(s) => { setSession(s); setPhase('collection') }} onLock={() => setPhase('locked')} />
@@ -130,11 +176,35 @@ export function Till({ marketId, client = posClient, openStore = openPosStore }:
     body = <Collection boot={boot} basket={basket} onChange={setBasket} onPay={() => setPhase('payment')} header={<><Button sx={{ minHeight: 56 }} onClick={() => setPhase('home')}><T text="Home" /></Button>{status}</>} />
   } else {
     body = (
-      <Payment store={store} boot={boot} device={device} session={session} lines={basketLines(basket, boot.tax_included)} online={online} header={status}
+      <Payment store={store} boot={boot} device={device} session={session} basket={basket} online={online} header={status}
         onBack={() => setPhase('collection')}
         onDone={() => { setBasket([]); setPhase('collection') }} />
     )
   }
-  // Fixed over the ERP chrome (app bar 1100) and under MUI drawers/dialogs (1200+).
-  return <Box sx={{ position: 'fixed', inset: 0, zIndex: 1150, bgcolor: 'background.default', overflow: 'hidden' }}>{body}</Box>
+  const otherTotal = other ? other.cards.reduce((a, c) => a + c.amount, 0) : 0
+  const cur = boot?.currency ?? 'EUR'
+  return (
+    // The till's own drawers and dialogs stack above its layer.
+    <ThemeProvider theme={tillTheme}>
+      <BannerScope>
+        <Stack sx={{ position: 'fixed', inset: 0, zIndex: layerZ, bgcolor: 'background.default', overflow: 'hidden' }}>
+          <BannerSlot />
+          {other && unlocked && (
+            <Banner status="warning" action={<Button color="inherit" sx={{ minHeight: 56 }} onClick={() => setDiscarding(true)}><T text="Refunded in SumUp, discard" /></Button>}>
+              <T text="Unresolved card payment from another market:" /> {other.marketName} · {money(otherTotal, cur)}
+            </Banner>
+          )}
+          <Box sx={{ flex: 1, minHeight: 0 }}>{body}</Box>
+          <Dialog open={discarding} onClose={() => setDiscarding(false)}>
+            <DialogTitle><T text="Discard this card payment?" /></DialogTitle>
+            <DialogContent><Typography><T text="Only do this once the customer has been refunded in the SumUp app." /> {money(otherTotal, cur)}</Typography></DialogContent>
+            <DialogActions>
+              <Button sx={{ minHeight: 56 }} onClick={() => setDiscarding(false)}><T text="Cancel" /></Button>
+              <Button variant="contained" color="error" sx={{ minHeight: 56 }} onClick={() => void discardOther()}><T text="Discard" /></Button>
+            </DialogActions>
+          </Dialog>
+        </Stack>
+      </BannerScope>
+    </ThemeProvider>
+  )
 }

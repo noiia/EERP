@@ -1,25 +1,28 @@
 'use client'
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import Dialog from '@mui/material/Dialog'
 import DialogActions from '@mui/material/DialogActions'
+import DialogContent from '@mui/material/DialogContent'
 import DialogTitle from '@mui/material/DialogTitle'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
 import { Banner, ErrorAlert, T, useT } from '@eerp/core-front'
-import { ticketRef, type WireLine, type WireTicket } from '../chain'
+import { ticketRef, type WireTicket } from '../chain'
 import { posClient, type CardPayment, type PosClient } from '../client'
-import { addCash, addCheck, canAddCard, change, isComplete, overpaid, remaining, removeAt, settleCard, startCard, type PaymentState } from '../payment'
+import { addCash, addCheck, canAddCard, change, dropCard, isComplete, overpaid, remaining, removeAt, settleCard, startCard, type PaymentState } from '../payment'
 import { money, printHtml, ticketEscPos, type TicketPrint } from '../printer/ticket'
 import { reconnectPrinter } from '../printer/transports'
 import type { DeviceState, PosStore } from '../store'
-import { PosApiError, type Bootstrap, type SessionDraft } from '../types'
-import { TOUCH } from './Collection'
+import { PosApiError, type BasketItem, type Bootstrap, type CardSale, type SessionDraft } from '../types'
+import { basketLines, TOUCH } from './Collection'
 
 export const POLL_MS = 2000
 /** After this long still pending, the cashier is asked what to do; the till never assumes a failure. */
 export const UNKNOWN_MS = 120_000
+/** Change above this asks for a confirmation (a mistyped note or amount). */
+export const BIG_CHANGE = 2000
 const NOTES = [500, 1000, 2000, 5000]
 
 export const version = () => process.env.EERP_VERSION || 'dev'
@@ -41,7 +44,7 @@ export interface PaymentProps {
   boot: Bootstrap
   device: DeviceState
   session: SessionDraft
-  lines: WireLine[]
+  basket: BasketItem[]
   online: boolean
   onBack: () => void
   onDone: () => void
@@ -51,50 +54,82 @@ export interface PaymentProps {
   header?: ReactNode
 }
 
-export function Payment({ store, boot, device, session, lines, online, onBack, onDone, client = posClient, pollMs = POLL_MS, unknownMs = UNKNOWN_MS, header }: PaymentProps) {
+type Err = { code: string; message: string } | null
+
+export function Payment({ store, boot, device, session, basket, online, onBack, onDone, client = posClient, pollMs = POLL_MS, unknownMs = UNKNOWN_MS, header }: PaymentProps) {
   const t = useT()
   const m = (c: number) => money(c, boot.currency)
+  const lines = useMemo(() => basketLines(basket, boot.tax_included), [basket, boot.tax_included])
   const total = lines.reduce((a, l) => a + l.total_ttc, 0)
   const [st, setSt] = useState<PaymentState>({ total, payments: [], pendingCard: null })
   const [ready, setReady] = useState(false)
+  const [blocked, setBlocked] = useState(false)
+  const [resumed, setResumed] = useState<{ id: string; amount: number }[]>([])
   const [entry, setEntry] = useState('')
   const [notice, setNotice] = useState<string | null>(null)
-  const [error, setError] = useState<{ code: string; message: string } | null>(null)
+  const [error, setError] = useState<Err>(null)
   const [unknown, setUnknown] = useState(false)
   const [waitKey, setWaitKey] = useState(0)
   const [ticket, setTicket] = useState<WireTicket | null>(null)
+  const [confirmCash, setConfirmCash] = useState<number | null>(null)
+  const [discarding, setDiscarding] = useState<{ id: string; amount: number } | null>(null)
   const starting = useRef(false)
   const issuing = useRef(false)
+  // This market's stored card sale, mirrored so writes never race a state update.
+  const sale = useRef<CardSale | null>(null)
 
-  // Review Focus 2: a card left pending (reload, crash) is resumed, never started again.
+  const persist = useCallback(async (f: (cards: CardSale['cards']) => CardSale['cards']) => {
+    const cards = f(sale.current?.cards ?? [])
+    const next = cards.length ? { marketId: boot.market.id, marketName: boot.market.name, basket, cards } : null
+    sale.current = next
+    await store.saveCardSale(next)
+  }, [store, boot.market.id, boot.market.name, basket])
+
+  // Review Focus 2: a card left pending or successful by an interrupted sale is resumed, never started again.
   useEffect(() => {
     let live = true
     void (async () => {
-      let id = await store.pendingCard()
-      // Crash between issuing a ticket and clearing the id: that card is already on a ticket.
-      if (id && (await store.pending()).tickets.some((tk) => tk.payments.some((p) => p.card_payment_id === id))) {
-        await store.setPendingCard(null)
-        id = null
+      let c = await store.cardSale()
+      if (c && c.marketId !== boot.market.id) { // another market's charge: never applied here
+        if (live) { setBlocked(true); setReady(true) }
+        return
+      }
+      if (c) {
+        // Crash between issuing a ticket and clearing the sale: those cards are already on a ticket.
+        const used = new Set((await store.pending()).tickets.flatMap((tk) => tk.payments.map((p) => p.card_payment_id)))
+        const cards = c.cards.filter((x) => !used.has(x.id))
+        if (cards.length !== c.cards.length) { c = cards.length ? { ...c, cards } : null; await store.saveCardSale(c) }
       }
       if (!live) return
-      if (id) setSt((s) => startCard(s, id, 0)) // amount comes from the first poll
+      sale.current = c
+      if (c) {
+        const pending = c.cards.find((x) => x.status === 'pending')
+        setSt((s) => ({
+          ...s,
+          payments: c.cards.filter((x) => x.status === 'successful').map((x) => ({ method: 'card' as const, amount: x.amount, card_payment_id: x.id })),
+          pendingCard: pending ? { id: pending.id, amount: pending.amount } : null,
+        }))
+        setResumed(c.cards.map(({ id, amount }) => ({ id, amount })))
+      }
       setReady(true)
     })()
     return () => { live = false }
-  }, [store])
+  }, [store, boot.market.id])
 
   const apply = useCallback(async (r: CardPayment) => {
-    // The pending id stays stored until the ticket is issued, so a successful card survives a crash.
     if (r.status === 'failed' || r.status === 'cancelled') {
-      await store.setPendingCard(null)
+      await persist((cs) => cs.filter((x) => x.id !== r.id))
       setNotice(t('The card payment did not go through. Pick another method.'))
+    } else if (r.status === 'successful') {
+      // Stays stored until the ticket is issued, so a successful card survives a crash.
+      await persist((cs) => cs.map((x) => (x.id === r.id ? { ...x, amount: r.amount, status: 'successful' as const } : x)))
     }
     if (r.status !== 'pending') setUnknown(false)
     setSt((s) => settleCard(s, r))
-  }, [store, t])
+  }, [persist, t])
 
   const applyRef = useRef(apply)
-  applyRef.current = apply
+  useEffect(() => { applyRef.current = apply }, [apply])
   const pendingId = st.pendingCard?.id
   useEffect(() => {
     if (!pendingId) return
@@ -115,7 +150,7 @@ export function Payment({ store, boot, device, session, lines, online, onBack, o
   }, [pendingId, waitKey, client, pollMs, unknownMs])
 
   const amount = entry ? Number(entry) : remaining(st)
-  const cardReady = online && !!boot.market.reader_id && boot.market.allow_card
+  const cardReady = online && !!boot.market.reader_id && boot.market.allow_card && !blocked
 
   async function card() {
     if (starting.current || !cardReady || !canAddCard(st, amount)) return
@@ -124,7 +159,7 @@ export function Payment({ store, boot, device, session, lines, online, onBack, o
     setError(null)
     try {
       const r = await client.startCard({ device_id: device.id, market_id: boot.market.id, amount })
-      await store.setPendingCard(r.id)
+      await persist((cs) => [...cs, { id: r.id, amount, status: 'pending' }]) // appended: an earlier card is never overwritten
       setSt((s) => startCard(s, r.id, amount))
       setEntry('')
     } catch (e) {
@@ -141,21 +176,40 @@ export function Payment({ store, boot, device, session, lines, online, onBack, o
     try { await apply(await client.cancelCard(pendingId)) } catch (e) { setError({ code: 'ERROR', message: e instanceof Error ? e.message : String(e) }) }
   }
 
+  async function discard(c: { id: string; amount: number }) {
+    setDiscarding(null)
+    try {
+      await store.logEvent('card_discarded', { id: c.id, amount: c.amount })
+      await persist((cs) => cs.filter((x) => x.id !== c.id))
+      setSt((s) => dropCard(s, c.id))
+      setResumed((rs) => rs.filter((x) => x.id !== c.id))
+    } catch (e) {
+      setError({ code: 'ERROR', message: e instanceof Error ? e.message : String(e) })
+    }
+  }
+
   const issue = useCallback(async (s: PaymentState) => {
     if (issuing.current) return
     issuing.current = true
     setError(null)
+    let tk: WireTicket
     try {
-      const tk = await store.issueTicket({
+      tk = await store.issueTicket({
         session_id: session.id, market_id: boot.market.id, kind: 'sale', cancels_ref: null, issued_at: new Date().toISOString(),
         lines, payments: s.payments, total_ttc: s.total, total_tax: lines.reduce((a, l) => a + l.tax, 0), change: change(s),
-      })
-      await store.logEvent('sale', { ref: ticketRef(tk.device_code, tk.number), total: tk.total_ttc })
-      await store.setPendingCard(null)
-      setTicket(tk)
+      }, { clearCardSale: sale.current !== null })
     } catch (e) {
-      issuing.current = false
+      issuing.current = false // nothing was stored: retrying is safe
       setError({ code: 'TICKET_ERROR', message: e instanceof Error ? e.message : String(e) })
+      return
+    }
+    // A ticket is stored: from here nothing may issue again (issuing stays set).
+    sale.current = null
+    setTicket(tk)
+    try {
+      await store.logEvent('sale', { ref: ticketRef(tk.device_code, tk.number), total: tk.total_ttc })
+    } catch (e) {
+      setError({ code: 'EVENT_ERROR', message: e instanceof Error ? e.message : String(e) })
     }
   }, [store, session.id, boot.market.id, lines])
 
@@ -170,15 +224,24 @@ export function Payment({ store, boot, device, session, lines, online, onBack, o
     onDone()
   }
 
+  function cash(given: number) {
+    if (change(addCash(st, given)) > BIG_CHANGE) setConfirmCash(given)
+    else setSt((s) => addCash(s, given))
+    setEntry('')
+  }
+
   const key = (k: string) => setEntry((e) => (k === '⌫' ? e.slice(0, -1) : (e + k).replace(/^0+/, '').slice(0, 7)))
   const open = !st.pendingCard && remaining(st) > 0 && ready
   const big = { minHeight: TOUCH, fontSize: 22 }
   const methods = { cash: t('Cash'), card: t('Card'), check: t('Check') }
+  const resumedIds = new Set(resumed.map((r) => r.id))
+  // Back keeps the stored card sale (its basket is restored), so only resumed cards may stand.
+  const canBack = !st.pendingCard && !ticket && st.payments.every((p) => p.method === 'card' && resumedIds.has(p.card_payment_id ?? ''))
 
   return (
     <Stack sx={{ height: '100%', p: 1, gap: 1, overflowY: 'auto' }}>
       <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-        <Button sx={big} disabled={st.payments.length > 0 || !!st.pendingCard || !!ticket} onClick={onBack}><T text="Back" /></Button>
+        <Button sx={big} disabled={!canBack} onClick={onBack}><T text="Back" /></Button>
         <Box sx={{ flex: 1 }} />
         {header}
       </Stack>
@@ -186,15 +249,19 @@ export function Payment({ store, boot, device, session, lines, online, onBack, o
       <Typography sx={{ fontSize: 56, fontWeight: 700, lineHeight: 1 }} data-testid="remaining">{m(remaining(st))}</Typography>
       {change(st) > 0 && <Typography variant="h4" data-testid="change"><T text="Change" /> {m(change(st))}</Typography>}
       <Typography color="text.secondary"><T text="Total incl. tax" /> {m(total)}</Typography>
+      {resumed.map((r) => <Banner key={r.id} status="warning"><T text="Card payment from an interrupted sale:" /> {m(r.amount)}</Banner>)}
       {notice && <Banner status="warning">{notice}</Banner>}
       {overpaid(st) && <Banner status="warning"><T text="The card payment is larger than this basket: add products or check the reader." /></Banner>}
       <ErrorAlert error={error} />
 
       {st.payments.map((p, i) => (
-        <Stack key={i} direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+        <Stack key={p.card_payment_id ?? `p${i}`} direction="row" spacing={1} sx={{ alignItems: 'center' }}>
           <Typography sx={{ flex: 1 }}>{methods[p.method]}</Typography>
           <Typography>{m(p.amount)}</Typography>
           {p.method !== 'card' && !ticket && <Button sx={{ minHeight: TOUCH }} onClick={() => setSt((s) => removeAt(s, i))}><T text="Remove" /></Button>}
+          {p.method === 'card' && !ticket && resumedIds.has(p.card_payment_id ?? '') && (
+            <Button color="error" sx={{ minHeight: TOUCH }} onClick={() => setDiscarding({ id: p.card_payment_id!, amount: p.amount })}><T text="Refunded in SumUp, discard" /></Button>
+          )}
         </Stack>
       ))}
 
@@ -214,23 +281,45 @@ export function Payment({ store, boot, device, session, lines, online, onBack, o
         <>
           <Typography variant="h5" data-testid="entry">{m(amount)}</Typography>
           <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 1, maxWidth: 420 }}>
-            {['1', '2', '3', '4', '5', '6', '7', '8', '9', '00', '0', '⌫'].map((k) => <Button key={k} variant="outlined" sx={big} onClick={() => key(k)}>{k}</Button>)}
+            {['1', '2', '3', '4', '5', '6', '7', '8', '9', '00', '0', '⌫'].map((k) => (
+              <Button key={k} variant="outlined" sx={big} aria-label={k === '⌫' ? t('Delete') : undefined} onClick={() => key(k)}>{k}</Button>
+            ))}
           </Box>
           {boot.market.allow_cash && (
             <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', gap: 1 }}>
-              {NOTES.map((n) => <Button key={n} variant="outlined" sx={big} onClick={() => { setSt((s) => addCash(s, n)); setEntry('') }}>{m(n)}</Button>)}
+              {NOTES.map((n) => <Button key={n} variant="outlined" sx={big} onClick={() => cash(n)}>{m(n)}</Button>)}
             </Stack>
           )}
           <Stack direction="row" spacing={1}>
-            {boot.market.allow_cash && <Button variant="contained" sx={{ ...big, flex: 1 }} onClick={() => { setSt((s) => addCash(s, amount)); setEntry('') }}><T text="Cash" /></Button>}
+            {boot.market.allow_cash && <Button variant="contained" sx={{ ...big, flex: 1 }} onClick={() => cash(amount)}><T text="Cash" /></Button>}
             {boot.market.allow_card && <Button variant="contained" sx={{ ...big, flex: 1 }} disabled={!cardReady || !canAddCard(st, amount)} onClick={() => void card()}><T text="Card" /></Button>}
             {boot.market.allow_check && <Button variant="contained" sx={{ ...big, flex: 1 }} disabled={amount > remaining(st)} onClick={() => { setSt((s) => addCheck(s, amount)); setEntry('') }}><T text="Check" /></Button>}
           </Stack>
-          {boot.market.allow_card && !cardReady && <Typography color="text.secondary">{online ? <T text="No card reader on this market." /> : <T text="Card is unavailable offline." />}</Typography>}
+          {boot.market.allow_card && !cardReady && (
+            <Typography color="text.secondary">
+              {blocked ? <T text="Resolve the other market's card payment first." /> : !online ? <T text="Card is unavailable offline." /> : <T text="No card reader on this market." />}
+            </Typography>
+          )}
         </>
       )}
       {error?.code === 'TICKET_ERROR' && <Button variant="contained" sx={big} onClick={() => void issue(st)}><T text="Try again" /></Button>}
 
+      <Dialog open={confirmCash !== null} onClose={() => setConfirmCash(null)}>
+        <DialogTitle><T text="Give this change?" /></DialogTitle>
+        <DialogContent><Typography variant="h4">{confirmCash !== null && m(change(addCash(st, confirmCash)))}</Typography></DialogContent>
+        <DialogActions>
+          <Button sx={big} onClick={() => setConfirmCash(null)}><T text="Cancel" /></Button>
+          <Button variant="contained" sx={big} onClick={() => { const g = confirmCash!; setConfirmCash(null); setSt((s) => addCash(s, g)) }}><T text="Confirm" /></Button>
+        </DialogActions>
+      </Dialog>
+      <Dialog open={discarding !== null} onClose={() => setDiscarding(null)}>
+        <DialogTitle><T text="Discard this card payment?" /></DialogTitle>
+        <DialogContent><Typography><T text="Only do this once the customer has been refunded in the SumUp app." /> {discarding && m(discarding.amount)}</Typography></DialogContent>
+        <DialogActions>
+          <Button sx={big} onClick={() => setDiscarding(null)}><T text="Cancel" /></Button>
+          <Button variant="contained" color="error" sx={big} onClick={() => void discard(discarding!)}><T text="Discard" /></Button>
+        </DialogActions>
+      </Dialog>
       <Dialog open={ticket !== null}>
         <DialogTitle><T text="Print ticket?" /></DialogTitle>
         <DialogActions>

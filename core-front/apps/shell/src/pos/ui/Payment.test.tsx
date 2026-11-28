@@ -1,9 +1,9 @@
 import 'fake-indexeddb/auto'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { generateDeviceKey, genesis, type WireLine } from '../chain'
+import { generateDeviceKey, genesis } from '../chain'
 import { openPosStore, type DeviceState, type PosStore } from '../store'
-import { PosApiError, type Bootstrap, type SessionDraft } from '../types'
+import { PosApiError, type BasketItem, type Bootstrap, type CardSale, type SessionDraft } from '../types'
 
 const printHtml = vi.fn()
 const reconnectPrinter = vi.fn()
@@ -15,7 +15,9 @@ import { Payment, printTicket } from './Payment'
 const market = { id: 'm1', name: 'Market', company_id: null, reader_id: 'r1', header: '', footer: 'Merci', allow_cash: true, allow_card: true, allow_check: true }
 const boot = { market, company: { name: 'Co', address: 'A', siret: 'S', vat: 'V' }, currency: 'EUR', tax_included: true, products: [] } as unknown as Bootstrap
 const session: SessionDraft = { id: 's1', market_id: 'm1', opened_at: '2026-11-28T08:00:00Z', opening_float: 0 }
-const line = (total: number): WireLine => ({ product_id: 'p', variant_id: null, name: 'Miel', quantity: 1, unit_ttc: total, total_ttc: total, tax: 50, rate_bp: 550 })
+const basketOf = (total: number): BasketItem[] => [{ product: { id: 'p', name: 'Miel', reference: '', picture: false, unit_price: total / 100, uom: '', taxes: [], variants: [] }, variant: null, quantity: 1 }]
+const line = (total: number) => ({ product_id: 'p', variant_id: null, name: 'Miel', quantity: 1, unit_ttc: total, total_ttc: total, tax: 0, rate_bp: 0 })
+const saleOf = (cards: CardSale['cards'], marketId = 'm1', total = 1000): CardSale => ({ marketId, marketName: marketId === 'm1' ? 'Market' : 'Sunday market', basket: basketOf(total), cards })
 
 let store: PosStore
 let device: DeviceState
@@ -32,7 +34,7 @@ beforeEach(async () => {
 })
 
 function show(total: number, props: Partial<Parameters<typeof Payment>[0]> = {}) {
-  return render(<Payment store={store} boot={boot} device={device} session={session} lines={[line(total)]} online onBack={() => {}} onDone={onDone} client={client} pollMs={10} {...props} />)
+  return render(<Payment store={store} boot={boot} device={device} session={session} basket={basketOf(total)} online onBack={() => {}} onDone={onDone} client={client} pollMs={10} {...props} />)
 }
 const btn = (name: string | RegExp) => screen.getByRole('button', { name })
 const printPrompt = () => screen.findByText('Print ticket?', {}, { timeout: 3000 })
@@ -45,23 +47,25 @@ describe('Payment', () => {
     await waitFor(() => expect(btn('Card')).toBeEnabled())
     fireEvent.click(btn('Card'))
     expect(await screen.findByText('Waiting for the card reader…')).toBeInTheDocument()
-    expect(await store.pendingCard()).toBe('c1')
+    await waitFor(async () => expect((await store.cardSale())?.cards[0]).toMatchObject({ id: 'c1', amount: 1000 }))
+    expect((await store.cardSale())!.basket).toEqual(basketOf(1000))
     await printPrompt()
     expect(client.startCard).toHaveBeenCalledExactlyOnceWith({ device_id: 'dev', market_id: 'm1', amount: 1000 })
     const p = await store.pending()
     expect(p.tickets).toHaveLength(1)
-    expect(p.tickets[0]).toMatchObject({ number: 1, session_id: 's1', total_ttc: 1000, total_tax: 50, change: 0, payments: [{ method: 'card', amount: 1000, card_payment_id: 'c1' }] })
+    expect(p.tickets[0]).toMatchObject({ number: 1, session_id: 's1', total_ttc: 1000, total_tax: 0, change: 0, payments: [{ method: 'card', amount: 1000, card_payment_id: 'c1' }] })
     expect(p.events.map((e) => [e.kind, JSON.parse(e.payload)])).toEqual([['sale', { ref: 'T01-000001', total: 1000 }]])
-    expect(await store.pendingCard()).toBeNull()
+    expect(await store.cardSale()).toBeNull()
     fireEvent.click(btn('No'))
     expect(onDone).toHaveBeenCalledOnce()
     expect(printHtml).not.toHaveBeenCalled()
   })
 
   it('remounting with a pending card resumes polling and does not POST a new one', async () => {
-    await store.setPendingCard('c9')
+    await store.saveCardSale(saleOf([{ id: 'c9', amount: 1000, status: 'pending' }]))
     client.cardStatus.mockResolvedValueOnce({ id: 'c9', status: 'pending', amount: 1000 }).mockResolvedValue({ id: 'c9', status: 'successful', amount: 1000 })
     show(1000)
+    expect(await screen.findByText(/Card payment from an interrupted sale:/)).toBeInTheDocument()
     await printPrompt()
     expect(client.startCard).not.toHaveBeenCalled()
     expect(client.cardStatus).toHaveBeenCalledWith('c9')
@@ -69,12 +73,12 @@ describe('Payment', () => {
   })
 
   it('drops a stored card already on a ticket instead of counting it twice', async () => {
-    await store.issueTicket({ session_id: 's1', market_id: 'm1', kind: 'sale', cancels_ref: null, issued_at: '2026-11-28T09:00:00Z', lines: [line(1000)], payments: [{ method: 'card', amount: 1000, card_payment_id: 'c7' }], total_ttc: 1000, total_tax: 50, change: 0 })
-    await store.setPendingCard('c7')
+    await store.issueTicket({ session_id: 's1', market_id: 'm1', kind: 'sale', cancels_ref: null, issued_at: '2026-11-28T09:00:00Z', lines: [line(1000)], payments: [{ method: 'card', amount: 1000, card_payment_id: 'c7' }], total_ttc: 1000, total_tax: 0, change: 0 })
+    await store.saveCardSale(saleOf([{ id: 'c7', amount: 1000, status: 'successful' }]))
     show(1000)
     await waitFor(() => expect(btn('Card')).toBeEnabled())
     expect(client.cardStatus).not.toHaveBeenCalled()
-    expect(await store.pendingCard()).toBeNull()
+    expect(await store.cardSale()).toBeNull()
   })
 
   it('offline disables Card', async () => {
@@ -110,7 +114,7 @@ describe('Payment', () => {
     show(1000, { online: false })
     await waitFor(() => expect(btn('Check')).toBeEnabled())
     for (const k of ['4', '0', '0']) fireEvent.click(btn(k))
-    fireEvent.click(btn('⌫'))
+    fireEvent.click(btn('Delete'))
     fireEvent.click(btn('0'))
     expect(screen.getByTestId('entry').textContent).toBe('4,00 €')
     fireEvent.click(btn('Check'))
@@ -129,7 +133,7 @@ describe('Payment', () => {
     fireEvent.click(btn('Card'))
     expect(await screen.findByText('A card payment is still in progress on this reader')).toBeInTheDocument()
     expect(client.cardStatus).not.toHaveBeenCalled()
-    expect(await store.pendingCard()).toBeNull()
+    expect(await store.cardSale()).toBeNull()
   })
 
   it('a network failure on start says to check the reader', async () => {
@@ -148,7 +152,7 @@ describe('Payment', () => {
     fireEvent.click(btn('Card'))
     expect(await screen.findByText('The card payment did not go through. Pick another method.')).toBeInTheDocument()
     expect(screen.getByTestId('remaining').textContent).toBe('10,00 €')
-    expect(await store.pendingCard()).toBeNull()
+    expect(await store.cardSale()).toBeNull()
   })
 
   it('after a long pending, asks the cashier and never assumes a failure', async () => {
@@ -161,10 +165,95 @@ describe('Payment', () => {
     expect(await screen.findByText('Card payment status unknown — check the SumUp app')).toBeInTheDocument()
     fireEvent.click(btn('Keep waiting'))
     expect(await screen.findByText('Card payment status unknown — check the SumUp app')).toBeInTheDocument()
-    expect(await store.pendingCard()).toBe('c3')
+    expect((await store.cardSale())!.cards).toEqual([{ id: 'c3', amount: 1000, status: 'pending' }])
     fireEvent.click(btn('Cancel on reader'))
     expect(await screen.findByText('The card payment did not go through. Pick another method.')).toBeInTheDocument()
     expect(client.cancelCard).toHaveBeenCalledWith('c3')
+  })
+})
+
+describe('Payment: interrupted sales and safety', () => {
+  it('a second card is appended to the stored sale, never overwriting the first', async () => {
+    client.startCard.mockResolvedValueOnce({ id: 'a', status: 'pending' }).mockResolvedValueOnce({ id: 'b', status: 'pending' })
+    client.cardStatus.mockImplementation(async (id: string) => ({ id, status: 'successful', amount: 500 }))
+    show(1000)
+    await waitFor(() => expect(btn('Card')).toBeEnabled())
+    for (const k of ['5', '0', '0']) fireEvent.click(btn(k))
+    fireEvent.click(btn('Card'))
+    await waitFor(() => expect(screen.getByTestId('remaining').textContent).toBe('5,00 €'))
+    await waitFor(() => expect(btn('Card')).toBeEnabled())
+    expect((await store.cardSale())!.cards).toEqual([{ id: 'a', amount: 500, status: 'successful' }])
+    fireEvent.click(btn('Card'))
+    await printPrompt()
+    expect((await store.pending()).tickets[0]!.payments.map((p) => p.card_payment_id)).toEqual(['a', 'b'])
+    expect(await store.cardSale()).toBeNull()
+  })
+
+  it('never applies another market\'s card and leaves it stored', async () => {
+    const other = saleOf([{ id: 'x', amount: 1000, status: 'successful' }], 'm2')
+    await store.saveCardSale(other)
+    show(1000)
+    await waitFor(() => expect(btn('Cash')).toBeEnabled())
+    expect(btn('Card')).toBeDisabled()
+    expect(screen.getByText("Resolve the other market's card payment first.")).toBeInTheDocument()
+    expect(screen.getByTestId('remaining').textContent).toBe('10,00 €')
+    fireEvent.click(btn('Cash'))
+    await printPrompt()
+    expect((await store.pending()).tickets[0]!.payments).toEqual([{ method: 'cash', amount: 1000, card_payment_id: null }])
+    expect(await store.cardSale()).toEqual(other)
+    expect(client.cardStatus).not.toHaveBeenCalled()
+  })
+
+  it('discards a refunded resumed card after a confirmation, and allows Back with only resumed cards', async () => {
+    const onBack = vi.fn()
+    await store.saveCardSale(saleOf([{ id: 'r', amount: 400, status: 'successful' }]))
+    show(1000, { onBack })
+    expect(await screen.findByText(/Card payment from an interrupted sale:/)).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByTestId('remaining').textContent).toBe('6,00 €'))
+    expect(btn('Back')).toBeEnabled()
+    fireEvent.click(btn('Back'))
+    expect(onBack).toHaveBeenCalledOnce()
+    fireEvent.click(btn('Refunded in SumUp, discard'))
+    fireEvent.click(btn('Discard'))
+    await waitFor(() => expect(screen.getByTestId('remaining').textContent).toBe('10,00 €'))
+    expect(await store.cardSale()).toBeNull()
+    expect((await store.pending()).events.map((e) => [e.kind, JSON.parse(e.payload)])).toEqual([['card_discarded', { id: 'r', amount: 400 }]])
+    expect(screen.queryByText(/Card payment from an interrupted sale:/)).toBeNull()
+  })
+
+  it('Back is refused once a cash part is recorded', async () => {
+    show(1000, { online: false })
+    await waitFor(() => expect(btn('Cash')).toBeEnabled())
+    expect(btn('Back')).toBeEnabled()
+    fireEvent.click(btn('5,00 €'))
+    expect(btn('Back')).toBeDisabled()
+  })
+
+  it('issues exactly one ticket when the sale event fails, across re-renders', async () => {
+    const realLog = store.logEvent
+    store.logEvent = vi.fn().mockRejectedValue(new Error('event store full'))
+    const r = show(1000, { online: false })
+    await waitFor(() => expect(btn('Cash')).toBeEnabled())
+    fireEvent.click(btn('Cash'))
+    await printPrompt()
+    expect(await screen.findByText('event store full')).toBeInTheDocument()
+    for (let i = 0; i < 3; i++) r.rerender(<Payment store={store} boot={boot} device={device} session={session} basket={basketOf(1000)} online={false} onBack={() => {}} onDone={onDone} client={client} pollMs={10} />)
+    await new Promise((ok) => setTimeout(ok, 50))
+    expect((await store.pending()).tickets).toHaveLength(1)
+    store.logEvent = realLog
+  })
+
+  it('asks before giving more than 20 € of change', async () => {
+    show(1000, { online: false })
+    await waitFor(() => expect(btn('Cash')).toBeEnabled())
+    fireEvent.click(btn('50,00 €'))
+    expect(screen.getByText('Give this change?')).toBeInTheDocument()
+    fireEvent.click(btn('Cancel'))
+    expect(screen.getByTestId('remaining').textContent).toBe('10,00 €')
+    fireEvent.click(await screen.findByRole('button', { name: '50,00 €' }))
+    fireEvent.click(btn('Confirm'))
+    await printPrompt()
+    expect((await store.pending()).tickets[0]!.change).toBe(4000)
   })
 })
 

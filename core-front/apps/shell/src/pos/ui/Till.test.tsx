@@ -58,6 +58,62 @@ describe('Till helpers', () => {
 })
 
 describe('Till', () => {
+  async function lockedOffline() {
+    await saveDevice()
+    await store.saveCatalog(boot)
+    client.bootstrap.mockRejectedValue(new TypeError('Failed to fetch'))
+    mount()
+  }
+  const basket = [{ product: boot.products[0]!, variant: null, quantity: 2 }]
+
+  it('resumes this market\'s interrupted card sale: basket restored, straight to Payment', async () => {
+    await store.openSession({ id: 's1', market_id: 'm1', opened_at: 'x', opening_float: 0 })
+    await store.saveCardSale({ marketId: 'm1', marketName: 'Saturday market', basket, cards: [{ id: 'c1', amount: 1000, status: 'successful' }] })
+    await lockedOffline()
+    await unlock()
+    expect(await screen.findByText(/Card payment from an interrupted sale:/)).toBeInTheDocument()
+    expect(await screen.findByTestId('remaining')).toHaveTextContent('6,00') // 16,00 basket − 10,00 card
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Back' })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+    expect(await screen.findByText('2 × 8,00 € = 16,00 €')).toBeInTheDocument()
+  })
+
+  it('shows another market\'s card sale, never applies it, and discards it after a confirmation', async () => {
+    await store.saveCardSale({ marketId: 'm2', marketName: 'Sunday market', basket, cards: [{ id: 'x', amount: 1200, status: 'successful' }] })
+    await lockedOffline()
+    await unlock()
+    expect(await screen.findByText(/Unresolved card payment from another market:/)).toHaveTextContent('Sunday market · 12,00 €')
+    expect(screen.getByRole('button', { name: 'New collection' })).toBeInTheDocument() // home, not Payment
+    fireEvent.click(screen.getByRole('button', { name: 'Refunded in SumUp, discard' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Discard' }))
+    await waitFor(() => expect(screen.queryByText(/Unresolved card payment from another market:/)).toBeNull())
+    expect(await store.cardSale()).toBeNull()
+    expect((await store.pending()).events.map((e) => [e.kind, JSON.parse(e.payload)])).toEqual([['card_discarded', { id: 'x', amount: 1200 }]])
+  })
+
+  it('Back in the browser relocks the till; leaving asks first', async () => {
+    await lockedOffline()
+    await unlock()
+    await screen.findByRole('button', { name: 'New collection' })
+    const ev = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(ev)
+    expect(ev.defaultPrevented).toBe(true)
+    act(() => { window.dispatchEvent(new PopStateEvent('popstate')) })
+    expect(await screen.findByText('Till locked')).toBeInTheDocument()
+    const after = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(after)
+    expect(after.defaultPrevented).toBe(false) // locked: nothing to guard
+  })
+
+  it('sits above MUI dialogs of the ERP', async () => {
+    await lockedOffline()
+    await screen.findByText('Till locked')
+    const layer = screen.getByText('Till locked').closest('.MuiStack-root[style], .MuiStack-root') as HTMLElement
+    let el: HTMLElement | null = layer
+    while (el && getComputedStyle(el).position !== 'fixed') el = el.parentElement
+    expect(Number(getComputedStyle(el!).zIndex)).toBe(1301)
+  })
+
   it('registers a new device online, caches the catalog and locks', async () => {
     client.bootstrap.mockResolvedValue(boot)
     client.registerDevice.mockResolvedValue({ id: 'dev9', code: 'T09', genesis: 'ignored' })

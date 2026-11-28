@@ -8,7 +8,7 @@ import DialogTitle from '@mui/material/DialogTitle'
 import Stack from '@mui/material/Stack'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
-import { ErrorAlert, T, useT } from '@eerp/core-front'
+import { BannerScope, BannerSlot, ErrorAlert, T, useT } from '@eerp/core-front'
 import type { PosStore } from '../store'
 import type { SessionDraft } from '../types'
 import { TOUCH } from './Collection'
@@ -27,9 +27,11 @@ export function Home({ store, marketId, title, header, onCollect, onLock }: { st
   const [error, setError] = useState<{ code: string; message: string } | null>(null)
   const big = { minHeight: 96, fontSize: 28 }
 
+  const [refused, setRefused] = useState<{ code: string; message: string } | null>(null)
   async function start() {
     const cur = await store.currentSession()
-    if (cur) onCollect(cur)
+    if (cur && cur.market_id !== marketId) setRefused({ code: 'OTHER_MARKET_SESSION', message: t('Close the session of the other market first') })
+    else if (cur) onCollect(cur)
     else setAsking(true)
   }
   async function openSession() {
@@ -38,9 +40,10 @@ export function Home({ store, marketId, title, header, onCollect, onLock }: { st
     try {
       const s: SessionDraft = { id: crypto.randomUUID(), market_id: marketId, opened_at: new Date().toISOString(), opening_float: cents }
       await store.openSession(s)
-      await store.logEvent('session_open', { session: s.id, float: cents })
       setAsking(false)
       onCollect(s)
+      // Best-effort: the session is open either way, the event only records it.
+      store.logEvent('session_open', { session: s.id, float: cents }).catch(() => undefined)
     } catch (e) {
       setError({ code: 'ERROR', message: e instanceof Error ? e.message : String(e) })
     }
@@ -52,11 +55,14 @@ export function Home({ store, marketId, title, header, onCollect, onLock }: { st
         <Typography variant="h4" component="h1">{title}</Typography>
         {header}
       </Stack>
+      <ErrorAlert error={refused} />
       <Button variant="contained" sx={big} onClick={() => void start()}><T text="New collection" /></Button>
       <Button variant="outlined" sx={big} onClick={onLock}><T text="Lock" /></Button>
       <Dialog open={asking} onClose={() => setAsking(false)} fullWidth maxWidth="xs">
         <DialogTitle><T text="Open a session" /></DialogTitle>
+        <BannerScope>
         <DialogContent>
+          <BannerSlot />
           <Stack spacing={2} sx={{ pt: 1 }}>
             <TextField label={t('Opening float (€)')} value={float} autoFocus onChange={(e) => setFloat(e.target.value)} slotProps={{ htmlInput: { inputMode: 'decimal', style: { fontSize: 28 } } }} />
             <ErrorAlert error={error} />
@@ -66,6 +72,7 @@ export function Home({ store, marketId, title, header, onCollect, onLock }: { st
           <Button sx={{ minHeight: TOUCH }} onClick={() => setAsking(false)}><T text="Cancel" /></Button>
           <Button variant="contained" sx={{ minHeight: TOUCH }} disabled={parseCents(float) === null} onClick={() => void openSession()}><T text="Open" /></Button>
         </DialogActions>
+        </BannerScope>
       </Dialog>
     </Stack>
   )

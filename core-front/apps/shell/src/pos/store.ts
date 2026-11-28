@@ -1,6 +1,6 @@
 import { canonicalEvent, canonicalTicket, chainHash, signHash, type WireEvent, type WireTicket } from './chain'
 import type { SavedPrinter } from './printer/transports'
-import type { Bootstrap, SessionDraft } from './types'
+import type { Bootstrap, CardSale, SessionDraft } from './types'
 
 export interface DeviceState { id: string; code: string; key: CryptoKeyPair; lastNumber: number; lastHash: string; lastEventSeq: number; lastEventHash: string; grandTotal: number }
 export type TicketDraft = Omit<WireTicket, 'device_code' | 'number' | 'prev_hash' | 'hash' | 'signature' | 'grand_total'>
@@ -16,13 +16,14 @@ export interface PosStore {
   saveDevice(d: DeviceState): Promise<void>
   catalog(marketId: string): Promise<Bootstrap | null>
   saveCatalog(b: Bootstrap): Promise<void>
-  issueTicket(draft: TicketDraft): Promise<WireTicket>
+  /** `clearCardSale` drops the stored card sale in the same transaction as the ticket. */
+  issueTicket(draft: TicketDraft, opts?: { clearCardSale?: boolean }): Promise<WireTicket>
   logEvent(kind: string, payload: object): Promise<WireEvent>
   pending(): Promise<{ sessions: SessionDraft[]; events: WireEvent[]; tickets: WireTicket[] }>
   markSynced(lastNumber: number, lastEventSeq: number, sessionIds: string[]): Promise<void>
   resetDevice(): Promise<void>
-  pendingCard(): Promise<string | null>
-  setPendingCard(id: string | null): Promise<void>
+  cardSale(): Promise<CardSale | null>
+  saveCardSale(s: CardSale | null): Promise<void>
   printer(): Promise<SavedPrinter | null>
   savePrinter(p: SavedPrinter | null): Promise<void>
   openSession(s: SessionDraft): Promise<void>
@@ -63,7 +64,7 @@ function makeStore(db: IDBDatabase): PosStore {
 
   // Sign outside any IDB transaction (async crypto would auto-commit it), then commit
   // record + head atomically, retrying if the head moved meanwhile.
-  async function append<T>(build: (d: DeviceState) => Promise<{ record: T; head: Partial<DeviceState>; store: 'tickets' | 'events' }>): Promise<T> {
+  async function append<T>(build: (d: DeviceState) => Promise<{ record: T; head: Partial<DeviceState>; store: 'tickets' | 'events' }>, clearMeta?: string): Promise<T> {
     for (;;) {
       const d = await get<DeviceState>('meta', 'device')
       if (!d) throw new Error('device not registered')
@@ -74,6 +75,7 @@ function makeStore(db: IDBDatabase): PosStore {
       if (cur.lastNumber !== d.lastNumber || cur.lastEventSeq !== d.lastEventSeq) { t.abort(); await done(t).catch(() => undefined); continue }
       t.objectStore(store).put(record)
       t.objectStore('meta').put({ ...cur, ...head }, 'device')
+      if (clearMeta) t.objectStore('meta').delete(clearMeta)
       await done(t)
       return record
     }
@@ -91,13 +93,13 @@ function makeStore(db: IDBDatabase): PosStore {
     async catalog(id) { return (await get<Bootstrap>('catalog', id)) ?? null },
     async saveCatalog(b) { const t = tx(['catalog'], 'readwrite'); t.objectStore('catalog').put(b, b.market.id); await done(t) },
 
-    issueTicket: (draft) => serial(() => append(async (d) => {
+    issueTicket: (draft, opts) => serial(() => append(async (d) => {
       const number = d.lastNumber + 1
       const t: WireTicket = { ...draft, device_code: d.code, number, prev_hash: d.lastHash, grand_total: d.grandTotal + draft.total_ttc, hash: '', signature: '' }
       t.hash = await chainHash(canonicalTicket(t), t.prev_hash)
       t.signature = await signHash(d.key.privateKey, t.hash)
       return { record: t, store: 'tickets' as const, head: { lastNumber: number, lastHash: t.hash, grandTotal: t.grand_total } }
-    })),
+    }, opts?.clearCardSale ? 'cardSale' : undefined)),
 
     logEvent: (kind, payload) => serial(() => append(async (d) => {
       const e: WireEvent = { device_code: d.code, seq: d.lastEventSeq + 1, kind, at: new Date().toISOString(), payload: JSON.stringify(payload), prev_hash: d.lastEventHash, hash: '', signature: '' }
@@ -121,7 +123,7 @@ function makeStore(db: IDBDatabase): PosStore {
       const t = tx(['meta', 'tickets', 'events', 'sessions'], 'readwrite')
       const [tickets, events, card, sessions] = await Promise.all([
         req(t.objectStore('tickets').count()), req(t.objectStore('events').count()),
-        req(t.objectStore('meta').get('pendingCard')), req<StoredSession[]>(t.objectStore('sessions').getAll()),
+        req(t.objectStore('meta').get('cardSale')), req<StoredSession[]>(t.objectStore('sessions').getAll()),
       ])
       if (tickets || events || card || sessions.some((x) => !x.synced)) { t.abort(); await done(t).catch(() => undefined); throw new UnsyncedError() }
       t.objectStore('meta').clear()
@@ -129,13 +131,12 @@ function makeStore(db: IDBDatabase): PosStore {
       await done(t)
     }),
 
-    async pendingCard() { return (await get<string>('meta', 'pendingCard')) ?? null },
-    async setPendingCard(id) {
+    async cardSale() { return (await get<CardSale>('meta', 'cardSale')) ?? null },
+    async saveCardSale(c) {
       const t = tx(['meta'], 'readwrite')
-      if (id === null) t.objectStore('meta').delete('pendingCard'); else t.objectStore('meta').put(id, 'pendingCard')
+      if (c === null) t.objectStore('meta').delete('cardSale'); else t.objectStore('meta').put(c, 'cardSale')
       await done(t)
     },
-
     async printer() { return (await get<SavedPrinter>('meta', 'printer')) ?? null },
     async savePrinter(p) {
       const t = tx(['meta'], 'readwrite')

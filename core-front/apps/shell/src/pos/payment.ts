@@ -57,6 +57,11 @@ export function removeAt(s: PaymentState, i: number): PaymentState {
   return { ...s, payments: s.payments.filter((_, j) => j !== i) }
 }
 
+/** A card refunded outside the till (SumUp app) leaves the sale. */
+export function dropCard(s: PaymentState, id: string): PaymentState {
+  return { ...s, payments: s.payments.filter((p) => p.card_payment_id !== id) }
+}
+
 export function isComplete(s: PaymentState): boolean {
   return remaining(s) === 0 && !s.pendingCard && sum(s.payments) - change(s) === s.total
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { addCash, addCheck, canAddCard, change, isComplete, overpaid, remaining, removeAt, settleCard, startCard, type PaymentState } from './payment'
+import { addCash, addCheck, canAddCard, change, dropCard, isComplete, overpaid, remaining, removeAt, settleCard, startCard, type PaymentState } from './payment'
 
 const s0 = (total: number): PaymentState => ({ total, payments: [], pendingCard: null })
 
@@ -60,6 +60,7 @@ describe('payment state', () => {
     expect(removeAt(s, 0).payments).toEqual([])
     const card = settleCard(startCard(s, 'c', 600), { id: 'c', status: 'successful', amount: 600 })
     expect(removeAt(card, 1)).toBe(card)
+    expect(dropCard(card, 'c').payments).toEqual(s.payments)
   })
 
   it('never turns a card overpayment into change', () => {
