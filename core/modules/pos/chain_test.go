@@ -28,6 +28,11 @@ type vectorFile struct {
 		Prev      string    `json:"prev"`
 		Hash      string    `json:"hash"`
 	} `json:"events"`
+	Signatures []struct {
+		PublicKey string `json:"public_key"`
+		Hash      string `json:"hash"`
+		Signature string `json:"signature"`
+	} `json:"signatures"`
 }
 
 func sp(s string) *string { return &s }
@@ -60,6 +65,9 @@ func sourceVectors() vectorFile {
 		Prev      string    `json:"prev"`
 		Hash      string    `json:"hash"`
 	}{Event: WireEvent{DeviceCode: "T01", Seq: 1, Kind: "session_open", At: "2026-11-28T09:00:00.000Z", Payload: `{"float":5000,"note":"é<&>"}`}, Prev: g})
+	add(WireTicket{DeviceCode: "T01", Number: 4, SessionID: "s1", MarketID: "m1", Kind: "sale", IssuedAt: "2026-11-28T09:41:00.000Z",
+		Lines:    []WireLine{{ProductID: "p3", Name: "a\u0001b\bc\fd\ne", Quantity: 1, UnitTTC: 100, TotalTTC: 100, Tax: 17, RateBP: 2000}},
+		Payments: []WirePayment{{Method: "cash", Amount: 100}}, TotalTTC: 100, TotalTax: 17, GrandTotal: 100}, "cc")
 	return f
 }
 
@@ -67,6 +75,12 @@ func TestCanonicalTicket_Vectors(t *testing.T) {
 	const path = "testdata/chain_vectors.json"
 	if os.Getenv("POS_GEN_VECTORS") == "1" {
 		f := sourceVectors()
+		if old, err := os.ReadFile(path); err == nil { // signatures come from real WebCrypto, never regenerated
+			var prev vectorFile
+			if json.Unmarshal(old, &prev) == nil {
+				f.Signatures = prev.Signatures
+			}
+		}
 		for i := range f.Tickets {
 			v := &f.Tickets[i]
 			v.Ticket.PrevHash = v.Prev
@@ -152,6 +166,25 @@ func TestVerifySignature(t *testing.T) {
 	}
 	if VerifySignature(pub, hashHex, "!!") == nil {
 		t.Error("bad base64 sig accepted")
+	}
+}
+
+func TestVerifySignature_WebCryptoVector(t *testing.T) {
+	raw, err := os.ReadFile("testdata/chain_vectors.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var f vectorFile
+	if err := json.Unmarshal(raw, &f); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.Signatures) == 0 {
+		t.Fatal("no signature vectors")
+	}
+	for i, v := range f.Signatures {
+		if err := VerifySignature(v.PublicKey, v.Hash, v.Signature); err != nil {
+			t.Errorf("signature %d: %v", i, err)
+		}
 	}
 }
 
