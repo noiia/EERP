@@ -1,0 +1,27 @@
+import type { WireEvent, WireTicket } from './chain'
+
+// Mirrors core/modules/pos/handler.go Bootstrap.
+export interface BootTax { kind: 'percentage' | 'fixed'; rate: number; amount: number }
+export interface BootVariant { id: string; name: string; unit_price: number | null; tax_rate: number | null; picture: boolean }
+export interface BootProduct { id: string; name: string; reference: string; picture: boolean; unit_price: number; uom: string; taxes: BootTax[]; variants: BootVariant[] }
+export interface Bootstrap {
+  market: { id: string; name: string; company_id: string | null; reader_id: string; header: string; footer: string; allow_cash: boolean; allow_card: boolean; allow_check: boolean }
+  secret: { salt: string; iterations: number; hash: string }
+  company: { name: string; address: string; siret: string; vat: string }
+  currency: string
+  tax_included: boolean
+  products: BootProduct[]
+}
+
+export interface SessionDraft { id: string; market_id: string; opened_at: string; opening_float: number; closed_at?: string | null }
+
+export interface SyncBatch { device_id: string; sessions: SessionDraft[]; events: WireEvent[]; tickets: WireTicket[] }
+export interface SyncApi { sync(batch: SyncBatch): Promise<{ last_number: number; last_event_seq: number }> }
+
+/** Thrown by the HTTP client for a non-2xx answer; `code`/`body` come from {error:{code}}. */
+export class PosApiError extends Error {
+  constructor(message: string, public status: number, public code?: string, public body?: unknown) {
+    super(message)
+    this.name = 'PosApiError'
+  }
+}

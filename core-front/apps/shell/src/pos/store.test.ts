@@ -1,0 +1,91 @@
+import 'fake-indexeddb/auto'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { canonicalEvent, canonicalTicket, chainHash, generateDeviceKey, genesis, type WireEvent } from './chain'
+import { openPosStore, UnsyncedError, type PosStore, type TicketDraft } from './store'
+import type { Bootstrap } from './types'
+
+const draft = (total: number): TicketDraft => ({ session_id: 's', market_id: 'm', kind: 'sale', cancels_ref: null, issued_at: '2026-01-01T00:00:00Z', lines: [], payments: [], total_ttc: total, total_tax: 0, change: 0 })
+
+async function fresh(): Promise<PosStore> {
+  indexedDB = new IDBFactory()
+  const s = await openPosStore()
+  const g = await genesis('dev')
+  await s.saveDevice({ id: 'dev', code: 'T01', key: (await generateDeviceKey()).key, lastNumber: 0, lastHash: g, lastEventSeq: 0, lastEventHash: g, grandTotal: 0 })
+  return s
+}
+
+describe('PosStore', () => {
+  let s: PosStore
+  beforeEach(async () => { s = await fresh() })
+
+  it('numbers tickets 1..3 on a valid chain', async () => {
+    const g = await genesis('dev')
+    let prev = g
+    let grand = 0
+    for (let n = 1; n <= 3; n++) {
+      const t = await s.issueTicket(draft(100))
+      grand += 100
+      expect(t.number).toBe(n)
+      expect(t.prev_hash).toBe(prev)
+      expect(t.grand_total).toBe(grand)
+      expect(t.hash).toBe(await chainHash(canonicalTicket(t), prev))
+      prev = t.hash
+    }
+    expect((await s.device())!.lastNumber).toBe(3)
+  })
+
+  it('never reuses a number under concurrency', async () => {
+    const ts = await Promise.all([1, 2, 3, 4, 5].map(() => s.issueTicket(draft(1))))
+    expect(ts.map((t) => t.number).sort()).toEqual([1, 2, 3, 4, 5])
+    expect((await s.pending()).tickets).toHaveLength(5)
+  })
+
+  it('chains events separately', async () => {
+    await s.issueTicket(draft(1))
+    const e1 = await s.logEvent('open', { a: 1 })
+    const e2: WireEvent = await s.logEvent('close', {})
+    expect([e1.seq, e2.seq]).toEqual([1, 2])
+    expect(e1.prev_hash).toBe(await genesis('dev'))
+    expect(e2.hash).toBe(await chainHash(canonicalEvent(e2), e1.hash))
+  })
+
+  it('fails without a device', async () => {
+    await s.resetDevice()
+    await expect(s.issueTicket(draft(1))).rejects.toThrow('device')
+  })
+
+  it('markSynced drops queued rows and sessions', async () => {
+    await s.openSession({ id: 'a', market_id: 'm', opened_at: 'x', opening_float: 0 })
+    await s.issueTicket(draft(1)); await s.issueTicket(draft(1)); await s.logEvent('k', {})
+    expect((await s.pending()).sessions).toHaveLength(1)
+    await s.markSynced(1, 1)
+    const p = await s.pending()
+    expect(p.tickets.map((t) => t.number)).toEqual([2])
+    expect(p.events).toHaveLength(0)
+    expect(p.sessions).toHaveLength(0)
+  })
+
+  it('resetDevice refuses while unsynced, then clears', async () => {
+    await s.issueTicket(draft(1))
+    await expect(s.resetDevice()).rejects.toBeInstanceOf(UnsyncedError)
+    await s.markSynced(1, 0)
+    await s.resetDevice()
+    expect(await s.device()).toBeNull()
+  })
+
+  it('stores catalog, pending card and sessions', async () => {
+    const b = { market: { id: 'm1' } } as Bootstrap
+    expect(await s.catalog('m1')).toBeNull()
+    await s.saveCatalog(b)
+    expect((await s.catalog('m1'))!.market.id).toBe('m1')
+    expect(await s.pendingCard()).toBeNull()
+    await s.setPendingCard('c1'); expect(await s.pendingCard()).toBe('c1')
+    await s.setPendingCard(null); expect(await s.pendingCard()).toBeNull()
+    expect(await s.currentSession()).toBeNull()
+    await s.closeSession('z')
+    await s.openSession({ id: 'a', market_id: 'm', opened_at: 'x', opening_float: 5 })
+    expect((await s.currentSession())!.id).toBe('a')
+    await s.closeSession('z')
+    expect(await s.currentSession()).toBeNull()
+  })
+})
