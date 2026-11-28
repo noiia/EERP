@@ -25,3 +25,12 @@ export class PosApiError extends Error {
     this.name = 'PosApiError'
   }
 }
+
+// Mirrors core/modules/pos/session.go ZReport.
+export interface ZReport {
+  session_id: string; device_code: string; opened_at: string; closed_at: string
+  tickets: number; total_ttc: number
+  by_rate: { rate_bp: number; ttc: number; tax: number }[]
+  by_method: { method: string; amount: number }[]
+  cancels: number; expected_cash: number; closing_count: number; difference: number; grand_total: number
+}
