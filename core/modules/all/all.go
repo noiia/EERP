@@ -22,6 +22,7 @@ import (
 	_ "core/modules/notify"
 	_ "core/modules/payment_stripe"
 	_ "core/modules/pictures"
+	_ "core/modules/pos"
 	_ "core/modules/presence"
 	_ "core/modules/project"
 	_ "core/modules/reportlayout"
