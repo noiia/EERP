@@ -179,6 +179,25 @@ describe('Till', () => {
     expect(await screen.findByText('Connect once to set up this till')).toBeInTheDocument()
   })
 
+  it('explains an insecure context instead of failing silently', async () => {
+    const was = window.isSecureContext
+    Object.defineProperty(window, 'isSecureContext', { value: false, configurable: true })
+    try {
+      mount()
+      expect(await screen.findByText(/needs a secure connection/)).toBeInTheDocument()
+      expect(client.bootstrap).not.toHaveBeenCalled()
+    } finally {
+      Object.defineProperty(window, 'isSecureContext', { value: was, configurable: true })
+    }
+  })
+
+  it('shows why the device registration failed', async () => {
+    client.bootstrap.mockResolvedValue(boot)
+    client.registerDevice.mockRejectedValue(new TypeError('Failed to fetch'))
+    mount()
+    expect(await screen.findByText(/could not register this device: Failed to fetch/)).toBeInTheDocument()
+  })
+
   it('shows a server error on the setup screen', async () => {
     client.bootstrap.mockRejectedValue(new PosApiError('Market not found', 404, 'NOT_FOUND'))
     mount()

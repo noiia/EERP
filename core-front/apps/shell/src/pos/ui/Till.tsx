@@ -92,6 +92,13 @@ export function Till({ marketId, client = posClient, openStore = openPosStore }:
     let live = true
     let stop: (() => void) | undefined
     void (async () => {
+      // WebCrypto (device key, signatures, the password check) only exists in a secure context:
+      // HTTPS or localhost. Plain http:// on an IP or a hostname can never set up a till.
+      if (window.isSecureContext === false || !globalThis.crypto?.subtle) {
+        setError({ code: 'INSECURE_CONTEXT', message: t('This till needs a secure connection: open it over HTTPS (or on localhost).') })
+        setPhase('setup')
+        return
+      }
       try {
         const s = await openStore()
         let b: Bootstrap | null = null
@@ -107,6 +114,8 @@ export function Till({ marketId, client = posClient, openStore = openPosStore }:
         if (!d && navigator.onLine && b) {
           try { d = await register(s, client) } catch (e) {
             if (!(e instanceof TypeError)) throw e
+            // A dropped connection stays on the setup screen, but with its reason, never silently.
+            if (live) setError({ code: 'NETWORK', message: `${t('The till could not register this device:')} ${e.message}` })
           }
         }
         if (!live) return
@@ -124,7 +133,7 @@ export function Till({ marketId, client = posClient, openStore = openPosStore }:
       }
     })()
     return () => { live = false; stop?.() }
-  }, [marketId, client, openStore])
+  }, [marketId, client, openStore, t])
 
   // Leaving needs the password: Back relocks, and closing or reloading asks first.
   const unlocked = !['loading', 'setup', 'locked'].includes(phase)

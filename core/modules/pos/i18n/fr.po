@@ -541,3 +541,9 @@ msgstr "Synchronisation refusée depuis"
 
 msgid "Only for a lost or reset till: a till still selling in this session will be blocked. Close it?"
 msgstr "À utiliser seulement pour une caisse perdue ou réinitialisée : une caisse qui vend encore dans cette session sera bloquée. La clôturer ?"
+
+msgid "This till needs a secure connection: open it over HTTPS (or on localhost)."
+msgstr "Cette caisse a besoin d'une connexion sécurisée : ouvrez-la en HTTPS (ou sur localhost)."
+
+msgid "The till could not register this device:"
+msgstr "La caisse n'a pas pu enregistrer cet appareil :"

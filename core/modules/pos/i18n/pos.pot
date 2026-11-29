@@ -540,3 +540,9 @@ msgstr ""
 
 msgid "Only for a lost or reset till: a till still selling in this session will be blocked. Close it?"
 msgstr ""
+
+msgid "This till needs a secure connection: open it over HTTPS (or on localhost)."
+msgstr ""
+
+msgid "The till could not register this device:"
+msgstr ""
