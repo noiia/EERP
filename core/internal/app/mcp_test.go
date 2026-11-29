@@ -223,7 +223,9 @@ func TestApp_PublicLinkDownload(t *testing.T) {
 // TestApp_MCPPOS: the till's device-only routes are not MCP operations, while
 // the POS tables stay readable through the model catalog.
 func TestApp_MCPPOS(t *testing.T) {
-	c := buildAppWith(t, func(cfg *types.Config) { cfg.MCPEnabled = true })
+	// Writes on: the admin close is a write operation, listed only when MCP allows writes
+	// (the local dev config does, CI's doesn't).
+	c := buildAppWith(t, func(cfg *types.Config) { cfg.MCPEnabled = true; cfg.MCPAllowWrites = true })
 	call := func(args string) string {
 		req := httptest.NewRequest("POST", "/api/v1/mcp", bytes.NewBufferString(args))
 		req.Header.Set("Content-Type", "application/json")
