@@ -8,6 +8,7 @@ import { AppTopBar } from '../../src/components/AppTopBar'
 import { ModulesInit } from '../../src/components/ModulesInit'
 import { PreloadWidgets } from '../../src/components/PreloadWidgets'
 import { PresenceInit } from '../../src/components/PresenceInit'
+import { SaveShortcut } from '../../src/components/SaveShortcut'
 import { NotificationsInit } from '../../src/components/NotificationsInit'
 import { ErpUiStyle } from '../../src/components/ErpUiStyle'
 import { SettingsUsersRegistryInit } from '../../src/components/SettingsUsersRegistryInit'
@@ -96,6 +97,7 @@ export default async function ErpLayout({ children }: { children: ReactNode }) {
       <SettingsUsersRegistryInit />
       <SessionHydrator identity={identity} />
       <PresenceInit />
+      <SaveShortcut />
       <NotificationsInit />
       {/* The generic "undo a hard delete" toast (search-bar.tsx's saved-
           filter delete, calendar-renderer.tsx's drag-to-unschedule) —
