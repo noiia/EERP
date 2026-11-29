@@ -1,0 +1,567 @@
+# Point of Sale module — French. Locale = this file's basename ('fr').
+msgid ""
+msgstr ""
+"Project-Id-Version: pos 0.0.1\n"
+"Language: fr\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "A cancellation cannot be cancelled"
+msgstr "Une annulation ne peut pas être annulée"
+
+msgid "A card payment is still in progress on this reader"
+msgstr "Un paiement par carte est encore en cours sur ce lecteur"
+
+msgid "A card payment is still in progress — check the SumUp app"
+msgstr "Un paiement par carte est encore en cours — vérifiez l'application SumUp"
+
+msgid "A session from an earlier day is still open: close it in Former collections first"
+msgstr "Une session d'un jour précédent est encore ouverte : clôturez-la d'abord dans Encaissements précédents"
+
+msgid "Accept card"
+msgstr "Accepter la carte"
+
+msgid "Accept cash"
+msgstr "Accepter les espèces"
+
+msgid "Accept check"
+msgstr "Accepter les chèques"
+
+msgid "Add one"
+msgstr "Ajouter un"
+
+msgid "Amount (cents)"
+msgstr "Montant (centimes)"
+
+msgid "At"
+msgstr "Le"
+
+msgid "Back"
+msgstr "Retour"
+
+msgid "Basket"
+msgstr "Panier"
+
+msgid "Can't read the product list (permission product read needed)"
+msgstr "Impossible de lire la liste des produits (permission de lecture des produits requise)"
+
+msgid "Cancel"
+msgstr "Annuler"
+
+msgid "Cancel on reader"
+msgstr "Annuler sur le lecteur"
+
+msgid "Cancel ticket"
+msgstr "Annuler le ticket"
+
+msgid "Cancellation"
+msgstr "Annulation"
+
+msgid "Cancelled"
+msgstr "Annulé"
+
+msgid "Cancels"
+msgstr "Annule"
+
+msgid "Card"
+msgstr "Carte"
+
+msgid "Card is unavailable offline."
+msgstr "La carte est indisponible hors ligne."
+
+msgid "Card part: refund it in the SumUp app"
+msgstr "Part carte : remboursez-la dans l'application SumUp"
+
+msgid "Card payment from an interrupted sale:"
+msgstr "Paiement par carte d'une vente interrompue :"
+
+msgid "Card payment status unknown — check the SumUp app"
+msgstr "État du paiement par carte inconnu — vérifiez l'application SumUp"
+
+msgid "Card reader"
+msgstr "Lecteur de carte"
+
+msgid "Cash"
+msgstr "Espèces"
+
+msgid "Cash counted (€)"
+msgstr "Espèces comptées (€)"
+
+msgid "Change"
+msgstr "Rendu"
+
+msgid "Change (cents)"
+msgstr "Monnaie rendue (centimes)"
+
+msgid "Check"
+msgstr "Chèque"
+
+msgid "Close"
+msgstr "Clôturer"
+
+msgid "Close session"
+msgstr "Clôturer la session"
+
+msgid "Close the session of the other market first"
+msgstr "Clôturez d'abord la session de l'autre marché"
+
+msgid "Closed"
+msgstr "Clôture"
+
+msgid "Closing a session needs a connection"
+msgstr "La clôture d'une session nécessite une connexion"
+
+msgid "Closing count (cents)"
+msgstr "Comptage de clôture (centimes)"
+
+msgid "Closing in progress — retry the close"
+msgstr "Clôture en cours — relancez la clôture"
+
+msgid "Code"
+msgstr "Code"
+
+msgid "Company"
+msgstr "Société"
+
+msgid "Confirm"
+msgstr "Confirmer"
+
+msgid "Connect"
+msgstr "Connecter"
+
+msgid "Connect once to set up this till"
+msgstr "Connectez-vous une fois pour configurer cette caisse"
+
+msgid "Connect to change the products on the till"
+msgstr "Connectez-vous pour changer les produits de la caisse"
+
+msgid "Connect to check the card payment before discarding it."
+msgstr "Connectez-vous pour vérifier le paiement par carte avant de l'écarter."
+
+msgid "Connect to pair a reader"
+msgstr "Connectez-vous pour appairer un lecteur"
+
+msgid "Could not reach the server. Check the reader before trying again."
+msgstr "Serveur injoignable. Vérifiez le lecteur avant de réessayer."
+
+msgid "Delete"
+msgstr "Effacer"
+
+msgid "Details"
+msgstr "Détails"
+
+msgid "Device"
+msgstr "Appareil"
+
+msgid "Discard"
+msgstr "Écarter"
+
+msgid "Discard this card payment?"
+msgstr "Écarter ce paiement par carte ?"
+
+msgid "Done"
+msgstr "Terminé"
+
+msgid "Event"
+msgstr "Événement"
+
+msgid "Everything is sent"
+msgstr "Tout est envoyé"
+
+msgid "Expected cash (cents)"
+msgstr "Espèces attendues (centimes)"
+
+msgid "First 1000 shown"
+msgstr "1000 premiers affichés"
+
+msgid "First ticket"
+msgstr "Premier ticket"
+
+msgid "Forget printer"
+msgstr "Oublier l'imprimante"
+
+msgid "Former collections"
+msgstr "Encaissements précédents"
+
+msgid "Genesis hash"
+msgstr "Empreinte initiale"
+
+msgid "Give this change?"
+msgstr "Rendre cette monnaie ?"
+
+msgid "Grand total (cents)"
+msgstr "Grand total (centimes)"
+
+msgid "Hash"
+msgstr "Empreinte"
+
+msgid "Hidden from the till"
+msgstr "Masqué de la caisse"
+
+msgid "Home"
+msgstr "Accueil"
+
+msgid "Issued"
+msgstr "Émis le"
+
+msgid "Keep waiting"
+msgstr "Continuer d'attendre"
+
+msgid "Kind"
+msgstr "Type"
+
+msgid "Last event"
+msgstr "Dernier événement"
+
+msgid "Last number"
+msgstr "Dernier numéro"
+
+msgid "Last ticket"
+msgstr "Dernier ticket"
+
+msgid "Lines"
+msgstr "Lignes"
+
+msgid "Lock"
+msgstr "Verrouiller"
+
+msgid "Market"
+msgstr "Marché"
+
+msgid "Method"
+msgstr "Moyen de paiement"
+
+msgid "Name"
+msgstr "Nom"
+
+msgid "New collection"
+msgstr "Nouvel encaissement"
+
+msgid "New password"
+msgstr "Nouveau mot de passe"
+
+msgid "No"
+msgstr "Non"
+
+msgid "No card reader on this market."
+msgstr "Aucun lecteur de carte sur ce marché."
+
+msgid "No market yet. Create one in Markets."
+msgstr "Aucun marché. Créez-en un dans Marchés."
+
+msgid "No printer saved: tickets print through the browser"
+msgstr "Aucune imprimante enregistrée : les tickets s'impriment via le navigateur"
+
+msgid "No product matches."
+msgstr "Aucun produit ne correspond."
+
+msgid "No reader paired"
+msgstr "Aucun lecteur appairé"
+
+msgid "No session is open"
+msgstr "Aucune session n'est ouverte"
+
+msgid "No session yet."
+msgstr "Aucune session pour l'instant."
+
+msgid "No ticket in this session."
+msgstr "Aucun ticket dans cette session."
+
+msgid "Not sent yet"
+msgstr "Pas encore envoyés"
+
+msgid "OK"
+msgstr "OK"
+
+msgid "Offline"
+msgstr "Hors ligne"
+
+msgid "Offline: nothing was sent"
+msgstr "Hors ligne : rien n'a été envoyé"
+
+msgid "Online"
+msgstr "En ligne"
+
+msgid "Only do this once the customer has been refunded in the SumUp app."
+msgstr "Ne le faites qu'une fois le client remboursé dans l'application SumUp."
+
+msgid "Open"
+msgstr "Ouvrir"
+
+msgid "Open a session"
+msgstr "Ouvrir une session"
+
+msgid "Open a session to cancel a ticket"
+msgstr "Ouvrez une session pour annuler un ticket"
+
+msgid "Open the till"
+msgstr "Ouvrir la caisse"
+
+msgid "Opened"
+msgstr "Ouverture"
+
+msgid "Opening float (cents)"
+msgstr "Fond de caisse (centimes)"
+
+msgid "Opening float (€)"
+msgstr "Fond de caisse (€)"
+
+msgid "PAY"
+msgstr "PAYER"
+
+msgid "Pair"
+msgstr "Appairer"
+
+msgid "Pairing code"
+msgstr "Code d'appairage"
+
+msgid "Password"
+msgstr "Mot de passe"
+
+msgid "Password for the settings"
+msgstr "Mot de passe des réglages"
+
+msgid "Password to cancel this ticket"
+msgstr "Mot de passe pour annuler ce ticket"
+
+msgid "Payments"
+msgstr "Paiements"
+
+msgid "Period"
+msgstr "Période"
+
+msgid "Pick a market first."
+msgstr "Choisissez d'abord un marché."
+
+msgid "Point of Sale"
+msgstr "Point de vente"
+
+msgid "Previous hash"
+msgstr "Empreinte précédente"
+
+msgid "Print"
+msgstr "Imprimer"
+
+msgid "Print ticket?"
+msgstr "Imprimer le ticket ?"
+
+msgid "Printer"
+msgstr "Imprimante"
+
+msgid "Product"
+msgstr "Produit"
+
+msgid "Products on the till"
+msgstr "Produits de la caisse"
+
+msgid "Public key"
+msgstr "Clé publique"
+
+msgid "Quantity"
+msgstr "Quantité"
+
+msgid "Reader"
+msgstr "Lecteur"
+
+msgid "Refunded in SumUp, discard"
+msgstr "Remboursé dans SumUp, écarter"
+
+msgid "Remaining"
+msgstr "Reste à payer"
+
+msgid "Remove"
+msgstr "Retirer"
+
+msgid "Remove one"
+msgstr "Retirer un"
+
+msgid "Reprint"
+msgstr "Réimprimer"
+
+msgid "Reprints"
+msgstr "Réimpressions"
+
+msgid "Reset"
+msgstr "Réinitialiser"
+
+msgid "Reset this device"
+msgstr "Réinitialiser cet appareil"
+
+msgid "Reset this device?"
+msgstr "Réinitialiser cet appareil ?"
+
+msgid "Resolve the other market's card payment first."
+msgstr "Réglez d'abord le paiement par carte de l'autre marché."
+
+msgid "Retry close"
+msgstr "Relancer la clôture"
+
+msgid "Save"
+msgstr "Enregistrer"
+
+msgid "Saved printer"
+msgstr "Imprimante enregistrée"
+
+msgid "Search products…"
+msgstr "Rechercher des produits…"
+
+msgid "Sequence"
+msgstr "Séquence"
+
+msgid "Serial"
+msgstr "Série"
+
+msgid "Set password"
+msgstr "Définir le mot de passe"
+
+msgid "Settings"
+msgstr "Réglages"
+
+msgid "Signature"
+msgstr "Signature"
+
+msgid "Some sales are not sent yet — try again"
+msgstr "Certaines ventes ne sont pas encore envoyées — réessayez"
+
+msgid "Some sales are not sent yet: sync before resetting this device"
+msgstr "Certaines ventes ne sont pas encore envoyées : synchronisez avant de réinitialiser cet appareil"
+
+msgid "Sync now"
+msgstr "Synchroniser maintenant"
+
+msgid "Tax (cents)"
+msgstr "TVA (centimes)"
+
+msgid "Tax rate (basis points)"
+msgstr "Taux de TVA (points de base)"
+
+msgid "Test print"
+msgstr "Impression de test"
+
+msgid "The basket is empty."
+msgstr "Le panier est vide."
+
+msgid "The card payment did not go through. Pick another method."
+msgstr "Le paiement par carte n'a pas abouti. Choisissez un autre moyen."
+
+msgid "The card payment is larger than this basket: add products or check the reader."
+msgstr "Le paiement par carte dépasse ce panier : ajoutez des produits ou vérifiez le lecteur."
+
+msgid "The printer is not reachable: connect it again"
+msgstr "L'imprimante est injoignable : connectez-la à nouveau"
+
+msgid "The till forgets its device, sessions and saved printer. It registers again as a new device."
+msgstr "La caisse oublie son appareil, ses sessions et son imprimante. Elle s'enregistre à nouveau comme un nouvel appareil."
+
+msgid "This session was already closed: its Z report is in the ERP"
+msgstr "Cette session est déjà clôturée : son ticket Z est dans l'ERP"
+
+msgid "This ticket is already cancelled"
+msgstr "Ce ticket est déjà annulé"
+
+msgid "Ticket"
+msgstr "Ticket"
+
+msgid "Ticket footer"
+msgstr "Pied du ticket"
+
+msgid "Ticket header"
+msgstr "En-tête du ticket"
+
+msgid "Tickets"
+msgstr "Tickets"
+
+msgid "Till"
+msgstr "Caisse"
+
+msgid "Till locked"
+msgstr "Caisse verrouillée"
+
+msgid "Too many attempts. Try again in 30 seconds."
+msgstr "Trop de tentatives. Réessayez dans 30 secondes."
+
+msgid "Total (cents)"
+msgstr "Total (centimes)"
+
+msgid "Total incl. tax"
+msgstr "Total TTC"
+
+msgid "Total incl. tax (cents)"
+msgstr "Total TTC (centimes)"
+
+msgid "Try again"
+msgstr "Réessayer"
+
+msgid "Unit price (cents)"
+msgstr "Prix unitaire (centimes)"
+
+msgid "Unlock"
+msgstr "Déverrouiller"
+
+msgid "Unresolved card payment from another market:"
+msgstr "Paiement par carte non résolu d'un autre marché :"
+
+msgid "Waiting for the card reader…"
+msgstr "En attente du lecteur de carte…"
+
+msgid "Wrong password."
+msgstr "Mot de passe incorrect."
+
+msgid "Yes"
+msgstr "Oui"
+
+msgid "You can't change the products on the till"
+msgstr "Vous ne pouvez pas changer les produits de la caisse"
+
+msgid "Z report"
+msgstr "Ticket Z"
+
+msgid "an earlier sale"
+msgstr "une vente antérieure"
+
+msgid "Sync refused:"
+msgstr "Synchronisation refusée :"
+
+msgid "contact your administrator"
+msgstr "contactez votre administrateur"
+
+msgid "Close the session first"
+msgstr "Fermez d'abord la session"
+
+msgid "Arrived after its closure"
+msgstr "Arrivé après sa clôture"
+
+msgid "Sync refused at ticket"
+msgstr "Synchronisation refusée au ticket"
+
+msgid "Sync refusal"
+msgstr "Refus de synchronisation"
+
+msgid "Sync refused since"
+msgstr "Synchronisation refusée depuis"
+
+msgid "Only for a lost or reset till: a till still selling in this session will be blocked. Close it?"
+msgstr "À utiliser seulement pour une caisse perdue ou réinitialisée : une caisse qui vend encore dans cette session sera bloquée. La clôturer ?"
+
+msgid "This till needs a secure connection: open it over HTTPS (or on localhost)."
+msgstr "Cette caisse a besoin d'une connexion sécurisée : ouvrez-la en HTTPS (ou sur localhost)."
+
+msgid "The till could not register this device:"
+msgstr "La caisse n'a pas pu enregistrer cet appareil :"
+
+msgid "Leave the till"
+msgstr "Quitter la caisse"
+
+msgid "Max"
+msgstr "Max"
+
+msgid "Amount"
+msgstr "Montant"
+
+msgid "Receipt preview"
+msgstr "Aperçu du ticket"
+
+msgid "Create a market to preview its receipt."
+msgstr "Créez un marché pour voir l'aperçu de son ticket."
+
+msgid "Logo"
+msgstr "Logo"

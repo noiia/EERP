@@ -3651,3 +3651,6 @@ msgstr "Créer « {name} » ({n} tâches)"
 
 msgid "MS Project's .mpp format can't be read. In MS Project, use File → Save As → XML Format, then pick that file."
 msgstr "Le format .mpp de MS Project ne peut pas être lu. Dans MS Project, utilisez Fichier → Enregistrer sous → Format XML, puis choisissez ce fichier."
+
+msgid "Confirm"
+msgstr "Confirmer"

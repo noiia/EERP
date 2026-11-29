@@ -31,4 +31,9 @@ export default tseslint.config(
       globals: { ...globals.node },
     },
   },
+  {
+    // The POS service worker runs in a ServiceWorkerGlobalScope (self, caches).
+    files: ['apps/shell/public/pos-sw.js'],
+    languageOptions: { globals: { ...globals.serviceworker } },
+  },
 )

@@ -1191,6 +1191,12 @@ export interface HeaderButtonDescriptor {
    * one, or both.
    */
   states?: { visible?: Condition; readOnly?: Condition }
+  /** A msgid: when set, a click first asks this question in a dialog and only
+   * a "Confirm" runs the action — for irreversible steps. */
+  confirm?: string
+  /** A `module:resource:action` the caller needs to see the button (UI gating
+   * only — Go still authorizes the action). */
+  permission?: string
 }
 
 export interface ViewDescriptor<T = Record<string, unknown>> {
@@ -1198,6 +1204,11 @@ export interface ViewDescriptor<T = Record<string, unknown>> {
   entity: string
   viewType: ViewType
   fields: FieldDescriptor[]
+  /**
+   * Append-only entity (e.g. POS tickets): the form shows no Save, Reset or Delete and
+   * the list no bulk Delete, whatever the caller's grants. Display only; Go enforces.
+   */
+  readOnly?: boolean
   /** Required when viewType is 'catalog' (validateCatalogDescriptor enforces
    * it); meaningless otherwise. */
   catalog?: CatalogDescriptor

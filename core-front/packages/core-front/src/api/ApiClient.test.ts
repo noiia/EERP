@@ -39,6 +39,7 @@ import {
   findPicture,
   generateReportPDF,
   onSessionExpired,
+  proxyPos,
   resolvePictureDataURL,
   streamPicture,
   streamReportPDF,
@@ -620,6 +621,20 @@ describe('ServerApiClient', () => {
 // generateReportPDF/streamReportPDF — the /api/reports BFF route handlers'
 // call-site (docs/roadmaps/pdf-reports.md Phase 4), same session-cookie path
 // as the picture functions above (not the print route's separate tokenOverride).
+describe('proxyPos', () => {
+  it('forwards to /api/v1/pos<path> and relays a non-OK response untouched', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse(409, { error: { code: 'CHAIN_ERROR', message: 'x' } }))
+    vi.stubGlobal('fetch', fetchMock)
+    const res = await proxyPos('POST', '/sync', { a: 1 })
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
+    expect(url).toBe('http://api.test/api/v1/pos/sync')
+    expect(init.method).toBe('POST')
+    expect(init.body).toBe(JSON.stringify({ a: 1 }))
+    expect(authHeader(init)).toBe('Bearer old')
+    expect(res.status).toBe(409)
+  })
+})
+
 describe('generateReportPDF', () => {
   it('POSTs to Go and translates its download_url into this BFF\'s own proxy path', async () => {
     const fetchMock = vi.fn(async () =>

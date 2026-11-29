@@ -1,0 +1,130 @@
+import 'fake-indexeddb/auto'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiError, useSessionStore } from '@eerp/core-front'
+import { generateDeviceKey, genesis } from '../chain'
+import { openPosStore, type DeviceState, type PosStore } from '../store'
+import type { Bootstrap } from '../types'
+import { Settings } from './Settings'
+
+const listRecords = vi.fn()
+vi.mock('@/lib/relation-actions', () => ({ listRecords: (...a: unknown[]) => listRecords(...a) }))
+const connectPrinter = vi.fn()
+const reconnectPrinter = vi.fn()
+vi.mock('../printer/transports', () => ({ connectPrinter: (...a: unknown[]) => connectPrinter(...a), reconnectPrinter: (...a: unknown[]) => reconnectPrinter(...a) }))
+
+const boot = {
+  market: { id: 'm1', name: 'Saturday market', company_id: null, reader_id: '', header: '', footer: '', allow_cash: true, allow_card: true, allow_check: true },
+  secret: { salt: '', iterations: 1, hash: '' }, company: { name: 'Co', address: '', siret: '', vat: '' }, currency: 'EUR', tax_included: true, products: [],
+} as Bootstrap
+const client = { pairReader: vi.fn(), setVisibility: vi.fn(), bootstrap: vi.fn(), sync: vi.fn() }
+
+let store: PosStore
+let device: DeviceState
+beforeEach(async () => {
+  globalThis.indexedDB = new IDBFactory()
+  store = await openPosStore()
+  const g = await genesis('dev')
+  device = { id: 'dev', code: 'T01', key: (await generateDeviceKey()).key, lastNumber: 0, lastHash: g, lastEventSeq: 0, lastEventHash: g, grandTotal: 0 }
+  await store.saveDevice(device)
+  for (const f of [...Object.values(client), listRecords, connectPrinter, reconnectPrinter]) f.mockReset()
+  client.bootstrap.mockResolvedValue({ ...boot, market: { ...boot.market, reader_id: 'rdr-9' } })
+  listRecords.mockResolvedValue([{ id: 'p1', name: 'Miel', pos_hidden: null }, { id: 'p2', name: 'Pain', pos_hidden: true }])
+  useSessionStore.setState({ identity: { userId: 'u', tenantId: 't', roles: [], permissions: ['pos:*:write'] } })
+})
+
+const mount = (online = true, onBoot = vi.fn()) => render(<Settings store={store} boot={boot} device={device} online={online} client={client} onBoot={onBoot} onBack={() => {}} />)
+
+describe('Settings', () => {
+  it('the visibility switch calls the API and refreshes the catalog', async () => {
+    const onBoot = vi.fn()
+    mount(true, onBoot)
+    const miel = await screen.findByRole('switch', { name: 'Miel' })
+    expect(miel).toBeChecked()
+    expect(screen.getByRole('switch', { name: 'Pain' })).not.toBeChecked()
+    await act(async () => { fireEvent.click(miel) })
+    expect(client.setVisibility).toHaveBeenCalledWith('p1', true)
+    await waitFor(() => expect(onBoot).toHaveBeenCalled())
+    expect((await store.catalog('m1'))!.market.reader_id).toBe('rdr-9')
+  })
+
+  it('says which permission is missing on a 403, and captions a capped list', async () => {
+    listRecords.mockRejectedValueOnce(new ApiError({ code: 'FORBIDDEN', message: 'no', status: 403 }))
+    const r = mount()
+    expect(await screen.findByText("Can't read the product list (permission product read needed)")).toBeInTheDocument()
+    r.unmount()
+    listRecords.mockReset()
+    listRecords.mockImplementation(async () => Array.from({ length: 200 }, (_, i) => ({ id: `p${Math.random()}${i}`, name: 'P', pos_hidden: null })))
+    mount()
+    expect(await screen.findByText('First 1000 shown')).toBeInTheDocument()
+    expect(listRecords).toHaveBeenCalledTimes(5)
+  })
+
+  it('offline, products cannot be changed', async () => {
+    mount(false)
+    expect(await screen.findByText('Connect to change the products on the till')).toBeInTheDocument()
+    expect(listRecords).not.toHaveBeenCalled()
+  })
+
+  it('without the permissions, neither pairing nor products', async () => {
+    useSessionStore.setState({ identity: { userId: 'u', tenantId: 't', roles: [], permissions: [] } })
+    mount()
+    expect(await screen.findByText("You can't change the products on the till")).toBeInTheDocument()
+    expect(screen.queryByLabelText('Pairing code')).toBeNull()
+  })
+
+  it('pairs a reader with a code', async () => {
+    mount()
+    fireEvent.change(screen.getByLabelText('Pairing code'), { target: { value: ' ABC123 ' } })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Pair' })) })
+    expect(client.pairReader).toHaveBeenCalledWith('m1', 'ABC123', 'T01')
+  })
+
+  it('reset is blocked with an unsynced ticket', async () => {
+    await store.issueTicket({ session_id: 's', market_id: 'm1', kind: 'sale', cancels_ref: null, issued_at: 'x', lines: [], payments: [], total_ttc: 0, total_tax: 0, change: 0 })
+    mount()
+    await waitFor(() => expect(screen.getByTestId('settings-unsynced')).toHaveTextContent('1'))
+    fireEvent.click(screen.getByRole('button', { name: 'Reset this device' }))
+    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Reset' })) })
+    expect(await screen.findByText('Some sales are not sent yet: sync before resetting this device')).toBeInTheDocument()
+    expect(await store.device()).not.toBeNull()
+  })
+
+  it('refuses to reset while a session is open', async () => {
+    await store.openSession({ id: 's', market_id: 'm1', opened_at: 'x', opening_float: 0 })
+    await store.markSynced(0, 0, ['s'])
+    mount()
+    fireEvent.click(screen.getByRole('button', { name: 'Reset this device' }))
+    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Reset' })) })
+    expect(await screen.findByText('Close the session first')).toBeInTheDocument()
+    expect(await store.device()).not.toBeNull()
+  })
+
+  it('Sync now sends and refreshes the counts', async () => {
+    await store.issueTicket({ session_id: 's', market_id: 'm1', kind: 'sale', cancels_ref: null, issued_at: 'x', lines: [], payments: [], total_ttc: 0, total_tax: 0, change: 0 })
+    client.sync.mockImplementation(async () => { await store.markSynced(1, 0, []); return { last_number: 1, last_event_seq: 0 } })
+    mount()
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Sync now' })) })
+    expect(await screen.findByText('Everything is sent')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByTestId('settings-unsynced')).toHaveTextContent('0'))
+    expect(screen.getByText(/Last number/)).toHaveTextContent('1')
+  })
+
+  it('connects, test-prints and forgets a printer', async () => {
+    const write = vi.fn()
+    connectPrinter.mockResolvedValue({ kind: 'usb', saved: { kind: 'usb', usbVendorId: 1 }, write })
+    reconnectPrinter.mockResolvedValue({ write })
+    mount()
+    await screen.findByText('No printer saved: tickets print through the browser')
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Connect USB' })) })
+    await screen.findByText(/Saved printer/)
+    expect(await store.printer()).toEqual({ kind: 'usb', usbVendorId: 1 })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Test print' })) })
+    expect(write).toHaveBeenCalled()
+    reconnectPrinter.mockResolvedValue(null)
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Test print' })) })
+    expect(await screen.findByText('The printer is not reachable: connect it again')).toBeInTheDocument()
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Forget printer' })) })
+    expect(await store.printer()).toBeNull()
+  })
+})

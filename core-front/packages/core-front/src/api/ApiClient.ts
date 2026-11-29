@@ -725,6 +725,15 @@ export async function proxyTeams(method: Method, path: string, body?: unknown): 
   return fetchWithRefresh(method, `/teams${path}`, null, body)
 }
 
+/**
+ * POS BFF passthrough: forwards one call to /api/v1/pos<path> (bootstrap, sync,
+ * card payments, archive download) and returns the raw Response even when not OK,
+ * so the till can read Go's error envelope and status. Only a failed refresh throws.
+ */
+export async function proxyPos(method: Method, path: string, body?: unknown): Promise<Response> {
+  return fetchWithRefresh(method, `/pos${path}`, null, body)
+}
+
 /** Authenticated editor configuration only; storage callbacks never use an ERP cookie. */
 export async function officeSession(source: string, id: string, lang: string): Promise<Response> {
   return fetchWithRefresh(

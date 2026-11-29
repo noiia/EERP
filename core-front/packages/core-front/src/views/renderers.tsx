@@ -687,6 +687,8 @@ function FormRenderer<T extends HasId>({
           the chatter panel's top edge lines up with the form Card's top edge
           instead of sitting a whole toolbar-row lower than it. */}
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
+        {!descriptor.readOnly && (
+          <>
         <IconButton
           aria-label={t('Reset')}
           disabled={!dirty || submitting}
@@ -718,11 +720,13 @@ function FormRenderer<T extends HasId>({
             {submitting ? t('Saving…') : t('Save')}
           </Box>
         </Button>
+          </>
+        )}
         <FormActionsMenu
           entity={descriptor.entity}
           actions={descriptor.actions ?? []}
           recordId={recordId ?? 'new'}
-          onDelete={canDelete && actions.remove ? handleDelete : undefined}
+          onDelete={canDelete && !descriptor.readOnly && actions.remove ? handleDelete : undefined}
           draft={draft as Record<string, unknown>}
           onFieldsCommit={onHeaderButtonCommit}
         />
@@ -1495,7 +1499,7 @@ function TreeRenderer<T extends HasId>({
         selectedIds={selectedIds}
         totalLoaded={liveRecords.length}
         onSelectAll={toggleSelectAll}
-        onDelete={canDelete && actions.remove ? handleBulkDelete : undefined}
+        onDelete={canDelete && !descriptor.readOnly && actions.remove ? handleBulkDelete : undefined}
       />
     ) : null
   const searchRow = (

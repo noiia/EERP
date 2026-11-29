@@ -28,6 +28,8 @@ const projectRoot = repoRoot ?? workspaceRoot
 const apiVersion = process.env.API_VERSION || (config ? backendApiVersion(config) : undefined) || '1'
 const serverEnv = {
   API_VERSION: apiVersion,
+  // Inlined for client code too (the till prints it on every ticket); CI sets it at build.
+  EERP_VERSION: process.env.EERP_VERSION || 'dev',
 }
 
 // API_BASE is deliberately NOT put through the inlined `env` below: that key bakes a
@@ -62,6 +64,13 @@ const nextConfig = {
   // server-side Go client already uses.
   async rewrites() {
     return [{ source: `/api/v${apiVersion}/auth/:path*`, destination: '/api/auth/:path*' }]
+  },
+  // The till's service worker lives at the root but controls only /app/pos/.
+  async headers() {
+    return [{ source: '/pos-sw.js', headers: [
+      { key: 'Service-Worker-Allowed', value: '/app/pos/' },
+      { key: 'Cache-Control', value: 'no-cache' },
+    ] }]
   },
   // Bundler + standalone trace rooted at the monorepo (see projectRoot above).
   outputFileTracingRoot: projectRoot,

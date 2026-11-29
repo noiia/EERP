@@ -3517,3 +3517,6 @@ msgstr ""
 
 msgid "MS Project's .mpp format can't be read. In MS Project, use File → Save As → XML Format, then pick that file."
 msgstr ""
+
+msgid "Confirm"
+msgstr ""

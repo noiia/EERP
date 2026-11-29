@@ -219,3 +219,29 @@ func TestApp_PublicLinkDownload(t *testing.T) {
 		t.Fatalf("anonymous download: %d %v %s", code, hdr, got)
 	}
 }
+
+// TestApp_MCPPOS: the till's device-only routes are not MCP operations, while
+// the POS tables stay readable through the model catalog.
+func TestApp_MCPPOS(t *testing.T) {
+	// Writes on: the admin close is a write operation, listed only when MCP allows writes
+	// (the local dev config does, CI's doesn't).
+	c := buildAppWith(t, func(cfg *types.Config) { cfg.MCPEnabled = true; cfg.MCPAllowWrites = true })
+	call := func(args string) string {
+		req := httptest.NewRequest("POST", "/api/v1/mcp", bytes.NewBufferString(args))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		req.Header.Set("Authorization", "Bearer "+c.token)
+		rec := httptest.NewRecorder()
+		c.h.ServeHTTP(rec, req)
+		return rec.Body.String()
+	}
+	if got := call(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"eerp_list_models","arguments":{}}}`); !strings.Contains(got, "pos_ticket") {
+		t.Errorf("pos_ticket missing from the model catalog: %s", got)
+	}
+	if got := call(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"eerp_list_operations","arguments":{"search":"pos","limit":200}}}`); strings.Contains(got, "/api/v1/pos/") {
+		t.Errorf("a /api/v1/pos/ route is an MCP operation: %s", got)
+	}
+	if got := call(`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"eerp_list_operations","arguments":{"search":"pos_session","limit":200}}}`); !strings.Contains(got, "/api/v1/pos_session/:id/close") {
+		t.Errorf("the administrator close is not an MCP operation: %s", got)
+	}
+}

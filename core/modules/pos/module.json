@@ -1,0 +1,24 @@
+{
+    "active": true,
+    "app_mode": true,
+    "author": "",
+    "auto_install": false,
+    "depends": [
+        "company",
+        "warehouse",
+        "sale"
+    ],
+    "description": "Point of Sale: tamper-evident tickets, sessions and cash register closures",
+    "display_name": "Point of Sale",
+    "id": "pos",
+    "is_service": false,
+    "menu_icon": "shopping-cart",
+    "name": "pos",
+    "static_files": {
+        "views": [
+            "PosViews.ts"
+        ]
+    },
+    "type": "go",
+    "version": "0.0.1"
+}
