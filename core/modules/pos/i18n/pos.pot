@@ -537,3 +537,6 @@ msgstr ""
 
 msgid "Sync refused since"
 msgstr ""
+
+msgid "Only for a lost or reset till: a till still selling in this session will be blocked. Close it?"
+msgstr ""

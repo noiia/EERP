@@ -1191,6 +1191,12 @@ export interface HeaderButtonDescriptor {
    * one, or both.
    */
   states?: { visible?: Condition; readOnly?: Condition }
+  /** A msgid: when set, a click first asks this question in a dialog and only
+   * a "Confirm" runs the action — for irreversible steps. */
+  confirm?: string
+  /** A `module:resource:action` the caller needs to see the button (UI gating
+   * only — Go still authorizes the action). */
+  permission?: string
 }
 
 export interface ViewDescriptor<T = Record<string, unknown>> {

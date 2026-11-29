@@ -77,7 +77,14 @@ registerHeaderButtonAction({
 })
 
 export const sessionHeaderButtons: HeaderButtonDescriptor[] = [
-  { name: 'pos.closeSession', label: 'Close session', states: { visible: { field: 'closed_at', op: 'unset' } } },
+  {
+    name: 'pos.closeSession',
+    label: 'Close session',
+    variant: 'secondary',
+    permission: 'pos_session:pos_session:write',
+    confirm: 'Only for a lost or reset till: a till still selling in this session will be blocked. Close it?',
+    states: { visible: { field: 'closed_at', op: 'unset' } },
+  },
 ]
 
 const ticketFields = [

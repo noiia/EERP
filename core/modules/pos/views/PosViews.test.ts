@@ -42,7 +42,8 @@ describe('pos views', () => {
 
   it('offers Close session on an open session only', () => {
     expect(byPath('/pos/sessions/:id').descriptor.headerButtons).toEqual(sessionHeaderButtons)
-    expect(sessionHeaderButtons).toEqual([{ name: 'pos.closeSession', label: 'Close session', states: { visible: { field: 'closed_at', op: 'unset' } } }])
+    expect(sessionHeaderButtons).toEqual([expect.objectContaining({ name: 'pos.closeSession', variant: 'secondary', permission: 'pos_session:pos_session:write', states: { visible: { field: 'closed_at', op: 'unset' } } })])
+    expect(sessionHeaderButtons[0]!.confirm).toMatch(/blocked/)
   })
 
   it('Close session runs the server close action', async () => {

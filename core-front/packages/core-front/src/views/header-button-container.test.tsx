@@ -4,6 +4,7 @@ import type { HeaderButtonDescriptor } from './descriptor'
 import { headerButtonRegistry, registerHeaderButtonAction, type HeaderButtonContext } from './header-button-actions'
 import { HeaderButtonContainer } from './header-button-container'
 import { RelationOpsProvider, type RelationOps } from './relation-ops'
+import { useSessionStore } from './session-store'
 
 afterEach(() => {
   headerButtonRegistry.clear()
@@ -190,5 +191,44 @@ describe('HeaderButtonContainer', () => {
     )
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
     expect(await screen.findByText('Action failed.')).toBeInTheDocument()
+  })
+
+  describe('confirm and permission', () => {
+    const closeButton: HeaderButtonDescriptor = {
+      name: 'pos.closeSession',
+      label: 'Close session',
+      confirm: 'Really close?',
+      permission: 'pos_session:pos_session:write',
+    }
+    const renderClose = () =>
+      render(
+        <HeaderButtonContainer entity="pos_session" buttons={[closeButton]} recordId="s1" draft={{}} onFieldsCommit={vi.fn()} />,
+      )
+    const seed = (permissions: string[]) =>
+      useSessionStore.setState({ identity: { userId: 'u1', tenantId: 't1', roles: [], permissions } })
+    afterEach(() => useSessionStore.setState({ identity: null }))
+
+    it('hides the button without its permission', () => {
+      seed(['pos_session:pos_session:read'])
+      registerHeaderButtonAction({ entity: 'pos_session', name: 'pos.closeSession', handler: vi.fn() })
+      const { container } = renderClose()
+      expect(container).toBeEmptyDOMElement()
+    })
+
+    it('runs only after the confirmation, never on Cancel', async () => {
+      seed(['pos_session:pos_session:write'])
+      const handler = vi.fn()
+      registerHeaderButtonAction({ entity: 'pos_session', name: 'pos.closeSession', handler })
+      renderClose()
+      fireEvent.click(screen.getByRole('button', { name: 'Close session' }))
+      expect(screen.getByText('Really close?')).toBeInTheDocument()
+      expect(handler).not.toHaveBeenCalled()
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+      await waitFor(() => expect(screen.queryByText('Really close?')).not.toBeInTheDocument())
+      expect(handler).not.toHaveBeenCalled()
+      fireEvent.click(await screen.findByRole('button', { name: 'Close session' }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Confirm' }))
+      await waitFor(() => expect(handler).toHaveBeenCalledTimes(1))
+    })
   })
 })

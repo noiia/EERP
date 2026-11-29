@@ -538,3 +538,6 @@ msgstr "Refus de synchronisation"
 
 msgid "Sync refused since"
 msgstr "Synchronisation refusée depuis"
+
+msgid "Only for a lost or reset till: a till still selling in this session will be blocked. Close it?"
+msgstr "À utiliser seulement pour une caisse perdue ou réinitialisée : une caisse qui vend encore dans cette session sera bloquée. La clôturer ?"
