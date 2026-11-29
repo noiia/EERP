@@ -16,7 +16,7 @@ import { listRecords } from '@/lib/relation-actions'
 import { posClient, type PosClient } from '../client'
 import { linesEscPos } from '../printer/ticket'
 import { connectPrinter, reconnectPrinter, type SavedPrinter } from '../printer/transports'
-import { UnsyncedError, type DeviceState, type PosStore } from '../store'
+import { SessionOpenError, UnsyncedError, type DeviceState, type PosStore } from '../store'
 import { syncOnce } from '../sync'
 import type { Bootstrap } from '../types'
 import { TOUCH } from './Collection'
@@ -156,6 +156,7 @@ export function Settings({ store, boot, device, online, onBoot, onBack, header, 
       window.location.reload()
     } catch (e) {
       if (e instanceof UnsyncedError) setError({ code: 'UNSYNCED', message: t('Some sales are not sent yet: sync before resetting this device') })
+      else if (e instanceof SessionOpenError) setError({ code: 'SESSION_OPEN', message: t('Close the session first') })
       else fail(e)
     }
   }

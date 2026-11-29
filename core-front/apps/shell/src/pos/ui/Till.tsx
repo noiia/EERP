@@ -49,7 +49,7 @@ function Status({ online, sync, code }: { online: boolean; sync: SyncState | nul
   return (
     <Stack direction="row" spacing={1} sx={{ alignItems: 'center', whiteSpace: 'nowrap' }} aria-label={online ? t('Online') : t('Offline')} role="status">
       <Typography sx={{ fontWeight: 600 }}>{code}</Typography>
-      <Box sx={{ width: 14, height: 14, borderRadius: '50%', bgcolor: online ? 'success.main' : 'text.disabled' }} />
+      <Box sx={{ width: 14, height: 14, borderRadius: '50%', bgcolor: sync?.chainError ? 'error.main' : online ? 'success.main' : 'text.disabled' }} />
       {!!sync?.pending && <Typography variant="body2" data-testid="unsynced">{sync.pending}</Typography>}
     </Stack>
   )
@@ -237,6 +237,8 @@ export function Till({ marketId, client = posClient, openStore = openPosStore }:
             </Banner>
           )}
           {other && unlocked && otherNotice && <Banner status="warning">{otherNotice}</Banner>}
+          {/* Sales keep working: the refused records stay on the device until an administrator fixes the chain. */}
+          {sync?.chainError && <Banner status="error">{t('Sync refused:')} {sync.chainError} — {t('contact your administrator')}</Banner>}
           <Box sx={{ flex: 1, minHeight: 0 }}>{body}</Box>
           <Dialog open={discarding} onClose={() => setDiscarding(false)}>
             <DialogTitle><T text="Discard this card payment?" /></DialogTitle>

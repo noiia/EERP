@@ -68,6 +68,24 @@ describe('syncOnce', () => {
     expect((await s.pending()).tickets).toHaveLength(0)
   })
 
+  it('halves the batch on a 413 until it fits', async () => {
+    for (let i = 0; i < 6; i++) await s.issueTicket(draft) // 8 tickets
+    const sizes: number[] = []
+    const sync = vi.fn(async (b: { tickets: { number: number }[] }) => {
+      sizes.push(b.tickets.length)
+      if (b.tickets.length > 2) throw new PosApiError('too large', 413)
+      return { last_number: b.tickets.at(-1)!.number, last_event_seq: 1 }
+    })
+    expect(await syncOnce(s, { sync })).toBe('synced')
+    expect(sizes).toEqual([8, 4, 2, 2, 2, 2])
+    expect((await s.pending()).tickets).toHaveLength(0)
+  })
+
+  it('gives up on a 413 for a single record', async () => {
+    await s.markSynced(1, 1, ['a'])
+    await expect(syncOnce(s, { sync: () => Promise.reject(new PosApiError('too large', 413)) })).rejects.toThrow('too large')
+  })
+
   it('stops when the server makes no progress', async () => {
     const sync = vi.fn().mockResolvedValue({ last_number: 0, last_event_seq: 0 })
     await syncOnce(s, { sync })
@@ -80,7 +98,7 @@ describe('syncOnce', () => {
   })
 
   it('does nothing without a device', async () => {
-    await s.markSynced(2, 1, ['a']); await s.resetDevice()
+    await s.markSynced(2, 1, ['a']); await s.closeSession('y'); await s.resetDevice()
     const sync = vi.fn()
     expect(await syncOnce(s, { sync })).toBe('synced')
     expect(sync).not.toHaveBeenCalled()
@@ -119,6 +137,21 @@ describe('startSyncLoop', () => {
     expect(await run(new TypeError('x'))).toEqual({ state: 'offline', pending: 4 })
     expect(await run(new PosApiError('bad', 409, 'CHAIN_ERROR'))).toEqual({ state: 'error', pending: 4, chainError: 'bad' })
     expect(await run(new Error('boom'))).toEqual({ state: 'error', pending: 4 })
+  })
+
+  it('keeps the chain error while retrying, and clears it once accepted', async () => {
+    const states: SyncState[] = []
+    const sync = vi.fn().mockRejectedValueOnce(new PosApiError('bad', 409, 'CHAIN_ERROR')).mockRejectedValueOnce(new TypeError('x'))
+      .mockResolvedValue({ last_number: 2, last_event_seq: 1 })
+    const stop = startSyncLoop(s, { sync }, (x) => states.push(x))
+    await vi.waitFor(() => expect(states.at(-1)?.state).toBe('error'))
+    window.dispatchEvent(new Event('online'))
+    await vi.waitFor(() => expect(states.at(-1)?.state).toBe('offline'))
+    expect(states.at(-2)).toMatchObject({ state: 'syncing', chainError: 'bad' })
+    expect(states.at(-1)).toMatchObject({ chainError: 'bad' })
+    window.dispatchEvent(new Event('online'))
+    await vi.waitFor(() => expect(states.at(-1)).toEqual({ state: 'synced', pending: 0 }))
+    stop()
   })
 
   it('ticks every 30 s', async () => {

@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { canonicalEvent, canonicalTicket, chainHash, generateDeviceKey, genesis, type WireEvent } from './chain'
-import { openPosStore, UnsyncedError, type PosStore, type TicketDraft } from './store'
+import { openPosStore, SessionOpenError, UnsyncedError, type PosStore, type TicketDraft } from './store'
 import type { Bootstrap, CardSale } from './types'
 
 const draft = (total: number): TicketDraft => ({ session_id: 's', market_id: 'm', kind: 'sale', cancels_ref: null, issued_at: '2026-01-01T00:00:00Z', lines: [], payments: [], total_ttc: total, total_tax: 0, change: 0 })
@@ -105,6 +105,15 @@ describe('PosStore', () => {
     await s.saveCardSale(null)
     await s.openSession({ id: 'a', market_id: 'm', opened_at: 'x', opening_float: 0 })
     await expect(s.resetDevice()).rejects.toBeInstanceOf(UnsyncedError)
+  })
+
+  it('resetDevice refuses while a synced session is still open', async () => {
+    await s.openSession({ id: 'a', market_id: 'm', opened_at: 'x', opening_float: 0 })
+    await s.markSynced(0, 0, ['a'])
+    await expect(s.resetDevice()).rejects.toBeInstanceOf(SessionOpenError)
+    await s.closeSession('y')
+    await s.resetDevice()
+    expect(await s.device()).toBeNull()
   })
 
   it('issueTicket can drop the card sale in the same transaction', async () => {

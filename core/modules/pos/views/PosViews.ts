@@ -1,4 +1,4 @@
-import type { FieldDescriptor, FrontModule, FrontRoute, Operation, ViewDescriptor } from '@eerp/core-front'
+import { registerHeaderButtonAction, type FieldDescriptor, type FrontModule, type FrontRoute, type HeaderButtonDescriptor, type Operation, type ViewDescriptor } from '@eerp/core-front'
 
 // pos frontend (ADR-045): descriptors only. The landing page /app/pos (market picker)
 // and the till itself are shell-owned; /pos below is the launcher tile. Tickets,
@@ -14,10 +14,10 @@ const rel = (name: string, label: string, entity: string, labelField: string): F
   ro({ name, label, type: 'relation', relation: { entity, kind: 'many2one', labelField } })
 
 /** A read-only tree + form pair; `formPath` makes rows clickable, never a Create button. */
-function readOnlyRoutes(entity: string, base: string, fields: FieldDescriptor[], opts: { hidden?: boolean } = {}): FrontRoute[] {
+function readOnlyRoutes(entity: string, base: string, fields: FieldDescriptor[], opts: { hidden?: boolean; headerButtons?: HeaderButtonDescriptor[] } = {}): FrontRoute[] {
   const permission = `${entity}:${entity}:read`
   const tree: ViewDescriptor = { entity, viewType: 'tree', fields, readOnly: true, formPath: `${base}/:id`, permissions: [permission], ...(opts.hidden ? { hideFromTopBar: true } : {}) }
-  const form: ViewDescriptor = { entity, viewType: 'form', fields, readOnly: true, permissions: [permission] }
+  const form: ViewDescriptor = { entity, viewType: 'form', fields, readOnly: true, permissions: [permission], ...(opts.headerButtons ? { headerButtons: opts.headerButtons } : {}) }
   return [
     { path: base, descriptor: tree, permission },
     { path: `${base}/:id`, descriptor: form, permission },
@@ -64,6 +64,22 @@ const sessionFields = [
   ro({ name: 'report', label: 'Z report', type: 'text', widget: 'long' }),
 ]
 
+// An administrator closes a session its till can no longer close (lost or reset
+// device): Go closes it at the device's server head with no cash count
+// (POST /api/v1/pos_session/:id/close, pos_session:pos_session:write).
+registerHeaderButtonAction({
+  entity: 'pos_session',
+  name: 'pos.closeSession',
+  handler: async (ctx) => {
+    if (!ctx.runAction) throw new Error('record actions are not available here')
+    await ctx.runAction('close', {})
+  },
+})
+
+export const sessionHeaderButtons: HeaderButtonDescriptor[] = [
+  { name: 'pos.closeSession', label: 'Close session', states: { visible: { field: 'closed_at', op: 'unset' } } },
+]
+
 const ticketFields = [
   text('ref', 'Ticket'),
   text('kind', 'Kind'),
@@ -76,6 +92,7 @@ const ticketFields = [
   num('change', 'Change (cents)'),
   num('grand_total', 'Grand total (cents)'),
   num('reprints', 'Reprints'),
+  ro({ name: 'late', label: 'Arrived after its closure', type: 'boolean' }),
   text('hash', 'Hash'),
   text('prev_hash', 'Previous hash'),
   text('signature', 'Signature'),
@@ -119,6 +136,9 @@ const deviceFields = [
   num('last_number', 'Last ticket'),
   num('last_event_seq', 'Last event'),
   num('grand_total', 'Grand total (cents)'),
+  num('blocked_number', 'Sync refused at ticket'),
+  text('blocked_reason', 'Sync refusal'),
+  when('blocked_at', 'Sync refused since'),
   text('public_key', 'Public key'),
   text('genesis', 'Genesis hash'),
 ]
@@ -150,7 +170,7 @@ const posModule: FrontModule = {
   routes: [
     dashboard, // first: the launcher tile links to routes[0]
     ...marketRoutes,
-    ...readOnlyRoutes('pos_session', '/pos/sessions', sessionFields),
+    ...readOnlyRoutes('pos_session', '/pos/sessions', sessionFields, { headerButtons: sessionHeaderButtons }),
     ...readOnlyRoutes('pos_ticket', '/pos/tickets', ticketFields).map((r) => (r.path.endsWith(':id') ? { ...r, descriptor: { ...r.descriptor, fields: ticketForm } } : r)),
     ...readOnlyRoutes('pos_ticket_line', '/pos/ticket_lines', lineFields, { hidden: true }),
     ...readOnlyRoutes('pos_ticket_payment', '/pos/ticket_payments', paymentFields, { hidden: true }),

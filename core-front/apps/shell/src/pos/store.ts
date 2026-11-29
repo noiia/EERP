@@ -15,6 +15,11 @@ export class UnsyncedError extends Error {
   constructor() { super('unsynced tickets, events or sessions remain'); this.name = 'UnsyncedError' }
 }
 
+/** resetDevice refuses while a session is open: once reset, nothing could close it. */
+export class SessionOpenError extends Error {
+  constructor() { super('Close the session first'); this.name = 'SessionOpenError' }
+}
+
 export class AlreadyCancelled extends Error {
   constructor(ref: string) { super(`ticket ${ref} is already cancelled`); this.name = 'AlreadyCancelled' }
 }
@@ -228,7 +233,9 @@ function makeStore(db: IDBDatabase): PosStore {
         req(t.objectStore('meta').get('cardSale')), req<StoredSession[]>(t.objectStore('sessions').getAll()),
       ])
       const legacy = await req(t.objectStore('meta').get('pendingCard'))
-      if (tickets || events || card || legacy || sessions.some((x) => !x.synced)) { t.abort(); await done(t).catch(() => undefined); throw new UnsyncedError() }
+      const refusal = tickets || events || card || legacy || sessions.some((x) => !x.synced) ? new UnsyncedError()
+        : sessions.some((x) => !x.closed_at) ? new SessionOpenError() : null
+      if (refusal) { t.abort(); await done(t).catch(() => undefined); throw refusal }
       t.objectStore('meta').clear()
       t.objectStore('sessions').clear()
       t.objectStore('history').clear() // all synced; a new device numbers from 1 again

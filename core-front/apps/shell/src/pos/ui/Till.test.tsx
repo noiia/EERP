@@ -66,6 +66,16 @@ describe('Till', () => {
   }
   const basket = [{ product: boot.products[0]!, variant: null, quantity: 2 }]
 
+  it('shows a refused sync as a persistent banner while sales keep working', async () => {
+    await store.openSession({ id: 's1', market_id: 'm1', opened_at: 'x', opening_float: 0 })
+    client.sync.mockRejectedValue(new PosApiError('number 3, expected 1', 409, 'CHAIN_ERROR'))
+    await lockedOffline()
+    expect(await screen.findByText(/Sync refused:/)).toHaveTextContent('Sync refused: number 3, expected 1 — contact your administrator')
+    await unlock()
+    expect(await screen.findByRole('button', { name: 'New collection' })).toBeInTheDocument()
+    expect(screen.getByText(/Sync refused:/)).toBeInTheDocument()
+  })
+
   it('resumes this market\'s interrupted card sale: basket restored, straight to Payment', async () => {
     await store.openSession({ id: 's1', market_id: 'm1', opened_at: 'x', opening_float: 0 })
     await store.saveCardSale({ marketId: 'm1', marketName: 'Saturday market', basket, cards: [{ id: 'c1', amount: 1000, status: 'successful' }] })

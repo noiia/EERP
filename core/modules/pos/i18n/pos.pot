@@ -516,3 +516,24 @@ msgstr ""
 
 msgid "an earlier sale"
 msgstr ""
+
+msgid "Sync refused:"
+msgstr ""
+
+msgid "contact your administrator"
+msgstr ""
+
+msgid "Close the session first"
+msgstr ""
+
+msgid "Arrived after its closure"
+msgstr ""
+
+msgid "Sync refused at ticket"
+msgstr ""
+
+msgid "Sync refusal"
+msgstr ""
+
+msgid "Sync refused since"
+msgstr ""

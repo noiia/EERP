@@ -90,6 +90,16 @@ describe('Settings', () => {
     expect(await store.device()).not.toBeNull()
   })
 
+  it('refuses to reset while a session is open', async () => {
+    await store.openSession({ id: 's', market_id: 'm1', opened_at: 'x', opening_float: 0 })
+    await store.markSynced(0, 0, ['s'])
+    mount()
+    fireEvent.click(screen.getByRole('button', { name: 'Reset this device' }))
+    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Reset' })) })
+    expect(await screen.findByText('Close the session first')).toBeInTheDocument()
+    expect(await store.device()).not.toBeNull()
+  })
+
   it('Sync now sends and refreshes the counts', async () => {
     await store.issueTicket({ session_id: 's', market_id: 'm1', kind: 'sale', cancels_ref: null, issued_at: 'x', lines: [], payments: [], total_ttc: 0, total_tax: 0, change: 0 })
     client.sync.mockImplementation(async () => { await store.markSynced(1, 0, []); return { last_number: 1, last_event_seq: 0 } })

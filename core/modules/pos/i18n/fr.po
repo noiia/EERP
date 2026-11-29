@@ -517,3 +517,24 @@ msgstr "Ticket Z"
 
 msgid "an earlier sale"
 msgstr "une vente antérieure"
+
+msgid "Sync refused:"
+msgstr "Synchronisation refusée :"
+
+msgid "contact your administrator"
+msgstr "contactez votre administrateur"
+
+msgid "Close the session first"
+msgstr "Fermez d'abord la session"
+
+msgid "Arrived after its closure"
+msgstr "Arrivé après sa clôture"
+
+msgid "Sync refused at ticket"
+msgstr "Synchronisation refusée au ticket"
+
+msgid "Sync refusal"
+msgstr "Refus de synchronisation"
+
+msgid "Sync refused since"
+msgstr "Synchronisation refusée depuis"

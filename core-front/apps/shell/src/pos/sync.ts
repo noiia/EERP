@@ -4,7 +4,7 @@ import { PosApiError, type SyncApi } from './types'
 export type SyncResult = 'synced' | 'offline' | { chainError: string }
 export interface SyncState { state: 'synced' | 'offline' | 'syncing' | 'error'; pending: number; chainError?: string }
 
-const CHUNK = 200 // keeps a batch well under the server's 1 MB body limit
+const CHUNK = 200 // keeps a batch well under the server's 1 MB body limit; a 413 halves it
 const isOffline = (e: unknown) =>
   e instanceof TypeError ||
   (e instanceof DOMException && (e.name === 'AbortError' || e.name === 'TimeoutError')) ||
@@ -13,18 +13,26 @@ const isOffline = (e: unknown) =>
 export async function syncOnce(store: PosStore, api: SyncApi): Promise<SyncResult> {
   const dev = await store.device()
   if (!dev) return 'synced'
+  let chunk = CHUNK
   try {
     for (;;) {
       const p = await store.pending()
       if (!p.tickets.length && !p.events.length && !p.sessions.length) return 'synced'
-      const tickets = p.tickets.slice(0, CHUNK)
-      const events = p.events.slice(0, CHUNK)
-      const r = await api.sync({
-        device_id: dev.id,
-        sessions: p.sessions.map(({ id, market_id, opened_at, opening_float }) => ({ id, market_id, opened_at, opening_float })),
-        events,
-        tickets,
-      })
+      const tickets = p.tickets.slice(0, chunk)
+      const events = p.events.slice(0, chunk)
+      let r
+      try {
+        r = await api.sync({
+          device_id: dev.id,
+          sessions: p.sessions.map(({ id, market_id, opened_at, opening_float }) => ({ id, market_id, opened_at, opening_float })),
+          events,
+          tickets,
+        })
+      } catch (e) {
+        // Too big (long ticket lines): retry smaller, down to one record a chain.
+        if (e instanceof PosApiError && e.status === 413 && Math.max(tickets.length, events.length) > 1) { chunk = Math.max(1, Math.max(tickets.length, events.length) >> 1); continue }
+        throw e
+      }
       await store.markSynced(r.last_number, r.last_event_seq, p.sessions.map((s) => s.id))
       const q = await store.pending()
       if (q.tickets.length + q.events.length + q.sessions.length >= p.tickets.length + p.events.length + p.sessions.length) return 'synced' // server made no progress: don't spin
@@ -41,14 +49,16 @@ export function startSyncLoop(store: PosStore, api: SyncApi, onState0: (s: SyncS
   let stopped = false
   const onState = (s: SyncState) => { if (!stopped) onState0(s) }
   const count = async () => { const p = await store.pending(); return p.sessions.length + p.events.length + p.tickets.length }
+  let refused: string | undefined // kept while retrying, so the till's banner doesn't blink every 30 s
   const tick = async () => {
     if (running || stopped) return
     running = true
     try {
-      onState({ state: 'syncing', pending: await count() })
+      onState({ state: 'syncing', pending: await count(), ...(refused ? { chainError: refused } : {}) })
       const r = await syncOnce(store, api)
       const pending = await count()
-      onState(typeof r === 'object' ? { state: 'error', pending, chainError: r.chainError } : { state: r, pending })
+      refused = typeof r === 'object' ? r.chainError : r === 'offline' ? refused : undefined
+      onState(typeof r === 'object' ? { state: 'error', pending, chainError: r.chainError } : { state: r, pending, ...(refused ? { chainError: refused } : {}) })
     } catch {
       onState({ state: 'error', pending: await count().catch(() => 0) })
     } finally {

@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest'
-import posModule, { productTillOperations } from './PosViews'
+import { headerButtonRegistry } from '@eerp/core-front'
+import { describe, expect, it, vi } from 'vitest'
+import posModule, { productTillOperations, sessionHeaderButtons } from './PosViews'
 
 const byPath = (p: string) => posModule.routes.find((r) => r.path === p)!
 
@@ -37,6 +38,22 @@ describe('pos views', () => {
   it('shows the ticket lines and payments on its form', () => {
     const names = byPath('/pos/tickets/:id').descriptor.fields.map((f) => f.name)
     expect(names).toEqual(expect.arrayContaining(['lines', 'payments']))
+  })
+
+  it('offers Close session on an open session only', () => {
+    expect(byPath('/pos/sessions/:id').descriptor.headerButtons).toEqual(sessionHeaderButtons)
+    expect(sessionHeaderButtons).toEqual([{ name: 'pos.closeSession', label: 'Close session', states: { visible: { field: 'closed_at', op: 'unset' } } }])
+  })
+
+  it('Close session runs the server close action', async () => {
+    const runAction = vi.fn(async () => ({ record: { id: 's1' } }))
+    await headerButtonRegistry.get('pos.closeSession')!.handler({ entity: 'pos_session', recordId: 's1', draft: {}, setFieldAndCommit: vi.fn(), runAction } as never)
+    expect(runAction).toHaveBeenCalledWith('close', {})
+  })
+
+  it('shows a device\'s sync refusal and a ticket\'s late flag', () => {
+    expect(byPath('/pos/devices/:id').descriptor.fields.map((f) => f.name)).toEqual(expect.arrayContaining(['blocked_number', 'blocked_reason', 'blocked_at']))
+    expect(byPath('/pos/tickets/:id').descriptor.fields.map((f) => f.name)).toContain('late')
   })
 
   it('extends the product form with the till flag', () => {
