@@ -546,3 +546,6 @@ msgstr ""
 
 msgid "The till could not register this device:"
 msgstr ""
+
+msgid "Leave the till"
+msgstr ""

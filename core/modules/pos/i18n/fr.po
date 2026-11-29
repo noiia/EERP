@@ -547,3 +547,6 @@ msgstr "Cette caisse a besoin d'une connexion sécurisée : ouvrez-la en HTTPS (
 
 msgid "The till could not register this device:"
 msgstr "La caisse n'a pas pu enregistrer cet appareil :"
+
+msgid "Leave the till"
+msgstr "Quitter la caisse"

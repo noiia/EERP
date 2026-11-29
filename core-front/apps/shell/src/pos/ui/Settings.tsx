@@ -54,12 +54,14 @@ export interface SettingsProps {
   online: boolean
   onBoot: (b: Bootstrap) => void
   onBack: () => void
+  /** Leaves the till for the ERP (this screen is already behind the password). */
+  onLeave?: () => void
   header?: ReactNode
   client?: Pick<PosClient, 'pairReader' | 'setVisibility' | 'bootstrap' | 'sync'>
 }
 
 /** Till settings (behind the password): printer, SumUp reader, products on the till, device, reset. */
-export function Settings({ store, boot, device, online, onBoot, onBack, header, client = posClient }: SettingsProps) {
+export function Settings({ store, boot, device, online, onBoot, onBack, onLeave, header, client = posClient }: SettingsProps) {
   const t = useT()
   const perms = useSessionStore((s) => s.identity?.permissions) ?? [] // a fresh [] inside the selector re-renders forever
   const canPair = hasPermission(perms, 'pos:markets:write')
@@ -168,7 +170,10 @@ export function Settings({ store, boot, device, online, onBoot, onBack, header, 
         <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
           <Button sx={{ minHeight: TOUCH }} onClick={onBack}><T text="Back" /></Button>
           <Typography variant="h5" component="h1"><T text="Settings" /></Typography>
-          {header}
+          <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+            {onLeave && <Button variant="outlined" sx={{ minHeight: TOUCH }} onClick={onLeave}><T text="Leave the till" /></Button>}
+            {header}
+          </Stack>
         </Stack>
         <BannerSlot />
         <ErrorAlert error={error} />

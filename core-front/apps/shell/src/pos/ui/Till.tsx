@@ -139,7 +139,8 @@ export function Till({ marketId, client = posClient, openStore = openPosStore }:
   }, [marketId, client, openStore, t])
 
   // Leaving needs the password: Back relocks, and closing or reloading asks first.
-  const unlocked = !['loading', 'setup', 'locked'].includes(phase)
+  const [leaving, setLeaving] = useState(false)
+  const unlocked = !leaving && !['loading', 'setup', 'locked'].includes(phase)
   useEffect(() => {
     if (!unlocked) return
     history.pushState(history.state, '') // a guard entry, keeping the router's state
@@ -149,6 +150,12 @@ export function Till({ marketId, client = posClient, openStore = openPosStore }:
     window.addEventListener('beforeunload', onUnload)
     return () => { window.removeEventListener('popstate', onPop); window.removeEventListener('beforeunload', onUnload) }
   }, [unlocked])
+
+  // Leaving from the password-protected Settings: the guard above is torn down first
+  // (unlocked turns false), so the navigation neither relocks nor asks "leave this page?".
+  useEffect(() => {
+    if (leaving) window.location.assign(erpPath('/pos'))
+  }, [leaving])
 
   async function afterUnlock() {
     document.documentElement.requestFullscreen?.().catch(() => undefined)
@@ -225,7 +232,7 @@ export function Till({ marketId, client = posClient, openStore = openPosStore }:
         onCancel={() => setPhase('home')} onUnlock={() => setPhase('settings')} />
     )
   } else if (phase === 'settings') {
-    body = <Settings store={store} boot={boot} device={device} online={online} header={status} client={client} onBoot={setBoot} onBack={() => setPhase('home')} />
+    body = <Settings store={store} boot={boot} device={device} online={online} header={status} client={client} onBoot={setBoot} onBack={() => setPhase('home')} onLeave={() => setLeaving(true)} />
   } else if (phase === 'collection' || !session) {
     body = <Collection boot={boot} basket={basket} onChange={setBasket} onPay={() => setPhase('payment')} header={<><Button sx={{ minHeight: 56 }} onClick={() => setPhase('home')}><T text="Home" /></Button>{status}</>} />
   } else {

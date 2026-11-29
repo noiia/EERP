@@ -15,6 +15,15 @@ offline for cash. Why it is built this way and the French compliance mapping:
    the device once online (it gets a code such as `T01` and a non-extractable key).
 5. Till → Settings: pair the printer, enter the Solo's pairing code, test print.
 
+## A market day
+
+- **Open:** *New collection* asks the opening cash float the first time of the day.
+- **Close the day:** *Former collections* → today's session → *Close session*, count the
+  cash, confirm. It needs the connection: the till sends every sale first, then the server
+  computes the Z report, which prints.
+- **Back to the ERP:** Till → *Settings* (password) → *Leave the till*. The browser's Back
+  button only relocks the till, by design.
+
 ## Sync and card flow
 
 Tickets are signed on the device and synced in batches (see the sequence diagram in the

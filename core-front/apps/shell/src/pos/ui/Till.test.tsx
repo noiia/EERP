@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto'
 import { pbkdf2Sync } from 'node:crypto'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { erpPath } from '@eerp/core-front'
 import { genesis, generateDeviceKey } from '../chain'
 import type { PosClient } from '../client'
 import { openPosStore, type PosStore } from '../store'
@@ -272,5 +273,17 @@ describe('Till', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Settings' }))
     await unlock()
     expect(await screen.findByRole('button', { name: 'Reset this device' })).toBeInTheDocument()
+  })
+
+  it('leaves for the ERP from the password-protected Settings, without the leave prompt', async () => {
+    await lockedOffline()
+    await unlock()
+    fireEvent.click(await screen.findByRole('button', { name: 'Settings' }))
+    await unlock()
+    const unload = new Event('beforeunload', { cancelable: true })
+    fireEvent.click(await screen.findByRole('button', { name: 'Leave the till' }))
+    await waitFor(() => expect(assign).toHaveBeenCalledWith(erpPath('/pos')))
+    window.dispatchEvent(unload)
+    expect(unload.defaultPrevented).toBe(false) // the guard is gone: no "leave this page?" dialog
   })
 })
