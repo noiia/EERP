@@ -39,14 +39,18 @@ Derived from the routes (`module:resource:action`):
 | `pos:markets:write` | pair the SumUp reader (and set the password) |
 | `pos:devices:write` | register the browser |
 | `pos:sync:write` | sync tickets and events |
-| `pos:sessions:write` | close a session (Z report) |
+| `pos:sessions:write` | close a session (Z report) from the till |
 | `pos:card_payments:read`, `pos:card_payments:write` | start, poll and cancel card payments |
 | `pos:products:write` | show or hide products from Settings |
 | `pos:archive:read` | fiscal archive download (managers) |
 | `product:product:read` | the Settings product list |
-| `pos_market:pos_market:read`, `pos_session…`, `pos_ticket…`, `pos_ticket_line…`, `pos_ticket_payment…`, `pos_event…`, `pos_device…`, `pos_closure…` `:read` | the ERP lists |
+| `pos_market:pos_market:read`, `pos_session:pos_session:read`, `pos_ticket:pos_ticket:read`, `pos_ticket_line:pos_ticket_line:read`, `pos_ticket_payment:pos_ticket_payment:read`, `pos_event:pos_event:read`, `pos_device:pos_device:read`, `pos_closure:pos_closure:read` | the ERP lists |
+| `pos_session:pos_session:write` | *Close session* on the ERP session form (administrators, orphaned sessions) |
 
 A role without `pos:markets:read` cannot open the till. Admins (`*:*:*`) have all of it.
+Any user of the tenant holding `pos:sessions:write` can close **any** session of the
+tenant from a till, not only one their device opened; grant it to cashiers you trust
+with every till.
 
 ## Printers
 
@@ -66,6 +70,15 @@ pinning**, or Chrome/Edge `--kiosk` on desktop pointing at `/app/pos/till?market
 ## Pitfalls
 
 - Clearing site data loses unsynced tickets and the device key. Never do it before a sync.
+- After an upgrade, open the till once online: the new service worker must cache the new
+  version before an offline reload works.
+- A refused sync shows a red *Sync refused* banner on the till and on the device form
+  (*Sync refusal*). Sales go on locally, but nothing reaches the server until the chain is
+  fixed: contact the publisher, never clear the device.
+- A till offline for more than a week can deliver tickets into a month already sealed:
+  they are kept, flagged *Arrived after its closure*, and administrators are notified.
+- A session whose till is lost or reset stays open and holds its month's closure: close
+  it with *Close session* on its ERP form.
 - Closing a session needs the connection and an empty queue.
 - Refunds are done in the SumUp app; the cancellation ticket only records them.
 - A card payment that stays pending may still succeed: check SumUp before cashing again.

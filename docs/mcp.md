@@ -234,10 +234,14 @@ Executing an advertised operation still requires authorization and may be
 denied to the caller or rejected when its module is disabled.
 
 Point of sale: the `pos_*` tables (tickets, lines, payments, events, closures,
-devices, sessions) are readable through the model catalog, but the generic write
-verbs on them answer 405 `IMMUTABLE` for tickets and chain data, and the
-dedicated `/api/v1/pos/*` routes (till sync, devices, card payments, archive)
-and the card provider's callback are device-only, so they are not MCP operations.
+devices, sessions) are readable through the model catalog. The catalog has no
+per-model read-only flag, so they are listed like writable models, but every
+generic write verb on these seven tables (create, update, delete, restore)
+answers 405 `IMMUTABLE`. The one write MCP can make is the administrator close,
+`POST /api/v1/pos_session/:id/close` (`pos_session:pos_session:write`, optional
+`closing_count`), listed in the operation catalog. The dedicated `/api/v1/pos/*`
+routes (till sync, devices, card payments, archive) and the card provider's
+callback are device-only, so they are not MCP operations.
 
 Project access covers members, stages, tasks and subtasks, assignments,
 dependencies, milestones, timesheets, colors and tags, OBS, PBS, RACI, capacity,

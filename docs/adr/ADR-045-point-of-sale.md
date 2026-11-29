@@ -54,8 +54,9 @@ sequenceDiagram
         G->>D: insert (append-only tables)
         G-->>T: accepted numbers
     else any failure
-        G->>D: chain_error event, admins notified
-        G-->>T: error, nothing "fixed"
+        G->>D: roll back, then record the block on pos_device (once per ticket number)
+        G-->>T: 409 CHAIN_ERROR, nothing "fixed"
+        Note over T: persistent "Sync refused" banner, sales go on locally
     end
 ```
 
@@ -64,7 +65,7 @@ sequenceDiagram
 | ISCA | How |
 |---|---|
 | Inaltérabilité | `pos_ticket`, `_line`, `_payment`, `pos_event`, `pos_closure` are append-only: generic writes answer 405 `IMMUTABLE`, a Postgres trigger refuses `UPDATE`/`DELETE`, the hash chain shows tampering. Sessions and devices are plain rows: only sync and the close route write them, and sessions are **not signed** (their Z report is recomputed from the chained tickets). |
-| Sécurisation | ECDSA P-256 per device (public key on `pos_device`), verified on every record at sync; a failure stops the batch and records a `chain_error`, it never repairs. |
+| Sécurisation | ECDSA P-256 per device (public key on `pos_device`), verified on every record at sync; a failure refuses the whole batch and never repairs. The refusal is recorded on the device (`blocked_number`, `blocked_reason`, `blocked_at`, read-only on the ERP device form, cleared by the next accepted sync) and announced once to the `pos` category's audience, not on every 30 s retry. |
 | Conservation | Nothing is purged by EERP; history stays at least 6 years; [ADR-044](ADR-044-automated-backups.md) backups cover it. |
 | Archivage | `GET /api/v1/pos/archive?device=&from=&to=`: a zip of the period's tickets, events and closures plus a manifest signed with an HMAC derived from `master_key`, with a verification note. Monthly and yearly closures (`RunClosures`, hourly ticker) are HMAC-sealed totals recorded in `pos_closure`. |
 
@@ -78,8 +79,20 @@ sequenceDiagram
 - **Per-line tax rounding** (`round((total − subtotal)·qty·100)`, half away from zero,
   as Go's `math.Round`): the Z VAT breakdown sums lines; the server only sums.
 - **Closure periods are UTC** (shortcut): month boundaries differ by 1–2 h from Paris time.
-- **A closure is held while an open session overlaps its period**; admins are notified
-  (`pos` category) and the next tick retries. It never seals before a late sync.
+- **A closure waits 7 days after its period ends** (`LateGrace`), so tickets sold offline
+  in it can still arrive, and **is held while an open session overlaps its period**;
+  admins are notified (`pos` category) and the next tick retries.
+- **A ticket can still reach a sealed period** (a till offline for more than 7 days).
+  It is stored as is with `late = true` (set at insert, so the append-only rule holds),
+  left out of the sealed totals, and announced once per device and period. The closure
+  is never rewritten.
+- **A deleted market still takes its sessions' tickets**: sync checks the market exists
+  in the tenant, deleted or not, so deleting one never blocks a till.
+- **An orphaned session** (its till lost or reset) is closed from the ERP: *Close session*
+  on the session form, `POST /api/v1/pos_session/:id/close` (`pos_session:pos_session:write`).
+  It takes the device's server head as `last_number`; `closing_count` is optional, and
+  without it the Z report records no cash difference (`closing_count`/`difference` null).
+  The till refuses *Reset this device* while a session is open, so this stays the exception.
 - A Z report's ticket count includes cancels. `ALREADY_CLOSED` on a retried close closes
   the session locally without a Z (none can be fetched).
 - A synced ticket keeps the price it was sold at; the server never re-prices.
@@ -125,7 +138,8 @@ offline. An interrupted card sale is restored on the next unlock; only *successf
 cards are ever discarded (after a refund in SumUp). The market password (PBKDF2-SHA256,
 verified offline) is **UX friction, not security**: the kiosk hardening is the OS's job.
 The service worker (`/app/pos/`, production only, cache per market) serves the till
-shell offline. Chrome/Edge 111+ only.
+shell offline; after an upgrade it needs one online visit of the till before an offline
+reload works again. A sync batch answered 413 is halved (down to one record) and retried. Chrome/Edge 111+ only.
 
 ## Attestation individuelle de l'éditeur
 
