@@ -209,7 +209,10 @@ func (h *Handler) Bootstrap(c *echo.Context) error {
 		return err
 	}
 	return c.JSON(http.StatusOK, map[string]any{
-		"market":       m,
+		// Explicit keys: model.BaseModel has no json tags, so the struct itself would send
+		// "ID" and the till (which keys its catalog cache on market.id) could never set up.
+		"market": map[string]any{"id": m.ID, "name": m.Name, "company_id": m.CompanyID, "reader_id": m.ReaderID,
+			"header": m.Header, "footer": m.Footer, "allow_cash": m.AllowCash, "allow_card": m.AllowCard, "allow_check": m.AllowCheck},
 		"secret":       map[string]any{"salt": sec.Salt, "iterations": sec.Iterations, "hash": sec.Hash},
 		"company":      co,
 		"currency":     currency,

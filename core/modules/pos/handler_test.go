@@ -173,6 +173,20 @@ func TestBootstrap_HidesHiddenProducts(t *testing.T) {
 	if got.Secret.Iterations != 210000 || got.Secret.Hash == "" || got.Currency == "" {
 		t.Errorf("secret/currency = %+v %q", got.Secret, got.Currency)
 	}
+	// Exact keys (Go's decoder matches case-insensitively, the till doesn't): the till keys
+	// its catalog cache on market.id, so "ID" made every till fail to set up.
+	var raw struct {
+		Market map[string]any `json:"market"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &raw)
+	for _, k := range []string{"id", "name", "company_id", "reader_id", "header", "footer", "allow_cash", "allow_card", "allow_check"} {
+		if _, ok := raw.Market[k]; !ok {
+			t.Errorf("market lacks %q: %v", k, raw.Market)
+		}
+	}
+	if raw.Market["id"] != m.String() {
+		t.Errorf("market.id = %v, want %s", raw.Market["id"], m)
+	}
 }
 
 func TestBootstrap_OtherTenant404(t *testing.T) {

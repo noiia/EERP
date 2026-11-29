@@ -104,12 +104,15 @@ export function Till({ marketId, client = posClient, openStore = openPosStore }:
         let b: Bootstrap | null = null
         try {
           b = await client.bootstrap(marketId)
-          await s.saveCatalog(b)
         } catch (e) {
           if (e instanceof PosApiError && e.status === 401) { window.location.assign(loginUrl(marketId)); return }
-          if (e instanceof PosApiError && e.status !== 502 && e.status !== 503 && e.status !== 504) throw e
+          // Only a dropped connection (fetch TypeError, gateway 502-504) falls back to the cache;
+          // anything else is a real error the cashier must see.
+          const offline = e instanceof TypeError || (e instanceof PosApiError && [502, 503, 504].includes(e.status))
+          if (!offline) throw e
           b = await s.catalog(marketId) // offline: the cached catalog
         }
+        if (b) await s.saveCatalog(b) // outside the catch: a storage failure surfaces, never reads as "offline"
         let d = await s.device()
         if (!d && navigator.onLine && b) {
           try { d = await register(s, client) } catch (e) {

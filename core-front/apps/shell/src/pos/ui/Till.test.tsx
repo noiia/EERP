@@ -191,6 +191,18 @@ describe('Till', () => {
     }
   })
 
+  it('shows a catalog that cannot be stored instead of reading it as offline', async () => {
+    // The server once sent the market's id as "ID": IndexedDB refused the key and the till
+    // fell back to an empty cache, never registering, with no reason shown.
+    const market: Record<string, unknown> = { ...boot.market, ID: 'm1' }
+    delete market.id
+    client.bootstrap.mockResolvedValue({ ...boot, market })
+    mount()
+    expect(await screen.findByText('Connect once to set up this till')).toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expect(client.registerDevice).not.toHaveBeenCalled()
+  })
+
   it('shows why the device registration failed', async () => {
     client.bootstrap.mockResolvedValue(boot)
     client.registerDevice.mockRejectedValue(new TypeError('Failed to fetch'))
