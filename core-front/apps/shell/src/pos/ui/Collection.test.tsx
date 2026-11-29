@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import type { BootProduct, Bootstrap } from '../types'
-import { addToBasket, basketLines, Collection, fold, type BasketItem } from './Collection'
+import { addToBasket, basketLines, Collection, fold, PAGE, type BasketItem } from './Collection'
 
 const vat = [{ kind: 'percentage' as const, rate: 0.055, amount: 0 }]
 const products: BootProduct[] = [
@@ -101,5 +101,25 @@ describe('Collection', () => {
     const b = addToBasket(addToBasket([], products[0]!, null, 2), products[0]!, null, -2)
     expect(b).toEqual([])
     expect(basketLines(addToBasket([], products[0]!, null, 3), true)[0]).toMatchObject({ quantity: 3, unit_ttc: 800, total_ttc: 2400, rate_bp: 550 })
+  })
+
+  it('shows pictures and renders more products as the grid end scrolls into view', () => {
+    let fire: (() => void) | undefined
+    class IO { constructor(cb: IntersectionObserverCallback) { fire = () => cb([{ isIntersecting: true }] as IntersectionObserverEntry[], this as unknown as IntersectionObserver) } observe() {} disconnect() {} }
+    vi.stubGlobal('IntersectionObserver', IO)
+    try {
+      const many: BootProduct[] = Array.from({ length: PAGE + 5 }, (_, i) => ({ ...products[0]!, id: `x${i}`, name: `P${String(i).padStart(3, '0')}`, picture: i === 0, picture_id: i === 0 ? 'pic 1' : null }))
+      const { container } = render(<Collection boot={{ ...boot, products: many }} basket={[]} onChange={() => {}} onPay={() => {}} />)
+      expect(screen.getAllByRole('button', { name: /^P\d/ })).toHaveLength(PAGE)
+      const imgs = container.querySelectorAll('img')
+      expect(imgs).toHaveLength(1)
+      expect(imgs[0]).toHaveAttribute('src', '/api/pictures/pic%201')
+      expect(imgs[0]).toHaveAttribute('loading', 'lazy')
+      act(() => fire!())
+      expect(screen.getAllByRole('button', { name: /^P\d/ })).toHaveLength(PAGE + 5)
+      expect(screen.queryByTestId('more-products')).toBeNull()
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

@@ -113,4 +113,16 @@ describe('Former', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Close' })) })
     expect(await screen.findByText('Some sales are not sent yet — try again')).toBeInTheDocument()
   })
+
+  it('opened from Home goes straight to the close dialog of the open session', async () => {
+    render(<Former store={store} boot={boot} client={client} closeNow onBack={() => {}} />)
+    expect(await screen.findByLabelText('Cash counted (€)')).toBeInTheDocument()
+  })
+
+  it('shows the receipt with the market header', async () => {
+    render(<Former store={store} boot={{ ...boot, market: { ...boot.market, header: 'Stand 12' } }} client={client} onBack={() => {}} />)
+    fireEvent.click(await screen.findByRole('button', { name: /Open/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /T01-000001/ }))
+    expect(screen.getByText(/Stand 12/)).toBeInTheDocument()
+  })
 })

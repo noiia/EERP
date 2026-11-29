@@ -549,3 +549,18 @@ msgstr ""
 
 msgid "Leave the till"
 msgstr ""
+
+msgid "Max"
+msgstr ""
+
+msgid "Amount"
+msgstr ""
+
+msgid "Receipt preview"
+msgstr ""
+
+msgid "Create a market to preview its receipt."
+msgstr ""
+
+msgid "Logo"
+msgstr ""

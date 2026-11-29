@@ -18,8 +18,11 @@ offline for cash. Why it is built this way and the French compliance mapping:
 ## A market day
 
 - **Open:** *New collection* asks the opening cash float the first time of the day.
-- **Close the day:** *Former collections* → today's session → *Close session*, count the
-  cash, confirm. It needs the connection: the till sends every sale first, then the server
+- **Pay:** the amount starts at what is left to pay; Backspace edits it, typing replaces it
+  (in cents: 1, 2, 5, 0 is 12,50), *Max* brings the full remainder back. A USB keyboard or
+  numpad types the amount too.
+- **Close the day:** *Close session* on the till's home screen (or *Former collections* →
+  the session → *Close session*), count the cash, confirm. It needs the connection: the till sends every sale first, then the server
   computes the Z report, which prints.
 - **Back to the ERP:** Till → *Settings* (password) → *Leave the till*. The browser's Back
   button only relocks the till, by design.
@@ -44,7 +47,7 @@ Derived from the routes (`module:resource:action`):
 
 | Permission | Why |
 |---|---|
-| `pos:markets:read` | market bootstrap (catalog, taxes, company) |
+| `pos:markets:read` | market bootstrap (catalog, taxes, company; after the first download a till asks only for the changes, `?since=`) |
 | `pos:markets:write` | pair the SumUp reader (and set the password) |
 | `pos:devices:write` | register the browser |
 | `pos:sync:write` | sync tickets and events |
@@ -71,6 +74,11 @@ has been hardware-tested for this module: verify a candidate against these crite
 before buying a fleet. Without a paired printer the till falls back to the browser's
 80 mm print dialog. Paper tickets print only when the customer asks.
 
+The receipt starts with the company logo (the company form's logo), converted to black
+and white for the printer, then the market's *Ticket header*. Check how it looks in
+**Settings → Apps → Point of Sale → Receipt preview**: a sample sale, per market (the market
+needs its password set). A new logo reaches a till the next time it opens online.
+
 ## Kiosk hardening
 
 The market password only adds friction; lock the device itself: Android **screen
@@ -79,6 +87,10 @@ pinning**, or Chrome/Edge `--kiosk` on desktop pointing at `/app/pos/till?market
 ## Pitfalls
 
 - Clearing site data loses unsynced tickets and the device key. Never do it before a sync.
+- Each EERP database has its own till data on the device (device key, sessions, tickets):
+  switching the server to another database never mixes them, and switching back finds the
+  first database's open session and unsynced tickets intact. A till offline after a switch
+  keeps working on the database it last reached.
 - After an upgrade, open the till once online: the new service worker must cache the new
   version before an offline reload works.
 - A refused sync shows a red *Sync refused* banner on the till and on the device form

@@ -15,7 +15,7 @@ import Typography from '@mui/material/Typography'
 import { Banner, BannerScope, BannerSlot, ErrorAlert, T, useT } from '@eerp/core-front'
 import { ticketRef, type WireTicket } from '../chain'
 import { posClient, type PosClient } from '../client'
-import { dateTime, money, ticketText, zReportText } from '../printer/ticket'
+import { dateTime, money, receiptOf, ticketText, zReportText } from '../printer/ticket'
 import { cancelTicket, closeSession, PosRefusal, printLines, reprint } from '../session'
 import { AlreadyCancelled, type LocalSession, type PosStore } from '../store'
 import type { Bootstrap, ZReport } from '../types'
@@ -27,7 +27,7 @@ import { printTicket, version } from './Payment'
 type Err = { code: string; message: string } | null
 
 /** Former collections: sessions → their tickets → a ticket (reprint, cancel), and closing the open session. */
-export function Former({ store, boot, header, onBack, client = posClient }: { store: PosStore; boot: Bootstrap; header?: ReactNode; onBack: () => void; client?: Pick<PosClient, 'sync' | 'closeSession'> }) {
+export function Former({ store, boot, header, onBack, client = posClient, closeNow = false }: { store: PosStore; boot: Bootstrap; header?: ReactNode; onBack: () => void; client?: Pick<PosClient, 'sync' | 'closeSession'>; closeNow?: boolean }) {
   const t = useT()
   const m = (c: number) => money(c, boot.currency)
   const [sessions, setSessions] = useState<LocalSession[]>([])
@@ -53,17 +53,22 @@ export function Former({ store, boot, header, onBack, client = posClient }: { st
     setSessions(ss); setAll(ts)
     return ss
   }, [store])
-  useEffect(() => { reload().catch(fail) }, [reload, fail])
+  useEffect(() => {
+    reload().then((ss) => {
+      // Opened from Home's Close session: straight to the open session's close dialog.
+      const open = closeNow ? ss.find((x) => !x.closed_at) : undefined
+      if (open) { setSession(open); setClosing(true) }
+    }).catch(fail)
+  }, [reload, fail, closeNow])
 
   const refOf = (x: WireTicket) => ticketRef(x.device_code, x.number)
   const cancelled = new Set(all.filter((x) => x.kind === 'cancel').map((x) => x.cancels_ref))
-  const print = { company: boot.company, market: boot.market.name, footer: boot.market.footer, currency: boot.currency, version: version() }
 
   async function doReprint(tk: WireTicket) {
     setError(null)
     try {
       const n = await reprint(store, tk)
-      await printTicket(store, { ...print, ticket: tk, reprint: n })
+      await printTicket(store, receiptOf(boot, tk, version(), n))
     } catch (e) { fail(e) }
   }
 
@@ -106,7 +111,7 @@ export function Former({ store, boot, header, onBack, client = posClient }: { st
     const canCancel = ticket.kind === 'sale' && !cancelled.has(refOf(ticket))
     body = (
       <Stack spacing={2}>
-        <Typography component="pre" sx={{ fontFamily: 'monospace', fontSize: 13, whiteSpace: 'pre', overflowX: 'auto', m: 0 }}>{ticketText({ ...print, ticket }).join('\n')}</Typography>
+        <Typography component="pre" sx={{ fontFamily: 'monospace', fontSize: 13, whiteSpace: 'pre', overflowX: 'auto', m: 0 }}>{ticketText(receiptOf(boot, ticket, version())).join('\n')}</Typography>
         {canCancel && cards > 0 && <Banner status="warning"><T text="Card part: refund it in the SumUp app" /> · {m(cards)}</Banner>}
         <Stack direction="row" spacing={1}>
           <Button variant="contained" sx={{ minHeight: TOUCH }} onClick={() => void doReprint(ticket)}><T text="Reprint" /></Button>
@@ -194,7 +199,7 @@ export function Former({ store, boot, header, onBack, client = posClient }: { st
           <Button variant="contained" sx={{ minHeight: TOUCH }} onClick={() => {
             const c = printAsk!
             setTicket(c); setPrintAsk(null)
-            void printTicket(store, { ...print, ticket: c }).catch(fail)
+            void printTicket(store, receiptOf(boot, c, version())).catch(fail)
           }}><T text="Yes" /></Button>
         </DialogActions>
       </Dialog>

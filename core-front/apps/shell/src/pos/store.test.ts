@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { canonicalEvent, canonicalTicket, chainHash, generateDeviceKey, genesis, type WireEvent } from './chain'
-import { openPosStore, SessionOpenError, UnsyncedError, type PosStore, type TicketDraft } from './store'
+import { fetchCatalog, lastDatabase, mergeCatalog, openPosStore, rememberDatabase, storeName, SessionOpenError, UnsyncedError, type PosStore, type TicketDraft } from './store'
 import type { Bootstrap, CardSale } from './types'
 
 const draft = (total: number): TicketDraft => ({ session_id: 's', market_id: 'm', kind: 'sale', cancels_ref: null, issued_at: '2026-01-01T00:00:00Z', lines: [], payments: [], total_ttc: total, total_tax: 0, change: 0 })
@@ -172,5 +172,59 @@ describe('PosStore', () => {
     expect((await s.currentSession())!.id).toBe('a')
     await s.closeSession('z')
     expect(await s.currentSession()).toBeNull()
+  })
+
+  it('downloads the whole catalog once, then only the changes', async () => {
+    const p = (id: string, name: string) => ({ id, name }) as Bootstrap['products'][number]
+    const bootstrap = vi.fn(async (_m: string, since?: string): Promise<Bootstrap> => since
+      ? ({ market: { id: 'm1', name: 'new' }, company: {}, products: [p('b', 'Beta 2'), p('d', 'Delta')], removed: ['c'], synced_at: 't2' }) as unknown as Bootstrap
+      : ({ market: { id: 'm1', name: 'old' }, company: {}, products: [p('a', 'Alpha'), p('b', 'Beta'), p('c', 'Gamma')], synced_at: 't1' }) as unknown as Bootstrap)
+    const first = await fetchCatalog(s, bootstrap, 'm1')
+    expect(bootstrap).toHaveBeenLastCalledWith('m1', undefined)
+    await s.saveCatalog(first)
+    const next = await fetchCatalog(s, bootstrap, 'm1')
+    expect(bootstrap).toHaveBeenLastCalledWith('m1', 't1')
+    expect(next.products.map((x) => x.name)).toEqual(['Alpha', 'Beta 2', 'Delta'])
+    expect(next).toMatchObject({ market: { name: 'new' }, synced_at: 't2', removed: [] })
+  })
+
+  it('a catalog stored before synced_at existed is downloaded whole', async () => {
+    await s.saveCatalog({ market: { id: 'm1' }, products: [] } as unknown as Bootstrap)
+    const bootstrap = vi.fn(async () => ({ market: { id: 'm1' }, company: {}, products: [], synced_at: 't' }) as unknown as Bootstrap)
+    await fetchCatalog(s, bootstrap, 'm1')
+    expect(bootstrap).toHaveBeenCalledWith('m1', undefined)
+    expect(mergeCatalog({ products: [] } as unknown as Bootstrap, { products: [] } as unknown as Bootstrap).removed).toEqual([])
+  })
+
+  it('converts the company logo once per picture version and keeps it', async () => {
+    const logo = { key: 'L@1', width: 8, height: 1, bits: 'gA==' }
+    const getLogo = vi.fn(async (_id: string, key: string) => ({ ...logo, key }))
+    let version = '1'
+    const bootstrap = async () => ({ market: { id: 'm1' }, company: { logo_id: 'L', logo_version: version }, products: [], synced_at: 't' }) as unknown as Bootstrap
+    const a = await fetchCatalog(s, bootstrap, 'm1', getLogo)
+    expect(a.logo).toEqual(logo)
+    await s.saveCatalog(a)
+    expect((await fetchCatalog(s, bootstrap, 'm1', getLogo)).logo).toEqual(logo)
+    expect(getLogo).toHaveBeenCalledTimes(1)
+    version = '2'
+    expect((await fetchCatalog(s, bootstrap, 'm1', getLogo)).logo?.key).toBe('L@2')
+    getLogo.mockResolvedValueOnce(null as never)
+    version = '3' // unreadable picture: the logo converted earlier still prints
+    expect((await fetchCatalog(s, bootstrap, 'm1', getLogo)).logo?.key).toBe('L@1')
+    const none = async () => ({ market: { id: 'm1' }, company: { logo_id: '' }, products: [], synced_at: 't' }) as unknown as Bootstrap
+    expect((await fetchCatalog(s, none, 'm1', getLogo)).logo).toBeNull()
+  })
+})
+
+describe('storeName', () => {
+  beforeEach(() => localStorage.clear())
+  it('keeps the legacy store for the first database and one store per other database', () => {
+    expect(storeName(null)).toBe('eerp-pos')
+    expect(storeName('poc')).toBe('eerp-pos')
+    expect(storeName('other')).toBe('eerp-pos:other')
+    expect(storeName('poc')).toBe('eerp-pos')
+    expect(lastDatabase()).toBeNull()
+    rememberDatabase('other')
+    expect(lastDatabase()).toBe('other')
   })
 })

@@ -550,3 +550,18 @@ msgstr "La caisse n'a pas pu enregistrer cet appareil :"
 
 msgid "Leave the till"
 msgstr "Quitter la caisse"
+
+msgid "Max"
+msgstr "Max"
+
+msgid "Amount"
+msgstr "Montant"
+
+msgid "Receipt preview"
+msgstr "Aperçu du ticket"
+
+msgid "Create a market to preview its receipt."
+msgstr "Créez un marché pour voir l'aperçu de son ticket."
+
+msgid "Logo"
+msgstr "Logo"

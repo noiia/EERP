@@ -13,7 +13,7 @@ import Typography from '@mui/material/Typography'
 import { Banner, BannerScope, BannerSlot, erpPath, ErrorAlert, T, useT } from '@eerp/core-front'
 import { generateDeviceKey, genesis } from '../chain'
 import { posClient, type PosClient } from '../client'
-import { openPosStore, type DeviceState, type PosStore } from '../store'
+import { fetchCatalog, lastDatabase, openPosStore, rememberDatabase, storeName, type DeviceState, type PosStore } from '../store'
 import { startSyncLoop, type SyncState } from '../sync'
 import { money } from '../printer/ticket'
 import { PosApiError, type Bootstrap, type CardSale, type SessionDraft } from '../types'
@@ -56,7 +56,7 @@ function Status({ online, sync, code }: { online: boolean; sync: SyncState | nul
 }
 
 /** The touch till: registers the device, caches the catalog, locks, then sells. Renders offline. */
-export function Till({ marketId, client = posClient, openStore = openPosStore }: { marketId: string; client?: PosClient; openStore?: () => Promise<PosStore> }) {
+export function Till({ marketId, client = posClient, openStore = openPosStore }: { marketId: string; client?: PosClient; openStore?: (database: string | null) => Promise<PosStore> }) {
   const [phase, setPhase] = useState<Phase>('loading')
   const [error, setError] = useState<{ code: string; message: string } | null>(null)
   const [store, setStore] = useState<PosStore | null>(null)
@@ -69,6 +69,7 @@ export function Till({ marketId, client = posClient, openStore = openPosStore }:
   const [resume, setResume] = useState(false) // this market's interrupted card sale: back to Payment after unlock
   const [other, setOther] = useState<CardSale | null>(null) // another market's: shown, never applied here
   const [discarding, setDiscarding] = useState(false)
+  const [closeNow, setCloseNow] = useState(false)
   const [otherNotice, setOtherNotice] = useState<string | null>(null)
   const t = useT()
   const theme = useTheme()
@@ -100,10 +101,16 @@ export function Till({ marketId, client = posClient, openStore = openPosStore }:
         return
       }
       try {
-        const s = await openStore()
+        let s = await openStore(lastDatabase())
         let b: Bootstrap | null = null
         try {
-          b = await client.bootstrap(marketId)
+          b = await fetchCatalog(s, client.bootstrap, marketId)
+          // The server now runs another database: that database's own store (its device, sessions, catalog).
+          if (b.database && storeName(b.database) !== storeName(lastDatabase())) {
+            s = await openStore(b.database)
+            b = await fetchCatalog(s, client.bootstrap, marketId)
+          }
+          if (b.database) rememberDatabase(b.database)
         } catch (e) {
           if (e instanceof PosApiError && e.status === 401) { window.location.assign(loginUrl(marketId)); return }
           // Only a dropped connection (fetch TypeError, gateway 502-504) falls back to the cache;
@@ -222,9 +229,10 @@ export function Till({ marketId, client = posClient, openStore = openPosStore }:
     )
   } else if (phase === 'home') {
     body = <Home store={store} marketId={marketId} title={boot.market.name} header={status} onCollect={(s) => { setSession(s); setPhase('collection') }} onLock={() => setPhase('locked')}
-      onFormer={() => setPhase('former')} onSettings={() => setPhase('settingsLock')} />
+      onFormer={() => { setCloseNow(false); setPhase('former') }} onSettings={() => setPhase('settingsLock')}
+      onCloseSession={() => { setCloseNow(true); setPhase('former') }} />
   } else if (phase === 'former') {
-    body = <Former store={store} boot={boot} header={status} client={client} onBack={() => setPhase('home')} />
+    body = <Former store={store} boot={boot} header={status} client={client} closeNow={closeNow} onBack={() => setPhase('home')} />
   } else if (phase === 'settingsLock') {
     body = (
       <Lock marketId={marketId} secret={boot.secret} title={t('Password for the settings')}

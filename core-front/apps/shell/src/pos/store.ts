@@ -1,5 +1,6 @@
 import { canonicalEvent, canonicalTicket, chainHash, signHash, type WireEvent, type WireTicket } from './chain'
 import type { SavedPrinter } from './printer/transports'
+import { loadLogo } from './printer/logo'
 import { SessionClosing, type Bootstrap, type CardSale, type SessionDraft, type ZReport } from './types'
 
 export interface DeviceState { id: string; code: string; key: CryptoKeyPair; lastNumber: number; lastHash: string; lastEventSeq: number; lastEventHash: string; grandTotal: number }
@@ -22,6 +23,28 @@ export class SessionOpenError extends Error {
 
 export class AlreadyCancelled extends Error {
   constructor(ref: string) { super(`ticket ${ref} is already cancelled`); this.name = 'AlreadyCancelled' }
+}
+
+/** Applies a `since` answer to the cached catalog: changed products replace theirs, removed ones go. */
+export function mergeCatalog(cached: Bootstrap, delta: Bootstrap): Bootstrap {
+  const byId = new Map(cached.products.map((p) => [p.id, p]))
+  for (const id of delta.removed ?? []) byId.delete(id)
+  for (const p of delta.products) byId.set(p.id, p)
+  const products = [...byId.values()].sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+  return { ...delta, products, removed: [] }
+}
+
+/** The market's catalog: downloaded whole when none is stored, else only the changes since the stored copy.
+ *  The company logo is converted for the printer once per picture version and kept with it. */
+export async function fetchCatalog(store: Pick<PosStore, 'catalog'>, bootstrap: (marketId: string, since?: string) => Promise<Bootstrap>, marketId: string, getLogo = loadLogo): Promise<Bootstrap> {
+  const cached = await store.catalog(marketId)
+  const since = cached?.synced_at
+  const fresh = await bootstrap(marketId, since)
+  const b = cached && since ? mergeCatalog(cached, fresh) : fresh
+  const id = b.company.logo_id
+  const key = id ? `${id}@${b.company.logo_version ?? ''}` : ''
+  b.logo = !id ? null : cached?.logo?.key === key ? cached.logo : ((await getLogo(id, key)) ?? cached?.logo ?? null)
+  return b
 }
 
 export interface PosStore {
@@ -61,8 +84,25 @@ type StoreName = 'meta' | 'catalog' | 'tickets' | 'events' | 'sessions' | 'histo
 const req = <T>(r: IDBRequest<T>): Promise<T> => new Promise((ok, ko) => { r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error) })
 const done = (t: IDBTransaction): Promise<void> => new Promise((ok, ko) => { t.oncomplete = () => ok(); t.onerror = () => ko(t.error); t.onabort = () => ko(t.error) })
 
-export function openPosStore(): Promise<PosStore> {
-  const open = indexedDB.open('eerp-pos', 2)
+const LAST_DB = 'eerp-pos-database'
+const LEGACY_OWNER = 'eerp-pos-legacy-database'
+
+/** The database the till last reached online (null before the first bootstrap). */
+export const lastDatabase = (): string | null => globalThis.localStorage?.getItem(LAST_DB) ?? null
+export const rememberDatabase = (database: string): void => globalThis.localStorage?.setItem(LAST_DB, database)
+
+/** One IndexedDB per EERP database, so a session or device of one never shows up in another.
+ *  The store from before this split ('eerp-pos') belongs to the first database the till reaches. */
+export function storeName(database: string | null): string {
+  if (!database) return 'eerp-pos'
+  const ls = globalThis.localStorage
+  let owner = ls?.getItem(LEGACY_OWNER) ?? null
+  if (!owner && ls) { owner = database; ls.setItem(LEGACY_OWNER, database) }
+  return owner === database ? 'eerp-pos' : `eerp-pos:${database}`
+}
+
+export function openPosStore(database: string | null = null): Promise<PosStore> {
+  const open = indexedDB.open(storeName(database), 2)
   open.onupgradeneeded = (ev) => {
     const db = open.result
     if (ev.oldVersion < 1) {

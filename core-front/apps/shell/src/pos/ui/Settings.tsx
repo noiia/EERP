@@ -16,7 +16,7 @@ import { listRecords } from '@/lib/relation-actions'
 import { posClient, type PosClient } from '../client'
 import { linesEscPos } from '../printer/ticket'
 import { connectPrinter, reconnectPrinter, type SavedPrinter } from '../printer/transports'
-import { SessionOpenError, UnsyncedError, type DeviceState, type PosStore } from '../store'
+import { fetchCatalog, SessionOpenError, UnsyncedError, type DeviceState, type PosStore } from '../store'
 import { syncOnce } from '../sync'
 import type { Bootstrap } from '../types'
 import { TOUCH } from './Collection'
@@ -99,7 +99,7 @@ export function Settings({ store, boot, device, online, onBoot, onBack, onLeave,
   }, [online, canHide, t])
 
   async function refreshCatalog() {
-    const b = await client.bootstrap(boot.market.id)
+    const b = await fetchCatalog(store, client.bootstrap, boot.market.id)
     await store.saveCatalog(b)
     onBoot(b)
   }

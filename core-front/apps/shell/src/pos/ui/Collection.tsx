@@ -1,5 +1,5 @@
 'use client'
-import { useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import Dialog from '@mui/material/Dialog'
@@ -21,6 +21,8 @@ export type { BasketItem }
 
 export const TOUCH = 56
 const LONG_PRESS_MS = 500
+/** Products rendered per step: the grid grows by this much each time its end scrolls into view. */
+export const PAGE = 40
 
 /** Case- and accent-insensitive: "miel" finds "Miel", "creme" finds "Crème". */
 export const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
@@ -106,6 +108,19 @@ export function Collection({ boot, basket, onChange, onPay, header }: { boot: Bo
     const f = fold(q.trim())
     return f ? boot.products.filter((p) => fold(p.name).includes(f) || fold(p.reference).includes(f)) : boot.products
   }, [q, boot.products])
+  const [limit, setLimit] = useState(PAGE)
+  const scroller = useRef<HTMLDivElement>(null)
+  const sentinel = useRef<HTMLDivElement>(null)
+  useEffect(() => { setLimit(PAGE); scroller.current?.scrollTo?.({ top: 0 }) }, [shown])
+  useEffect(() => {
+    const el = sentinel.current
+    if (!el) return
+    // No IntersectionObserver (very old browsers): render everything rather than strand products.
+    if (typeof IntersectionObserver === 'undefined') { setLimit(Infinity); return }
+    const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) setLimit((l) => l + PAGE) }, { root: scroller.current, rootMargin: '400px' })
+    io.observe(el)
+    return () => io.disconnect()
+  }, [limit, shown])
   const count = basket.reduce((a, b) => a + b.quantity, 0)
   const total = basketLines(basket, boot.tax_included).reduce((a, l) => a + l.total_ttc, 0)
   const tap = (p: BootProduct) => (p.variants.length ? setPicking(p) : onChange(addToBasket(basket, p, null)))
@@ -118,13 +133,18 @@ export function Collection({ boot, basket, onChange, onPay, header }: { boot: Bo
         {header}
       </Stack>
       <Stack direction="row" sx={{ flex: 1, minHeight: 0 }}>
-        <Box sx={{ flex: 1, overflowY: 'auto', p: 1, display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: 1, alignContent: 'start' }}>
-          {shown.map((p) => (
-            <Button key={p.id} variant="outlined" onClick={() => tap(p)} sx={{ minHeight: 112, flexDirection: 'column', textTransform: 'none' }}>
-              <Typography sx={{ fontWeight: 600 }}>{p.name}</Typography>
+        <Box ref={scroller} sx={{ flex: 1, overflowY: 'auto', p: 1, display: 'grid', gridTemplateColumns: { xs: 'repeat(2, 1fr)', sm: 'repeat(3, 1fr)', md: 'repeat(4, 1fr)', lg: 'repeat(5, 1fr)' }, gap: 1, alignContent: 'start' }}>
+          {shown.slice(0, limit).map((p) => (
+            <Button key={p.id} variant="outlined" onClick={() => tap(p)} sx={{ minHeight: 112, p: 0.5, flexDirection: 'column', justifyContent: 'flex-start', textTransform: 'none', overflow: 'hidden' }}>
+              <Box sx={{ width: '100%', aspectRatio: '4 / 3', mb: 0.5, borderRadius: 1, bgcolor: 'action.hover', overflow: 'hidden' }}>
+                {/* The till's service worker keeps seen pictures, so they still show offline. */}
+                {p.picture_id && <Box component="img" src={`/api/pictures/${encodeURIComponent(p.picture_id)}`} alt="" loading="lazy" decoding="async" sx={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />}
+              </Box>
+              <Typography sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{p.name}</Typography>
               <Typography variant="body2">{m(unitPrice(p, null, boot.tax_included).unit_ttc)}</Typography>
             </Button>
           ))}
+          {limit < shown.length && <Box ref={sentinel} data-testid="more-products" sx={{ gridColumn: '1 / -1', height: 1 }} />}
           {shown.length === 0 && <Typography color="text.secondary"><T text="No product matches." /></Typography>}
         </Box>
         {!narrow && <Box sx={{ width: 380, borderLeft: 1, borderColor: 'divider' }}>{basketView}</Box>}

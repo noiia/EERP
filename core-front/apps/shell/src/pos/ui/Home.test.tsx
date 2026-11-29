@@ -42,4 +42,23 @@ describe('Home', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Open' })) })
     expect(onCollect).toHaveBeenCalledWith(expect.objectContaining({ market_id: 'm', opening_float: 0 }))
   })
+
+  it('offers Close session only while a session is open', async () => {
+    const onCloseSession = vi.fn()
+    const closed = { currentSession: vi.fn().mockResolvedValue(null) } as unknown as PosStore
+    const { unmount } = render(<Home store={closed} marketId="m" title="M" onCollect={() => {}} onLock={() => {}} onCloseSession={onCloseSession} />)
+    await act(async () => {})
+    expect(screen.queryByRole('button', { name: 'Close session' })).toBeNull()
+    unmount()
+    const open = { currentSession: vi.fn().mockResolvedValue({ id: 's', market_id: 'm', opened_at: 'x', opening_float: 0 }) } as unknown as PosStore
+    render(<Home store={open} marketId="m" title="M" onCollect={() => {}} onLock={() => {}} onCloseSession={onCloseSession} />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Close session' }))
+    expect(onCloseSession).toHaveBeenCalledOnce()
+  })
+
+  it('names a stuck close Retry close', async () => {
+    const store = { currentSession: vi.fn().mockResolvedValue({ id: 's', market_id: 'm', opened_at: 'x', opening_float: 0, closing: true }) } as unknown as PosStore
+    render(<Home store={store} marketId="m" title="M" onCollect={() => {}} onLock={() => {}} onCloseSession={() => {}} />)
+    expect(await screen.findByRole('button', { name: 'Retry close' })).toBeInTheDocument()
+  })
 })

@@ -135,6 +135,42 @@ describe('Payment', () => {
     expect((await store.pending()).tickets[0]!.payments).toEqual([{ method: 'cash', amount: 1000, card_payment_id: null }])
   })
 
+  it('starts at the remaining amount, which Backspace edits and Max restores', async () => {
+    show(1250, { online: false })
+    await waitFor(() => expect(btn('Check')).toBeEnabled())
+    const entry = () => screen.getByTestId('entry').textContent
+    expect(entry()).toBe('12,50 €')
+    expect(btn('Max')).toBeDisabled()
+    fireEvent.click(btn('Delete')) // edits 1250 → 125
+    expect(entry()).toBe('1,25 €')
+    fireEvent.click(btn('Max'))
+    expect(entry()).toBe('12,50 €')
+    fireEvent.click(btn('5')) // a digit on the default starts a new amount
+    expect(entry()).toBe('0,05 €')
+    fireEvent.click(btn('Max'))
+    fireEvent.click(btn('Check'))
+    await printPrompt()
+    expect((await store.pending()).tickets[0]!.payments).toEqual([{ method: 'check', amount: 1250, card_payment_id: null }])
+  })
+
+  it('takes the amount from a keyboard or numpad', async () => {
+    show(1000, { online: false })
+    await waitFor(() => expect(btn('Check')).toBeEnabled())
+    const entry = () => screen.getByTestId('entry').textContent
+    for (const key of ['4', '0', '0']) fireEvent.keyDown(window, { key })
+    expect(entry()).toBe('4,00 €')
+    fireEvent.keyDown(window, { key: 'Backspace' })
+    expect(entry()).toBe('0,40 €')
+    fireEvent.keyDown(window, { key: 'a' })
+    fireEvent.keyDown(window, { key: '1', ctrlKey: true })
+    expect(entry()).toBe('0,40 €')
+    fireEvent.keyDown(window, { key: 'Delete' })
+    expect(entry()).toBe('0,00 €')
+    expect(btn('Check')).toBeEnabled() // 0 adds nothing
+    fireEvent.click(btn('Check'))
+    expect(screen.getByTestId('remaining').textContent).toBe('10,00 €')
+  })
+
   it('a 409 CARD_PENDING shows the reader is busy and resumes nothing', async () => {
     client.startCard.mockRejectedValue(new PosApiError('busy', 409, 'CARD_PENDING'))
     show(1000)

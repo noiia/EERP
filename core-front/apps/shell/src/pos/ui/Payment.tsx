@@ -12,7 +12,7 @@ import { Banner, ErrorAlert, T, useT } from '@eerp/core-front'
 import { ticketRef, type WireTicket } from '../chain'
 import { posClient, type CardPayment, type PosClient } from '../client'
 import { addCash, addCheck, canAddCard, change, dropCard, isComplete, overpaid, remaining, removeAt, settleCard, startCard, type PaymentState } from '../payment'
-import { money, printHtml, ticketEscPos, type TicketPrint } from '../printer/ticket'
+import { money, printHtml, receiptOf, ticketEscPos, type TicketPrint } from '../printer/ticket'
 import { reconnectPrinter } from '../printer/transports'
 import type { DeviceState, PosStore } from '../store'
 import { PosApiError, PosRefusal, type BasketItem, type Bootstrap, type CardSale, type SessionDraft } from '../types'
@@ -65,7 +65,8 @@ export function Payment({ store, boot, device, session, basket, online, onBack, 
   const [ready, setReady] = useState(false)
   const [blocked, setBlocked] = useState(false)
   const [resumed, setResumed] = useState<{ id: string; amount: number }[]>([])
-  const [entry, setEntry] = useState('')
+  // null = the remaining amount (the default); a string = the cents typed, editable from that default.
+  const [entry, setEntry] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [error, setError] = useState<Err>(null)
   const [unknown, setUnknown] = useState(false)
@@ -153,7 +154,7 @@ export function Payment({ store, boot, device, session, basket, online, onBack, 
     return () => { stop = true; clearTimeout(timer) }
   }, [pendingId, waitKey, client, pollMs, unknownMs])
 
-  const amount = entry ? Number(entry) : remaining(st)
+  const amount = entry === null ? remaining(st) : Number(entry || '0')
   const cardReady = online && !!boot.market.reader_id && boot.market.allow_card && !blocked
 
   async function card() {
@@ -165,7 +166,7 @@ export function Payment({ store, boot, device, session, basket, online, onBack, 
       const r = await client.startCard({ device_id: device.id, market_id: boot.market.id, amount })
       await persist((cs) => [...cs, { id: r.id, amount, status: 'pending' }]) // appended: an earlier card is never overwritten
       setSt((s) => startCard(s, r.id, amount))
-      setEntry('')
+      setEntry(null)
     } catch (e) {
       if (e instanceof PosApiError && e.code === 'CARD_PENDING') setNotice(t('A card payment is still in progress on this reader'))
       else if (e instanceof PosApiError) setError({ code: e.code ?? 'ERROR', message: e.message })
@@ -222,7 +223,7 @@ export function Payment({ store, boot, device, session, basket, online, onBack, 
 
   async function finish(print: boolean) {
     if (print && ticket) {
-      await printTicket(store, { company: boot.company, market: boot.market.name, footer: boot.market.footer, currency: boot.currency, ticket, version: version() })
+      await printTicket(store, receiptOf(boot, ticket, version()))
         .catch((e) => setError({ code: 'PRINT_ERROR', message: e instanceof Error ? e.message : String(e) }))
     }
     onDone()
@@ -231,11 +232,30 @@ export function Payment({ store, boot, device, session, basket, online, onBack, 
   function cash(given: number) {
     if (change(addCash(st, given)) > BIG_CHANGE) setConfirmCash(given)
     else setSt((s) => addCash(s, given))
-    setEntry('')
+    setEntry(null)
   }
 
-  const key = (k: string) => setEntry((e) => (k === '⌫' ? e.slice(0, -1) : (e + k).replace(/^0+/, '').slice(0, 7)))
+  // Backspace edits the shown amount (the remaining one by default); a digit on the default starts a new amount.
+  const key = (k: string) => setEntry((e) => (k === '⌫' ? (e ?? String(remaining(st))).slice(0, -1) : ((e ?? '') + k).replace(/^0+/, '').slice(0, 7)))
   const open = !st.pendingCard && remaining(st) > 0 && ready
+  const dialogOpen = confirmCash !== null || discarding !== null || ticket !== null
+  const keyRef = useRef({ key, active: false })
+  useEffect(() => { keyRef.current = { key, active: open && !dialogOpen } })
+  // A keyboard or numpad types the amount like the on-screen keys (in cents: 1, 2, 5, 0 → 12,50).
+  // One listener for the screen's life, reading the current state: no key falls between two registrations.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const { key: press, active } = keyRef.current
+      if (!active || e.ctrlKey || e.metaKey || e.altKey || (e.target instanceof HTMLElement && e.target.closest('input, textarea, select, [contenteditable="true"]'))) return
+      if (/^[0-9]$/.test(e.key)) press(e.key)
+      else if (e.key === 'Backspace') press('⌫')
+      else if (e.key === 'Delete') setEntry('')
+      else return
+      e.preventDefault()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
   const big = { minHeight: TOUCH, fontSize: 22 }
   const methods = { cash: t('Cash'), card: t('Card'), check: t('Check') }
   const resumedIds = new Set(resumed.map((r) => r.id))
@@ -283,7 +303,13 @@ export function Payment({ store, boot, device, session, basket, online, onBack, 
 
       {open && (
         <>
-          <Typography variant="h5" data-testid="entry">{m(amount)}</Typography>
+          <Stack direction="row" spacing={1} sx={{ alignItems: 'center', maxWidth: 420 }}>
+            <Box sx={{ flex: 1, px: 2, py: 1, border: 2, borderRadius: 1, borderColor: entry === null ? 'divider' : 'primary.main' }}>
+              <Typography variant="caption" color="text.secondary"><T text="Amount" /></Typography>
+              <Typography variant="h5" data-testid="entry">{m(amount)}</Typography>
+            </Box>
+            <Button variant="outlined" sx={{ ...big, minWidth: 96 }} disabled={entry === null} onClick={() => setEntry(null)}><T text="Max" /></Button>
+          </Stack>
           <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 1, maxWidth: 420 }}>
             {['1', '2', '3', '4', '5', '6', '7', '8', '9', '00', '0', '⌫'].map((k) => (
               <Button key={k} variant="outlined" sx={big} aria-label={k === '⌫' ? t('Delete') : undefined} onClick={() => key(k)}>{k}</Button>
@@ -297,7 +323,7 @@ export function Payment({ store, boot, device, session, basket, online, onBack, 
           <Stack direction="row" spacing={1}>
             {boot.market.allow_cash && <Button variant="contained" sx={{ ...big, flex: 1 }} onClick={() => cash(amount)}><T text="Cash" /></Button>}
             {boot.market.allow_card && <Button variant="contained" sx={{ ...big, flex: 1 }} disabled={!cardReady || !canAddCard(st, amount)} onClick={() => void card()}><T text="Card" /></Button>}
-            {boot.market.allow_check && <Button variant="contained" sx={{ ...big, flex: 1 }} disabled={amount > remaining(st)} onClick={() => { setSt((s) => addCheck(s, amount)); setEntry('') }}><T text="Check" /></Button>}
+            {boot.market.allow_check && <Button variant="contained" sx={{ ...big, flex: 1 }} disabled={amount > remaining(st)} onClick={() => { setSt((s) => addCheck(s, amount)); setEntry(null) }}><T text="Check" /></Button>}
           </Stack>
           {boot.market.allow_card && !cardReady && (
             <Typography color="text.secondary">

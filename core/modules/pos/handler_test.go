@@ -256,13 +256,16 @@ func TestBootstrap_MapsCatalogAndIssuer(t *testing.T) {
 	}
 	co, uom, pid, vid, t1, t2 := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	t.Cleanup(func() {
-		for _, tbl := range []string{"app_settings", "product_tax", "sale_tax", "product_variant", "product", "product_uoms", "company"} {
+		for _, tbl := range []string{"picture", "app_settings", "product_tax", "sale_tax", "product_variant", "product", "product_uoms", "company"} {
 			_, _ = app.DB.Exec(ctx, `DELETE FROM `+tbl+` WHERE tenant_id=$1`, tenant)
 		}
 	})
 	exec(`INSERT INTO company (id, tenant_id, name, currency, is_default, siret, vat, address_number, address_street, address_zip_code, address_city)
 		VALUES ($1,$2,'Acme','USD',true,'12345678900011','FR123',5,'rue X','31000','Toulouse')`, co, tenant)
 	exec(`INSERT INTO app_settings (tenant_id, company_id, key, value) VALUES ($1,$2,'tax.price_mode','tax_included')`, tenant, co)
+	logo := uuid.New()
+	exec(`UPDATE company SET logo=true WHERE id=$1`, co)
+	exec(`INSERT INTO picture (id, tenant_id, table_name, record_id, field, object_key, mime, size) VALUES ($1,$2,'company',$3,'logo','k','image/png',1)`, logo, tenant, co)
 	exec(`INSERT INTO product_uoms (id, tenant_id, name, type, symbol) VALUES ($1,$2,'Kilogram','weight','kg')`, uom, tenant)
 	exec(`INSERT INTO product (id, tenant_id, name, reference, unit_price, uom_id) VALUES ($1,$2,'Apple','PRD-1',2.5,$3)`, pid, tenant, uom)
 	exec(`INSERT INTO product_variant (id, tenant_id, product_id, name, unit_price, tax_rate) VALUES ($1,$2,$3,'Big',3.5,0.1)`, vid, tenant, pid)
@@ -277,6 +280,7 @@ func TestBootstrap_MapsCatalogAndIssuer(t *testing.T) {
 	}
 	var got struct {
 		Company     map[string]string
+		Database    string
 		Currency    string
 		TaxIncluded bool `json:"tax_included"`
 		Products    []struct {
@@ -290,6 +294,9 @@ func TestBootstrap_MapsCatalogAndIssuer(t *testing.T) {
 	if got.Company["name"] != "Acme" || got.Company["siret"] != "12345678900011" || got.Company["vat"] != "FR123" ||
 		!strings.Contains(got.Company["address"], "Toulouse") || got.Currency != "USD" || !got.TaxIncluded {
 		t.Errorf("issuer = %+v %q %v", got.Company, got.Currency, got.TaxIncluded)
+	}
+	if got.Company["logo_id"] != logo.String() || got.Company["logo_version"] == "" || got.Database == "" {
+		t.Errorf("logo = %q %q, database = %q", got.Company["logo_id"], got.Company["logo_version"], got.Database)
 	}
 	if len(got.Products) != 1 {
 		t.Fatalf("products = %+v", got.Products)
@@ -307,5 +314,88 @@ func TestBootstrap_MapsCatalogAndIssuer(t *testing.T) {
 	}
 	if len(p.Variants) != 1 || *p.Variants[0].UnitPrice != 3.5 || *p.Variants[0].TaxRate != 0.1 || p.Variants[0].ID != vid {
 		t.Errorf("variants = %+v", p.Variants)
+	}
+}
+
+func TestBootstrap_Since(t *testing.T) {
+	app, tenant := setup(t)
+	ctx := context.Background()
+	m := seedMarket(t, app, tenant)
+	call(t, app, tenant, "PUT", "/api/v1/pos/markets/"+m.String()+"/password", `{"password":"1234"}`)
+	t.Cleanup(func() {
+		for _, tbl := range []string{"picture", "product_variant", "company"} {
+			_, _ = app.DB.Exec(ctx, `DELETE FROM `+tbl+` WHERE tenant_id=$1`, tenant)
+		}
+	})
+	same := seedProduct(t, app, tenant, "same", "NULL")
+	edited := seedProduct(t, app, tenant, "edited", "NULL")
+	hidden := seedProduct(t, app, tenant, "hidden", "NULL")
+	gone := seedProduct(t, app, tenant, "gone", "NULL")
+	varied := seedProduct(t, app, tenant, "varied", "NULL")
+	pictured := seedProduct(t, app, tenant, "pictured", "NULL")
+
+	type answer struct {
+		Products []struct {
+			ID        uuid.UUID
+			PictureID *uuid.UUID `json:"picture_id"`
+		}
+		Removed  []uuid.UUID
+		SyncedAt string `json:"synced_at"`
+	}
+	get := func(q string) answer {
+		t.Helper()
+		rec := call(t, app, tenant, "GET", "/api/v1/pos/markets/"+m.String()+"/bootstrap"+q, "")
+		if rec.Code != 200 {
+			t.Fatalf("%d %s", rec.Code, rec.Body)
+		}
+		var a answer
+		if err := json.Unmarshal(rec.Body.Bytes(), &a); err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	full := get("")
+	if len(full.Products) != 6 || len(full.Removed) != 0 || full.SyncedAt == "" {
+		t.Fatalf("full = %+v", full)
+	}
+
+	pic := uuid.New()
+	for _, sql := range []string{
+		`UPDATE product SET name='edited2', updated_at=now() WHERE id='` + edited.String() + `'`,
+		`UPDATE product SET pos_hidden=true, updated_at=now() WHERE id='` + hidden.String() + `'`,
+		`UPDATE product SET deleted_at=now() WHERE id='` + gone.String() + `'`, // a soft delete need not bump updated_at
+		`INSERT INTO product_variant (tenant_id, product_id, name) VALUES ('` + tenant.String() + `','` + varied.String() + `','Big')`,
+		`UPDATE product SET picture=true WHERE id='` + pictured.String() + `'`,
+		`INSERT INTO picture (id, tenant_id, table_name, record_id, field, object_key, mime, size)
+			VALUES ('` + pic.String() + `','` + tenant.String() + `','product','` + pictured.String() + `','picture','k','image/png',1)`,
+	} {
+		// The setup above ran in an earlier statement, so its timestamps are before synced_at.
+		if _, err := app.DB.Exec(ctx, sql); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
+	delta := get("?since=" + full.SyncedAt)
+	ids := map[uuid.UUID]*uuid.UUID{}
+	for _, p := range delta.Products {
+		ids[p.ID] = p.PictureID
+	}
+	if _, ok := ids[same]; ok || len(ids) != 3 {
+		t.Errorf("changed = %v, want edited, varied, pictured", ids)
+	}
+	if p, ok := ids[pictured]; !ok || p == nil || *p != pic {
+		t.Errorf("picture_id = %v, want %s", p, pic)
+	}
+	removed := map[uuid.UUID]bool{}
+	for _, id := range delta.Removed {
+		removed[id] = true
+	}
+	if len(removed) != 2 || !removed[hidden] || !removed[gone] {
+		t.Errorf("removed = %v", delta.Removed)
+	}
+	if again := get("?since=" + delta.SyncedAt); len(again.Products) != 0 || len(again.Removed) != 0 {
+		t.Errorf("nothing changed, got %+v", again)
+	}
+	if rec := call(t, app, tenant, "GET", "/api/v1/pos/markets/"+m.String()+"/bootstrap?since=yesterday", ""); rec.Code != 400 {
+		t.Errorf("bad since: %d", rec.Code)
 	}
 }

@@ -22,7 +22,9 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 const id = encodeURIComponent
 
 export const posClient = {
-  bootstrap: (marketId: string) => call<Bootstrap>('GET', `/markets/${id(marketId)}/bootstrap`),
+  /** With `since` (a previous answer's synced_at), `products` holds only the changes and `removed` the dropped ids. */
+  bootstrap: (marketId: string, since?: string) =>
+    call<Bootstrap>('GET', `/markets/${id(marketId)}/bootstrap${since ? `?since=${id(since)}` : ''}`),
   registerDevice: (name: string, publicKeyB64: string) => call<Device>('POST', '/devices', { name, public_key: publicKeyB64 }),
   sync: (batch: SyncBatch) => call<{ last_number: number; last_event_seq: number }>('POST', '/sync', batch),
   closeSession: (sessionId: string, body: { last_number: number; closing_count: number }) =>

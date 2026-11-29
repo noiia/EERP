@@ -23,6 +23,13 @@ export class EscPos {
     return this
   }
   line(s = ''): this { return this.text(s).raw(0x0a) }
+  /** GS v 0: a 1-bit raster, rows of ceil(width / 8) bytes, MSB first, 1 = black. */
+  raster(width: number, height: number, bits: Uint8Array): this {
+    const w = Math.ceil(width / 8)
+    this.raw(0x1d, 0x76, 0x30, 0, w & 0xff, w >> 8, height & 0xff, height >> 8)
+    for (const b of bits) this.out.push(b)
+    return this
+  }
   cut(): this { return this.raw(0x1d, 0x56, 0x00) }
   bytes(): Uint8Array { return Uint8Array.from(this.out) }
 }

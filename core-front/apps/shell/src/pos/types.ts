@@ -1,16 +1,25 @@
 import type { WireEvent, WireTicket } from './chain'
+import type { Logo } from './printer/logo'
 
 // Mirrors core/modules/pos/handler.go Bootstrap.
 export interface BootTax { kind: 'percentage' | 'fixed'; rate: number; amount: number }
 export interface BootVariant { id: string; name: string; unit_price: number | null; tax_rate: number | null; picture: boolean }
-export interface BootProduct { id: string; name: string; reference: string; picture: boolean; unit_price: number; uom: string; taxes: BootTax[]; variants: BootVariant[] }
+export interface BootProduct { id: string; name: string; reference: string; picture: boolean; picture_id?: string | null; unit_price: number; uom: string; taxes: BootTax[]; variants: BootVariant[] }
 export interface Bootstrap {
   market: { id: string; name: string; company_id: string | null; reader_id: string; header: string; footer: string; allow_cash: boolean; allow_card: boolean; allow_check: boolean }
   secret: { salt: string; iterations: number; hash: string }
-  company: { name: string; address: string; siret: string; vat: string }
+  company: { name: string; address: string; siret: string; vat: string; logo_id?: string; logo_version?: string }
   currency: string
+  /** The database the answer came from: the till keeps one local store per database. */
+  database?: string
+  /** Added by the till (never sent by Go): the company logo converted for the receipt printer. */
+  logo?: Logo | null
   tax_included: boolean
   products: BootProduct[]
+  /** Asked with `since`: ids of the products to drop (deleted or hidden since then). */
+  removed?: string[]
+  /** Server time of this answer: the `since` of the next catalog download. */
+  synced_at?: string
 }
 
 export interface BasketItem { product: BootProduct; variant: BootVariant | null; quantity: number }

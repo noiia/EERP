@@ -1,5 +1,5 @@
 'use client'
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import Button from '@mui/material/Button'
 import Dialog from '@mui/material/Dialog'
 import DialogActions from '@mui/material/DialogActions'
@@ -20,9 +20,11 @@ export function parseCents(s: string): number | null {
   return m ? Number(m[1]) * 100 + Number((m[2] ?? '').padEnd(2, '0')) : null
 }
 
-/** Home: New collection opens a session first (opening float) when none is open. */
-export function Home({ store, marketId, title, header, onCollect, onLock, onFormer, onSettings }: { store: PosStore; marketId: string; title: string; header?: ReactNode; onCollect: (s: SessionDraft) => void; onLock: () => void; onFormer?: () => void; onSettings?: () => void }) {
+/** Home: New collection opens a session first (opening float) when none is open; Close session ends the open one. */
+export function Home({ store, marketId, title, header, onCollect, onLock, onFormer, onSettings, onCloseSession }: { store: PosStore; marketId: string; title: string; header?: ReactNode; onCollect: (s: SessionDraft) => void; onLock: () => void; onFormer?: () => void; onSettings?: () => void; onCloseSession?: () => void }) {
   const t = useT()
+  const [current, setCurrent] = useState<SessionDraft | null>(null)
+  useEffect(() => { store.currentSession().then(setCurrent).catch(() => setCurrent(null)) }, [store])
   const [asking, setAsking] = useState(false)
   const [float, setFloat] = useState('')
   const [error, setError] = useState<{ code: string; message: string } | null>(null)
@@ -57,6 +59,9 @@ export function Home({ store, marketId, title, header, onCollect, onLock, onForm
       </Stack>
       <ErrorAlert error={refused} />
       <Button variant="contained" sx={big} onClick={() => void start()}><T text="New collection" /></Button>
+      {onCloseSession && current && (
+        <Button variant="outlined" color="warning" sx={big} onClick={onCloseSession}>{current.closing ? <T text="Retry close" /> : <T text="Close session" />}</Button>
+      )}
       {onFormer && <Button variant="outlined" sx={big} onClick={onFormer}><T text="Former collections" /></Button>}
       {onSettings && <Button variant="outlined" sx={big} onClick={onSettings}><T text="Settings" /></Button>}
       <Button variant="outlined" sx={big} onClick={onLock}><T text="Lock" /></Button>

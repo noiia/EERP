@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { erpPath } from '@eerp/core-front'
 import { genesis, generateDeviceKey } from '../chain'
 import type { PosClient } from '../client'
-import { openPosStore, type PosStore } from '../store'
+import { lastDatabase, openPosStore, rememberDatabase, storeName, type PosStore } from '../store'
 import { PosApiError, type Bootstrap } from '../types'
 import { deviceName, loginUrl, Till } from './Till'
 
@@ -166,6 +166,26 @@ describe('Till', () => {
     expect(d).toMatchObject({ id: 'dev9', code: 'T09', lastNumber: 0, lastHash: await genesis('dev9'), lastEventHash: await genesis('dev9') })
     expect(client.registerDevice).toHaveBeenCalledWith(expect.stringMatching(/^Till/), expect.any(String))
     expect((await store.catalog('m1'))!.market.name).toBe('Saturday market')
+  })
+
+  it("switches to the server database's own store, leaving another database's session behind", async () => {
+    localStorage.clear()
+    rememberDatabase('a')
+    storeName('a') // the store from before the split belongs to database a
+    const a = await openPosStore('a')
+    await a.openSession({ id: 's-a', market_id: 'other', opened_at: new Date().toISOString(), opening_float: 0 })
+    const openStore = vi.fn((db: string | null) => openPosStore(db))
+    client.bootstrap.mockResolvedValue({ ...boot, database: 'b' })
+    client.registerDevice.mockResolvedValue({ id: 'dev-b', code: 'T01', genesis: 'ignored' })
+    render(<Till marketId="m1" client={client as unknown as PosClient} openStore={openStore} />)
+    expect(await screen.findByText('Till locked')).toBeInTheDocument()
+    expect(openStore.mock.calls.map((c) => c[0])).toEqual(['a', 'b'])
+    expect(lastDatabase()).toBe('b')
+    const b = await openPosStore('b')
+    expect((await b.device())?.id).toBe('dev-b')
+    expect(await b.currentSession()).toBeNull()
+    expect((await a.currentSession())?.id).toBe('s-a') // still there for when the server runs database a again
+    localStorage.clear()
   })
 
   it('redirects to the login on a 401', async () => {
