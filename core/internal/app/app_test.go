@@ -454,6 +454,10 @@ func TestApp_POSRoutes(t *testing.T) {
 	if code, body := c.do(http.MethodGet, "/api/v1/pos_device", nil); code != http.StatusOK {
 		t.Errorf("GET pos_device: %d %s", code, body)
 	}
+	// The administrator close is mounted (an unknown session is a 404, never the 405 above).
+	if code, body := c.do(http.MethodPost, "/api/v1/pos_session/"+id+"/close", map[string]any{}); code != http.StatusNotFound || bytes.Contains(body, []byte("IMMUTABLE")) {
+		t.Errorf("POST pos_session/:id/close: %d %s, want 404", code, body)
+	}
 	if code, body := c.do(http.MethodGet, "/api/v1/pos/archive", nil); code == http.StatusNotFound || code >= 500 {
 		t.Errorf("GET pos/archive: %d %s", code, body)
 	}

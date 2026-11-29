@@ -127,7 +127,7 @@ func TestRunClosures_Idempotent(t *testing.T) {
 	}
 	// Once 2026 has elapsed and the session is closed the year is sealed too.
 	closeSession(t, tl, app, tenant, 3, 0)
-	_, _ = RunClosures(context.Background(), app.DB, key, time.Date(2027, 1, 2, 0, 0, 0, 0, time.UTC))
+	_, _ = RunClosures(context.Background(), app.DB, key, time.Date(2027, 1, 8, 0, 0, 0, 0, time.UTC))
 	if n := count(t, app, tenant, "pos_closure"); n != 2 {
 		t.Errorf("closures %d", n)
 	}
@@ -305,5 +305,107 @@ func setOpened(t *testing.T, app *orm.App, tl *till, at string, deleted bool) {
 	t.Helper()
 	if _, err := app.DB.Exec(context.Background(), `UPDATE pos_session SET opened_at=$2, deleted_at=CASE WHEN $3 THEN now() END WHERE id=$1`, tl.session, at, deleted); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestRunClosures_WaitsSevenDays(t *testing.T) {
+	app, tenant, tl := synced(t)
+	closeSession(t, tl, app, tenant, 3, 0)
+	backdate(t, app, tl, "2026-10-15T10:00:00Z")
+	key := []byte("k")
+	// October ends on Nov 1: nothing is sealed before Nov 8.
+	_, _ = RunClosures(context.Background(), app.DB, key, time.Date(2026, 11, 7, 23, 59, 0, 0, time.UTC))
+	if n := count(t, app, tenant, "pos_closure"); n != 0 {
+		t.Fatalf("sealed within the grace: %d", n)
+	}
+	_, _ = RunClosures(context.Background(), app.DB, key, time.Date(2026, 11, 8, 0, 0, 0, 0, time.UTC))
+	if n := count(t, app, tenant, "pos_closure"); n != 1 {
+		t.Errorf("closures %d", n)
+	}
+}
+
+// A ticket reaching the server after its period was sealed is stored flagged
+// late, announced once per device and period.
+func TestSync_LateTicketFlagged(t *testing.T) {
+	app, tenant := setup(t)
+	tl := newTill(t, app, tenant)
+	if rec := postSync(t, app, tenant, nil, tl.body(t, nil, tl.sale(t, [2]int64{1, 100}))); rec.Code != 200 {
+		t.Fatal(rec.Body)
+	}
+	backdate(t, app, tl, "2026-10-15T10:00:00Z")
+	if _, err := app.DB.Exec(context.Background(), `UPDATE pos_session SET closed_at=now() WHERE id=$1`, tl.session); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RunClosures(context.Background(), app.DB, []byte("k"), time.Date(2026, 11, 28, 0, 0, 0, 0, time.UTC)); err != nil || count(t, app, tenant, "pos_closure") != 1 {
+		t.Fatalf("closure %v", err)
+	}
+	tl.session = uuid.New() // a session still open on the till, issued in October
+	late := func() WireTicket {
+		w := tl.sale(t, [2]int64{1, 100})
+		w.IssuedAt = "2026-10-20T10:00:00Z"
+		tl.reseal(t, &w)
+		tl.head = w.Hash
+		return w
+	}
+	n := &fakeNotifier{}
+	a, b := late(), late()
+	if rec := postSync(t, app, tenant, n, tl.body(t, nil, a)); rec.Code != 200 {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if rec := postSync(t, app, tenant, n, tl.body(t, nil, b)); rec.Code != 200 {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	var lateN int
+	_ = app.DB.QueryRow(context.Background(), `SELECT count(*) FILTER (WHERE late) FROM pos_ticket WHERE device_id=$1`, tl.dev.ID).Scan(&lateN)
+	if lateN != 2 {
+		t.Errorf("late tickets %d, want 2", lateN)
+	}
+	if len(n.late) != 1 || n.late[0] != tl.dev.Code+" month 2026-10" {
+		t.Errorf("late notifications %v", n.late)
+	}
+}
+
+func adminClose(t *testing.T, app *orm.App, tenant, session uuid.UUID, body string) (int, map[string]any) {
+	t.Helper()
+	rec := call(t, app, tenant, "POST", "/api/v1/pos_session/"+session.String()+"/close", body)
+	var m map[string]any
+	_ = json.Unmarshal(rec.Body.Bytes(), &m)
+	return rec.Code, m
+}
+
+// An administrator closes an orphaned session at the device's server head,
+// with no count recorded unless given.
+func TestAdminClose(t *testing.T) {
+	app, tenant, tl := synced(t)
+	if code, _ := adminClose(t, app, uuid.New(), tl.session, `{}`); code != 404 {
+		t.Errorf("other tenant: %d", code)
+	}
+	code, m := adminClose(t, app, tenant, tl.session, ``)
+	if code != 200 {
+		t.Fatalf("%d %v", code, m)
+	}
+	rep, rec := m["report"].(map[string]any), m["record"].(map[string]any)
+	if rep["tickets"] != 3.0 || rep["closing_count"] != nil || rep["difference"] != nil || rep["expected_cash"] != 6000.0 {
+		t.Errorf("report %v", rep)
+	}
+	if rec["closed_at"] == nil || rec["last_number"] != 3.0 || rec["closing_count"] != nil {
+		t.Errorf("record %v", rec)
+	}
+	if code, m := adminClose(t, app, tenant, tl.session, `{}`); code != 409 || m["error"].(map[string]any)["code"] != "ALREADY_CLOSED" {
+		t.Errorf("twice: %d %v", code, m)
+	}
+}
+
+func TestAdminClose_WithCount(t *testing.T) {
+	app, tenant, tl := synced(t)
+	code, m := adminClose(t, app, tenant, tl.session, `{"closing_count":5900}`)
+	if code != 200 || m["report"].(map[string]any)["difference"] != -100.0 {
+		t.Errorf("%d %v", code, m)
+	}
+	if code, _ := adminClose(t, app, tenant, uuid.New(), `{}`); code != 404 {
+		t.Errorf("unknown: %d", code)
+	}
+	if code, _ := adminClose(t, app, tenant, tl.session, `{"closing_count":-1}`); code != 422 {
+		t.Errorf("negative count: %d", code)
 	}
 }

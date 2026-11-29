@@ -42,8 +42,12 @@ type HeldPeriod struct {
 	SessionID          uuid.UUID
 }
 
-// RunClosures seals every fully elapsed month and year that has tickets and no
-// closure yet. Idempotent: the unique (device_id, kind, period) index makes a
+// LateGrace is how long after a period ends its closure waits, so tickets a
+// till sold offline in it can still arrive. One arriving later is stored flagged late.
+const LateGrace = 7 * 24 * time.Hour
+
+// RunClosures seals every month and year that ended at least LateGrace ago and
+// has tickets and no closure yet. Idempotent: the unique (device_id, kind, period) index makes a
 // re-run (or a second process) a no-op. Periods held back by an open session
 // are logged and returned, so the caller can notify.
 //
@@ -55,10 +59,11 @@ func RunClosures(ctx context.Context, db *orm.DB, masterKey []byte, now time.Tim
 		{"month", "YYYY-MM", "date_trunc('month', issued_at AT TIME ZONE 'UTC')", "1 month"},
 		{"year", "YYYY", "date_trunc('year', issued_at AT TIME ZONE 'UTC')", "1 year"},
 	} {
-		// The period is elapsed once the next one has begun.
-		cutoff := time.Date(now.Year(), 1, 1, 0, 0, 0, 0, time.UTC)
+		// A period is sealed once the one holding now - LateGrace has begun after it.
+		at := now.Add(-LateGrace)
+		cutoff := time.Date(at.Year(), 1, 1, 0, 0, 0, 0, time.UTC)
 		if kind.name == "month" {
-			cutoff = time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+			cutoff = time.Date(at.Year(), at.Month(), 1, 0, 0, 0, 0, time.UTC)
 		}
 		rows, err := db.Query(ctx, fmt.Sprintf(`SELECT t.tenant_id, t.device_id, d.code, to_char(t.pstart, '%s'), sum(t.total_ttc), sum(t.total_tax), count(*),
 				(array_agg(t.grand_total ORDER BY t.number DESC))[1],

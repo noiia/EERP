@@ -35,8 +35,8 @@ type ZReport struct {
 	ByMethod     []methodTotal `json:"by_method"`
 	Cancels      int64         `json:"cancels"`
 	ExpectedCash int64         `json:"expected_cash"`
-	ClosingCount int64         `json:"closing_count"`
-	Difference   int64         `json:"difference"`
+	ClosingCount *int64        `json:"closing_count"` // null: closed by an administrator without a count
+	Difference   *int64        `json:"difference"`
 	GrandTotal   int64         `json:"grand_total"`
 }
 
@@ -44,8 +44,14 @@ func conflict(c *echo.Context, code, msg string) error {
 	return c.JSON(http.StatusConflict, map[string]any{"error": map[string]string{"code": code, "message": msg}})
 }
 
-// CloseSession seals a session: it needs the device fully synced, computes the
-// Z report and stores it. The device's own session_close event carries it on the chain.
+// closeConflicts are closeSession's refusals, by code.
+var closeConflicts = map[string]string{
+	"ALREADY_CLOSED": "The session is already closed.",
+	"NOT_SYNCED":     "The device has tickets the server doesn't have yet.",
+}
+
+// CloseSession seals a session from its till: it needs the device fully synced,
+// computes the Z report and stores it. The device's own session_close event carries it on the chain.
 func (h *Handler) CloseSession(c *echo.Context) error {
 	id, err := pathID(c)
 	if err != nil {
@@ -58,13 +64,65 @@ func (h *Handler) CloseSession(c *echo.Context) error {
 	if err := c.Bind(&req); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "malformed body")
 	}
-	if !safe(req.ClosingCount) || req.ClosingCount < 0 {
-		return echo.NewHTTPError(http.StatusUnprocessableEntity, "closing_count is out of range")
+	rep, refused, err := h.closeSession(c, id, &req.LastNumber, &req.ClosingCount)
+	if err != nil || refused != "" {
+		return closeError(c, refused, err)
+	}
+	return c.JSON(http.StatusOK, rep)
+}
+
+// AdminCloseSession closes a session its till can no longer close (a lost or
+// reset device): last_number is the device's server head, and a null
+// closing_count records no cash difference. It answers {record, report}.
+func (h *Handler) AdminCloseSession(c *echo.Context) error {
+	id, err := pathID(c)
+	if err != nil {
+		return err
+	}
+	var req struct {
+		ClosingCount *int64 `json:"closing_count"`
+	}
+	if err := c.Bind(&req); err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "malformed body")
+	}
+	rep, refused, err := h.closeSession(c, id, nil, req.ClosingCount)
+	if err != nil || refused != "" {
+		return closeError(c, refused, err)
+	}
+	var rec map[string]any
+	var raw []byte
+	if err := h.db.QueryRow(c.Request().Context(), `SELECT row_to_json(s)::text FROM pos_session s WHERE id=$1 AND tenant_id=$2`, id, tenantOf(c)).Scan(&raw); err != nil {
+		return err
+	}
+	if err := json.Unmarshal(raw, &rec); err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, map[string]any{"record": rec, "report": rep})
+}
+
+// MountAdmin registers the ERP's administrator close on the generic surface's
+// path, so its permission derives as pos_session:pos_session:write.
+func (h *Handler) MountAdmin(e *echo.Echo, mw ...echo.MiddlewareFunc) {
+	e.POST("/api/v1/pos_session/:id/close", h.AdminCloseSession, mw...)
+}
+
+// closeSession computes and stores session id's Z report. lastNumber nil takes
+// the device's server head instead of requiring the till to be synced up to it.
+func closeError(c *echo.Context, refused string, err error) error {
+	if err != nil {
+		return err
+	}
+	return conflict(c, refused, closeConflicts[refused])
+}
+
+func (h *Handler) closeSession(c *echo.Context, id uuid.UUID, lastNumber, closingCount *int64) (ZReport, string, error) {
+	if closingCount != nil && (!safe(*closingCount) || *closingCount < 0) {
+		return ZReport{}, "", echo.NewHTTPError(http.StatusUnprocessableEntity, "closing_count is out of range")
 	}
 	ctx, tenant := c.Request().Context(), tenantOf(c)
 	var rep ZReport
 	var notSynced, closed bool
-	err = orm.Transact(ctx, h.db, func(tx *orm.Tx) error {
+	err := orm.Transact(ctx, h.db, func(tx *orm.Tx) error {
 		var opened time.Time
 		var closedAt *time.Time
 		var float, devLast, change int64
@@ -88,7 +146,9 @@ func (h *Handler) CloseSession(c *echo.Context) error {
 			closed = true
 			return nil
 		}
-		if req.LastNumber != devLast {
+		if lastNumber == nil {
+			lastNumber = &devLast
+		} else if *lastNumber != devLast {
 			notSynced = true
 			return nil
 		}
@@ -138,20 +198,22 @@ func (h *Handler) CloseSession(c *echo.Context) error {
 			return rows.Err()
 		}
 		rep.ExpectedCash = float + cash - change
-		rep.ClosingCount = req.ClosingCount
-		rep.Difference = req.ClosingCount - rep.ExpectedCash
+		if closingCount != nil {
+			d := *closingCount - rep.ExpectedCash
+			rep.ClosingCount, rep.Difference = closingCount, &d
+		}
 		raw, _ := json.Marshal(rep)
 		_, err = tx.Exec(ctx, `UPDATE pos_session SET closed_at=$2, closing_count=$3, expected_cash=$4, last_number=$5, total_ttc=$6, report=$7, updated_at=now() WHERE id=$1`,
-			id, now, req.ClosingCount, rep.ExpectedCash, req.LastNumber, rep.TotalTTC, string(raw))
+			id, now, closingCount, rep.ExpectedCash, *lastNumber, rep.TotalTTC, string(raw))
 		return err
 	})
 	switch {
 	case err != nil:
-		return err
+		return rep, "", err
 	case closed:
-		return conflict(c, "ALREADY_CLOSED", "The session is already closed.")
+		return rep, "ALREADY_CLOSED", nil
 	case notSynced:
-		return conflict(c, "NOT_SYNCED", "The device has tickets the server doesn't have yet.")
+		return rep, "NOT_SYNCED", nil
 	}
-	return c.JSON(http.StatusOK, rep)
+	return rep, "", nil
 }

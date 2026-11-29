@@ -949,6 +949,8 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	posH := pos.NewHandler(app.DB, configContent.MasterPassword, posBase)
 	posH.SetNotifier(posNotifier{notifySvc})
 	posH.Mount(srv.Echo(), jwtMw, permMw, posGate(moduleRuntime.IsActive, http.StatusForbidden, "MODULE_INACTIVE", "This module is currently deactivated."))
+	// An administrator closes a session its till can't (POST /pos_session/:id/close, pos_session:pos_session:write).
+	posH.MountAdmin(srv.Echo(), jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
 	for _, t := range append([]string{"pos_device", "pos_session"}, pos.ImmutableTables...) {
 		srv.Echo().POST("/api/v1/"+t, posH.RefuseWrite, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
 		srv.Echo().PUT("/api/v1/"+t+"/:id", posH.RefuseWrite, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())

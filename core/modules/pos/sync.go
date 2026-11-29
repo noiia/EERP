@@ -29,9 +29,11 @@ func init() {
 // hash, signature or arithmetic). A batch holding one is refused whole.
 var ErrChain = errors.New("pos: chain error")
 
-// Notifier tells staff about a refused batch; nil logs only.
+// Notifier tells the pos category's audience about a device newly blocked by
+// a refused batch, and about a ticket stored late into a sealed period; nil logs only.
 type Notifier interface {
-	ChainError(ctx context.Context, tenant, user uuid.UUID, device string, detail string)
+	ChainError(ctx context.Context, tenant uuid.UUID, device string, detail string)
+	LateTicket(ctx context.Context, tenant uuid.UUID, device, period string)
 }
 
 func (h *Handler) SetNotifier(n Notifier) { h.notifier = n }
@@ -229,7 +231,9 @@ func (h *Handler) Sync(c *echo.Context) error {
 	ctx := c.Request().Context()
 	id := auth.MustIdentity(ctx)
 	var dev Device
+	var late []string // sealed periods that got their first late ticket in this batch
 	err := orm.Transact(ctx, h.db, func(tx *orm.Tx) error {
+		late = nil
 		if err := tx.QueryRow(ctx, `SELECT id, code, public_key, last_number, last_hash, last_event_seq, last_event_hash, grand_total
 			FROM pos_device WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NULL FOR UPDATE`, req.DeviceID, id.TenantID).
 			Scan(&dev.ID, &dev.Code, &dev.PublicKey, &dev.LastNumber, &dev.LastHash, &dev.LastEventSeq, &dev.LastEventHash, &dev.GrandTotal); err != nil {
@@ -251,11 +255,16 @@ func (h *Handler) Sync(c *echo.Context) error {
 		}
 		sort.SliceStable(req.Tickets, func(i, j int) bool { return req.Tickets[i].Number < req.Tickets[j].Number })
 		for _, t := range req.Tickets {
-			if err := storeTicket(ctx, tx, id.TenantID, &dev, t); err != nil {
+			var period string
+			if err := storeTicket(ctx, tx, id.TenantID, &dev, t, &period); err != nil {
 				return &batchError{err, "number", t.Number}
 			}
+			if period != "" {
+				late = append(late, period)
+			}
 		}
-		_, err := tx.Exec(ctx, `UPDATE pos_device SET last_number=$2, last_hash=$3, last_event_seq=$4, last_event_hash=$5, grand_total=$6, updated_at=now()
+		_, err := tx.Exec(ctx, `UPDATE pos_device SET last_number=$2, last_hash=$3, last_event_seq=$4, last_event_hash=$5, grand_total=$6,
+				blocked_number=NULL, blocked_reason=NULL, blocked_at=NULL, updated_at=now()
 			WHERE id=$1`, dev.ID, dev.LastNumber, dev.LastHash, dev.LastEventSeq, dev.LastEventHash, dev.GrandTotal)
 		return err
 	})
@@ -264,18 +273,34 @@ func (h *Handler) Sync(c *echo.Context) error {
 		if l := common.Logger; l != nil {
 			l.Warn("pos: sync refused", zap.String("tenant", id.TenantID.String()), zap.String("device", dev.Code), zap.String("detail", detail))
 		}
-		if h.notifier != nil {
-			h.notifier.ChainError(ctx, id.TenantID, id.UserID, dev.Code, detail)
-		}
 		body := map[string]any{"code": "CHAIN_ERROR", "message": detail}
+		blocked := dev.LastNumber + 1 // sessions and events never move the ticket head
 		var be *batchError
 		if errors.As(err, &be) {
 			body[be.key] = be.at
+			if n, ok := be.at.(int64); ok && be.key == "number" {
+				blocked = n
+			}
+		}
+		// The batch rolled back; the till retries every 30 s, so record and announce a block once.
+		tag, uerr := h.db.Exec(ctx, `UPDATE pos_device SET blocked_number=$2, blocked_reason=$3, blocked_at=now()
+			WHERE id=$1 AND tenant_id=$4 AND blocked_number IS DISTINCT FROM $2`, dev.ID, blocked, detail, id.TenantID)
+		if uerr != nil {
+			if l := common.Logger; l != nil {
+				l.Warn("pos: record sync refusal", zap.Error(uerr))
+			}
+		} else if tag.RowsAffected() > 0 && h.notifier != nil {
+			h.notifier.ChainError(ctx, id.TenantID, dev.Code, detail)
 		}
 		return c.JSON(http.StatusConflict, map[string]any{"error": body})
 	}
 	if err != nil {
 		return err
+	}
+	if h.notifier != nil {
+		for _, p := range late {
+			h.notifier.LateTicket(ctx, id.TenantID, dev.Code, p)
+		}
 	}
 	return c.JSON(http.StatusOK, map[string]any{"last_number": dev.LastNumber, "last_event_seq": dev.LastEventSeq})
 }
@@ -288,7 +313,8 @@ func storeSession(ctx context.Context, tx *orm.Tx, tenant, device uuid.UUID, s s
 		return chainf("session %s: opened_at is missing", s.ID)
 	}
 	var ok bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pos_market WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NULL)`, s.MarketID, tenant).Scan(&ok); err != nil {
+	// A market deleted after the session opened still takes its tickets.
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pos_market WHERE id=$1 AND tenant_id=$2)`, s.MarketID, tenant).Scan(&ok); err != nil {
 		return err
 	}
 	if !ok {
@@ -335,7 +361,31 @@ func storeEvent(ctx context.Context, tx *orm.Tx, tenant uuid.UUID, dev *Device, 
 	return nil
 }
 
-func storeTicket(ctx context.Context, tx *orm.Tx, tenant uuid.UUID, dev *Device, t WireTicket) error {
+// sealedPeriod answers the closure ("month 2026-10", else "year 2026") already
+// sealing the device's period at issued, and whether no late ticket of the
+// device is stored in it yet (so the caller announces it once). "" = not sealed.
+func sealedPeriod(ctx context.Context, tx *orm.Tx, device uuid.UUID, issued time.Time) (string, bool, error) {
+	var kind, period string
+	var first bool
+	err := tx.QueryRow(ctx, `SELECT c.kind, c.period, NOT EXISTS (SELECT 1 FROM pos_ticket o WHERE o.device_id=c.device_id AND o.late
+				AND to_char(o.issued_at AT TIME ZONE 'UTC', CASE c.kind WHEN 'month' THEN 'YYYY-MM' ELSE 'YYYY' END) = c.period)
+		FROM pos_closure c WHERE c.device_id=$1 AND (
+			(c.kind='month' AND c.period=to_char($2::timestamptz AT TIME ZONE 'UTC', 'YYYY-MM')) OR
+			(c.kind='year' AND c.period=to_char($2::timestamptz AT TIME ZONE 'UTC', 'YYYY')))
+		ORDER BY c.kind='month' DESC LIMIT 1`, device, issued).Scan(&kind, &period, &first)
+	if errors.Is(err, orm.ErrNotFound) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	return kind + " " + period, first, nil
+}
+
+// storeTicket stores the device's next ticket. A ticket issued inside a period
+// a closure already sealed is stored flagged late; the period is returned when
+// it is the first late ticket of the device there, through announce.
+func storeTicket(ctx context.Context, tx *orm.Tx, tenant uuid.UUID, dev *Device, t WireTicket, announce *string) error {
 	if t.Number <= dev.LastNumber {
 		return stored(ctx, tx, `SELECT hash FROM pos_ticket WHERE device_id=$1 AND number=$2`, dev.ID, t.Number, t.Hash)
 	}
@@ -374,12 +424,19 @@ func storeTicket(ctx context.Context, tx *orm.Tx, tenant uuid.UUID, dev *Device,
 	}
 
 	issued, _ := time.Parse(time.RFC3339, t.IssuedAt)
+	period, first, err := sealedPeriod(ctx, tx, dev.ID, issued)
+	if err != nil {
+		return err
+	}
+	if first {
+		*announce = period
+	}
 	ticketID := uuid.New()
 	if _, err := tx.Exec(ctx, `INSERT INTO pos_ticket (id, tenant_id, device_id, session_id, market_id, number, ref, kind, cancels_ref, issued_at,
-			total_ttc, total_tax, "change", grand_total, prev_hash, hash, signature, canonical)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
+			total_ttc, total_tax, "change", grand_total, prev_hash, hash, signature, canonical, late)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
 		ticketID, tenant, dev.ID, t.SessionID, t.MarketID, t.Number, fmt.Sprintf("%s-%06d", dev.Code, t.Number), t.Kind, t.CancelsRef, issued,
-		t.TotalTTC, t.TotalTax, t.Change, t.GrandTotal, t.PrevHash, t.Hash, t.Signature, string(CanonicalTicket(t))); err != nil {
+		t.TotalTTC, t.TotalTax, t.Change, t.GrandTotal, t.PrevHash, t.Hash, t.Signature, string(CanonicalTicket(t)), period != ""); err != nil {
 		// Another till's cancel of the same sale committed while this one ran.
 		if pe := (*pgconn.PgError)(nil); errors.As(err, &pe) && pe.Code == "23505" && pe.ConstraintName == "uq_pos_ticket_cancels" {
 			return chainf("sale %s is already cancelled", *t.CancelsRef)

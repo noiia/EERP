@@ -61,6 +61,10 @@ type Device struct {
 	LastEventSeq  int64  `db:"last_event_seq" json:"last_event_seq"`
 	LastEventHash string `db:"last_event_hash" json:"last_event_hash"`
 	GrandTotal    int64  `db:"grand_total" json:"grand_total"` // cents
+	// Set by a refused sync (the ticket number it stopped at and why), cleared by the next accepted one.
+	BlockedNumber *int64     `db:"blocked_number" json:"blocked_number"`
+	BlockedReason *string    `db:"blocked_reason" json:"blocked_reason"`
+	BlockedAt     *time.Time `db:"blocked_at" json:"blocked_at"`
 }
 
 // Session is one cash-drawer shift, from opening float to the Z report.
@@ -99,6 +103,8 @@ type Ticket struct {
 	Signature  string    `db:"signature" json:"signature"`
 	Canonical  string    `db:"canonical" json:"canonical"`
 	Reprints   int       `db:"reprints" json:"reprints"`
+	// Late: issued inside a period already sealed by a closure when it reached the server.
+	Late bool `db:"late" json:"late"`
 }
 
 // TicketLine is one sold product; RateBP is the tax rate in basis points (20% = 2000).
@@ -177,7 +183,7 @@ func (m *posModule) Register() error {
 		orm.Register[MarketSecret](orm.WithTableName("pos_market_secret"), orm.WithExcluded()),
 		// A device's key and chain heads only change through the ticket service.
 		orm.Register[Device](orm.WithTableName("pos_device"), orm.WithReadOnlyFields("code", "name", "public_key", "genesis",
-			"last_number", "last_hash", "last_event_seq", "last_event_hash", "grand_total")),
+			"last_number", "last_hash", "last_event_seq", "last_event_hash", "grand_total", "blocked_number", "blocked_reason", "blocked_at")),
 		orm.Register[Session](orm.WithTableName("pos_session")),
 		orm.Register[Ticket](orm.WithTableName("pos_ticket")),
 		orm.Register[TicketLine](orm.WithTableName("pos_ticket_line")),
@@ -206,6 +212,10 @@ func (m *posModule) Migrate(ctx context.Context, db *orm.DB) error {
 		// A sale is cancelled at most once, even by two tills syncing at the same time.
 		`CREATE UNIQUE INDEX IF NOT EXISTS uq_pos_ticket_cancels ON pos_ticket (tenant_id, cancels_ref) WHERE kind = 'cancel'`,
 		`ALTER TABLE pos_event ADD COLUMN IF NOT EXISTS canonical text NOT NULL DEFAULT ''`,
+		`ALTER TABLE pos_device ADD COLUMN IF NOT EXISTS blocked_number bigint`,
+		`ALTER TABLE pos_device ADD COLUMN IF NOT EXISTS blocked_reason text`,
+		`ALTER TABLE pos_device ADD COLUMN IF NOT EXISTS blocked_at timestamptz`,
+		`ALTER TABLE pos_ticket ADD COLUMN IF NOT EXISTS late boolean NOT NULL DEFAULT false`,
 		// A card payment settles one ticket payment at most (sync checks it first).
 		`CREATE UNIQUE INDEX IF NOT EXISTS uq_pos_ticket_payment_card ON pos_ticket_payment (card_payment_id) WHERE card_payment_id IS NOT NULL`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS uq_pos_closure_period ON pos_closure (device_id, kind, period)`,

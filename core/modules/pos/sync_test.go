@@ -122,10 +122,14 @@ func (tl *till) body(t *testing.T, events []WireEvent, tickets ...WireTicket) st
 	return string(b)
 }
 
-type fakeNotifier struct{ calls []string }
+type fakeNotifier struct{ calls, late []string }
 
-func (f *fakeNotifier) ChainError(_ context.Context, _, _ uuid.UUID, device, detail string) {
+func (f *fakeNotifier) ChainError(_ context.Context, _ uuid.UUID, device, detail string) {
 	f.calls = append(f.calls, device+": "+detail)
+}
+
+func (f *fakeNotifier) LateTicket(_ context.Context, _ uuid.UUID, device, period string) {
+	f.late = append(f.late, device+" "+period)
 }
 
 func postSync(t *testing.T, app *orm.App, tenant uuid.UUID, n Notifier, body string) *httptest.ResponseRecorder {
@@ -454,5 +458,58 @@ func TestVerify_Pure(t *testing.T) {
 				t.Errorf("got %v", err)
 			}
 		})
+	}
+}
+
+func blocked(t *testing.T, app *orm.App, tl *till) (*int64, *string) {
+	t.Helper()
+	var n *int64
+	var r *string
+	if err := app.DB.QueryRow(context.Background(), `SELECT blocked_number, blocked_reason FROM pos_device WHERE id=$1`, tl.dev.ID).Scan(&n, &r); err != nil {
+		t.Fatal(err)
+	}
+	return n, r
+}
+
+// A till retries a refused batch every 30 s: the block is recorded and announced
+// once, and the next accepted sync clears it.
+func TestSync_RefusalRecordedOnce(t *testing.T) {
+	app, tenant := setup(t)
+	tl := newTill(t, app, tenant)
+	good := tl.sale(t, [2]int64{1, 100})
+	bad := tl.sale(t, [2]int64{1, 100})
+	bad.Lines[0].Name = "Thym" // hash no longer matches
+	n := &fakeNotifier{}
+	for i := 0; i < 2; i++ {
+		if rec := postSync(t, app, tenant, n, tl.body(t, nil, good, bad)); rec.Code != 409 {
+			t.Fatalf("%d %s", rec.Code, rec.Body)
+		}
+	}
+	if len(n.calls) != 1 {
+		t.Errorf("notifications %v, want one", n.calls)
+	}
+	if num, reason := blocked(t, app, tl); num == nil || *num != 2 || reason == nil || !strings.Contains(*reason, "hash") {
+		t.Errorf("blocked %v %v", num, reason)
+	}
+	if rec := postSync(t, app, tenant, n, tl.body(t, nil, good)); rec.Code != 200 {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if num, reason := blocked(t, app, tl); num != nil || reason != nil {
+		t.Errorf("block not cleared: %v %v", num, reason)
+	}
+}
+
+// Deleting a market doesn't strand the sessions a till still has to sync for it.
+func TestSync_DeletedMarketAccepted(t *testing.T) {
+	app, tenant := setup(t)
+	tl := newTill(t, app, tenant)
+	if _, err := app.DB.Exec(context.Background(), `UPDATE pos_market SET deleted_at=now() WHERE id=$1`, tl.market); err != nil {
+		t.Fatal(err)
+	}
+	if rec := postSync(t, app, tenant, nil, tl.body(t, nil, tl.sale(t, [2]int64{1, 100}))); rec.Code != 200 {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if count(t, app, tenant, "pos_ticket") != 1 {
+		t.Error("ticket not stored")
 	}
 }

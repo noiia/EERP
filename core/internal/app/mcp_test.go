@@ -239,4 +239,7 @@ func TestApp_MCPPOS(t *testing.T) {
 	if got := call(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"eerp_list_operations","arguments":{"search":"pos","limit":200}}}`); strings.Contains(got, "/api/v1/pos/") {
 		t.Errorf("a /api/v1/pos/ route is an MCP operation: %s", got)
 	}
+	if got := call(`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"eerp_list_operations","arguments":{"search":"pos_session","limit":200}}}`); !strings.Contains(got, "/api/v1/pos_session/:id/close") {
+		t.Errorf("the administrator close is not an MCP operation: %s", got)
+	}
 }

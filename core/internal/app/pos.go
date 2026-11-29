@@ -14,15 +14,26 @@ import (
 	"go.uber.org/zap"
 )
 
-// posNotifier tells the user who synced that their batch was refused.
+// posNotifier announces a device's sync block and late tickets to the pos
+// category's audience (the administrators), once each: the module dedupes.
 type posNotifier struct{ svc *notify.Service }
 
-func (n posNotifier) ChainError(ctx context.Context, tenant, user uuid.UUID, device, detail string) {
-	_, err := n.svc.Personal(ctx, tenant, user, notify.Message{
-		Category: "pos", Title: "Till " + device + ": sync refused", Body: detail, Link: "/pos"})
+func (n posNotifier) announce(ctx context.Context, tenant uuid.UUID, title, body string) {
+	run, err := n.svc.Start(ctx, tenant, notify.Activity{Category: "pos", Title: title, Link: "/pos/devices", Indeterminate: true})
 	if err != nil {
-		common.Logger.Warn("pos: notify chain error", zap.Error(err))
+		common.Logger.Warn("pos: notify", zap.String("title", title), zap.Error(err))
+		return
 	}
+	run.Finish(nil, body, nil)
+}
+
+func (n posNotifier) ChainError(ctx context.Context, tenant uuid.UUID, device, detail string) {
+	n.announce(ctx, tenant, "Till "+device+": sync refused", detail)
+}
+
+func (n posNotifier) LateTicket(ctx context.Context, tenant uuid.UUID, device, period string) {
+	n.announce(ctx, tenant, "Late ticket: "+device+" "+period,
+		"Till "+device+" synced a ticket issued in "+period+" after that period was sealed; it is stored flagged late.")
 }
 
 // runPOSClosures seals elapsed months/years hourly. A period held by an open
