@@ -39,3 +39,6 @@ func LoadGoModule(ctx context.Context, db *orm.DB, m GoModule, ensured map[strin
 
 // OrderGoModules exposes orderGoModules for the boot-order test.
 var OrderGoModules = orderGoModules
+
+// BootstrapStateTable exposes bootstrapStateTable to the external tests.
+var BootstrapStateTable = bootstrapStateTable

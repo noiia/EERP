@@ -35,7 +35,7 @@ var stateFields = []orm.MigrationField{
 	{Column: "active", SQLType: "BOOLEAN"},
 	{Column: "manifest", SQLType: "JSONB"},
 	{Column: "manifest_hash", SQLType: "TEXT"},
-	{Column: "data_purged_at", SQLType: "TIMESTAMPTZ"},
+	{Column: "data_purged_at", SQLType: "TIMESTAMPTZ", Nullable: true},
 }
 
 // bootstrapStateTable creates module_state if missing.
