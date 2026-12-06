@@ -108,6 +108,10 @@ func (s *PurgeService) runOne(ctx context.Context, p ModulePurge) {
 			if err := s.checkInactive(ctx, tx, name); err != nil {
 				return err
 			}
+			// Same order as SetActive → Reload: module lock, then the schema lock every DDL takes (migration.go).
+			if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, schemaLockKey); err != nil {
+				return fmt.Errorf("schema lock: %w", err)
+			}
 			var err error
 			if keys, err = purgeTx(ctx, tx, name, tables); err != nil {
 				return err
@@ -125,6 +129,9 @@ func (s *PurgeService) runOne(ctx context.Context, p ModulePurge) {
 		err = fmt.Errorf("stored table list: %w", err)
 	}
 	if !ran {
+		if err != nil { // never reached the status read: nothing changed, the next pass retries
+			common.Logger.Warn("module purge: not started", zap.String("module", name), zap.Error(err))
+		}
 		return
 	}
 

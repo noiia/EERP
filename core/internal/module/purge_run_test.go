@@ -333,3 +333,17 @@ func TestRunDue_SkipsWhenLockHeld(t *testing.T) {
 		t.Fatal("tables dropped while the sweep lock was held")
 	}
 }
+
+func TestRunOne_VanishedRowIsANoop(t *testing.T) {
+	ctx := context.Background()
+	s := newSweep(t, false)
+	b, _ := json.Marshal([]string{s.a1, s.a2})
+	// Selected by a pass, then deleted (or never stored) before it ran.
+	module.RunOne(s.svc, ctx, module.ModulePurge{ID: uuid.New(), ModuleName: s.name, Tables: string(b), Status: "pending"})
+	if !s.exists(t, s.a1) || !s.exists(t, s.a2) {
+		t.Fatal("tables dropped for a purge row that does not exist")
+	}
+	if len(s.note.titles) != 0 || len(s.del.keys) != 0 {
+		t.Fatalf("notified %v, deleted %v", s.note.titles, s.del.keys)
+	}
+}

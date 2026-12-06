@@ -48,3 +48,6 @@ var BootstrapPurgeTables = bootstrapPurgeTables
 
 // WithModuleLock exposes withModuleLock to the external tests.
 var WithModuleLock = withModuleLock
+
+// RunOne exposes one purge's execution, to drive a row that vanished after selection.
+var RunOne = (*PurgeService).runOne
