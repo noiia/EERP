@@ -108,6 +108,17 @@ jobs:
             with:
                 config: .github/.testcoverage-pdf-service.yml
 
+    cron-builder-test:
+        runs-on: ubuntu-latest
+        steps:
+          - uses: actions/checkout@v6
+          - uses: actions/setup-go@v6
+            with:
+              go-version-file: tools/cron-builder/go.mod
+              cache-dependency-path: tools/cron-builder/go.mod
+          - name: test the builder and its SDK
+            run: cd ./tools/cron-builder/ && go test ./... && cd sdk/eerp && go test ./...
+
     core-front-test-and-coverage:
         runs-on: ubuntu-latest
         outputs:

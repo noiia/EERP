@@ -200,6 +200,24 @@ services:
       timeout: 5s
       retries: 5
 
+  # Compiles user cron code (Go) to WASM (docs/adr/ADR-046-user-cron-code-wasm.md).
+  # Reached over HTTP only (cron_builder_url): a compiled .wasm exceeds NATS's
+  # 1 MB message cap. Stateless; scale with --scale cron-builder=N (Docker DNS
+  # spreads requests). Without it code crons can't be built and stay stopped.
+  cron-builder:
+    logging: *logging
+    restart: always
+    build:
+      context: .
+      dockerfile: tools/cron-builder/Dockerfile
+    expose:
+      - "8091"
+    healthcheck:
+      test: ["CMD", "/app/cron-builder", "-healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   # Message broker fronting pdf-service replicas for horizontal scaling
   # (docs/roadmaps/pdf-reports.md Phase 5) — core-back's eerp-config.docker.json sets
   # nats_url, so this is the active default render path, not an opt-in one; the direct

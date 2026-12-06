@@ -22,5 +22,11 @@
     "image": "eerp-upgrade",
     "dockerfile": "tools/eerp-upgrade/Dockerfile",
     "paths": ["tools/eerp-upgrade/**", "core/**"]
+  },
+  {
+    "name": "cron-builder",
+    "image": "eerp-cron-builder",
+    "dockerfile": "tools/cron-builder/Dockerfile",
+    "paths": ["tools/cron-builder/**"]
   }
 ]
