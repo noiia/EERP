@@ -3523,3 +3523,63 @@ msgstr ""
 
 msgid "Confirm"
 msgstr ""
+
+msgid "Runs once"
+msgstr ""
+
+msgid "Invalid schedule"
+msgstr ""
+
+msgid "Every hour"
+msgstr ""
+
+msgid "Every day at 00:00"
+msgstr ""
+
+msgid "Every Sunday at 00:00"
+msgstr ""
+
+msgid "On day 1 of every month at 00:00"
+msgstr ""
+
+msgid "Every 1 January at 00:00"
+msgstr ""
+
+msgid "Every day at {time}"
+msgstr ""
+
+msgid "Every weekday at {time}"
+msgstr ""
+
+msgid "Every {day} at {time}"
+msgstr ""
+
+msgid "On day {day} of every month at {time}"
+msgstr ""
+
+msgid "Every hour at minute {minute}"
+msgstr ""
+
+msgid "Every {n} minutes"
+msgstr ""
+
+msgid "Custom schedule: {expr}"
+msgstr ""
+
+msgid "Line"
+msgstr ""
+
+msgid "Code cron limits"
+msgstr ""
+
+msgid "A code cron that goes past one of these limits is stopped and its run marked failed."
+msgstr ""
+
+msgid "Memory per run (MB)"
+msgstr ""
+
+msgid "Time per run (seconds)"
+msgstr ""
+
+msgid "API calls per run"
+msgstr ""

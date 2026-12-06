@@ -23,6 +23,7 @@ import { useT } from '../i18n/translate'
 import { fieldLabel, resolveWidget, type FieldDescriptor, type JsonValue } from './descriptor'
 import { AddressWidget } from './address-widget'
 import { MindmapWidget } from './mindmap-widget'
+import { CodeWidget, ScheduleWidget } from './code-widget'
 import { DistanceWidget } from './distance-widget'
 import { GeoPointWidget, GeoShapeWidget } from './geo-widgets'
 import { RelationCarouselWidget } from './carousel-widget'
@@ -479,7 +480,7 @@ function SelectionRadioWidget({ field, value, onChange, disabled }: WidgetProps)
           inputProps: {
             name: field.name,
             options,
-            labels: options.map((o) => t(o)),
+            labels: options.map((o) => t(field.selection?.labels?.[o] ?? o)),
             onPick: onChange,
             'aria-labelledby': field.hideLabel ? undefined : `${id}-label`,
           },
@@ -955,6 +956,8 @@ const WIDGET_COMPONENTS: Record<string, ComponentType<WidgetProps>> = {
   'relation/summary': RelationSummaryWidget,
   'totals/recap': TaxTotalsWidget,
   'text/mindmap': MindmapWidget,
+  'text/code': CodeWidget,
+  'text/schedule': ScheduleWidget,
   'address/form': AddressWidget,
   'distance/meters': DistanceWidget,
   'geo/point': GeoPointWidget,

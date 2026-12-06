@@ -100,7 +100,8 @@ func (h *Handler) Lint(c *echo.Context) error {
 		Where(orm.Cond("id = $1", row.ID)).Exec(ctx, h.build.db); err != nil {
 		return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not store the lint output.")
 	}
-	return c.JSON(http.StatusOK, map[string]any{"ok": res.OK, "output": res.Output})
+	row.BuildOutput = res.Output
+	return c.JSON(http.StatusOK, map[string]any{"ok": res.OK, "output": res.Output, "record": toColumnMap(h.repo, row)})
 }
 
 // Build handles POST /api/v1/cron/:id/build: compiles the stored code and,

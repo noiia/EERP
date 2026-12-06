@@ -77,6 +77,9 @@ func TestBuild_Lint(t *testing.T) {
 	if code != http.StatusOK || out["ok"] != false || out["output"] != "cron.go:1:1: bad" {
 		t.Fatalf("lint = %d %v", code, out)
 	}
+	if rec, _ := out["record"].(map[string]any); rec["build_output"] != "cron.go:1:1: bad" {
+		t.Errorf("lint record = %v, want the new build_output", out["record"])
+	}
 	var stored, build string
 	_ = e.db.QueryRow(context.Background(), `SELECT build_output, build_status FROM cron WHERE id = $1`, id).Scan(&stored, &build)
 	if stored != "cron.go:1:1: bad" || build != "none" {
