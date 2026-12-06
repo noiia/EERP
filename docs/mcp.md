@@ -227,7 +227,7 @@ settings, history, run, cancel and clean-up, [ADR-044](adr/ADR-044-automated-bac
 only `*:*:*` holds `backups:backups:*` by default), module data purges
 (`GET|POST /api/v1/module_purges`, `DELETE /api/v1/module_purges/:id`,
 `GET|PUT /api/v1/module_purges/settings`: list, schedule, roll back and set the
-delay; only `*:*:*` holds `module_purges:*:*` by default). A purge drops a
+delay; only `*:*:*` holds `module_purges:module_purges:*` and `module_purges:settings:*` by default). A purge drops a
 module's tables for every tenant once its delay has passed, not only the
 caller's; it is rolled back with `DELETE` until its date, then it cannot be.
 Which of these routes exist depends on the services available in the deployment.
