@@ -1,0 +1,47 @@
+package module
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestReconcile(t *testing.T) {
+	h := func(s string) string { return hashManifest([]byte(s)) }
+	t.Run("new module seeds from file", func(t *testing.T) {
+		f := `{"name":"crm","active":false,"version":"1"}`
+		n, err := reconcile(nil, []byte(f))
+		if err != nil || n.Active || n.ManifestHash != h(f) || n.Name != "crm" {
+			t.Fatalf("got %+v %v", n, err)
+		}
+	})
+	t.Run("unchanged file keeps db", func(t *testing.T) {
+		f := `{"name":"crm","active":true}`
+		s := &ModuleState{Name: "crm", Active: false, Manifest: f, ManifestHash: h(f)}
+		n, err := reconcile(s, []byte(f))
+		if err != nil || n.Active || n.ManifestHash != h(f) {
+			t.Fatalf("got %+v %v", n, err)
+		}
+	})
+	t.Run("version bump keeps active", func(t *testing.T) {
+		old := `{"active":true,"version":"1"}`
+		f := `{"active":true,"version":"2"}`
+		s := &ModuleState{Name: "crm", Active: false, Manifest: old, ManifestHash: h(old)}
+		n, err := reconcile(s, []byte(f))
+		if err != nil || n.Active || !strings.Contains(n.Manifest, `"version":"2"`) || n.ManifestHash != h(f) {
+			t.Fatalf("got %+v %v", n, err)
+		}
+	})
+	t.Run("deliberate active edit wins", func(t *testing.T) {
+		old, f := `{"active":true}`, `{"active":false}`
+		s := &ModuleState{Name: "crm", Active: true, Manifest: old, ManifestHash: h(old)}
+		n, err := reconcile(s, []byte(f))
+		if err != nil || n.Active {
+			t.Fatalf("got %+v %v", n, err)
+		}
+	})
+	t.Run("invalid json", func(t *testing.T) {
+		if _, err := reconcile(nil, []byte("{")); err == nil {
+			t.Fatal("want error")
+		}
+	})
+}
