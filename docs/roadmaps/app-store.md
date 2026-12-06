@@ -617,3 +617,9 @@ Activate button end up bespoke, an engine gap leaked out of Phase 2.
   same backend binary serving the request — only a rebuild+restart changes it, a Go-language
   constraint no endpoint can route around. Don't offer the Reload button for `type: "go"` modules;
   showing it and having it silently do nothing meaningful is worse than not showing it.
+- **(ADR-047) `module.json` is no longer the persisted state.** Activate/Deactivate write the
+  database (`module_state`) first and the file second (a read-only file only logs a warning); the
+  file is the default for a database with no state. A deactivated app's data can be deleted after
+  a delay from the App Store (*Delete data*, rollback until then, Settings for the delay) — see
+  `docs/adr/ADR-047-module-state-in-database.md` for the reconcile rule, the purge checks and
+  the pitfalls (a purge spans every tenant, POS fiscal records, `module.json.eerp` sidecar).
