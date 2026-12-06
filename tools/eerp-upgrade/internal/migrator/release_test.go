@@ -1,4 +1,4 @@
-package main
+package migrator
 
 import (
 	"context"
@@ -7,10 +7,18 @@ import (
 	"strings"
 	"testing"
 
+	"core/internal/common"
 	"core/internal/dbmanage"
+	"core/internal/testdb"
+	"core/tools/eerp-upgrade/internal/postgres"
 
 	"github.com/jackc/pgx/v5"
 )
+
+func TestMain(m *testing.M) {
+	_ = common.InitLogger(false)
+	os.Exit(m.Run())
+}
 
 func worktrees(t *testing.T) string {
 	t.Helper()
@@ -23,7 +31,7 @@ func worktrees(t *testing.T) string {
 
 func TestPrepareRelease_UnknownTag(t *testing.T) {
 	before := worktrees(t)
-	_, err := prepareRelease(context.Background(), "unused.json", "v0.0.0-nope")
+	_, err := PrepareRelease(context.Background(), "unused.json", "v0.0.0-nope")
 	if err == nil || !strings.Contains(err.Error(), "v0.0.0-nope") {
 		t.Fatalf("err = %v", err)
 	}
@@ -33,7 +41,7 @@ func TestPrepareRelease_UnknownTag(t *testing.T) {
 }
 
 func TestPrepareRelease_TooOld(t *testing.T) {
-	if _, err := prepareRelease(context.Background(), "unused.json", "v0.107.0"); err == nil || !strings.Contains(err.Error(), "older") {
+	if _, err := PrepareRelease(context.Background(), "unused.json", "v0.107.0"); err == nil || !strings.Contains(err.Error(), "older") {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -71,16 +79,16 @@ func TestRelease_Migrate(t *testing.T) {
 	if os.Getenv("EERP_UPGRADE_SLOW") != "1" || cfgPath == "" {
 		t.Skip("set EERP_UPGRADE_SLOW=1 and CONFIG")
 	}
-	cfg := testConfig(t)
+	cfg := testdb.Config(t)
 	ctx := context.Background()
-	r, err := prepareRelease(ctx, cfgPath, "v0.108.0")
+	r, err := PrepareRelease(ctx, cfgPath, "v0.108.0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = r.Close() })
 	wt := r.worktree
 	conn := dbmanage.ConnFromConfig(cfg)
-	name := tmpName("t")
+	name := postgres.TempName("t")
 	if err := dbmanage.CreateDatabase(ctx, conn, name); err != nil {
 		t.Fatal(err)
 	}

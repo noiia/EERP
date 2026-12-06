@@ -7,8 +7,9 @@ import (
 	"testing"
 
 	"core/internal/dbmanage"
-
-	"github.com/jackc/pgx/v5"
+	"core/internal/testdb"
+	"core/tools/eerp-upgrade/internal/migrator"
+	"core/tools/eerp-upgrade/internal/testenv"
 )
 
 // TestMakeFixture regenerates testdata/v0.108.0.zip: a real v0.108.0 database
@@ -19,19 +20,15 @@ func TestMakeFixture(t *testing.T) {
 	if os.Getenv("EERP_MAKE_FIXTURE") != "1" || cfgPath == "" {
 		t.Skip("set EERP_MAKE_FIXTURE=1 and CONFIG")
 	}
-	cfg := testConfig(t)
+	cfg := testdb.Config(t)
 	ctx := context.Background()
-	r, err := prepareRelease(ctx, cfgPath, "v0.108.0")
+	r, err := migrator.PrepareRelease(ctx, cfgPath, "v0.108.0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer r.Close()
 	conn := dbmanage.ConnFromConfig(cfg)
-	name := tmpName("fixture")
-	if err := dbmanage.CreateDatabase(ctx, conn, name); err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = dbmanage.DropDatabase(context.Background(), conn, name, cfg.DbName) }()
+	name := testenv.TempDB(t, cfg, "fixture")
 	if err := r.Migrate(ctx, name); err != nil {
 		t.Fatal(err)
 	}
@@ -39,13 +36,7 @@ func TestMakeFixture(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := pgx.Connect(ctx, conn.DSN(name))
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, err = c.Exec(ctx, string(seed))
-	c.Close(ctx)
-	if err != nil {
+	if _, err := testenv.Connect(t, cfg, name).Exec(ctx, string(seed)); err != nil {
 		t.Fatal(err)
 	}
 	f, err := os.Create("testdata/v0.108.0.zip")

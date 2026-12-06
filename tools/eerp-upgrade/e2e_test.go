@@ -8,13 +8,16 @@ import (
 	"testing"
 
 	"core/internal/dbmanage"
+	"core/internal/testdb"
 	"core/internal/version"
-
-	"github.com/jackc/pgx/v5"
+	"core/tools/eerp-upgrade/internal/bundle"
+	"core/tools/eerp-upgrade/internal/testenv"
 )
 
+func TestMain(m *testing.M) { testenv.Main(m) }
+
 func TestUpgradeFrom_v0_108_0(t *testing.T) {
-	cfg := testConfig(t)
+	cfg := testdb.Config(t)
 	cfgPath := os.Getenv("CONFIG")
 	ctx := context.Background()
 	out := filepath.Join(t.TempDir(), "out.zip")
@@ -25,32 +28,23 @@ func TestUpgradeFrom_v0_108_0(t *testing.T) {
 	if rep.Diff.Failed() {
 		t.Fatalf("diff: %s", rep)
 	}
-	in, err := openInput(out)
+	in, err := bundle.Open(out)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer in.zip.Close()
+	defer in.Close()
 	if in.Version != strings.TrimPrefix(version.Version, "v") {
 		t.Errorf("output version = %q, want %q", in.Version, version.Version)
 	}
 	dump := filepath.Join(t.TempDir(), "out.dump")
-	if err := in.extractDump(dump); err != nil {
+	if err := in.ExtractDump(dump); err != nil {
 		t.Fatal(err)
 	}
-	conn := dbmanage.ConnFromConfig(cfg)
-	name := tmpName("e2e")
-	if err := dbmanage.CreateDatabase(ctx, conn, name); err != nil {
+	name := testenv.TempDB(t, cfg, "e2e")
+	if err := dbmanage.PgRestore(ctx, dbmanage.ConnFromConfig(cfg), name, dump); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = dbmanage.DropDatabase(context.Background(), conn, name, cfg.DbName) })
-	if err := dbmanage.PgRestore(ctx, conn, name, dump); err != nil {
-		t.Fatal(err)
-	}
-	c, err := pgx.Connect(ctx, conn.DSN(name))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer c.Close(ctx)
+	c := testenv.Connect(t, cfg, name)
 	for q, want := range map[string]int{
 		// event.backfillContacts: the unlinked booking got a contact
 		`SELECT count(*) FROM event_booking WHERE contact_id IS NOT NULL`: 1,
