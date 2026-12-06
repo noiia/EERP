@@ -123,7 +123,7 @@ func (r *Runner) Run(ctx context.Context, c Cron, wasm []byte, sourceHash string
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(dir)
+	defer func() { _ = os.RemoveAll(dir) }()
 	stdout, stderr := filepath.Join(dir, "stdout"), filepath.Join(dir, "stderr")
 	wasi := wasmtime.NewWasiConfig()
 	if err := wasi.SetStdoutFile(stdout); err != nil {

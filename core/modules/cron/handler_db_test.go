@@ -41,7 +41,7 @@ func newHandlerEnv(t *testing.T, codeWriter bool) *handlerEnv {
 		_, _ = app.DB.Exec(context.Background(), `DELETE FROM cron WHERE tenant_id = $1`, tenant)
 	})
 	repo := orm.MustRepo[cron.Cron](app.DB)
-	return &handlerEnv{t: t, h: NewHandler(repo, fakePerms{codeWriter}), repo: repo, db: app.DB, tenant: tenant}
+	return &handlerEnv{t: t, h: NewHandler(app.DB, fakePerms{codeWriter}), repo: repo, db: app.DB, tenant: tenant}
 }
 
 func (e *handlerEnv) call(method, id, body string) (int, map[string]any) {

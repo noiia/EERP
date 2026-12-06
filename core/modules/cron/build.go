@@ -27,15 +27,7 @@ type buildState struct {
 }
 
 // UseBuilder wires the cron builder (nil = not configured: Lint/Build 503).
-func (h *Handler) UseBuilder(db *orm.DB, b cron.Builder) {
-	h.build.db, h.build.builder = db, b
-}
-
-func (h *Handler) building(id string) bool {
-	h.build.mu.Lock()
-	defer h.build.mu.Unlock()
-	return h.build.running[id]
-}
+func (h *Handler) UseBuilder(b cron.Builder) { h.build.builder = b }
 
 // claim marks a cron as being built; false when it already is.
 // shortcut: per process — two core replicas could build one cron at once;

@@ -71,7 +71,7 @@ func newCodeCron(t *testing.T, e *handlerEnv, status string) string {
 
 func TestBuild_Lint(t *testing.T) {
 	e := newHandlerEnv(t, true)
-	e.h.UseBuilder(e.db, &fakeBuilder{res: cron.BuildResult{OK: false, Output: "cron.go:1:1: bad"}})
+	e.h.UseBuilder(&fakeBuilder{res: cron.BuildResult{OK: false, Output: "cron.go:1:1: bad"}})
 	id := newCodeCron(t, e, "active")
 	code, out := e.action("lint", id)
 	if code != http.StatusOK || out["ok"] != false || out["output"] != "cron.go:1:1: bad" {
@@ -89,7 +89,7 @@ func TestBuild_Lint(t *testing.T) {
 
 func TestBuild_Success(t *testing.T) {
 	e := newHandlerEnv(t, true)
-	e.h.UseBuilder(e.db, &fakeBuilder{res: cron.BuildResult{OK: true, Wasm: []byte("\x00asm")}})
+	e.h.UseBuilder(&fakeBuilder{res: cron.BuildResult{OK: true, Wasm: []byte("\x00asm")}})
 	stopped := newCodeCron(t, e, "active") // stored stopped: no build yet
 	off := newCodeCron(t, e, "deactivated")
 
@@ -115,7 +115,7 @@ func TestBuild_Success(t *testing.T) {
 func TestBuild_FailureRemovesBuild(t *testing.T) {
 	e := newHandlerEnv(t, true)
 	fb := &fakeBuilder{res: cron.BuildResult{OK: true, Wasm: []byte("\x00asm")}}
-	e.h.UseBuilder(e.db, fb)
+	e.h.UseBuilder(fb)
 	id := newCodeCron(t, e, "active")
 	e.action("build", id)
 	fb.res = cron.BuildResult{OK: false, Output: "cron.go:3:1: undefined: x"}
@@ -135,7 +135,7 @@ func TestBuild_Refusals(t *testing.T) {
 	if code, _ := e.action("build", id); code != http.StatusServiceUnavailable {
 		t.Errorf("no builder = %d, want 503", code)
 	}
-	e.h.UseBuilder(e.db, &fakeBuilder{err: cron.ErrBuilderUnavailable})
+	e.h.UseBuilder(&fakeBuilder{err: cron.ErrBuilderUnavailable})
 	if code, out := e.action("build", id); code != http.StatusServiceUnavailable {
 		t.Errorf("builder down = %d %v, want 503", code, out)
 	}
@@ -152,7 +152,7 @@ func TestBuild_Refusals(t *testing.T) {
 
 	denied := newHandlerEnv(t, false)
 	denied.tenant = e.tenant
-	denied.h.UseBuilder(e.db, &fakeBuilder{})
+	denied.h.UseBuilder(&fakeBuilder{})
 	if code, _ := denied.action("build", id); code != http.StatusForbidden {
 		t.Errorf("without cron:code:write = %d, want 403", code)
 	}
@@ -161,7 +161,7 @@ func TestBuild_Refusals(t *testing.T) {
 func TestBuild_Concurrent(t *testing.T) {
 	e := newHandlerEnv(t, true)
 	fb := &fakeBuilder{res: cron.BuildResult{OK: true, Wasm: []byte("\x00asm")}, block: make(chan struct{})}
-	e.h.UseBuilder(e.db, fb)
+	e.h.UseBuilder(fb)
 	id := newCodeCron(t, e, "active")
 	var wg sync.WaitGroup
 	wg.Add(1)

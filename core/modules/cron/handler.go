@@ -30,9 +30,10 @@ const defaultHistoryRetentionYears = 1
 // schedule must be applied, and code changes need cron:code:write — the
 // generic CRUD surface has no before-write hook for any of that.
 type Handler struct {
-	repo  *orm.Repository[cron.Cron]
-	perms PermissionChecker
-	build buildState
+	repo   *orm.Repository[cron.Cron]
+	perms  PermissionChecker
+	build  buildState
+	runner Runner
 }
 
 // PermissionChecker is what the handler needs from auth.PermissionRepository.
@@ -40,8 +41,8 @@ type PermissionChecker interface {
 	Has(ctx context.Context, roles []string, required string) (bool, error)
 }
 
-func NewHandler(repo *orm.Repository[cron.Cron], perms PermissionChecker) *Handler {
-	return &Handler{repo: repo, perms: perms}
+func NewHandler(db *orm.DB, perms PermissionChecker) *Handler {
+	return &Handler{repo: orm.MustRepo[cron.Cron](db), perms: perms, build: buildState{db: db}}
 }
 
 func (h *Handler) canWriteCode(c *echo.Context) bool {
