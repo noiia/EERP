@@ -81,3 +81,14 @@ func reconcile(stored *ModuleState, fileBytes []byte) (ModuleState, error) {
 	}
 	return next, nil
 }
+
+// purgeProtected are app_mode modules whose data is never purged: other apps
+// and the site depend on them.
+var purgeProtected = map[string]bool{"contact": true, "website": true, "appstore": true}
+
+// IsPurgeable reports whether a module's data may be purged: an app (app_mode)
+// that is not one of the protected core modules.
+func IsPurgeable(manifest map[string]any) bool {
+	name, _ := manifest["name"].(string)
+	return manifest["app_mode"] == true && !purgeProtected[name]
+}

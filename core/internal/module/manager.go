@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 )
 
 // Package-level errors and the raw module.json manager behind the App Store's
@@ -46,6 +47,7 @@ var writableModuleFields = map[string]bool{"active": true}
 // so unknown/future keys always survive a Patch untouched.
 type Manager struct {
 	moduleRoots []string
+	states      func(ctx context.Context) (map[string]ModuleState, error)
 	mu          sync.Mutex // serializes writes so concurrent PUTs can't corrupt a file
 }
 
@@ -55,17 +57,61 @@ func NewManager(moduleRoots []string) *Manager {
 	return &Manager{moduleRoots: moduleRoots}
 }
 
+// WithStates makes List/Get report the database's state (active, purge info)
+// instead of module.json's.
+func (m *Manager) WithStates(fn func(ctx context.Context) (map[string]ModuleState, error)) *Manager {
+	m.states = fn
+	return m
+}
+
+// overlay sets the database-owned fields on a raw record.
+func (m *Manager) overlay(raw map[string]any, states map[string]ModuleState) {
+	raw["purgeable"] = IsPurgeable(raw)
+	raw["purge"] = nil // filled once purges exist (module_purge)
+	raw["data_purged_at"] = nil
+	name, _ := raw["name"].(string)
+	if st, ok := states[name]; ok {
+		raw["active"] = st.Active
+		if st.DataPurgedAt != nil {
+			raw["data_purged_at"] = st.DataPurgedAt.Format(time.RFC3339)
+		}
+	}
+}
+
+func (m *Manager) loadStates(ctx context.Context) (map[string]ModuleState, error) {
+	if m.states == nil {
+		return nil, nil
+	}
+	return m.states(ctx)
+}
+
+// fileBytes returns id's module.json as it is on disk.
+func (m *Manager) fileBytes(id string) ([]byte, error) {
+	_, path, err := m.find(id)
+	if err != nil {
+		return nil, err
+	}
+	return os.ReadFile(path)
+}
+
 // List returns one raw record per module.json found under the configured
 // roots, INCLUDING active:false ones — the whole reason a store exists. The
 // App Store module itself is excluded: it manages other apps, it isn't one
 // to install/manage — direct lookups by id (Get/Patch) still resolve it.
-func (m *Manager) List(_ context.Context) ([]map[string]any, error) {
+func (m *Manager) List(ctx context.Context) ([]map[string]any, error) {
+	states, err := m.loadStates(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var records []map[string]any
-	err := m.walk(func(path string, raw map[string]any) error {
+	err = m.walk(func(path string, raw map[string]any) error {
 		if name, _ := raw["name"].(string); name == appstoreModuleName {
 			return nil
 		}
 		raw["module_dir"] = filepath.Dir(path)
+		if m.states != nil {
+			m.overlay(raw, states)
+		}
 		records = append(records, raw)
 		return nil
 	})
@@ -81,12 +127,19 @@ func (m *Manager) List(_ context.Context) ([]map[string]any, error) {
 // added here and in List only, never inside readModuleJSON/find directly —
 // Patch reuses find() too, and must never write a computed field back into
 // module.json.
-func (m *Manager) Get(_ context.Context, id string) (map[string]any, error) {
+func (m *Manager) Get(ctx context.Context, id string) (map[string]any, error) {
 	raw, path, err := m.find(id)
 	if err != nil {
 		return nil, err
 	}
 	raw["module_dir"] = filepath.Dir(path)
+	if m.states != nil {
+		states, err := m.states(ctx)
+		if err != nil {
+			return nil, err
+		}
+		m.overlay(raw, states)
+	}
 	return raw, nil
 }
 

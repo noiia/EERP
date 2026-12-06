@@ -2,16 +2,20 @@ package module
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 
+	"core/internal/common"
 	"core/internal/types"
 	"core/orm"
 
 	"github.com/bytecodealliance/wasmtime-go/v50"
 	"github.com/labstack/echo/v5"
+	"go.uber.org/zap"
 )
 
 // Registry is the runtime module-lifecycle authority behind live
@@ -41,11 +45,13 @@ type Registry struct {
 	moduleRoots []string
 	manager     *Manager
 	opLogs      *OpLogRepository
+	states      *stateStore
 
 	mu         sync.RWMutex
-	active     map[string]bool   // module name -> active
-	modType    map[string]string // module name -> module.json "type"
-	tableOwner map[string]string // table name -> owning module name
+	active     map[string]bool     // module name -> active
+	modType    map[string]string   // module name -> module.json "type"
+	depends    map[string][]string // module name -> module.json "depends"
+	tableOwner map[string]string   // table name -> owning module name
 	loadedWasm map[string]*loadedWasmModule
 }
 
@@ -68,18 +74,81 @@ func newModuleStore(engine *wasmtime.Engine) *wasmtime.Store {
 // and module_root paths — the same inputs main.go used to pass straight to
 // LoadModules/LoadGoModules.
 func NewRegistry(engine *wasmtime.Engine, linker *wasmtime.Linker, db *orm.DB, moduleRoots []string) *Registry {
-	return &Registry{
+	r := &Registry{
 		engine:      engine,
 		linker:      linker,
 		db:          db,
 		moduleRoots: moduleRoots,
-		manager:     NewManager(moduleRoots),
 		opLogs:      NewOpLogRepository(db),
+		states:      newStateStore(db),
 		active:      map[string]bool{},
 		modType:     map[string]string{},
+		depends:     map[string][]string{},
 		tableOwner:  map[string]string{},
 		loadedWasm:  map[string]*loadedWasmModule{},
 	}
+	r.manager = NewManager(moduleRoots).WithStates(r.States)
+	return r
+}
+
+// States returns every module's database state, by name.
+func (r *Registry) States(ctx context.Context) (map[string]ModuleState, error) {
+	return r.states.all(ctx)
+}
+
+// ErrPurgePending refuses activating a module whose data purge is scheduled.
+var ErrPurgePending = errors.New("module data purge pending")
+
+// hasPendingPurge reports whether name has a pending data purge (filled in
+// once the module_purge table exists).
+func (r *Registry) hasPendingPurge(_ context.Context, _ string) (bool, error) {
+	return false, nil
+}
+
+// syncStates reconciles each module.json with its module_state row and sets
+// the live active gate from the row: the database owns `active`, the file wins
+// only for a deliberate edit of its own `active` (see reconcile). A file that
+// disagrees with the row is rewritten best effort. Runs under the boot lock.
+func (r *Registry) syncStates(ctx context.Context, modules map[string]types.Module) error {
+	for _, mod := range modules {
+		if mod.Name == "" {
+			common.Logger.Warn("module state: module.json without a name, skipped", zap.String("path", mod.Path))
+			continue
+		}
+		fileBytes, err := os.ReadFile(mod.Path)
+		if err != nil {
+			return fmt.Errorf("module state: read %s: %w", mod.Path, err)
+		}
+		stored, err := r.states.get(ctx, mod.Name)
+		if err != nil {
+			return err
+		}
+		next, err := reconcile(stored, fileBytes)
+		if err != nil {
+			return fmt.Errorf("module state: %s: %w", mod.Path, err)
+		}
+		next.Name = mod.Name
+		if next.Active != mod.Active {
+			if _, err := r.manager.Patch(ctx, mod.Name, map[string]any{"active": next.Active}); err != nil {
+				common.Logger.Warn("module state: module.json not rewritten", zap.String("module", mod.Name), zap.Error(err))
+			} else if b, err := r.manager.fileBytes(mod.Name); err == nil {
+				next.ManifestHash = hashManifest(b) // manifest stays the pre-rewrite file, see setHash
+			}
+		}
+		if err := r.states.upsert(ctx, next); err != nil {
+			return err
+		}
+		active := next.Active
+		if pending, err := r.hasPendingPurge(ctx, mod.Name); err != nil {
+			return err
+		} else if pending {
+			active = false
+		}
+		r.mu.Lock()
+		r.active[mod.Name] = active
+		r.mu.Unlock()
+	}
+	return nil
 }
 
 // Boot loads every discovered module — WASM and Go, active or not — and
@@ -125,6 +194,10 @@ func (r *Registry) bootLocked(ctx context.Context, onProgress func(done, total i
 		return []error{fmt.Errorf("bootstrap module_operation_log: %w", err)}
 	}
 
+	if err := bootstrapStateTable(ctx, r.db); err != nil {
+		return []error{fmt.Errorf("bootstrap module_state: %w", err)}
+	}
+
 	modules, err := detector(r.moduleRoots)
 	if err != nil {
 		return []error{err}
@@ -132,10 +205,13 @@ func (r *Registry) bootLocked(ctx context.Context, onProgress func(done, total i
 
 	r.mu.Lock()
 	for _, mod := range modules {
-		r.active[mod.Name] = mod.Active
 		r.modType[mod.Name] = mod.Type
+		r.depends[mod.Name] = mod.Depends
 	}
 	r.mu.Unlock()
+	if err := r.syncStates(ctx, modules); err != nil {
+		return []error{err}
+	}
 
 	var (
 		errMu sync.Mutex
@@ -285,11 +361,11 @@ func routeTable(routePattern string) string {
 	return rest
 }
 
-// SetActive flips name's runtime gate and — only once that succeeds — persists
-// the change to module.json via the same atomic write Manager.Patch always
-// used. This ordering ("file state changes at the end of the operation") is
-// the whole point: the gate takes effect immediately, in memory, before the
-// disk write even starts.
+// SetActive flips name's runtime gate and persists it in module_state, the
+// authority for `active`. The module.json rewrite that follows is best effort
+// (a read-only file only logs a warning): the file is a seed, not the truth.
+// Reactivating a module whose data was purged (or a WASM module whose store was
+// dropped) reloads it first so its tables come back.
 func (r *Registry) SetActive(ctx context.Context, name string, want bool) (map[string]any, error) {
 	if !want && name == appstoreModuleName {
 		return nil, &ValidationError{Message: "the appstore module cannot deactivate itself."}
@@ -302,29 +378,70 @@ func (r *Registry) SetActive(ctx context.Context, name string, want bool) (map[s
 	opLog := NewOpLogger(r.opLogs, name, op)
 	opLog.Log("backend", "info", fmt.Sprintf("%s requested", op))
 
-	r.mu.Lock()
-	if _, known := r.active[name]; !known {
-		r.mu.Unlock()
+	r.mu.RLock()
+	previous, known := r.active[name]
+	modType := r.modType[name]
+	_, wasmLoaded := r.loadedWasm[name]
+	r.mu.RUnlock()
+	if !known {
 		return nil, ErrModuleNotFound
 	}
-	previous := r.active[name]
-	r.active[name] = want
-	r.mu.Unlock()
-	opLog.Log("backend", "info", fmt.Sprintf("runtime gate set to active=%v — live immediately, no restart", want))
-
-	updated, err := r.manager.Patch(ctx, name, map[string]any{"active": want})
+	if want {
+		pending, err := r.hasPendingPurge(ctx, name)
+		if err != nil {
+			return nil, err
+		}
+		if pending {
+			return nil, ErrPurgePending
+		}
+	}
+	state, err := r.states.get(ctx, name)
 	if err != nil {
-		// Keep the on-disk file and the in-memory gate in agreement: if the
-		// write failed, the gate never actually flipped from the operator's
-		// point of view.
-		r.mu.Lock()
-		r.active[name] = previous
-		r.mu.Unlock()
-		opLog.Log("backend", "error", fmt.Sprintf("module.json write failed, rolled back: %v", err))
 		return nil, err
 	}
-	opLog.Log("backend", "info", "module.json updated")
-	return updated, nil
+
+	setGate := func(v bool) {
+		r.mu.Lock()
+		r.active[name] = v
+		r.mu.Unlock()
+	}
+	setGate(want)
+	if err := r.states.setActive(ctx, name, want); err != nil {
+		setGate(previous)
+		opLog.Log("backend", "error", fmt.Sprintf("state write failed, rolled back: %v", err))
+		return nil, err
+	}
+	opLog.Log("backend", "info", fmt.Sprintf("runtime gate set to active=%v — live immediately, no restart", want))
+
+	purged := state != nil && state.DataPurgedAt != nil
+	if want && (purged || (modType != "go" && !wasmLoaded)) {
+		if _, err := r.Reload(ctx, name); err != nil {
+			setGate(previous)
+			_ = r.states.setActive(ctx, name, previous)
+			opLog.Log("backend", "error", fmt.Sprintf("reload failed, rolled back: %v", err))
+			return nil, err
+		}
+		if purged {
+			if err := r.states.clearPurged(ctx, name); err != nil {
+				return nil, err
+			}
+		}
+	}
+	if !want && modType != "go" {
+		r.mu.Lock()
+		delete(r.loadedWasm, name) // drop the Store for GC
+		r.mu.Unlock()
+	}
+
+	if _, err := r.manager.Patch(ctx, name, map[string]any{"active": want}); err != nil {
+		opLog.Log("backend", "warn", fmt.Sprintf("module.json not updated: %v", err))
+	} else if b, err := r.manager.fileBytes(name); err == nil {
+		if err := r.states.setHash(ctx, name, hashManifest(b)); err != nil {
+			opLog.Log("backend", "warn", fmt.Sprintf("manifest hash not stored: %v", err))
+		}
+		opLog.Log("backend", "info", "module.json updated")
+	}
+	return r.manager.Get(ctx, name)
 }
 
 // Reload re-loads name without a backend restart — the "upgradable directly

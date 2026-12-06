@@ -234,6 +234,15 @@ func TestModulesUpdate(t *testing.T) {
 			t.Fatalf("status = %d, want 404", rec.Code)
 		}
 	})
+
+	t.Run("pending purge is 409", func(t *testing.T) {
+		runtime := &stubModuleRuntime{updateErr: ErrPurgePending}
+		rec := serveModules(t, NewHandler(&stubModuleStore{}, runtime).Update, http.MethodPut, "/api/v1/modules/crm",
+			`{"active":true}`, map[string]string{"id": "crm"})
+		if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "PURGE_PENDING") {
+			t.Fatalf("status = %d body %s, want 409 PURGE_PENDING", rec.Code, rec.Body.String())
+		}
+	})
 }
 
 // ── POST /modules/:id/reload ─────────────────────────────────────────────────

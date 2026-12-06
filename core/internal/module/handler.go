@@ -101,6 +101,8 @@ func (h *Handler) Update(c *echo.Context) error {
 			return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", ve.Message)
 		case errors.Is(err, ErrModuleNotFound):
 			return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "No such module.")
+		case errors.Is(err, ErrPurgePending):
+			return errorJSON(c, http.StatusConflict, "PURGE_PENDING", "This module's data purge is pending; cancel it first.")
 		default:
 			return fmt.Errorf("modules: update: %w", err)
 		}
