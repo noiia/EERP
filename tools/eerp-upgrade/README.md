@@ -5,7 +5,7 @@ newer release **in one step**, without installing every release in between.
 
 ## Why
 
-It works like an Odoo upgrade service: an old extract goes in, an upgraded copy
+An old extract goes in, an upgraded copy
 comes out, and the live database is never touched. The upgrade runs the core's
 own boot migration (`module.Registry.Boot`, cumulative by design), never a copy
 of it, so the tool cannot drift from the schema code. Every run then proves its
@@ -71,8 +71,10 @@ and only printed as warnings.
 
 ## Adding a step
 
-When a change renames, drops or retypes a column or table, or removes a one-time
-backfill from a `Migrate()`, add a `Step` to `steps.go` in the same change:
+The tool **must** evolve with EERP (project rule, see CLAUDE.md "Database upgrade
+tool"): when a change renames, drops or retypes a column or table, reshapes data,
+adds a constraint old rows may violate, or removes a one-time backfill from a
+`Migrate()`, it **must** add a `Step` to `steps.go` in the same change:
 
 ```go
 var steps = []Step{{Release: "0.180.0", Pre: true, Name: "rename x to y", Run: renameXToY}}
