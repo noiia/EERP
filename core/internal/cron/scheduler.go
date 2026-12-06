@@ -2,6 +2,8 @@ package cron
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
@@ -373,6 +375,12 @@ func (s *Scheduler) attempt(ctx context.Context, c Cron, logf func(string, ...an
 	return nil
 }
 
+// SourceHash is the sha256 hex a build records of the code it compiled.
+func SourceHash(code string) string {
+	sum := sha256.Sum256([]byte(code))
+	return hex.EncodeToString(sum[:])
+}
+
 // attemptCode runs a code cron's last successful build in the WASM runner,
 // under the workspace's limits; its API calls run as user.
 func (s *Scheduler) attemptCode(ctx context.Context, c Cron, user auth.Users, logf func(string, ...any), fail func(string, ...any) error) error {
@@ -384,6 +392,10 @@ func (s *Scheduler) attemptCode(ctx context.Context, c Cron, user auth.Users, lo
 	if err != nil {
 		s.stop(ctx, c)
 		return fail("no successful build: build the code first")
+	}
+	if build.SourceHash != SourceHash(c.Code) {
+		s.stop(ctx, c)
+		return fail("the code changed since its last build: build it again")
 	}
 	lim := DefaultLimits()
 	if s.settings != nil {

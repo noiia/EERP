@@ -1,8 +1,6 @@
 package cron
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"net/http"
 	"sync"
@@ -140,10 +138,9 @@ func (h *Handler) Build(c *echo.Context) error {
 		case locked.Code != source: // edited while it compiled: this build is already old
 			locked.BuildStatus = cron.BuildStale
 		case res.OK:
-			sum := sha256.Sum256([]byte(source))
 			if _, err := orm.MustRepo[cron.CronBuild](h.build.db).WithTx(tx).Create(ctx, cron.CronBuild{
 				BaseModel: model.BaseModel{TenantID: row.TenantID}, CronID: row.ID,
-				SourceHash: hex.EncodeToString(sum[:]), Wasm: res.Wasm, Size: len(res.Wasm),
+				SourceHash: cron.SourceHash(source), Wasm: res.Wasm, Size: len(res.Wasm),
 			}); err != nil {
 				return err
 			}

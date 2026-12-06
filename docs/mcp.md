@@ -233,6 +233,14 @@ excluded from generic CRUD. Catalog entries describe server capabilities.
 Executing an advertised operation still requires authorization and may be
 denied to the caller or rejected when its module is disabled.
 
+Crons ([ADR-046](adr/ADR-046-user-cron-code-wasm.md)): `cron` and `cron_history` are
+models; a code cron's Go source is its `code` field (writing it needs
+`cron:code:write`), and `build_status`, `build_output` and `built_at` are read-only.
+The operations `POST /api/v1/cron/:id/lint`, `/build` and `/execute` check, compile and
+run a cron (Execute now answers 202 with `history_id`; read the outcome in
+`cron_history`), and `GET|PUT /api/v1/settings/cron` hold the per-run limits. The
+compiled modules (`cron_build`) are not exposed.
+
 Point of sale: the `pos_*` tables (tickets, lines, payments, events, closures,
 devices, sessions) are readable through the model catalog. The catalog has no
 per-model read-only flag, so they are listed like writable models, but every

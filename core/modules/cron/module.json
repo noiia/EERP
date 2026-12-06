@@ -1,6 +1,7 @@
 {
     "active": true,
     "type": "go",
+    "depends": ["auth"],
     "name": "cron",
     "display_name": "Cron",
     "version": "0.0.1",

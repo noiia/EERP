@@ -172,9 +172,9 @@ func TestScheduler_CodeCron(t *testing.T) {
 	e.s.UseCode(NewRunner(api), nil)
 	bin := wat(t, `(data (i32.const 100) "hello from wasm\n")`,
 		`(local i32 i32) (local.set 0 (i32.const 100)) (local.set 1 (i32.const 16)) `+printFn)
-	built := e.cron(Cron{Kind: KindCode, BuildStatus: BuildOK})
+	built := e.cron(Cron{Kind: KindCode, Code: "package main", BuildStatus: BuildOK})
 	if _, err := orm.MustRepo[CronBuild](e.db).Create(context.Background(),
-		CronBuild{BaseModel: model.BaseModel{TenantID: e.tenant}, CronID: built.ID, SourceHash: "sched-hello", Wasm: bin, Size: len(bin)}); err != nil {
+		CronBuild{BaseModel: model.BaseModel{TenantID: e.tenant}, CronID: built.ID, SourceHash: SourceHash("package main"), Wasm: bin, Size: len(bin)}); err != nil {
 		t.Fatal(err)
 	}
 	unbuilt := e.cron(Cron{Kind: KindCode, BuildStatus: BuildOK})
@@ -234,5 +234,27 @@ func TestScheduler_RunNow(t *testing.T) {
 	e.s.wg.Wait()
 	if runs, failed, _ := e.history(c.ID); runs != 1 || failed != 0 {
 		t.Errorf("runs %d failed %d, want 1 ok", runs, failed)
+	}
+}
+
+// A code cron whose code changed since its build must not run the old build,
+// whatever its status (Execute now ignores status).
+func TestScheduler_StaleBuildRefused(t *testing.T) {
+	e := newSchedEnv(t)
+	e.s.UseCode(NewRunner(&fakeAPI{}), nil)
+	bin := wat(t, "", `(nop)`)
+	c := e.cron(Cron{Kind: KindCode, Code: "package main // edited", BuildStatus: BuildStale, Status: StatusStopped})
+	if _, err := orm.MustRepo[CronBuild](e.db).Create(context.Background(),
+		CronBuild{BaseModel: model.BaseModel{TenantID: e.tenant}, CronID: c.ID, SourceHash: "hash-of-the-old-code", Wasm: bin, Size: len(bin)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.s.RunNow(context.Background(), c); err != nil {
+		t.Fatal(err)
+	}
+	e.s.wg.Wait()
+	_, failed, logPath := e.history(c.ID)
+	out, _ := os.ReadFile(logPath)
+	if failed != 1 || !strings.Contains(string(out), "changed since its last build") {
+		t.Errorf("stale build: failed %d, log %q", failed, out)
 	}
 }
