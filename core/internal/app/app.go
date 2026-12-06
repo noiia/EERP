@@ -89,6 +89,7 @@ type App struct {
 	extAuth     *providers.Handler
 	rates       *website.LiveRates // the site's live exchange rates, refreshed by Run
 	backups     *backup.Service    // nil when backup_dir is unset
+	cronRunner  *cron.Runner       // runs code crons' WASM (ADR-046)
 }
 
 // Build validates cfg (relative paths already resolved — types.Config.ResolvePaths),
@@ -1293,6 +1294,11 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	billingLineTaxGroup := srv.Echo().Group("/api/v1/property_management_billing_line_tax", jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
 	billingLineTaxGroup.POST("", propertyManagementHandler.CreateBillingLineTax)
 	billingLineTaxGroup.DELETE("/:id", propertyManagementHandler.DeleteBillingLineTax)
+
+	// Code crons call the API through their own bridge (ADR-046), always on:
+	// same admitted operations as MCP, whatever MCP's own settings.
+	a.cronRunner = cron.NewRunner(newCronAPI(
+		mcpbridge.New(srv.Echo(), permRepo, moduleRuntime.IsTableActive, false, nil), tokenSvc, userRepo, permRepo))
 
 	// Snapshot the final business routes, after all generic-handler overrides.
 	if configContent.MCPEnabled {

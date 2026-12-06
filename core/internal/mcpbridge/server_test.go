@@ -492,3 +492,37 @@ func TestMCPRateLimit(t *testing.T) {
 		t.Fatalf("rate limit: %d", code)
 	}
 }
+
+func TestCallAs(t *testing.T) {
+	f := fixture(t, false) // MCP read-only does not apply to cron code
+	tenant, user := uuid.New(), uuid.New()
+	id := auth.Identity{TenantID: tenant, UserID: user}
+	admin := "Bearer " + f.token(t, "admin", tenant, user, false, false)
+	reader := "Bearer " + f.token(t, "reader", tenant, user, false, false)
+	ctx := context.Background()
+
+	resp, err := f.b.CallAs(ctx, admin, id, "GET", "/api/v1/project", map[string]string{"page": "2"}, nil)
+	if err != nil || resp.Status != 200 {
+		t.Fatalf("list = %+v, %v", resp, err)
+	}
+	if data := resp.Data.(map[string]any); data["user"] != user.String() || data["page"] != "2" {
+		t.Errorf("list ran as %v with page %v", data["user"], data["page"])
+	}
+	if resp, err := f.b.CallAs(ctx, admin, id, "POST", "/api/v1/project", nil, []byte(`{"name":"x"}`)); err != nil || resp.Status != 201 {
+		t.Errorf("create with MCP writes off = %+v, %v; want 201", resp, err)
+	}
+	if resp, _ := f.b.CallAs(ctx, reader, id, "POST", "/api/v1/project", nil, []byte(`{}`)); resp.Status != 403 {
+		t.Errorf("reader create = %d, want 403", resp.Status)
+	}
+	if resp, _ := f.b.CallAs(ctx, admin, id, "GET", "/api/v1/project/hidden", nil, nil); resp.Status != 404 {
+		t.Errorf("hidden record = %d, want 404", resp.Status)
+	}
+	for _, path := range []string{"/api/v1/database-management/databases", "/api/v1/auth/login", "/api/v1/mcp", "/api/v1/public/data", "/api/v1/../x", "/other", "/api/v1/project?page=1"} {
+		if _, err := f.b.CallAs(ctx, admin, id, "GET", path, nil, nil); err == nil {
+			t.Errorf("GET %s was reachable from cron code", path)
+		}
+	}
+	if _, err := f.b.CallAs(ctx, admin, id, "GET", "/api/v1/project", nil, []byte(`{}`)); err == nil {
+		t.Error("a GET with a body was accepted")
+	}
+}

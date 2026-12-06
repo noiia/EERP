@@ -230,15 +230,23 @@ func (b *Bridge) execute(ctx context.Context, input Request, write bool) (Respon
 	if err != nil {
 		return Response{}, err
 	}
+	return b.dispatch(ctx, op, path, body, contentType, c.authorization, c.remoteAddr, id, "mcp operation")
+}
+
+// dispatch serves one admitted operation through the API router with the
+// caller's own Authorization header: the router stays the authorization and
+// validation boundary (permissions, tenant, field groups, row scope, active
+// modules). path is concrete and must route back to op's pattern.
+func (b *Bridge) dispatch(ctx context.Context, op Operation, path string, body []byte, contentType, authorization, remoteAddr string, id auth.Identity, logMsg string) (Response, error) {
 	ctx, cancel := context.WithTimeout(ctx, operationTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, op.Method, path, bytes.NewReader(body))
 	if err != nil {
 		return Response{}, errors.New("invalid API request")
 	}
-	req.Header.Set("Authorization", c.authorization)
+	req.Header.Set("Authorization", authorization)
 	req.Header.Set("Content-Type", contentType)
-	req.RemoteAddr = c.remoteAddr
+	req.RemoteAddr = remoteAddr
 	// A fresh request deliberately drops Cookie, forwarded headers, MCP headers
 	// and Upgrade. In particular, the presence route can only return its snapshot.
 	rec := &boundedResponse{header: make(http.Header)}
@@ -255,7 +263,7 @@ func (b *Bridge) execute(ctx context.Context, input Request, write bool) (Respon
 	start := time.Now()
 	b.api.ServeHTTP(rec, req)
 	if b.logger != nil {
-		b.logger.Info("mcp operation", zap.String("operation", op.ID), zap.String("user_id", id.UserID.String()),
+		b.logger.Info(logMsg, zap.String("operation", op.ID), zap.String("user_id", id.UserID.String()),
 			zap.String("tenant_id", id.TenantID.String()), zap.Int("status", rec.status), zap.Duration("duration", time.Since(start)))
 	}
 	if rec.overflow {
@@ -287,6 +295,42 @@ func (b *Bridge) execute(ctx context.Context, input Request, write bool) (Respon
 		}
 	}
 	return response, nil
+}
+
+// CallAs serves one API call made by cron code (ADR-046) as the user whose
+// access token is in authorization: method + a concrete /api/v1 path, the
+// query, a JSON body. Only operations MCP admits are reachable (the same
+// exclusions: auth, public, website, database management, dev seed, MCP
+// itself); MCP's read-only switch and request slots don't apply — a cron is
+// not an MCP client.
+func (b *Bridge) CallAs(ctx context.Context, authorization string, id auth.Identity, method, path string, query map[string]string, body []byte) (Response, error) {
+	if !strings.HasPrefix(path, "/api/v1/") || strings.Contains(path, "..") || strings.ContainsAny(path, "?#") {
+		return Response{}, errors.New("path must be an /api/v1/ path without a query string")
+	}
+	probe, err := http.NewRequest(method, path, nil)
+	if err != nil {
+		return Response{}, errors.New("invalid API request")
+	}
+	matched := b.router.NewContext(probe, &boundedResponse{header: make(http.Header)})
+	b.router.Router().Route(matched)
+	op, ok := b.operations[method+" "+matched.Path()]
+	if !ok {
+		return Response{}, errors.New("unknown operation: not reachable from cron code")
+	}
+	if op.ReadOnly && len(body) > 0 {
+		return Response{}, errors.New("GET operations do not accept a body")
+	}
+	values := url.Values{}
+	for k, v := range query {
+		values.Set(k, v)
+	}
+	if len(values) > 0 {
+		path += "?" + values.Encode()
+	}
+	if len(body) > maxRequestBytes {
+		return Response{}, errors.New("request body is too large")
+	}
+	return b.dispatch(ctx, op, path, body, "application/json", authorization, "", id, "cron api call")
 }
 
 func resolvePath(pattern string, params map[string]string) (string, error) {
