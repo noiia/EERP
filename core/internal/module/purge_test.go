@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"core/internal/module"
+	"core/orm"
 
 	"github.com/google/uuid"
 )
@@ -60,11 +61,19 @@ func (p *purgeFixture) deactivate(t *testing.T) {
 func useDelay(t *testing.T, p *purgeFixture, days int) {
 	t.Helper()
 	ctx := context.Background()
+	var existed bool
+	_ = p.app.DB.QueryRow(ctx, `SELECT true FROM module_purge_setting LIMIT 1`).Scan(&existed)
 	prev, err := p.svc.DelayDays(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = p.svc.SetDelayDays(ctx, prev) })
+	t.Cleanup(func() {
+		if existed {
+			_ = p.svc.SetDelayDays(ctx, prev)
+		} else {
+			_, _ = p.app.DB.Exec(ctx, `DELETE FROM module_purge_setting`)
+		}
+	})
 	if err := p.svc.SetDelayDays(ctx, days); err != nil {
 		t.Fatal(err)
 	}
@@ -238,5 +247,32 @@ func TestManagerOverlay_ShowsPendingPurge(t *testing.T) {
 	pur, _ := got["purge"].(map[string]any)
 	if pur == nil || pur["id"] != sched.ID {
 		t.Fatalf("purge overlay = %v", got["purge"])
+	}
+}
+
+func TestSchedule_WaitsForModuleLock(t *testing.T) {
+	ctx := context.Background()
+	p := newPurgeFixture(t, false)
+	p.deactivate(t)
+	release := make(chan struct{})
+	held := make(chan struct{})
+	go func() {
+		_ = module.WithModuleLock(ctx, p.app.DB, p.name, func(*orm.Tx) error {
+			close(held)
+			<-release
+			return nil
+		})
+	}()
+	<-held
+	done := make(chan error, 1)
+	go func() { _, err := p.svc.Schedule(ctx, p.name, uuid.New(), uuid.New()); done <- err }()
+	select {
+	case <-done:
+		t.Fatal("Schedule ran while the module lock was held")
+	case <-time.After(300 * time.Millisecond):
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
 	}
 }

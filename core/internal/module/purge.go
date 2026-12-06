@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"time"
 
@@ -142,54 +143,71 @@ func (s *PurgeService) SetDelayDays(ctx context.Context, days int) error {
 // module must be a purgeable app, inactive, with no active dependent and no
 // purge already pending.
 func (s *PurgeService) Schedule(ctx context.Context, name string, tenant, user uuid.UUID) (ModulePurge, error) {
-	manifest, err := s.reg.manager.Get(ctx, name)
-	if err != nil {
-		return ModulePurge{}, err
-	}
-	if !IsPurgeable(manifest) {
-		return ModulePurge{}, ErrNotPurgeable
-	}
-	if s.reg.IsActive(name) {
-		return ModulePurge{}, ErrModuleActive
-	}
-	s.reg.mu.RLock()
-	for dep, needs := range s.reg.depends {
-		if !s.reg.active[dep] {
-			continue
+	var p ModulePurge
+	var tables []string
+	// Under the module's lock so a concurrent SetActive(true) can't slip between the checks and the insert.
+	err := withModuleLock(ctx, s.db, name, func(tx *orm.Tx) error {
+		manifest, err := s.reg.manager.Get(ctx, name)
+		if err != nil {
+			return err
 		}
-		for _, n := range needs {
-			if n == name {
+		if !IsPurgeable(manifest) {
+			return ErrNotPurgeable
+		}
+		if s.reg.IsActive(name) {
+			return ErrModuleActive
+		}
+		s.reg.mu.RLock()
+		for dep, needs := range s.reg.depends {
+			if s.reg.active[dep] && slices.Contains(needs, name) {
 				s.reg.mu.RUnlock()
-				return ModulePurge{}, ErrDependentActive
+				return ErrDependentActive
 			}
 		}
-	}
-	s.reg.mu.RUnlock()
-	if pending, err := s.reg.hasPendingPurge(ctx, name); err != nil {
-		return ModulePurge{}, err
-	} else if pending {
-		return ModulePurge{}, ErrPurgePending
-	}
-	days, err := s.DelayDays(ctx)
-	if err != nil {
-		return ModulePurge{}, err
-	}
-	tables, _ := json.Marshal(s.reg.OwnedTables(name))
-	p, err := s.purges.Create(ctx, ModulePurge{
-		ID: uuid.New(), ModuleName: name, Tables: string(tables),
-		PurgeAt:     time.Now().Add(time.Duration(days) * 24 * time.Hour),
-		RequestedBy: user, RequestedTenant: tenant, Status: "pending",
+		s.reg.mu.RUnlock()
+		if pending, err := s.reg.hasPendingPurge(ctx, name); err != nil {
+			return err
+		} else if pending {
+			return ErrPurgePending
+		}
+		days, err := s.DelayDays(ctx)
+		if err != nil {
+			return err
+		}
+		tables = s.reg.OwnedTables(name)
+		b, _ := json.Marshal(tables)
+		p, err = s.purges.WithTx(tx).Create(ctx, ModulePurge{
+			ID: uuid.New(), ModuleName: name, Tables: string(b),
+			PurgeAt:     time.Now().Add(time.Duration(days) * 24 * time.Hour),
+			RequestedBy: user, RequestedTenant: tenant, Status: "pending",
+		})
+		var pg *pgconn.PgError
+		if errors.As(err, &pg) && pg.Code == "23505" { // pending-unique index
+			return ErrPurgePending
+		}
+		if err != nil {
+			return fmt.Errorf("module purge: create: %w", err)
+		}
+		return nil
 	})
-	var pg *pgconn.PgError
-	if errors.As(err, &pg) && pg.Code == "23505" { // lost a race to the pending-unique index
-		return ModulePurge{}, ErrPurgePending
-	}
 	if err != nil {
-		return ModulePurge{}, fmt.Errorf("module purge: create: %w", err)
+		return ModulePurge{}, err
 	}
 	NewOpLogger(s.reg.opLogs, name, "purge").Log("backend", "info",
-		fmt.Sprintf("data purge scheduled for %s (%d tables)", p.PurgeAt.Format(time.RFC3339), len(s.reg.OwnedTables(name))))
+		fmt.Sprintf("data purge scheduled for %s (%d tables)", p.PurgeAt.Format(time.RFC3339), len(tables)))
 	return p, nil
+}
+
+// withModuleLock runs fn in a transaction holding a per-module advisory lock
+// (across processes), serializing a purge's scheduling or execution against
+// the module's activation.
+func withModuleLock(ctx context.Context, db *orm.DB, name string, fn func(tx *orm.Tx) error) error {
+	return orm.Transact(ctx, db, func(tx *orm.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('eerp.module:' || $1))`, name); err != nil {
+			return fmt.Errorf("module lock %s: %w", name, err)
+		}
+		return fn(tx)
+	})
 }
 
 // Rollback cancels a pending (or failed) purge; the data is untouched.
@@ -200,8 +218,11 @@ func (s *PurgeService) Rollback(ctx context.Context, id uuid.UUID) (ModulePurge,
 		return ModulePurge{}, fmt.Errorf("module purge: rollback: %w", err)
 	}
 	p, err := s.purges.FindByID(ctx, id)
-	if err != nil {
+	if errors.Is(err, pgx.ErrNoRows) {
 		return ModulePurge{}, ErrPurgeNotFound
+	}
+	if err != nil {
+		return ModulePurge{}, fmt.Errorf("module purge: find: %w", err)
 	}
 	if n == 0 {
 		return ModulePurge{}, ErrPurgeNotPending
@@ -261,8 +282,8 @@ func (r *Registry) hasPendingPurge(ctx context.Context, name string) (bool, erro
 	return ok, err
 }
 
-// pendingPurges maps module name to its pending purge, for the App Store overlay.
-func (r *Registry) pendingPurges(ctx context.Context) (map[string]ModulePurge, error) {
+// PendingPurges maps module name to its pending purge, for the App Store overlay.
+func (r *Registry) PendingPurges(ctx context.Context) (map[string]ModulePurge, error) {
 	rows, err := orm.MustRepo[ModulePurge](r.db).FindAll(ctx, orm.Cond("status = 'pending'"))
 	if err != nil {
 		return nil, fmt.Errorf("module purge: pending: %w", err)

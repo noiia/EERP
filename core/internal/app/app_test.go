@@ -168,7 +168,6 @@ func TestApp_Routes(t *testing.T) {
 		{http.MethodGet, "/api/v1/modules/sale/logs", nil, http.StatusOK},
 		{http.MethodGet, "/api/v1/module_purges", nil, http.StatusOK},
 		{http.MethodGet, "/api/v1/module_purges/settings", nil, http.StatusOK},
-		{http.MethodPut, "/api/v1/module_purges/settings", map[string]any{"delay_days": 30}, http.StatusOK},
 		{http.MethodPost, "/api/v1/module_purges", map[string]any{"module": "sale"}, http.StatusConflict}, // active
 		{http.MethodDelete, "/api/v1/module_purges/" + uuid.NewString(), nil, http.StatusNotFound},
 		{http.MethodGet, "/api/v1/views", nil, http.StatusOK},

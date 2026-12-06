@@ -87,7 +87,7 @@ func NewRegistry(engine *wasmtime.Engine, linker *wasmtime.Linker, db *orm.DB, m
 		tableOwner:  map[string]string{},
 		loadedWasm:  map[string]*loadedWasmModule{},
 	}
-	r.manager = NewManager(moduleRoots).WithStates(r.States).WithPurges(r.pendingPurges)
+	r.manager = NewManager(moduleRoots).WithStates(r.States).WithPurges(r.PendingPurges)
 	return r
 }
 
@@ -367,7 +367,23 @@ func routeTable(routePattern string) string {
 // (a read-only file only logs a warning): the file is a seed, not the truth.
 // Reactivating a module whose data was purged (or a WASM module whose store was
 // dropped) reloads it first so its tables come back.
-func (r *Registry) SetActive(ctx context.Context, name string, want bool) (map[string]any, error) {
+func (r *Registry) SetActive(ctx context.Context, name string, want bool) (out map[string]any, err error) {
+	r.mu.RLock()
+	_, known := r.active[name]
+	r.mu.RUnlock()
+	if !want || !known {
+		return r.setActive(ctx, name, want)
+	}
+	// Activation holds the module's lock so a purge can't be scheduled between
+	// its pending-purge check and its state write.
+	err = withModuleLock(ctx, r.db, name, func(*orm.Tx) error {
+		out, err = r.setActive(ctx, name, want)
+		return err
+	})
+	return out, err
+}
+
+func (r *Registry) setActive(ctx context.Context, name string, want bool) (map[string]any, error) {
 	if !want && name == appstoreModuleName {
 		return nil, &ValidationError{Message: "the appstore module cannot deactivate itself."}
 	}

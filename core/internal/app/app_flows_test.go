@@ -335,6 +335,20 @@ func TestApp_AdminAndRecordFeatures(t *testing.T) {
 	// Module reload: a re-validation no-op for Go modules, logged as an operation.
 	f.expect(http.MethodPost, "/api/v1/modules/sale/reload", nil, http.StatusOK)
 	f.expect(http.MethodGet, "/api/v1/modules/nope", nil, http.StatusNotFound)
+
+	// Purge delay: write back what is there. A pending purge shows in the modules API.
+	delay := decode(t, f.expect(http.MethodGet, "/api/v1/module_purges/settings", nil, http.StatusOK))
+	f.expect(http.MethodPut, "/api/v1/module_purges/settings", delay, http.StatusOK)
+	f.expect(http.MethodPut, "/api/v1/module_purges/settings", map[string]any{"delay_days": 0}, http.StatusBadRequest)
+	purge := uuid.New()
+	if _, err := f.a.db.DB.Exec(context.Background(), `INSERT INTO module_purge (id, module_name, tables, purge_at, status, error) VALUES ($1, 'pos', '[]', now(), 'pending', '')`, purge); err != nil {
+		t.Fatal(err)
+	}
+	defer f.a.db.DB.Exec(context.Background(), `DELETE FROM module_purge WHERE id = $1`, purge) //nolint:errcheck
+	got := decode(t, f.expect(http.MethodGet, "/api/v1/modules/pos", nil, http.StatusOK))
+	if p, _ := got["purge"].(map[string]any); p == nil || p["id"] != purge.String() || p["purge_at"] == nil {
+		t.Errorf("modules/pos purge overlay = %v", got["purge"])
+	}
 }
 
 // TestApp_ProductFlow: product creation needs no description, references

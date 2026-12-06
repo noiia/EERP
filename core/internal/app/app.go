@@ -875,7 +875,7 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	// user's app shell calls it unconditionally to build the top-bar module
 	// menu (core-front's module-state.ts), so it needs to work for any
 	// identity, including a custom role with zero role_permissions grants.
-	modulesHandler := module.NewHandler(module.NewManager(configContent.ModuleRoot).WithStates(moduleRuntime.States), moduleRuntime)
+	modulesHandler := module.NewHandler(module.NewManager(configContent.ModuleRoot).WithStates(moduleRuntime.States).WithPurges(moduleRuntime.PendingPurges), moduleRuntime)
 	modulesGroup := srv.Echo().Group("/api/v1/modules", jwtMw)
 	modulesGroup.GET("", modulesHandler.List)
 	modulesGroup.GET("/:id", modulesHandler.Get, permMw)

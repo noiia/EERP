@@ -46,7 +46,5 @@ var BootstrapStateTable = bootstrapStateTable
 // BootstrapPurgeTables exposes bootstrapPurgeTables to the external tests.
 var BootstrapPurgeTables = bootstrapPurgeTables
 
-// PendingPurges exposes pendingPurges to the external tests.
-func (r *Registry) PendingPurges(ctx context.Context) (map[string]ModulePurge, error) {
-	return r.pendingPurges(ctx)
-}
+// WithModuleLock exposes withModuleLock to the external tests.
+var WithModuleLock = withModuleLock
