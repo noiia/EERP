@@ -1137,6 +1137,10 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	// Warehouse app settings: settings:warehouse:read|write, route-derived.
 	settingsGroup.GET("/warehouse", productRefs.GetSettings)
 	settingsGroup.PUT("/warehouse", productRefs.PutSettings)
+	// Code cron run limits (ADR-046): settings:cron:read|write, route-derived.
+	cronLimits := cron.NewLimitsHandler(settings.NewRepository(app.DB))
+	settingsGroup.GET("/cron", cronLimits.GetLimits)
+	settingsGroup.PUT("/cron", cronLimits.PutLimits)
 
 	// ── sale: sale_line Create/Update/Delete overrides ───────────────────────
 	// Unlike crminheritdemo/warehouse above, THREE verbs are overridden here
