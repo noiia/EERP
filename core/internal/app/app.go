@@ -883,6 +883,15 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	modulesGroup.POST("/:id/reload", modulesHandler.Reload, permMw)
 	modulesGroup.GET("/:id/logs", modulesHandler.Logs, permMw)
 
+	// Data purge of an inactive module (docs/superpowers/specs/2026-12-06-module-state-in-database-design.md).
+	// Purges span every tenant: module_purges:module_purges:* is held by *:*:* only.
+	// The route-derived permission of /settings is module_purges:settings:*.
+	module.NewPurgeHandler(module.NewPurgeService(app.DB, moduleRuntime, nil, nil), func(ctx context.Context) (uuid.UUID, uuid.UUID) {
+		id := auth.MustIdentity(ctx)
+		return id.TenantID, id.UserID
+	}).
+		Mount(srv.Echo().Group("/api/v1/module_purges", jwtMw, permMw))
+
 	// The catalog of "views" (entities) a role's rights table can point at
 	// (RoleViewPermission.Entity, a many2one in the frontend descriptor) —
 	// read-only, computed live from core/orm's registry, so it always

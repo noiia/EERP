@@ -87,7 +87,7 @@ func NewRegistry(engine *wasmtime.Engine, linker *wasmtime.Linker, db *orm.DB, m
 		tableOwner:  map[string]string{},
 		loadedWasm:  map[string]*loadedWasmModule{},
 	}
-	r.manager = NewManager(moduleRoots).WithStates(r.States)
+	r.manager = NewManager(moduleRoots).WithStates(r.States).WithPurges(r.pendingPurges)
 	return r
 }
 
@@ -98,12 +98,6 @@ func (r *Registry) States(ctx context.Context) (map[string]ModuleState, error) {
 
 // ErrPurgePending refuses activating a module whose data purge is scheduled.
 var ErrPurgePending = errors.New("module data purge pending")
-
-// hasPendingPurge reports whether name has a pending data purge (filled in
-// once the module_purge table exists).
-func (r *Registry) hasPendingPurge(_ context.Context, _ string) (bool, error) {
-	return false, nil
-}
 
 // syncStates reconciles each module.json with its module_state row and sets
 // the live active gate from the row: the database owns `active`, the file wins
@@ -133,6 +127,15 @@ func (r *Registry) syncStates(ctx context.Context, modules map[string]types.Modu
 			next.ManifestHash = hashManifest(fileBytes)
 		}
 		next.Name = mod.Name
+		// A pending purge outranks the file: the row (not just the gate) stays inactive.
+		if pending, err := r.hasPendingPurge(ctx, mod.Name); err != nil {
+			return err
+		} else if pending && next.Active {
+			next.Active = false
+			msg := "module.json says active but a data purge is pending: kept inactive (roll the purge back to activate)"
+			common.Logger.Warn("module state: "+msg, zap.String("module", mod.Name))
+			NewOpLogger(r.opLogs, mod.Name, "deactivate").Log("backend", "warn", msg)
+		}
 		if next.Active != mod.Active {
 			if b, err := r.manager.patchStamped(ctx, mod.Name, map[string]any{"active": next.Active}); err != nil {
 				common.Logger.Warn("module state: module.json not rewritten", zap.String("module", mod.Name), zap.Error(err))
@@ -143,14 +146,8 @@ func (r *Registry) syncStates(ctx context.Context, modules map[string]types.Modu
 		if err := r.states.upsert(ctx, next); err != nil {
 			return err
 		}
-		active := next.Active
-		if pending, err := r.hasPendingPurge(ctx, mod.Name); err != nil {
-			return err
-		} else if pending {
-			active = false
-		}
 		r.mu.Lock()
-		r.active[mod.Name] = active
+		r.active[mod.Name] = next.Active
 		r.mu.Unlock()
 	}
 	return nil
@@ -201,6 +198,9 @@ func (r *Registry) bootLocked(ctx context.Context, onProgress func(done, total i
 
 	if err := bootstrapStateTable(ctx, r.db); err != nil {
 		return []error{fmt.Errorf("bootstrap module_state: %w", err)}
+	}
+	if err := bootstrapPurgeTables(ctx, r.db); err != nil {
+		return []error{fmt.Errorf("bootstrap module_purge: %w", err)}
 	}
 
 	modules, err := detector(r.moduleRoots)

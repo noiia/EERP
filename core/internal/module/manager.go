@@ -49,6 +49,7 @@ var writableModuleFields = map[string]bool{"active": true}
 type Manager struct {
 	moduleRoots []string
 	states      func(ctx context.Context) (map[string]ModuleState, error)
+	purges      func(ctx context.Context) (map[string]ModulePurge, error)
 	mu          sync.Mutex // serializes writes so concurrent PUTs can't corrupt a file
 }
 
@@ -65,12 +66,28 @@ func (m *Manager) WithStates(fn func(ctx context.Context) (map[string]ModuleStat
 	return m
 }
 
+// WithPurges makes List/Get report each module's pending purge.
+func (m *Manager) WithPurges(fn func(ctx context.Context) (map[string]ModulePurge, error)) *Manager {
+	m.purges = fn
+	return m
+}
+
+func (m *Manager) loadPurges(ctx context.Context) (map[string]ModulePurge, error) {
+	if m.purges == nil {
+		return nil, nil
+	}
+	return m.purges(ctx)
+}
+
 // overlay sets the database-owned fields on a raw record.
-func (m *Manager) overlay(raw map[string]any, states map[string]ModuleState) {
+func (m *Manager) overlay(raw map[string]any, states map[string]ModuleState, purges map[string]ModulePurge) {
 	raw["purgeable"] = IsPurgeable(raw)
-	raw["purge"] = nil // filled once purges exist (module_purge)
+	raw["purge"] = nil
 	raw["data_purged_at"] = nil
 	name, _ := raw["name"].(string)
+	if p, ok := purges[name]; ok {
+		raw["purge"] = map[string]any{"id": p.ID, "purge_at": p.PurgeAt.Format(time.RFC3339)}
+	}
 	if st, ok := states[name]; ok {
 		raw["active"] = st.Active
 		if st.DataPurgedAt != nil {
@@ -127,6 +144,10 @@ func (m *Manager) List(ctx context.Context) ([]map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
+	purges, err := m.loadPurges(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var records []map[string]any
 	err = m.walk(func(path string, raw map[string]any) error {
 		if name, _ := raw["name"].(string); name == appstoreModuleName {
@@ -134,7 +155,7 @@ func (m *Manager) List(ctx context.Context) ([]map[string]any, error) {
 		}
 		raw["module_dir"] = filepath.Dir(path)
 		if m.states != nil {
-			m.overlay(raw, states)
+			m.overlay(raw, states, purges)
 		}
 		records = append(records, raw)
 		return nil
@@ -162,7 +183,11 @@ func (m *Manager) Get(ctx context.Context, id string) (map[string]any, error) {
 		if err != nil {
 			return nil, err
 		}
-		m.overlay(raw, states)
+		purges, err := m.loadPurges(ctx)
+		if err != nil {
+			return nil, err
+		}
+		m.overlay(raw, states, purges)
 	}
 	return raw, nil
 }
