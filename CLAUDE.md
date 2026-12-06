@@ -34,6 +34,8 @@ make renew-certs-prod # what the cron runs
 # a release in one step (tools/eerp-upgrade/README.md). Not part of `make test`.
 make build-upgrade   # -> bin/eerp-upgrade (version stamped from the git tag, `dev` untagged)
 make test-upgrade    # its tests on the v0.108.0 fixture, incl. the slow -to boot; needs pg 18 client tools
+# On a server, nothing installed: its own image + compose (tool + scratch PostGIS, separate from the ERP):
+# docker compose -f tools/eerp-upgrade/compose.yml run --rm eerp-upgrade -in /upgrade/old.zip -out /upgrade/new.zip
 
 # Start everything (Docker DB + frontend + backend)
 make run

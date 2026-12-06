@@ -16,5 +16,11 @@
     "image": "eerp-pdf-service",
     "dockerfile": "tools/pdf-service/Dockerfile",
     "paths": ["tools/pdf-service/**"]
+  },
+  {
+    "name": "eerp-upgrade",
+    "image": "eerp-upgrade",
+    "dockerfile": "tools/eerp-upgrade/Dockerfile",
+    "paths": ["tools/eerp-upgrade/**", "core/**"]
   }
 ]

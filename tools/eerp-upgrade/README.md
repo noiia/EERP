@@ -30,6 +30,35 @@ bin/eerp-upgrade -config eerp-config.json -in old.zip -out new.zip -to v0.150.0
 
 The output restores through `/database/management` like any extract.
 
+### In Docker (servers)
+
+The tool has its own image, `ghcr.io/noiia/eerp-upgrade` (CI builds it like the
+other services, tagged with the release it upgrades **to**), and its own compose
+file, separate from the ERP's: the tool plus a scratch PostGIS server on an
+internal network. Nothing needs installing on the host, and the ERP's database and
+containers are never involved:
+
+```bash
+mkdir -p tools/eerp-upgrade/upgrade && cp old.zip tools/eerp-upgrade/upgrade/
+docker compose -f tools/eerp-upgrade/compose.yml run --rm eerp-upgrade \
+  -in /upgrade/old.zip -out /upgrade/new.zip
+docker compose -f tools/eerp-upgrade/compose.yml down -v   # drop the scratch server and its data
+```
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `EERP_UPGRADE_TAG` | `latest` | Image tag = the target release (e.g. `0.150.0`) |
+| `UPGRADE_DIR` | `./upgrade` (beside `compose.yml`) | Host folder mounted at `/upgrade` for the zips |
+
+The image's default config (`docker/config.json`) points at the compose's scratch
+server; its fixed password is acceptable because that server has no published port
+and only holds scratch copies. To use another server instead, mount a config and
+pass `-config`, which overrides the default. `docker compose … build eerp-upgrade`
+builds the image from this checkout (version `dev`). Pitfalls: the output is
+written by the container's root user (mode `0600`; `sudo chown` it), and `-to` is
+not available in the image (it needs `git` and Go): pick the target with
+`EERP_UPGRADE_TAG` instead.
+
 ```mermaid
 flowchart LR
     In[old.zip] --> R[restore dump.dump into<br/>eerp_upgrade_tmp_&lt;rand&gt;]
