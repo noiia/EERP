@@ -34,6 +34,7 @@
     "s3_bucket": "eerp",
     "s3_access_key": "change-me-in-production",
     "s3_secret_key": "change-me-in-production",
+    "cron_max_concurrent": 4,
     "nats_url": "nats://nats:4222",
     "redis_url": "redis://redis:6379/0",
     "frontend_base_url": "http://core-front:3000",
