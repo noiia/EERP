@@ -608,6 +608,12 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 			Probe: version.HTTPProbe(&http.Client{}, configContent.PDFServiceURL),
 		})
 	}
+	if configContent.CronBuilderURL != "" {
+		versions.Register(version.Service{
+			Name: "cron-builder", Label: "Cron builder",
+			Probe: version.HTTPProbe(&http.Client{}, configContent.CronBuilderURL),
+		})
+	}
 	srv.Echo().GET("/api/v1/versions", versions.Handler, jwtMw)
 
 	// Set when report generation is configured; sale's quote/invoice Send
@@ -1116,6 +1122,14 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	// is.
 	srv.Echo().POST("/api/v1/cron", cronOverride.Create, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
 	srv.Echo().PUT("/api/v1/cron/:id", cronOverride.Update, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
+	// Code crons (ADR-046): lint/build through tools/cron-builder over HTTP
+	// (cron_builder_url; unset = 503, code crons stay stopped). Route-derived
+	// cron:cron:write, plus cron:code:write checked by the handler.
+	if configContent.CronBuilderURL != "" {
+		cronOverride.UseBuilder(app.DB, cron.NewHTTPBuilder(configContent.CronBuilderURL))
+	}
+	srv.Echo().POST("/api/v1/cron/:id/lint", cronOverride.Lint, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
+	srv.Echo().POST("/api/v1/cron/:id/build", cronOverride.Build, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
 
 	// ── warehouse: product_variant Create override ───────────────────────────
 	// Same reasoning as crminheritdemo above: only POST /api/v1/product_variant

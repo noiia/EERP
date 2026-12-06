@@ -32,6 +32,7 @@ const defaultHistoryRetentionYears = 1
 type Handler struct {
 	repo  *orm.Repository[cron.Cron]
 	perms PermissionChecker
+	build buildState
 }
 
 // PermissionChecker is what the handler needs from auth.PermissionRepository.

@@ -41,6 +41,9 @@ msgstr ""
 msgid "Core"
 msgstr ""
 
+msgid "Cron builder"
+msgstr ""
+
 msgid "PDF worker"
 msgstr ""
 

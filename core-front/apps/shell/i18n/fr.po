@@ -32,6 +32,9 @@ msgstr "Interface"
 msgid "Core"
 msgstr "Serveur"
 
+msgid "Cron builder"
+msgstr "Compilateur de crons"
+
 msgid "PDF worker"
 msgstr "Générateur PDF"
 
