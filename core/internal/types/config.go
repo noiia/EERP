@@ -86,6 +86,7 @@ func DefaultConfig() *Config {
 		ApiConfigPath:         "api.yaml",
 		ModuleRoot:            []string{"modules"},
 		CronLogDir:            "cron_logs",
+		CronMaxConcurrent:     4,
 	}
 }
 
@@ -200,6 +201,14 @@ type Config struct {
 	// still a complete, valid setup; set this only once horizontal scaling
 	// is an actual need, not by default.
 	NatsURL string `json:"nats_url" needed:"false"`
+	// CronBuilderURL reaches tools/cron-builder over HTTP (lint/build of
+	// user cron code, ADR-046) when NatsURL is unset; with NatsURL set the
+	// builder is reached on NATS subject cron.build instead. Neither = code
+	// crons can't be built and stay stopped.
+	CronBuilderURL string `json:"cron_builder_url" needed:"false"`
+	// CronMaxConcurrent caps how many crons one process runs at once
+	// (server-wide, not a workspace setting); <= 0 reads as 4.
+	CronMaxConcurrent int `json:"cron_max_concurrent" needed:"false"`
 	// CronLogDir is where the cron scheduler writes each run's log file
 	// (internal/cron), one file per cron_history row — plain local disk, not
 	// S3: unlike pictures/reports, a cron log is small, workspace-internal

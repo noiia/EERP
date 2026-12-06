@@ -87,6 +87,7 @@ services:
     # missing, Docker creates a DIRECTORY at this bind-mount source instead.)
     volumes:
       - ./eerp-config.docker.json:/app/eerp-config.json:ro
+    networks: [default, cron-build]
     expose:
       - "8080"
     healthcheck:
@@ -196,6 +197,27 @@ services:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "/app/pdf-service", "-healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Compiles user cron code (Go) to WASM (docs/adr/ADR-046-user-cron-code-wasm.md).
+  # Reached over HTTP only (cron_builder_url): a compiled .wasm exceeds NATS's
+  # 1 MB message cap. Stateless; scale with --scale cron-builder=N (Docker DNS
+  # spreads requests). Without it code crons can't be built and stay stopped.
+  cron-builder:
+    logging: *logging
+    restart: always
+    build:
+      context: .
+      dockerfile: tools/cron-builder/Dockerfile
+    # Only on the internal cron-build network: no route out of Docker (the
+    # build is offline, GOPROXY=off) and nothing but core-back can reach it.
+    networks: [cron-build]
+    expose:
+      - "8091"
+    healthcheck:
+      test: ["CMD", "/app/cron-builder", "-healthcheck"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -316,6 +338,11 @@ services:
       timeout: 5s
       retries: 5
       start_period: 10s
+
+networks:
+  # The cron builder compiles untrusted user code: no internet egress.
+  cron-build:
+    internal: true
 
 volumes:
   pgdata:

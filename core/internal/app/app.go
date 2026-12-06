@@ -73,22 +73,24 @@ import (
 
 // App is the fully wired backend.
 type App struct {
-	cfg         *types.Config
-	configPath  string // dbmanage persists database switches back into it
-	db          *orm.App
-	engine      *wasmtime.Engine
-	linker      *wasmtime.Linker
-	server      *ormserver.Server
-	userRepo    *auth.UserRepository
-	permRepo    *auth.PermissionRepository
-	presenceHub *presence.Hub
-	modules     *module.Registry
-	notify      *notify.Service
-	startedAt   time.Time       // when Build began: activities created before it are from a previous process
-	cache       *orm.QueryCache // nil when redis_url is unset/unreachable
-	extAuth     *providers.Handler
-	rates       *website.LiveRates // the site's live exchange rates, refreshed by Run
-	backups     *backup.Service    // nil when backup_dir is unset
+	cfg           *types.Config
+	configPath    string // dbmanage persists database switches back into it
+	db            *orm.App
+	engine        *wasmtime.Engine
+	linker        *wasmtime.Linker
+	server        *ormserver.Server
+	userRepo      *auth.UserRepository
+	permRepo      *auth.PermissionRepository
+	presenceHub   *presence.Hub
+	modules       *module.Registry
+	notify        *notify.Service
+	startedAt     time.Time       // when Build began: activities created before it are from a previous process
+	cache         *orm.QueryCache // nil when redis_url is unset/unreachable
+	extAuth       *providers.Handler
+	rates         *website.LiveRates // the site's live exchange rates, refreshed by Run
+	backups       *backup.Service    // nil when backup_dir is unset
+	cronRunner    *cron.Runner       // runs code crons' WASM (ADR-046)
+	cronScheduler *cron.Scheduler
 }
 
 // Build validates cfg (relative paths already resolved — types.Config.ResolvePaths),
@@ -608,6 +610,12 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 			Probe: version.HTTPProbe(&http.Client{}, configContent.PDFServiceURL),
 		})
 	}
+	if configContent.CronBuilderURL != "" {
+		versions.Register(version.Service{
+			Name: "cron-builder", Label: "Cron builder",
+			Probe: version.HTTPProbe(&http.Client{}, configContent.CronBuilderURL),
+		})
+	}
 	srv.Echo().GET("/api/v1/versions", versions.Handler, jwtMw)
 
 	// Set when report generation is configured; sale's quote/invoice Send
@@ -850,7 +858,7 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	// suffix after :id, so it derives the SAME cron_history:cron_history:read
 	// permission the row's own GET already needs, no new wiring required).
 	cron.SetEnv(app.DB, configContent.CronLogDir)
-	cronOverride := cronmodule.NewHandler(orm.MustRepo[cron.Cron](app.DB))
+	cronOverride := cronmodule.NewHandler(app.DB, permRepo)
 	cronHistoryHandler := cron.NewHandler(cron.NewRepository(app.DB))
 	cronHistoryGroup := srv.Echo().Group("/api/v1/cron_history", jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
 	cronHistoryGroup.GET("/:id/log", cronHistoryHandler.DownloadLog)
@@ -1110,12 +1118,24 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	srv.Echo().POST("/api/v1/crm", crmInheritCreate.Create, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
 
 	// ── cron: Create/Update overrides ────────────────────────────────────────
-	// Only these two verbs are overridden (GET/DELETE stay generic) — see the
+	// POST/PUT/DELETE are overridden (GET stays generic) — see the
 	// "── Cron ──" section above for why. Mounted here, after the generic
 	// block, for the same Echo route-registration-order reason crminheritdemo
 	// is.
 	srv.Echo().POST("/api/v1/cron", cronOverride.Create, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
 	srv.Echo().PUT("/api/v1/cron/:id", cronOverride.Update, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
+	// Code crons (ADR-046): lint/build through tools/cron-builder over HTTP
+	// (cron_builder_url; unset = 503, code crons stay stopped). Route-derived
+	// cron:cron:write, plus cron:code:write checked by the handler.
+	if configContent.CronBuilderURL != "" {
+		cronOverride.UseBuilder(cron.NewHTTPBuilder(configContent.CronBuilderURL))
+	}
+	srv.Echo().POST("/api/v1/cron/:id/lint", cronOverride.Lint, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
+	srv.Echo().POST("/api/v1/cron/:id/build", cronOverride.Build, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
+	// Execute now (202, run by the scheduler wired below) and Delete (soft
+	// delete + hard delete of the cron's build).
+	srv.Echo().POST("/api/v1/cron/:id/execute", cronOverride.Execute, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
+	srv.Echo().DELETE("/api/v1/cron/:id", cronOverride.Delete, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
 
 	// ── warehouse: product_variant Create override ───────────────────────────
 	// Same reasoning as crminheritdemo above: only POST /api/v1/product_variant
@@ -1137,6 +1157,10 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	// Warehouse app settings: settings:warehouse:read|write, route-derived.
 	settingsGroup.GET("/warehouse", productRefs.GetSettings)
 	settingsGroup.PUT("/warehouse", productRefs.PutSettings)
+	// Code cron run limits (ADR-046): settings:cron:read|write, route-derived.
+	cronLimits := cron.NewLimitsHandler(settings.NewRepository(app.DB))
+	settingsGroup.GET("/cron", cronLimits.GetLimits)
+	settingsGroup.PUT("/cron", cronLimits.PutLimits)
 
 	// ── sale: sale_line Create/Update/Delete overrides ───────────────────────
 	// Unlike crminheritdemo/warehouse above, THREE verbs are overridden here
@@ -1276,6 +1300,16 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	billingLineTaxGroup.POST("", propertyManagementHandler.CreateBillingLineTax)
 	billingLineTaxGroup.DELETE("/:id", propertyManagementHandler.DeleteBillingLineTax)
 
+	// Code crons call the API through their own bridge (ADR-046), always on:
+	// same admitted operations as MCP, whatever MCP's own settings.
+	a.cronRunner = cron.NewRunner(newCronAPI(
+		mcpbridge.New(srv.Echo(), permRepo, moduleRuntime.IsTableActive, false, nil), tokenSvc, userRepo, permRepo))
+	// The scheduler runs due crons (started by Run) and Execute now.
+	a.cronScheduler = cron.NewScheduler(app.DB, userRepo, permRepo, chatter.NewRepository(app.DB), configContent.CronLogDir)
+	a.cronScheduler.UseCode(a.cronRunner, settings.NewRepository(app.DB))
+	a.cronScheduler.SetMaxConcurrent(configContent.CronMaxConcurrent)
+	cronOverride.UseScheduler(a.cronScheduler)
+
 	// Snapshot the final business routes, after all generic-handler overrides.
 	if configContent.MCPEnabled {
 		bridge := mcpbridge.New(srv.Echo(), permRepo, moduleRuntime.IsTableActive, configContent.MCPAllowWrites, app.Logger)
@@ -1304,9 +1338,8 @@ func (a *App) Run(ctx context.Context) error {
 	// The cron scheduler polls for due crons every minute until ctx is
 	// canceled (see internal/cron/scheduler.go) — started here, alongside
 	// the server, so it stops on the same SIGINT/SIGTERM.
-	cronScheduler := cron.NewScheduler(app.DB, a.userRepo, a.permRepo, chatter.NewRepository(app.DB), a.cfg.CronLogDir)
-	cronScheduler.SetNotifier(a.notify)
-	go cronScheduler.Run(ctx)
+	a.cronScheduler.SetNotifier(a.notify)
+	go a.cronScheduler.Run(ctx)
 
 	// Automated backups: a one-minute schedule check (internal/backup).
 	if a.backups != nil {

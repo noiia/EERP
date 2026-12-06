@@ -111,6 +111,6 @@ docker compose up -d --build --wait --force-recreate --no-deps core-back
 docker compose rm -sf api-gateway >/dev/null
 # Named services only: --wait fails on the one-shot gateway-certs exiting, but still
 # waits on it as a dependency of api-gateway.
-docker compose up -d --build --wait api-gateway pdf-service euro-office
+docker compose up -d --build --wait api-gateway pdf-service cron-builder euro-office
 
 echo "==> up: https://localhost"

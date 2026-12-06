@@ -18,6 +18,7 @@ vi.mock('@eerp/core-front/server', async (importOriginal) => {
 vi.mock('next/headers', () => ({ headers: async () => new Headers({ host: 'erp.test' }), cookies: async () => ({ get: () => undefined }) }))
 vi.mock('next/cache', () => ({ revalidateTag: vi.fn() }))
 
+import { getCronLimits, saveCronLimits } from './cron-settings'
 import { createMyEventFeed, getEventSettings, getMyEventFeed, revokeMyEventFeed, saveEventSettings } from './event-settings'
 import { getMailTemplates, resetMailTemplate, saveMailTemplate } from './mail-templates'
 import { getStripeStatus, saveStripeSettings } from './stripe-settings'
@@ -146,5 +147,19 @@ describe('createPageFormatForCompany', () => {
     createMock.mockResolvedValue({ id: 'p1' })
     await createPageFormatForCompany('c1', { name: 'A4' })
     expect(createMock).toHaveBeenCalledWith('report_page_format', { name: 'A4', company_id: 'c1' })
+  })
+})
+
+describe('cron limits actions', () => {
+  it('reads and saves /settings/cron', async () => {
+    apiRequestMock.mockResolvedValueOnce({ memory_mb: 64, timeout_seconds: 60, max_api_calls: 1000 })
+    expect(await getCronLimits()).toEqual({ memory_mb: 64, timeout_seconds: 60, max_api_calls: 1000 })
+    apiRequestMock.mockRejectedValueOnce(new Error('x'))
+    expect(await getCronLimits()).toBeNull()
+    apiRequestMock.mockResolvedValueOnce(undefined)
+    expect(await saveCronLimits({ memory_mb: 32, timeout_seconds: 5, max_api_calls: 1 })).toEqual({ ok: true })
+    expect(apiRequestMock).toHaveBeenLastCalledWith('PUT', '/settings/cron', { memory_mb: 32, timeout_seconds: 5, max_api_calls: 1 })
+    apiRequestMock.mockRejectedValueOnce(new Error('x'))
+    expect(await saveCronLimits({ memory_mb: 32, timeout_seconds: 5, max_api_calls: 1 })).toEqual({ ok: false, message: '' })
   })
 })

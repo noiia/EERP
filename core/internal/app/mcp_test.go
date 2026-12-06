@@ -10,13 +10,18 @@ import (
 	"net"
 	"net/http/httptest"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
+	"core/internal/auth"
 	"core/internal/pictures"
 	"core/internal/teams"
+	"core/internal/testdb"
 	"core/internal/types"
+
+	"github.com/google/uuid"
 )
 
 func TestApp_MCPMount(t *testing.T) {
@@ -243,5 +248,75 @@ func TestApp_MCPPOS(t *testing.T) {
 	}
 	if got := call(`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"eerp_list_operations","arguments":{"search":"pos_session","limit":200}}}`); !strings.Contains(got, "/api/v1/pos_session/:id/close") {
 		t.Errorf("the administrator close is not an MCP operation: %s", got)
+	}
+}
+
+// TestApp_MCPCron: code crons (ADR-046) through MCP — their routes are
+// operations, the compiled build table is not a model, the build fields are
+// read-only, and building without cron:code:write is refused by the API.
+func TestApp_MCPCron(t *testing.T) {
+	c := buildAppWith(t, func(cfg *types.Config) { cfg.MCPEnabled = true; cfg.MCPAllowWrites = true })
+	call := func(token, args string) string {
+		req := httptest.NewRequest("POST", "/api/v1/mcp", bytes.NewBufferString(args))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		req.Header.Set("Authorization", "Bearer "+token)
+		rec := httptest.NewRecorder()
+		c.h.ServeHTTP(rec, req)
+		return rec.Body.String()
+	}
+	ops := call(c.token, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"eerp_list_operations","arguments":{"search":"cron","limit":200}}}`)
+	for _, op := range []string{"POST /api/v1/cron/:id/lint", "POST /api/v1/cron/:id/build", "POST /api/v1/cron/:id/execute", "DELETE /api/v1/cron/:id"} {
+		if !strings.Contains(ops, op) {
+			t.Errorf("%s is not an MCP operation", op)
+		}
+	}
+	settingsOps := call(c.token, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"eerp_list_operations","arguments":{"search":"settings/cron","limit":20}}}`)
+	if !strings.Contains(settingsOps, "GET /api/v1/settings/cron") || !strings.Contains(settingsOps, "PUT /api/v1/settings/cron") {
+		t.Errorf("cron limits are not MCP operations: %s", settingsOps)
+	}
+	if got := call(c.token, `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"eerp_list_models","arguments":{"limit":200}}}`); strings.Contains(got, "cron_build") || !strings.Contains(got, `cron_history`) {
+		t.Errorf("model list: cron_build must be absent, cron_history present: %s", got)
+	}
+	model := call(c.token, `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"eerp_describe_model","arguments":{"model":"cron"}}}`)
+	for _, f := range []string{"build_status", "build_output", "built_at"} {
+		if !regexp.MustCompile(`\\"name\\":\\"` + f + `\\"[^}]*\\"read_only\\":true`).MatchString(model) {
+			t.Errorf("cron.%s is not read-only in the MCP schema: %s", f, model)
+		}
+	}
+
+	// A role with cron:cron:write but not cron:code:write.
+	ctx := context.Background()
+	db := c.a.db.DB
+	var permID, roleID uuid.UUID
+	if err := db.QueryRow(ctx, `SELECT id FROM permissions WHERE code = 'cron:cron:write' AND deleted_at IS NULL LIMIT 1`).Scan(&permID); err != nil {
+		t.Fatal(err)
+	}
+	role := "mcp-cron-" + uuid.NewString()[:8]
+	if err := db.QueryRow(ctx, `INSERT INTO roles (tenant_id, name) VALUES ($1, $2) RETURNING id`, auth.DevTenantID, role).Scan(&roleID); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = db.Exec(ctx, `DELETE FROM role_permissions WHERE role_id = $1`, roleID)
+		_, _ = db.Exec(ctx, `DELETE FROM roles WHERE id = $1`, roleID)
+	})
+	if _, err := db.Exec(ctx, `INSERT INTO role_permissions (role_id, permission_id) VALUES ($1, $2)`, roleID, permID); err != nil {
+		t.Fatal(err)
+	}
+	code, body := c.do("POST", "/api/v1/cron", map[string]any{"name": "mcp code cron", "kind": "code", "code": "package main"})
+	if code != 201 {
+		t.Fatalf("create code cron: %d %s", code, body)
+	}
+	id := decode(t, body)["id"].(string)
+	t.Cleanup(func() { _, _ = db.Exec(ctx, `DELETE FROM cron WHERE id = $1`, id) })
+	user := auth.Users{TenantID: auth.DevTenantID}
+	user.ID = uuid.New()
+	token, err := auth.NewTokenService(testdb.Config(t)).IssueAccess(user, []string{role}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := call(token, `{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"eerp_write_operation","arguments":{"operation":"POST /api/v1/cron/:id/build","path_params":{"id":"`+id+`"}}}}`)
+	if !strings.Contains(got, `\"status\":403`) && !strings.Contains(got, `"status":403`) {
+		t.Errorf("build without cron:code:write through MCP: %s", got)
 	}
 }

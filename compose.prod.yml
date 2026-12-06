@@ -84,6 +84,10 @@ services:
     build: !reset null
     image: ghcr.io/noiia/eerp-pdf-service:${EERP_IMAGE_TAG:-latest}
 
+  cron-builder:
+    build: !reset null
+    image: ghcr.io/noiia/eerp-cron-builder:${EERP_IMAGE_TAG:-latest}
+
   # Real HTTPS for the gateway (infra/bootstrap-prod.sh). Never started by `up`
   # (profile): the bootstrap runs it once to obtain the certificate over the HTTP-01
   # challenge (webroot = acme-webroot, served by the gateway's port 80), and

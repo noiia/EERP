@@ -1,6 +1,6 @@
 root := $(CURDIR)
 
-.PHONY: rebuild-and-run clean build run run-back run-back-tests run-pdf-tests run-front-tests run-deadcode run-coverage-gate test test-back test-pdf test-front run-front-dev garage-init logs run-docker-prod bootstrap bootstrap-prod renew-certs-prod build-upgrade test-upgrade
+.PHONY: rebuild-and-run clean build run run-back run-back-tests run-pdf-tests run-front-tests run-deadcode run-coverage-gate test test-back test-pdf test-front test-cron-builder run-front-dev garage-init logs run-docker-prod bootstrap bootstrap-prod renew-certs-prod build-upgrade test-upgrade
 
 CONFIG ?= $(root)/eerp-config.json
 
@@ -47,6 +47,10 @@ run-back-tests:
 
 run-pdf-tests:
 	cd $(root)/tools/pdf-service && go test ./... $(ARGS)
+
+# The cron builder (tools/cron-builder) and its SDK, a module of its own.
+test-cron-builder:
+	cd $(root)/tools/cron-builder && go test ./... $(ARGS) && cd sdk/eerp && go test ./...
 
 # The CI's dead code gate (.github/workflows/test-check.yml): fails on any Go
 # function unreachable from core's main that isn't deliberate public API listed
@@ -98,7 +102,7 @@ run-coverage-gate:
 # against your dev database; CI uses a fresh one (see .github/.testcoverage.yml).
 GO_COVER_ARGS := -coverprofile=./cover.out -covermode=atomic -coverpkg=./...
 test:
-	@$(MAKE) --no-print-directory -j3 --output-sync=target test-back test-pdf test-front
+	@$(MAKE) --no-print-directory -j4 --output-sync=target test-back test-pdf test-front test-cron-builder
 
 # The database upgrade tool (tools/eerp-upgrade): not part of `make test`, see its README.
 build-upgrade:

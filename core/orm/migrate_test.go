@@ -110,3 +110,23 @@ func TestMigrationFieldsForTable_GeoColumns(t *testing.T) {
 		t.Errorf("missing: %v", want)
 	}
 }
+
+type byteaFixture struct {
+	model.BaseModel
+	Blob []byte `db:"blob"`
+}
+
+func TestMigrationFieldsForTable_ByteSliceIsBYTEA(t *testing.T) {
+	if err := orm.Register[byteaFixture](); err != nil {
+		t.Fatalf("register: %v", err)
+	}
+	fields, ok := orm.MigrationFieldsForTable("bytea_fixture")
+	if !ok {
+		t.Fatal("bytea_fixture table not registered")
+	}
+	for _, f := range fields {
+		if f.Column == "blob" && f.SQLType != "BYTEA" {
+			t.Errorf("blob SQLType = %q, want BYTEA", f.SQLType)
+		}
+	}
+}

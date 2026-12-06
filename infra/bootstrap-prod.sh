@@ -302,7 +302,7 @@ bash infra/garage/init.sh
 say "starting the app"
 # core-back reads its config at boot only: recreate it alone (never db/garage).
 "${COMPOSE[@]}" up -d --wait --force-recreate --no-deps core-back
-"${COMPOSE[@]}" up -d --wait core-front pdf-service euro-office
+"${COMPOSE[@]}" up -d --wait core-front pdf-service cron-builder euro-office
 # The gateway bind-mounts nginx.conf, whose content compose never watches: recreate it.
 "${COMPOSE[@]}" rm -sf api-gateway >/dev/null
 "${COMPOSE[@]}" up -d --wait api-gateway

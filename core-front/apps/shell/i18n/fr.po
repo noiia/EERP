@@ -32,6 +32,9 @@ msgstr "Interface"
 msgid "Core"
 msgstr "Serveur"
 
+msgid "Cron builder"
+msgstr "Compilateur de crons"
+
 msgid "PDF worker"
 msgstr "Générateur PDF"
 
@@ -3654,3 +3657,63 @@ msgstr "Le format .mpp de MS Project ne peut pas être lu. Dans MS Project, util
 
 msgid "Confirm"
 msgstr "Confirmer"
+
+msgid "Runs once"
+msgstr "S'exécute une fois"
+
+msgid "Invalid schedule"
+msgstr "Planification invalide"
+
+msgid "Every hour"
+msgstr "Toutes les heures"
+
+msgid "Every day at 00:00"
+msgstr "Tous les jours à 00:00"
+
+msgid "Every Sunday at 00:00"
+msgstr "Tous les dimanches à 00:00"
+
+msgid "On day 1 of every month at 00:00"
+msgstr "Le 1er de chaque mois à 00:00"
+
+msgid "Every 1 January at 00:00"
+msgstr "Tous les 1er janvier à 00:00"
+
+msgid "Every day at {time}"
+msgstr "Tous les jours à {time}"
+
+msgid "Every weekday at {time}"
+msgstr "Chaque jour ouvré à {time}"
+
+msgid "Every {day} at {time}"
+msgstr "Chaque {day} à {time}"
+
+msgid "On day {day} of every month at {time}"
+msgstr "Le {day} de chaque mois à {time}"
+
+msgid "Every hour at minute {minute}"
+msgstr "Toutes les heures à la minute {minute}"
+
+msgid "Every {n} minutes"
+msgstr "Toutes les {n} minutes"
+
+msgid "Custom schedule: {expr}"
+msgstr "Planification personnalisée : {expr}"
+
+msgid "Line"
+msgstr "Ligne"
+
+msgid "Code cron limits"
+msgstr "Limites des crons en code"
+
+msgid "A code cron that goes past one of these limits is stopped and its run marked failed."
+msgstr "Un cron en code qui dépasse l'une de ces limites est arrêté et son exécution marquée en échec."
+
+msgid "Memory per run (MB)"
+msgstr "Mémoire par exécution (Mo)"
+
+msgid "Time per run (seconds)"
+msgstr "Durée par exécution (secondes)"
+
+msgid "API calls per run"
+msgstr "Appels d'API par exécution"

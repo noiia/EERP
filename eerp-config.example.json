@@ -35,6 +35,8 @@
     "s3_bucket": "eerp",
     "s3_access_key": "change-me-in-production",
     "s3_secret_key": "change-me-in-production",
+    "cron_builder_url": "http://127.0.0.1:8091",
+    "cron_max_concurrent": 4,
     "pdf_service_url": "http://127.0.0.1:8090",
     "frontend_base_url": "http://127.0.0.1:3000",
     "site_url": "https://localhost",
