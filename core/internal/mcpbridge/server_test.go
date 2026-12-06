@@ -100,6 +100,10 @@ func fixture(t *testing.T, writes bool) *testFixture {
 		}
 		return c.JSON(201, map[string]any{"name": file.Filename, "table": c.FormValue("table_name"), "type": file.Header.Get("Content-Type")})
 	}, jwt)
+	mp := e.Group("/api/v1/module_purges", jwt, authmw.PermissionMiddleware(perms))
+	mp.GET("", func(c *echo.Context) error { return c.JSON(200, map[string]any{"data": []any{}, "total": 0}) })
+	mp.POST("", func(c *echo.Context) error { return c.JSON(201, map[string]any{}) })
+	mp.DELETE("/:id", func(c *echo.Context) error { return c.NoContent(204) })
 	e.GET("/api/v1/backups", func(c *echo.Context) error { return c.JSON(200, map[string]any{}) }, jwt)
 	for _, path := range []string{"/api/v1/auth/login", "/api/v1/public/data", "/api/v1/database-management/databases", "/api/v1/website/me", "/api/v1/dev_seed", "/api/v1/unknown"} {
 		e.GET(path, func(c *echo.Context) error { return c.JSON(200, "must not be exposed") })
@@ -284,6 +288,17 @@ func TestReadOnlyAndPermissions(t *testing.T) {
 		}
 		if _, ok := f.b.operations["GET /api/v1/backups"]; !ok {
 			t.Error("automated backups are not admitted")
+		}
+		for _, id := range []string{"GET /api/v1/module_purges", "POST /api/v1/module_purges", "DELETE /api/v1/module_purges/:id"} {
+			if _, ok := f.b.operations[id]; !ok {
+				t.Errorf("module purge operation %s is not admitted", id)
+			}
+		}
+		if writes {
+			out = f.call(t, token, "eerp_write_operation", map[string]any{"operation": "POST /api/v1/module_purges", "body": map[string]any{"module": "crm"}})
+			if out["isError"] != true || out["structuredContent"].(map[string]any)["status"] != float64(403) {
+				t.Fatalf("module purge write without permission: %v", out)
+			}
 		}
 		for _, op := range f.b.catalog("") {
 			if !writes && !op.ReadOnly {
