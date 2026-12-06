@@ -3723,3 +3723,24 @@ msgstr "Données du module supprimées"
 
 msgid "Module data purge failed"
 msgstr "Échec de la suppression des données du module"
+
+msgid "Delete data"
+msgstr "Supprimer les données"
+
+msgid "Deactivate the module first."
+msgstr "Désactivez d'abord le module."
+
+msgid "Data deletion is scheduled for this module."
+msgstr "La suppression des données de ce module est planifiée."
+
+msgid "Data deletion scheduled {date}"
+msgstr "Suppression des données planifiée le {date}"
+
+msgid "Data deleted"
+msgstr "Données supprimées"
+
+msgid "Delete the data of {module} on {date}?"
+msgstr "Supprimer les données de {module} le {date} ?"
+
+msgid "All data stored by this module will be deleted for every company on that date. You can roll it back until then from Settings → Developer."
+msgstr "Toutes les données de ce module seront supprimées pour toutes les sociétés à cette date. Vous pouvez annuler d'ici là depuis Paramètres → Développeur."

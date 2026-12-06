@@ -26,6 +26,9 @@ export interface AppStoreModule {
   icon?: string
   active: boolean
   app_mode: boolean
+  purgeable?: boolean
+  data_purged_at?: string | null
+  purge?: { id: string; purge_at: string } | null
   /** Seeded server-side by the hand-built host page (apps/shell/app/appstore/
    * [id]/page.tsx), never computed client-side — see the Views notebook page
    * Pitfall in the roadmap (a compute here would pull the server-only

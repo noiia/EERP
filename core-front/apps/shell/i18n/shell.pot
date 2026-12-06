@@ -3589,3 +3589,24 @@ msgstr ""
 
 msgid "Module data purge failed"
 msgstr ""
+
+msgid "Delete data"
+msgstr ""
+
+msgid "Deactivate the module first."
+msgstr ""
+
+msgid "Data deletion is scheduled for this module."
+msgstr ""
+
+msgid "Data deletion scheduled {date}"
+msgstr ""
+
+msgid "Data deleted"
+msgstr ""
+
+msgid "Delete the data of {module} on {date}?"
+msgstr ""
+
+msgid "All data stored by this module will be deleted for every company on that date. You can roll it back until then from Settings → Developer."
+msgstr ""

@@ -27,7 +27,15 @@ import { setModuleActive } from '@/lib/module-actions'
 // active-gate before it even writes module.json (internal/module/
 // runtime.go), so there is nothing to tell the operator to come back for —
 // no more "requires restart" notice.
-export function ActivateButton({ name, active }: { name: string; active: boolean }) {
+export function ActivateButton({
+  name,
+  active,
+  purgePending = false,
+}: {
+  name: string
+  active: boolean
+  purgePending?: boolean
+}) {
   const t = useT()
   const router = useRouter()
   const allowed = usePermission('modules:modules:write')
@@ -64,7 +72,7 @@ export function ActivateButton({ name, active }: { name: string; active: boolean
     <Button
       variant="contained"
       color={optimisticActive ? 'error' : 'primary'}
-      disabled={pending || selfProtected}
+      disabled={pending || selfProtected || (purgePending && !optimisticActive)}
       onClick={onClick}
     >
       {optimisticActive ? t('Deactivate') : t('Activate')}
@@ -73,8 +81,12 @@ export function ActivateButton({ name, active }: { name: string; active: boolean
 
   return (
     <Stack spacing={1} sx={{ alignItems: 'flex-end' }}>
-      {selfProtected ? (
-        <Tooltip title={t('The App Store cannot deactivate itself.')}>
+      {selfProtected || purgePending ? (
+        <Tooltip
+          title={
+            selfProtected ? t('The App Store cannot deactivate itself.') : t('Data deletion is scheduled for this module.')
+          }
+        >
           <span>{button}</span>
         </Tooltip>
       ) : (
