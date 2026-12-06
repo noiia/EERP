@@ -3610,3 +3610,45 @@ msgstr ""
 
 msgid "All data stored by this module will be deleted for every company on that date. You can roll it back until then from Settings → Developer."
 msgstr ""
+
+msgid "Data deletion"
+msgstr ""
+
+msgid "Module data deleted from the App Store stays recoverable until its countdown ends."
+msgstr ""
+
+msgid "No data deletion requested."
+msgstr ""
+
+msgid "Module"
+msgstr ""
+
+msgid "Tables"
+msgstr ""
+
+msgid "Rows"
+msgstr ""
+
+msgid "Requested by"
+msgstr ""
+
+msgid "Requested at"
+msgstr ""
+
+msgid "Purge in"
+msgstr ""
+
+msgid "Pending"
+msgstr ""
+
+msgid "Done"
+msgstr ""
+
+msgid "Rolled back"
+msgstr ""
+
+msgid "Roll back"
+msgstr ""
+
+msgid "Delay before deletion (days)"
+msgstr ""

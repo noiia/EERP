@@ -22,6 +22,7 @@ import { byPrefixAndName, erpPath, FontAwesomeIcon, useNotificationStore, useT, 
 import { getSeedGroups, seedDemoData, type SeedEntityResult, type SeedGroup, type SeedVolume } from '@/lib/dev-seed'
 import { revalidateSeededEntities } from '@/lib/notification-actions'
 import BackupSettings from './BackupSettings'
+import ModulePurgeSettings from './ModulePurgeSettings'
 import CronLimitsSettings from './CronLimitsSettings'
 
 // Settings → Developer: dev-only tools for testing the software. Two
@@ -195,6 +196,17 @@ export default function DeveloperSettings({ isDev }: { isDev: boolean }) {
           </AccordionSummary>
           <AccordionDetails>
             <BackupSettings />
+          </AccordionDetails>
+        </Accordion>
+
+        <Accordion defaultExpanded disableGutters>
+          <AccordionSummary
+            expandIcon={<FontAwesomeIcon icon={byPrefixAndName.fas['chevron-down']} />}
+          >
+            <Typography variant="subtitle1">{t('Data deletion')}</Typography>
+          </AccordionSummary>
+          <AccordionDetails>
+            <ModulePurgeSettings />
           </AccordionDetails>
         </Accordion>
 
