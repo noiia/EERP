@@ -34,6 +34,8 @@ make renew-certs-prod # what the cron runs
 # a release in one step (tools/eerp-upgrade/README.md). Not part of `make test`.
 make build-upgrade   # -> bin/eerp-upgrade (version stamped from the git tag, `dev` untagged)
 make test-upgrade    # its tests on the v0.108.0 fixture, incl. the slow -to boot; needs pg 18 client tools
+# On a server, nothing installed: its own image + compose (tool + scratch PostGIS, separate from the ERP):
+# docker compose -f tools/eerp-upgrade/compose.yml run --rm eerp-upgrade -in /upgrade/old.zip -out /upgrade/new.zip
 
 # Start everything (Docker DB + frontend + backend)
 make run
@@ -322,7 +324,13 @@ set, since setting it names real intent (see `internal/reports/` above and
 - Table-driven tests with subtests (`t.Run`)
 - `depguard` blocks direct use of `fmt` and `log` packages (use `go.uber.org/zap` via `common.Logger`)
 
-**Database upgrade tool** ([`tools/eerp-upgrade`](tools/eerp-upgrade/README.md)): it upgrades an old extract zip with today's boot migration, then verifies the schema against a fresh database. When a change renames, drops or retypes a column or table, or removes a one-time backfill from a `Migrate()`, add an idempotent, schema-detected step to `tools/eerp-upgrade/steps.go` in the same change (`Release` = the next expected version) and run `make test-upgrade`. Pitfall: `make test` does not run it.
+**Database upgrade tool** ([`tools/eerp-upgrade`](tools/eerp-upgrade/README.md)): it upgrades an old extract zip with today's boot migration, then verifies the schema against a fresh database. It is the supported path from any release ≥ v0.108.0 to the current one, so **every change MUST keep it working, and the tool MUST evolve with the software in that same change** — a release it can no longer reach is a release-blocking regression, never a follow-up:
+
+- A change that renames, drops or retypes a column or table, moves or reshapes data, adds a constraint or unique index old rows may violate, or removes a one-time backfill from a `Migrate()` MUST add an idempotent, schema-detected step to `tools/eerp-upgrade/internal/steps/steps.go` (`Release` = the next expected version), and extend `testdata/` (`EERP_MAKE_FIXTURE=1`) or `e2e_test.go` so the step is exercised.
+- A change to the extract/backup zip format (`dump.dump`, `manifest.json`, `s3/`, `version.json`), to `dbmanage`'s dump/restore, to the Postgres major version or to the boot sequence (`module.Registry.Boot`, provisioning) MUST update the tool and its README in the same change.
+- Any schema change MUST be followed by `make test-upgrade` before pushing; a red run is fixed in the tool, never by loosening its schema verification.
+
+Pitfall: `make test` does not run it, and CI only runs it when `tools/eerp-upgrade/` changes — a schema change elsewhere is caught only if you run it.
 
 ## Before pushing (default rule)
 

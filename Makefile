@@ -4,6 +4,10 @@ root := $(CURDIR)
 
 CONFIG ?= $(root)/eerp-config.json
 
+# Go's default install dir, appended so the Go targets work from a shell whose PATH
+# lacks it; a `go` already on PATH still wins.
+export PATH := $(PATH):/usr/local/go/bin
+
 # Which `docker compose` invocation the compose-touching targets below use.
 # run-docker-prod overrides this to layer compose.prod.yml on top (see there) — every
 # other target keeps the plain dev default, unchanged.

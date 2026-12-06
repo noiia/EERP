@@ -62,3 +62,5 @@ tools/pdf-service/cover.out
 
 # Built CLI tools (make build-upgrade)
 /bin/
+# eerp-upgrade compose: zips in and out (database copies).
+/tools/eerp-upgrade/upgrade/

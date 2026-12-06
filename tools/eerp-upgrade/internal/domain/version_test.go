@@ -1,4 +1,4 @@
-package main
+package domain
 
 import (
 	"strings"
@@ -13,12 +13,12 @@ func TestCompareVersions(t *testing.T) {
 		{"0.108.0", "0.170.0", -1}, {"v0.170.0", "0.170.0", 0}, {"dev", "0.999.0", 1},
 		{"dev", "dev", 0}, {"0.170.0-pr.3", "0.170.0", -1}, {"0.9.0", "0.10.0", -1},
 	} {
-		got, err := compareVersions(c.a, c.b)
+		got, err := Compare(c.a, c.b)
 		if err != nil || got != c.want {
 			t.Errorf("compare(%q,%q) = %d, %v; want %d", c.a, c.b, got, err, c.want)
 		}
 	}
-	if _, err := compareVersions("garbage", "0.1.0"); err == nil {
+	if _, err := Compare("garbage", "0.1.0"); err == nil {
 		t.Error("garbage must error")
 	}
 }
@@ -29,9 +29,9 @@ func TestCheckRange(t *testing.T) {
 		{"0.171.0", "0.170.0", "newer"}, {"0.100.0", "0.170.0", "0.100.0"},
 		{"", "0.100.0", "0.100.0"}, {"dev", "0.170.0", "newer"},
 	} {
-		err := checkRange(c.in, c.to)
+		err := CheckRange(c.in, c.to)
 		if c.errPart == "" && err != nil || c.errPart != "" && (err == nil || !strings.Contains(err.Error(), c.errPart)) {
-			t.Errorf("checkRange(%q,%q) = %v, want %q", c.in, c.to, err, c.errPart)
+			t.Errorf("CheckRange(%q,%q) = %v, want %q", c.in, c.to, err, c.errPart)
 		}
 	}
 }

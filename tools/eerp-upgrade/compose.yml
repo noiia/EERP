@@ -1,0 +1,43 @@
+# eerp-upgrade on its own: the tool and a scratch PostGIS server, nothing of the ERP.
+# The input zip is restored into this scratch server, upgraded, checked and dumped
+# into the output zip; no live database is ever touched (README.md).
+#
+#   mkdir -p upgrade && cp old.zip upgrade/
+#   docker compose -f tools/eerp-upgrade/compose.yml run --rm eerp-upgrade -in /upgrade/old.zip -out /upgrade/new.zip
+#   docker compose -f tools/eerp-upgrade/compose.yml down -v   # drop the scratch server and its data
+#
+# EERP_UPGRADE_TAG picks the target release (default latest); UPGRADE_DIR the host
+# folder mounted at /upgrade (default ./upgrade, relative to this file's directory
+# unless absolute).
+
+services:
+  db:
+    image: postgis/postgis:18-3.7
+    environment:
+      POSTGRES_USER: postgres
+      # Fixed on purpose: the server sits on an internal network with no published
+      # port and holds only scratch copies; it must match docker/config.json.
+      POSTGRES_PASSWORD: eerp-upgrade-scratch
+    networks: [scratch]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d postgres"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+  eerp-upgrade:
+    image: ghcr.io/noiia/eerp-upgrade:${EERP_UPGRADE_TAG:-latest}
+    build:
+      context: ../..
+      dockerfile: tools/eerp-upgrade/Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [scratch]
+    volumes:
+      - ${UPGRADE_DIR:-./upgrade}:/upgrade
+    profiles: [tool] # started by `run` only, never by `up`
+
+networks:
+  scratch:
+    internal: true

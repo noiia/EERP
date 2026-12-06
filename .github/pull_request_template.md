@@ -37,6 +37,7 @@
 - [ ] I have tested my changes
 - [ ] I have updated the documentation if needed
 - [ ] My changes do not introduce regressions
+- [ ] Schema or extract-format change: `tools/eerp-upgrade` updated if needed and `make test-upgrade` passes
 
 ---
 
