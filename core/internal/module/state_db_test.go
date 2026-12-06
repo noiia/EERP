@@ -177,6 +177,24 @@ func TestSetActive_ReadOnlyFileStillPersists(t *testing.T) {
 	t.Fatalf("no warn log entry among %d", len(logs))
 }
 
+var (
+	purgeDSN    string
+	purgeTables []string
+)
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if purgeDSN != "" {
+		if app, err := orm.New(orm.Config{DSN: purgeDSN}, nil); err == nil {
+			for _, tb := range purgeTables {
+				_, _ = app.DB.Exec(context.Background(), "DROP TABLE IF EXISTS "+tb)
+			}
+			_ = app.Close()
+		}
+	}
+	os.Exit(code)
+}
+
 type purgeEntity struct {
 	model.BaseModel
 	Label string `db:"label"`
@@ -194,7 +212,9 @@ func TestSetActive_AfterPurgeRecreatesTables(t *testing.T) {
 	table := "purge_" + strings.TrimPrefix(f.name, "fx_")
 	module.RegisterGoModule(purgeModule{f.name, table})
 	ctx := context.Background()
-	t.Cleanup(func() { _, _ = f.app.DB.Exec(ctx, "DROP TABLE IF EXISTS "+table) })
+	// The module stays registered process-wide, so later Boots recreate the
+	// table: TestMain drops it once the whole package has run.
+	purgeDSN, purgeTables = testdb.DSN(t), append(purgeTables, table)
 	r := f.boot(t)
 
 	if _, err := f.app.DB.Exec(ctx, `UPDATE module_state SET data_purged_at = now() WHERE name = $1`, f.name); err != nil {
@@ -250,5 +270,33 @@ func TestIsPurgeable(t *testing.T) {
 				t.Fatalf("got %v want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestBoot_OtherDatabaseWriteDoesNotLeak(t *testing.T) {
+	f := newBootFixture(t)
+	ctx := context.Background()
+	r := f.boot(t)
+	var manifest, hash string
+	if err := f.app.DB.QueryRow(ctx, `SELECT manifest::text, manifest_hash FROM module_state WHERE name = $1`, f.name).Scan(&manifest, &hash); err != nil {
+		t.Fatal(err)
+	}
+	// "Database A" deactivates: the shared file is rewritten to active:false.
+	if _, err := r.SetActive(ctx, f.name, false); err != nil {
+		t.Fatal(err)
+	}
+	if f.fileActive(t) {
+		t.Fatal("file should now say active:false")
+	}
+	// "Database B": row as it was before A's write.
+	if _, err := f.app.DB.Exec(ctx, `UPDATE module_state SET active = true, manifest = $2::jsonb, manifest_hash = $3 WHERE name = $1`, f.name, manifest, hash); err != nil {
+		t.Fatal(err)
+	}
+	r2 := f.boot(t)
+	if !r2.IsActive(f.name) {
+		t.Fatal("another database's EERP write deactivated this database's module")
+	}
+	if active, _ := f.row(t); !active {
+		t.Fatal("row should stay active")
 	}
 }

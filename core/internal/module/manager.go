@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 )
@@ -85,13 +86,36 @@ func (m *Manager) loadStates(ctx context.Context) (map[string]ModuleState, error
 	return m.states(ctx)
 }
 
-// fileBytes returns id's module.json as it is on disk.
-func (m *Manager) fileBytes(id string) ([]byte, error) {
+// sidecarPath is the file next to module.json holding the hash of the bytes
+// EERP itself last wrote: module.json is shared by every database while
+// module_state is per database, so this tells an EERP rewrite (another
+// database's decision) from a human or release edit.
+func sidecarPath(modulePath string) string { return modulePath + ".eerp" }
+
+func readSidecar(modulePath string) string {
+	b, _ := os.ReadFile(sidecarPath(modulePath))
+	return strings.TrimSpace(string(b))
+}
+
+// patchStamped is Patch plus the sidecar stamp (best effort); it returns the
+// bytes now on disk.
+func (m *Manager) patchStamped(ctx context.Context, id string, changes map[string]any) ([]byte, error) {
+	if _, err := m.Patch(ctx, id, changes); err != nil {
+		return nil, err
+	}
 	_, path, err := m.find(id)
 	if err != nil {
 		return nil, err
 	}
-	return os.ReadFile(path)
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	sc := sidecarPath(path)
+	if err := os.WriteFile(sc+".tmp", []byte(hashManifest(b)+"\n"), 0o644); err == nil {
+		_ = os.Rename(sc+".tmp", sc)
+	}
+	return b, nil
 }
 
 // List returns one raw record per module.json found under the configured

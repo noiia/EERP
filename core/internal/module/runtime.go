@@ -127,11 +127,16 @@ func (r *Registry) syncStates(ctx context.Context, modules map[string]types.Modu
 		if err != nil {
 			return fmt.Errorf("module state: %s: %w", mod.Path, err)
 		}
+		if stored != nil && stored.ManifestHash != hashManifest(fileBytes) && readSidecar(mod.Path) == hashManifest(fileBytes) {
+			// EERP wrote this file (maybe for another database sharing it): not an edit, this database wins.
+			next = *stored
+			next.ManifestHash = hashManifest(fileBytes)
+		}
 		next.Name = mod.Name
 		if next.Active != mod.Active {
-			if _, err := r.manager.Patch(ctx, mod.Name, map[string]any{"active": next.Active}); err != nil {
+			if b, err := r.manager.patchStamped(ctx, mod.Name, map[string]any{"active": next.Active}); err != nil {
 				common.Logger.Warn("module state: module.json not rewritten", zap.String("module", mod.Name), zap.Error(err))
-			} else if b, err := r.manager.fileBytes(mod.Name); err == nil {
+			} else {
 				next.ManifestHash = hashManifest(b) // manifest stays the pre-rewrite file, see setHash
 			}
 		}
@@ -265,12 +270,8 @@ func (r *Registry) bootLocked(ctx context.Context, onProgress func(done, total i
 	}
 
 	// Go-type modules — in module.json `depends` order, registration order otherwise.
-	depends := make(map[string][]string, len(modules))
-	for _, mod := range modules {
-		depends[mod.Name] = mod.Depends
-	}
 	goMu.Lock()
-	goMods := orderGoModules(goModules, depends)
+	goMods := orderGoModules(goModules, r.depends)
 	goMu.Unlock()
 	ensuredThisBoot := map[string]int{}
 	for i, m := range goMods {
@@ -400,6 +401,15 @@ func (r *Registry) SetActive(ctx context.Context, name string, want bool) (map[s
 		return nil, err
 	}
 
+	// Reload first: the gate must not open on routes whose tables don't exist yet.
+	purged := state != nil && state.DataPurgedAt != nil
+	if want && (purged || (modType != "go" && !wasmLoaded)) {
+		if _, err := r.Reload(ctx, name); err != nil {
+			opLog.Log("backend", "error", fmt.Sprintf("reload failed, nothing changed: %v", err))
+			return nil, err
+		}
+	}
+
 	setGate := func(v bool) {
 		r.mu.Lock()
 		r.active[name] = v
@@ -412,19 +422,10 @@ func (r *Registry) SetActive(ctx context.Context, name string, want bool) (map[s
 		return nil, err
 	}
 	opLog.Log("backend", "info", fmt.Sprintf("runtime gate set to active=%v — live immediately, no restart", want))
-
-	purged := state != nil && state.DataPurgedAt != nil
-	if want && (purged || (modType != "go" && !wasmLoaded)) {
-		if _, err := r.Reload(ctx, name); err != nil {
-			setGate(previous)
-			_ = r.states.setActive(ctx, name, previous)
-			opLog.Log("backend", "error", fmt.Sprintf("reload failed, rolled back: %v", err))
+	if want && purged {
+		if err := r.states.clearPurged(ctx, name); err != nil {
+			opLog.Log("backend", "error", fmt.Sprintf("data_purged_at not cleared: %v", err))
 			return nil, err
-		}
-		if purged {
-			if err := r.states.clearPurged(ctx, name); err != nil {
-				return nil, err
-			}
 		}
 	}
 	if !want && modType != "go" {
@@ -433,9 +434,9 @@ func (r *Registry) SetActive(ctx context.Context, name string, want bool) (map[s
 		r.mu.Unlock()
 	}
 
-	if _, err := r.manager.Patch(ctx, name, map[string]any{"active": want}); err != nil {
+	if b, err := r.manager.patchStamped(ctx, name, map[string]any{"active": want}); err != nil {
 		opLog.Log("backend", "warn", fmt.Sprintf("module.json not updated: %v", err))
-	} else if b, err := r.manager.fileBytes(name); err == nil {
+	} else {
 		if err := r.states.setHash(ctx, name, hashManifest(b)); err != nil {
 			opLog.Log("backend", "warn", fmt.Sprintf("manifest hash not stored: %v", err))
 		}
