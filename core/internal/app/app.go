@@ -850,7 +850,7 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	// suffix after :id, so it derives the SAME cron_history:cron_history:read
 	// permission the row's own GET already needs, no new wiring required).
 	cron.SetEnv(app.DB, configContent.CronLogDir)
-	cronOverride := cronmodule.NewHandler(orm.MustRepo[cron.Cron](app.DB))
+	cronOverride := cronmodule.NewHandler(orm.MustRepo[cron.Cron](app.DB), permRepo)
 	cronHistoryHandler := cron.NewHandler(cron.NewRepository(app.DB))
 	cronHistoryGroup := srv.Echo().Group("/api/v1/cron_history", jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
 	cronHistoryGroup.GET("/:id/log", cronHistoryHandler.DownloadLog)

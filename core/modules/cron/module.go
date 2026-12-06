@@ -7,6 +7,8 @@ import (
 	"core/internal/cron"
 	"core/internal/module"
 	"core/orm"
+
+	"github.com/google/uuid"
 )
 
 func init() {
@@ -42,6 +44,29 @@ func (m *cronModule) Migrate(ctx context.Context, db *orm.DB) error {
 	} {
 		if _, err := db.Exec(ctx, stmt); err != nil {
 			return fmt.Errorf("cron: migrate: %w", err)
+		}
+	}
+	// The cron_developer role, in every tenant that has roles.
+	// shortcut: a tenant created after boot gets it at the next boot, same
+	// as warehouse's default units; seed it from tenant provisioning once
+	// that flow exists.
+	rows, err := db.Query(ctx, `SELECT DISTINCT tenant_id FROM roles WHERE deleted_at IS NULL`)
+	if err != nil {
+		return fmt.Errorf("cron: migrate: list tenants: %w", err)
+	}
+	var tenants []uuid.UUID
+	for rows.Next() {
+		var t uuid.UUID
+		if err := rows.Scan(&t); err != nil {
+			rows.Close()
+			return err
+		}
+		tenants = append(tenants, t)
+	}
+	rows.Close()
+	for _, t := range tenants {
+		if err := SeedDeveloperRole(ctx, db, t); err != nil {
+			return err
 		}
 	}
 	return nil

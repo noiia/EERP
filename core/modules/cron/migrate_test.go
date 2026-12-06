@@ -2,6 +2,7 @@ package cron
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"core/internal/testdb"
@@ -47,5 +48,35 @@ func TestMigrate_CodeCronSchema(t *testing.T) {
 	}
 	if _, err := db.Exec(ctx, insert, tenant, id); err == nil {
 		t.Error("a second live cron_build row for one cron was accepted")
+	}
+}
+
+func TestSeedDeveloperRole(t *testing.T) {
+	app := testdb.Open(t)
+	testdb.MigrateModules(t, app, "auth", "chatter", "notify", "cron")
+	ctx := context.Background()
+	tenant := uuid.New()
+	t.Cleanup(func() {
+		_, _ = app.DB.Exec(ctx, `DELETE FROM role_permissions WHERE role_id IN (SELECT id FROM roles WHERE tenant_id = $1)`, tenant)
+		_, _ = app.DB.Exec(ctx, `DELETE FROM roles WHERE tenant_id = $1`, tenant)
+	})
+	for range 2 {
+		if err := SeedDeveloperRole(ctx, app.DB, tenant); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var roles int
+	_ = app.DB.QueryRow(ctx, `SELECT count(*) FROM roles WHERE tenant_id = $1 AND technical_name = 'cron_developer'`, tenant).Scan(&roles)
+	var codes []string
+	rows, _ := app.DB.Query(ctx, `SELECT p.code FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id
+		JOIN roles r ON r.id = rp.role_id WHERE r.tenant_id = $1 ORDER BY p.code`, tenant)
+	for rows.Next() {
+		var c string
+		_ = rows.Scan(&c)
+		codes = append(codes, c)
+	}
+	rows.Close()
+	if roles != 1 || strings.Join(codes, ",") != "cron:code:write,cron:cron:read,cron:cron:write" {
+		t.Errorf("roles=%d codes=%v", roles, codes)
 	}
 }
