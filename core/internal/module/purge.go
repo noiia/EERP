@@ -157,14 +157,9 @@ func (s *PurgeService) Schedule(ctx context.Context, name string, tenant, user u
 		if s.reg.IsActive(name) {
 			return ErrModuleActive
 		}
-		s.reg.mu.RLock()
-		for dep, needs := range s.reg.depends {
-			if s.reg.active[dep] && slices.Contains(needs, name) {
-				s.reg.mu.RUnlock()
-				return ErrDependentActive
-			}
+		if s.reg.hasActiveDependent(name) {
+			return ErrDependentActive
 		}
-		s.reg.mu.RUnlock()
 		if pending, err := s.reg.hasPendingPurge(ctx, name); err != nil {
 			return err
 		} else if pending {
@@ -196,6 +191,18 @@ func (s *PurgeService) Schedule(ctx context.Context, name string, tenant, user u
 	NewOpLogger(s.reg.opLogs, name, "purge").Log("backend", "info",
 		fmt.Sprintf("data purge scheduled for %s (%d tables)", p.PurgeAt.Format(time.RFC3339), len(tables)))
 	return p, nil
+}
+
+// hasActiveDependent reports whether an active module lists name in depends.
+func (r *Registry) hasActiveDependent(name string) bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for dep, needs := range r.depends {
+		if r.active[dep] && slices.Contains(needs, name) {
+			return true
+		}
+	}
+	return false
 }
 
 // withModuleLock runs fn in a transaction holding a per-module advisory lock

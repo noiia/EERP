@@ -3717,3 +3717,9 @@ msgstr "Durée par exécution (secondes)"
 
 msgid "API calls per run"
 msgstr "Appels d'API par exécution"
+
+msgid "Module data deleted"
+msgstr "Données du module supprimées"
+
+msgid "Module data purge failed"
+msgstr "Échec de la suppression des données du module"

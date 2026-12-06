@@ -3583,3 +3583,9 @@ msgstr ""
 
 msgid "API calls per run"
 msgstr ""
+
+msgid "Module data deleted"
+msgstr ""
+
+msgid "Module data purge failed"
+msgstr ""
