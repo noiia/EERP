@@ -11,6 +11,7 @@ import {
   FontAwesomeIcon,
   IntentLink,
   layout,
+  useGraphPalette,
   useT,
   type IconDefinition,
   type MenuModule,
@@ -47,6 +48,16 @@ const mobileMediaQuery = `@media (min-width:${layout.mobileBreakpoint}px)` as co
 const TILE_SIZE_COMPACT = 120
 const TILE_SIZE_DEFAULT = 100
 
+/** The tile icon's color: the module's `menu_color` when it is a valid `#rrggbb`,
+ * else a palette entry picked by a hash of the module name — stable across renders,
+ * builds and module order. */
+export function menuIconColor(name: string, color: string | undefined, palette: readonly string[]): string {
+  if (color && /^#[0-9a-fA-F]{6}$/.test(color)) return color
+  let hash = 0
+  for (const ch of name) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0
+  return palette[hash % palette.length]!
+}
+
 /** "crm" -> "Crm" — a readable label from a slug. */
 function titleize(slug: string): string {
   return slug
@@ -61,7 +72,7 @@ function titleize(slug: string): string {
  * letter) so a tile is never blank, plus the label — both always inside the tile at
  * every size, icon/label sized down to actually fit the compact 75px phone tier.
  */
-function MenuTile({ href, label, icon }: { href: string; label: string; icon?: ReactNode }) {
+function MenuTile({ href, label, icon, color }: { href: string; label: string; icon?: ReactNode; color: string }) {
   return (
     <Card
       variant="outlined"
@@ -86,12 +97,18 @@ function MenuTile({ href, label, icon }: { href: string; label: string; icon?: R
           textAlign: 'center',
         }}
       >
-        {icon ?? (
+        {/* The icon (or monogram) is drawn in the module's color at twice the size
+            it had before (#88); no background behind it. */}
+        {icon ? (
+          <Box component="span" aria-hidden sx={{ color, fontSize: '2em', lineHeight: 1, display: 'flex' }}>
+            {icon}
+          </Box>
+        ) : (
           <Typography
             aria-hidden
             variant="h3"
             component="span"
-            sx={{ lineHeight: 1, fontSize: '1.1rem', [mobileMediaQuery]: { fontSize: '1.25rem' } }}
+            sx={{ color, lineHeight: 1, fontSize: '2.2rem', [mobileMediaQuery]: { fontSize: '2.5rem' } }}
           >
             {label.charAt(0).toUpperCase()}
           </Typography>
@@ -112,6 +129,7 @@ export default function Menu({ menu, icons = {} }: MenuProps) {
   // titleized module name when absent — either way a msgid like any other
   // string, so a module can localize its tile by translating it in its .po.
   const t = useT()
+  const palette = useGraphPalette().categorical
   return (
     <Container maxWidth={false} sx={{ py: 6 }}>
       {menu.length === 0 ? (
@@ -151,6 +169,7 @@ export default function Menu({ menu, icons = {} }: MenuProps) {
               href={module.routes[0].path + (module.routes[0].descriptor.navQuery ?? '')}
               label={t(module.displayName || titleize(module.name))}
               icon={iconDef ? <FontAwesomeIcon icon={iconDef} /> : undefined}
+              color={menuIconColor(module.name, module.color, palette)}
             />
           )
         })}
@@ -159,6 +178,7 @@ export default function Menu({ menu, icons = {} }: MenuProps) {
           href="/settings"
           label={t('Settings')}
           icon={<FontAwesomeIcon icon={byPrefixAndName.fas['gear']} />}
+          color={menuIconColor('settings', undefined, palette)}
         />
       </Box>
     </Container>

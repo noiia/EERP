@@ -19,5 +19,6 @@
     "is_service": false,
     "auto_install": false,
     "app_mode": true,
-    "menu_icon": "calendar-days"
+    "menu_icon": "calendar-days",
+    "menu_color": "#b8860b"
 }

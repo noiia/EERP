@@ -78,6 +78,9 @@ export interface RegisterOptions {
    * Omitted ⇒ the tile falls back to its monogram letter.
    */
   icon?: string
+  /** `module.json` `menu_color`: the tile icon's `#rrggbb` color; anything else (or
+   * omitted) ⇒ the menu picks a stable palette color from the module name. */
+  color?: string
   /**
    * `module.json` `display_name`: the human-readable label for this module's landing-menu
    * tile (Go defaults it to `name` server-side when blank — `readModuleJSON`, `core/
@@ -116,6 +119,8 @@ export interface MenuModule {
   /** Font Awesome solid icon name for the tile (RegisterOptions.icon), or undefined
    * to fall back to the tile's monogram letter. */
   icon?: string
+  /** Tile icon color (RegisterOptions.color), or undefined for the palette fallback. */
+  color?: string
   /** Tile label (RegisterOptions.displayName), or undefined to fall back to a
    * titleized `name`. */
   displayName?: string
@@ -156,6 +161,7 @@ interface RegisteredModule {
   module: FrontModule
   appMode: boolean
   icon?: string
+  color?: string
   displayName?: string
 }
 
@@ -244,6 +250,7 @@ export class ModuleRegistry {
       module,
       appMode: options.appMode === true,
       icon: options.icon,
+      color: options.color,
       displayName: options.displayName,
     })
 
@@ -333,7 +340,7 @@ export class ModuleRegistry {
    */
   menu(callerPermissions?: string[]): MenuModule[] {
     const result: MenuModule[] = []
-    for (const { module, appMode, icon, displayName } of this.entries) {
+    for (const { module, appMode, icon, color, displayName } of this.entries) {
       if (!appMode) continue
       const routes: MenuRoute[] = []
       for (const route of module.routes) {
@@ -350,7 +357,7 @@ export class ModuleRegistry {
           permission,
         })
       }
-      if (routes.length > 0) result.push({ name: module.name, routes, icon, displayName })
+      if (routes.length > 0) result.push({ name: module.name, routes, icon, color, displayName })
     }
     return result
   }

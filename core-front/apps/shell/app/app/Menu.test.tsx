@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
-import Menu from './Menu'
+import Menu, { menuIconColor } from './Menu'
+import { CATEGORICAL_LIGHT } from '@eerp/core-front'
 import type { IconDefinition, MenuModule } from '@eerp/core-front'
 
 const handshake = {
@@ -81,6 +82,27 @@ describe('Menu', () => {
     const crmLink = screen.getByRole('link', { name: /crm/i })
     expect(crmLink.querySelector('svg')).not.toBeInTheDocument()
     expect(crmLink).toHaveTextContent(/^C/)
+  })
+
+  it('menuIconColor: a valid menu_color wins, anything else falls back to a stable palette color', () => {
+    expect(menuIconColor('crm', '#123456', CATEGORICAL_LIGHT)).toBe('#123456')
+    const fallback = menuIconColor('crm', undefined, CATEGORICAL_LIGHT)
+    expect(CATEGORICAL_LIGHT).toContain(fallback)
+    expect(menuIconColor('crm', undefined, CATEGORICAL_LIGHT)).toBe(fallback)
+    expect(menuIconColor('crm', 'red', CATEGORICAL_LIGHT)).toBe(fallback)
+    expect(menuIconColor('crm', '#abc', CATEGORICAL_LIGHT)).toBe(fallback)
+  })
+
+  it('draws the icon and the monogram in the module color', () => {
+    const colored = [
+      { name: 'crm', routes: [{ path: '/crm', descriptor }], icon: 'handshake', color: '#123456' },
+      { name: 'stock', routes: [{ path: '/stock', descriptor }], color: '#654321' },
+    ] as unknown as MenuModule[]
+    render(<Menu menu={colored} icons={{ crm: handshake }} />)
+    const svg = screen.getByRole('link', { name: /crm/i }).querySelector('svg')!
+    expect(getComputedStyle(svg).color).toBe('rgb(18, 52, 86)')
+    const monogram = screen.getByRole('link', { name: /stock/i }).querySelector('[aria-hidden]')!
+    expect(getComputedStyle(monogram).color).toBe('rgb(101, 67, 33)')
   })
 
   it('prefers displayName over the titleized name when set', () => {

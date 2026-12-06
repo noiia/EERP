@@ -5,6 +5,7 @@
     "display_name": "App Store",
     "icon": "🧩",
     "menu_icon": "puzzle-piece",
+    "menu_color": "#7a7a7a",
     "app_mode": true,
     "version": "0.0.1",
     "author": "Edwin Lecomte",

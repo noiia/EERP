@@ -8,6 +8,7 @@
     "description": "Contact core module",
     "app_mode": true,
     "menu_icon": "address-book",
+    "menu_color": "#d1477a",
     "static_files": {
         "views": [
             "contact_views.ts"
