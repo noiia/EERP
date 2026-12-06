@@ -51,6 +51,16 @@ EERP API request with the cron's run-as user's rights.
 
 Core reaches it through `cron_builder_url` in its config.
 
+## Network
+
+In Docker Compose the builder sits alone with `core-back` on the `cron-build`
+network, declared `internal: true`: it has no route out of Docker (builds are
+offline, `GOPROXY=off`), and no other container, nor the gateway, can reach it.
+Core calls it directly on that network, never through the gateway, and a code
+cron's API calls never leave the core process. Host-native dev runs it with
+`(cd tools/cron-builder && go run .)` (`cron_builder_url`
+`http://127.0.0.1:8091`).
+
 ## Pitfalls
 
 - A new SDK capability must go through the EERP API, never around it: the API

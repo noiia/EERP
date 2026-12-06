@@ -87,6 +87,7 @@ services:
     # missing, Docker creates a DIRECTORY at this bind-mount source instead.)
     volumes:
       - ./eerp-config.docker.json:/app/eerp-config.json:ro
+    networks: [default, cron-build]
     expose:
       - "8080"
     healthcheck:
@@ -210,6 +211,9 @@ services:
     build:
       context: .
       dockerfile: tools/cron-builder/Dockerfile
+    # Only on the internal cron-build network: no route out of Docker (the
+    # build is offline, GOPROXY=off) and nothing but core-back can reach it.
+    networks: [cron-build]
     expose:
       - "8091"
     healthcheck:
@@ -334,6 +338,11 @@ services:
       timeout: 5s
       retries: 5
       start_period: 10s
+
+networks:
+  # The cron builder compiles untrusted user code: no internet egress.
+  cron-build:
+    internal: true
 
 volumes:
   pgdata:

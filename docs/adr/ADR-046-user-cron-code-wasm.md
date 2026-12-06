@@ -30,6 +30,8 @@ or `kind = code`.
   the Go toolchain and the `eerp` SDK, checks the source (allowed imports only, gofmt,
   go vet) and compiles it with `GOOS=wasip1`. The core never runs a compiler; without
   `cron_builder_url` Lint/Build answer 503 and code crons stay `stopped`.
+  In Compose it shares only the internal `cron-build` network with `core-back`: no
+  internet egress, unreachable from the gateway and every other service.
 - **The compiled module is stored in the database** (`cron_build`, one row per cron,
   excluded from the generic API) with the source hash it was built from.
 - **Running** (`internal/cron.Runner`): a fresh Wasmtime store per run with WASI but no
