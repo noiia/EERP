@@ -97,6 +97,13 @@ func (s *PurgeService) runOne(ctx context.Context, p ModulePurge) {
 	err := json.Unmarshal([]byte(p.Tables), &tables)
 	if err == nil {
 		err = withModuleLock(ctx, s.db, name, func(tx *orm.Tx) error {
+			// Same order as SetActive → Reload: module lock, then the schema lock every DDL takes (migration.go).
+			// Taken before the first read of module_purge/module_state: a read keeps its table lock until
+			// COMMIT, and a migration holding the schema lock waits on that table's ALTER (a lock cycle
+			// Postgres cannot see).
+			if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, schemaLockKey); err != nil {
+				return fmt.Errorf("schema lock: %w", err)
+			}
 			var status string
 			if err := tx.QueryRow(ctx, `SELECT status FROM module_purge WHERE id = $1 FOR UPDATE`, p.ID).Scan(&status); err != nil {
 				return fmt.Errorf("read purge: %w", err)
@@ -107,10 +114,6 @@ func (s *PurgeService) runOne(ctx context.Context, p ModulePurge) {
 			ran = true
 			if err := s.checkInactive(ctx, tx, name); err != nil {
 				return err
-			}
-			// Same order as SetActive → Reload: module lock, then the schema lock every DDL takes (migration.go).
-			if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock($1)`, schemaLockKey); err != nil {
-				return fmt.Errorf("schema lock: %w", err)
 			}
 			var err error
 			if keys, err = purgeTx(ctx, tx, name, tables); err != nil {
