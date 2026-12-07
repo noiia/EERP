@@ -71,6 +71,9 @@ import (
 	"go.uber.org/zap"
 )
 
+// Module data purges (internal/module/purge_run.go) notify their requester.
+func init() { notify.RegisterCategory(notify.Category{Key: "modules", Label: "Modules"}) }
+
 // App is the fully wired backend.
 type App struct {
 	cfg           *types.Config
@@ -87,9 +90,10 @@ type App struct {
 	startedAt     time.Time       // when Build began: activities created before it are from a previous process
 	cache         *orm.QueryCache // nil when redis_url is unset/unreachable
 	extAuth       *providers.Handler
-	rates         *website.LiveRates // the site's live exchange rates, refreshed by Run
-	backups       *backup.Service    // nil when backup_dir is unset
-	cronRunner    *cron.Runner       // runs code crons' WASM (ADR-046)
+	rates         *website.LiveRates   // the site's live exchange rates, refreshed by Run
+	backups       *backup.Service      // nil when backup_dir is unset
+	purges        *module.PurgeService // data purges of inactive modules
+	cronRunner    *cron.Runner         // runs code crons' WASM (ADR-046)
 	cronScheduler *cron.Scheduler
 }
 
@@ -875,13 +879,34 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	// user's app shell calls it unconditionally to build the top-bar module
 	// menu (core-front's module-state.ts), so it needs to work for any
 	// identity, including a custom role with zero role_permissions grants.
-	modulesHandler := module.NewHandler(module.NewManager(configContent.ModuleRoot), moduleRuntime)
+	modulesHandler := module.NewHandler(module.NewManager(configContent.ModuleRoot).WithStates(moduleRuntime.States).WithPurges(moduleRuntime.PendingPurges), moduleRuntime)
 	modulesGroup := srv.Echo().Group("/api/v1/modules", jwtMw)
 	modulesGroup.GET("", modulesHandler.List)
 	modulesGroup.GET("/:id", modulesHandler.Get, permMw)
 	modulesGroup.PUT("/:id", modulesHandler.Update, permMw)
 	modulesGroup.POST("/:id/reload", modulesHandler.Reload, permMw)
 	modulesGroup.GET("/:id/logs", modulesHandler.Logs, permMw)
+
+	// Data purge of an inactive module (docs/superpowers/specs/2026-12-06-module-state-in-database-design.md).
+	// Purges span every tenant: module_purges:module_purges:* is held by *:*:* only.
+	// The route-derived permission of /settings is module_purges:settings:*.
+	var purgeObjects pictures.ObjectStore
+	if pictures.S3Configured(configContent) {
+		if purgeObjects, err = pictures.NewS3Store(configContent); err != nil {
+			return fmt.Errorf("Error building S3 object store for module purges: %w", err)
+		}
+	}
+	a.purges = module.NewPurgeService(app.DB, moduleRuntime, purgeObjects,
+		func(ctx context.Context, tenant, user uuid.UUID, title, body string) {
+			if _, err := notifySvc.Personal(ctx, tenant, user, notify.Message{Category: "modules", Title: title, Body: body}); err != nil {
+				common.Logger.Warn("module purge: notify", zap.Error(err))
+			}
+		})
+	module.NewPurgeHandler(a.purges, func(ctx context.Context) (uuid.UUID, uuid.UUID) {
+		id := auth.MustIdentity(ctx)
+		return id.TenantID, id.UserID
+	}).
+		Mount(srv.Echo().Group("/api/v1/module_purges", jwtMw, permMw))
 
 	// The catalog of "views" (entities) a role's rights table can point at
 	// (RoleViewPermission.Entity, a many2one in the frontend descriptor) —
@@ -1353,9 +1378,15 @@ func (a *App) Run(ctx context.Context) error {
 	// doesn't need minute-level precision. Runs once immediately so a quote
 	// already overdue at boot doesn't wait a full hour for its first check.
 	go func() {
-		if err := sale.ExpireOverdueQuotes(ctx, app.DB); err != nil {
-			common.Logger.Warn("sale: expire overdue quotes", zap.Error(err))
+		expire := func() {
+			if !a.modules.IsActive("sale") {
+				return
+			}
+			if err := sale.ExpireOverdueQuotes(ctx, app.DB); err != nil {
+				common.Logger.Warn("sale: expire overdue quotes", zap.Error(err))
+			}
 		}
+		expire()
 		ticker := time.NewTicker(time.Hour)
 		defer ticker.Stop()
 		for {
@@ -1363,12 +1394,13 @@ func (a *App) Run(ctx context.Context) error {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				if err := sale.ExpireOverdueQuotes(ctx, app.DB); err != nil {
-					common.Logger.Warn("sale: expire overdue quotes", zap.Error(err))
-				}
+				expire()
 			}
 		}
 	}()
+
+	// Module data purges whose grace period is over (internal/module/purge_run.go), hourly.
+	go a.purges.Run(ctx)
 
 	// Presence absent -> offline sweep (internal/presence/sweeper.go): every
 	// minute, push the status of any user who's been disconnected past
@@ -1428,6 +1460,9 @@ func (a *App) Run(ctx context.Context) error {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
+				if !a.modules.IsActive("event") {
+					continue
+				}
 				if _, err := eventSvc.SendReminders(ctx); err != nil {
 					common.Logger.Warn("event: send reminders", zap.Error(err))
 				}

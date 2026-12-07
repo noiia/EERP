@@ -2,16 +2,20 @@ package module
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 
+	"core/internal/common"
 	"core/internal/types"
 	"core/orm"
 
 	"github.com/bytecodealliance/wasmtime-go/v50"
 	"github.com/labstack/echo/v5"
+	"go.uber.org/zap"
 )
 
 // Registry is the runtime module-lifecycle authority behind live
@@ -41,11 +45,13 @@ type Registry struct {
 	moduleRoots []string
 	manager     *Manager
 	opLogs      *OpLogRepository
+	states      *stateStore
 
 	mu         sync.RWMutex
-	active     map[string]bool   // module name -> active
-	modType    map[string]string // module name -> module.json "type"
-	tableOwner map[string]string // table name -> owning module name
+	active     map[string]bool     // module name -> active
+	modType    map[string]string   // module name -> module.json "type"
+	depends    map[string][]string // module name -> module.json "depends"
+	tableOwner map[string]string   // table name -> owning module name
 	loadedWasm map[string]*loadedWasmModule
 }
 
@@ -68,18 +74,96 @@ func newModuleStore(engine *wasmtime.Engine) *wasmtime.Store {
 // and module_root paths — the same inputs main.go used to pass straight to
 // LoadModules/LoadGoModules.
 func NewRegistry(engine *wasmtime.Engine, linker *wasmtime.Linker, db *orm.DB, moduleRoots []string) *Registry {
-	return &Registry{
+	r := &Registry{
 		engine:      engine,
 		linker:      linker,
 		db:          db,
 		moduleRoots: moduleRoots,
-		manager:     NewManager(moduleRoots),
 		opLogs:      NewOpLogRepository(db),
+		states:      newStateStore(db),
 		active:      map[string]bool{},
 		modType:     map[string]string{},
+		depends:     map[string][]string{},
 		tableOwner:  map[string]string{},
 		loadedWasm:  map[string]*loadedWasmModule{},
 	}
+	r.manager = NewManager(moduleRoots).WithStates(r.States).WithPurges(r.PendingPurges).WithTables(r.OwnedTables)
+	return r
+}
+
+// States returns every module's database state, by name.
+func (r *Registry) States(ctx context.Context) (map[string]ModuleState, error) {
+	return r.states.all(ctx)
+}
+
+// ErrPurgePending refuses activating a module whose data purge is scheduled.
+var ErrPurgePending = errors.New("module data purge pending")
+
+// syncStates reconciles each module.json with its module_state row and sets
+// the live active gate from the row: the database owns `active`, the file wins
+// only for a deliberate edit of its own `active` (see reconcile). A file that
+// disagrees with the row is rewritten best effort. Runs under the boot lock.
+// A module whose state can't be synced is reported and gated by its file's
+// `active`; the others still boot.
+func (r *Registry) syncStates(ctx context.Context, modules map[string]types.Module) []error {
+	var errs []error
+	for _, mod := range modules {
+		if mod.Name == "" {
+			common.Logger.Warn("module state: module.json without a name, skipped", zap.String("path", mod.Path))
+			continue
+		}
+		active, err := r.syncState(ctx, mod)
+		if err != nil {
+			errs = append(errs, err)
+			active = mod.Active
+		}
+		r.mu.Lock()
+		r.active[mod.Name] = active
+		r.mu.Unlock()
+	}
+	return errs
+}
+
+// syncState reconciles one module and returns its active flag.
+func (r *Registry) syncState(ctx context.Context, mod types.Module) (bool, error) {
+	fileBytes, err := os.ReadFile(mod.Path)
+	if err != nil {
+		return false, fmt.Errorf("module state: read %s: %w", mod.Path, err)
+	}
+	stored, err := r.states.get(ctx, mod.Name)
+	if err != nil {
+		return false, err
+	}
+	next, err := reconcile(stored, fileBytes)
+	if err != nil {
+		return false, fmt.Errorf("module state: %s: %w", mod.Path, err)
+	}
+	if stored != nil && stored.ManifestHash != hashManifest(fileBytes) && readSidecar(mod.Path) == hashManifest(fileBytes) {
+		// EERP wrote this file (maybe for another database sharing it): not an edit, this database wins.
+		next = *stored
+		next.ManifestHash = hashManifest(fileBytes)
+	}
+	next.Name = mod.Name
+	// A pending purge outranks the file: the row (not just the gate) stays inactive.
+	if pending, err := r.hasPendingPurge(ctx, mod.Name); err != nil {
+		return false, err
+	} else if pending && next.Active {
+		next.Active = false
+		msg := "module.json says active but a data purge is pending: kept inactive (roll the purge back to activate)"
+		common.Logger.Warn("module state: "+msg, zap.String("module", mod.Name))
+		NewOpLogger(r.opLogs, mod.Name, "deactivate").Log("backend", "warn", msg)
+	}
+	if next.Active != mod.Active {
+		if b, err := r.manager.patchStamped(ctx, mod.Name, map[string]any{"active": next.Active}); err != nil {
+			common.Logger.Warn("module state: module.json not rewritten", zap.String("module", mod.Name), zap.Error(err))
+		} else {
+			next.ManifestHash = hashManifest(b) // manifest stays the pre-rewrite file, see setHash
+		}
+	}
+	if err := r.states.upsert(ctx, next); err != nil {
+		return false, err
+	}
+	return next.Active, nil
 }
 
 // Boot loads every discovered module — WASM and Go, active or not — and
@@ -125,6 +209,13 @@ func (r *Registry) bootLocked(ctx context.Context, onProgress func(done, total i
 		return []error{fmt.Errorf("bootstrap module_operation_log: %w", err)}
 	}
 
+	if err := bootstrapStateTable(ctx, r.db); err != nil {
+		return []error{fmt.Errorf("bootstrap module_state: %w", err)}
+	}
+	if err := bootstrapPurgeTables(ctx, r.db); err != nil {
+		return []error{fmt.Errorf("bootstrap module_purge: %w", err)}
+	}
+
 	modules, err := detector(r.moduleRoots)
 	if err != nil {
 		return []error{err}
@@ -132,14 +223,13 @@ func (r *Registry) bootLocked(ctx context.Context, onProgress func(done, total i
 
 	r.mu.Lock()
 	for _, mod := range modules {
-		r.active[mod.Name] = mod.Active
 		r.modType[mod.Name] = mod.Type
+		r.depends[mod.Name] = mod.Depends
 	}
 	r.mu.Unlock()
-
 	var (
 		errMu sync.Mutex
-		errs  []error
+		errs  = r.syncStates(ctx, modules)
 	)
 	addErr := func(err error) {
 		errMu.Lock()
@@ -189,12 +279,8 @@ func (r *Registry) bootLocked(ctx context.Context, onProgress func(done, total i
 	}
 
 	// Go-type modules — in module.json `depends` order, registration order otherwise.
-	depends := make(map[string][]string, len(modules))
-	for _, mod := range modules {
-		depends[mod.Name] = mod.Depends
-	}
 	goMu.Lock()
-	goMods := orderGoModules(goModules, depends)
+	goMods := orderGoModules(goModules, r.depends)
 	goMu.Unlock()
 	ensuredThisBoot := map[string]int{}
 	for i, m := range goMods {
@@ -285,12 +371,31 @@ func routeTable(routePattern string) string {
 	return rest
 }
 
-// SetActive flips name's runtime gate and — only once that succeeds — persists
-// the change to module.json via the same atomic write Manager.Patch always
-// used. This ordering ("file state changes at the end of the operation") is
-// the whole point: the gate takes effect immediately, in memory, before the
-// disk write even starts.
-func (r *Registry) SetActive(ctx context.Context, name string, want bool) (map[string]any, error) {
+// SetActive flips name's runtime gate and persists it in module_state, the
+// authority for `active`. The module.json rewrite that follows is best effort
+// (a read-only file only logs a warning): the file is a seed, not the truth.
+// Reactivating a module whose data was purged (or a WASM module whose store was
+// dropped) reloads it first so its tables come back.
+func (r *Registry) SetActive(ctx context.Context, name string, want bool) (out map[string]any, err error) {
+	r.mu.RLock()
+	_, known := r.active[name]
+	r.mu.RUnlock()
+	if !want || !known {
+		return r.setActive(ctx, name, want)
+	}
+	// Activation holds the locks of the module and of everything it depends on,
+	// so no purge of any of them can be scheduled or run between the
+	// pending-purge checks and the state write. The lock transaction keeps its
+	// connection while Reload and the state writes take others from the pool:
+	// a pool of one connection would deadlock here.
+	err = withModuleLocks(ctx, r.db, append(r.dependenciesOf(name), name), func(*orm.Tx) error {
+		out, err = r.setActive(ctx, name, want)
+		return err
+	})
+	return out, err
+}
+
+func (r *Registry) setActive(ctx context.Context, name string, want bool) (map[string]any, error) {
 	if !want && name == appstoreModuleName {
 		return nil, &ValidationError{Message: "the appstore module cannot deactivate itself."}
 	}
@@ -302,29 +407,100 @@ func (r *Registry) SetActive(ctx context.Context, name string, want bool) (map[s
 	opLog := NewOpLogger(r.opLogs, name, op)
 	opLog.Log("backend", "info", fmt.Sprintf("%s requested", op))
 
-	r.mu.Lock()
-	if _, known := r.active[name]; !known {
-		r.mu.Unlock()
+	r.mu.RLock()
+	previous, known := r.active[name]
+	modType := r.modType[name]
+	_, wasmLoaded := r.loadedWasm[name]
+	r.mu.RUnlock()
+	if !known {
 		return nil, ErrModuleNotFound
 	}
-	previous := r.active[name]
-	r.active[name] = want
-	r.mu.Unlock()
-	opLog.Log("backend", "info", fmt.Sprintf("runtime gate set to active=%v — live immediately, no restart", want))
-
-	updated, err := r.manager.Patch(ctx, name, map[string]any{"active": want})
+	if want {
+		pending, err := r.hasPendingPurge(ctx, name)
+		if err != nil {
+			return nil, err
+		}
+		if pending {
+			return nil, ErrPurgePending
+		}
+		// A dependency must keep its tables: refuse while one's purge is
+		// pending, recreate (empty) those of one already purged.
+		for _, dep := range r.dependenciesOf(name) {
+			if pending, err := r.hasPendingPurge(ctx, dep); err != nil {
+				return nil, err
+			} else if pending {
+				return nil, fmt.Errorf("%w: dependency %s", ErrPurgePending, dep)
+			}
+			if err := r.restorePurged(ctx, dep, opLog); err != nil {
+				return nil, err
+			}
+		}
+	}
+	state, err := r.states.get(ctx, name)
 	if err != nil {
-		// Keep the on-disk file and the in-memory gate in agreement: if the
-		// write failed, the gate never actually flipped from the operator's
-		// point of view.
-		r.mu.Lock()
-		r.active[name] = previous
-		r.mu.Unlock()
-		opLog.Log("backend", "error", fmt.Sprintf("module.json write failed, rolled back: %v", err))
 		return nil, err
 	}
-	opLog.Log("backend", "info", "module.json updated")
-	return updated, nil
+
+	// Reload first: the gate must not open on routes whose tables don't exist yet.
+	purged := state != nil && state.DataPurgedAt != nil
+	if want && (purged || (modType != "go" && !wasmLoaded)) {
+		if _, err := r.Reload(ctx, name); err != nil {
+			opLog.Log("backend", "error", fmt.Sprintf("reload failed, nothing changed: %v", err))
+			return nil, err
+		}
+	}
+
+	setGate := func(v bool) {
+		r.mu.Lock()
+		r.active[name] = v
+		r.mu.Unlock()
+	}
+	setGate(want)
+	if err := r.states.setActive(ctx, name, want); err != nil {
+		setGate(previous)
+		opLog.Log("backend", "error", fmt.Sprintf("state write failed, rolled back: %v", err))
+		return nil, err
+	}
+	opLog.Log("backend", "info", fmt.Sprintf("runtime gate set to active=%v — live immediately, no restart", want))
+	if want && purged {
+		if err := r.states.clearPurged(ctx, name); err != nil {
+			opLog.Log("backend", "error", fmt.Sprintf("data_purged_at not cleared: %v", err))
+			return nil, err
+		}
+	}
+	if !want && modType != "go" {
+		r.mu.Lock()
+		delete(r.loadedWasm, name) // drop the Store for GC
+		r.mu.Unlock()
+	}
+
+	if b, err := r.manager.patchStamped(ctx, name, map[string]any{"active": want}); err != nil {
+		opLog.Log("backend", "warn", fmt.Sprintf("module.json not updated: %v", err))
+	} else {
+		if err := r.states.setHash(ctx, name, hashManifest(b)); err != nil {
+			opLog.Log("backend", "warn", fmt.Sprintf("manifest hash not stored: %v", err))
+		}
+		opLog.Log("backend", "info", "module.json updated")
+	}
+	return r.manager.Get(ctx, name)
+}
+
+// restorePurged recreates the tables of name, a dependency being activated
+// with, if its data was purged; name itself keeps its active flag.
+func (r *Registry) restorePurged(ctx context.Context, name string, opLog *OpLogger) error {
+	state, err := r.states.get(ctx, name)
+	if err != nil || state == nil || state.DataPurgedAt == nil {
+		return err
+	}
+	if _, err := r.Reload(ctx, name); err != nil {
+		opLog.Log("backend", "error", fmt.Sprintf("dependency %s: reload failed, nothing changed: %v", name, err))
+		return err
+	}
+	if err := r.states.clearPurged(ctx, name); err != nil {
+		return err
+	}
+	opLog.Log("backend", "info", fmt.Sprintf("dependency %s: purged tables recreated, empty", name))
+	return nil
 }
 
 // Reload re-loads name without a backend restart — the "upgradable directly

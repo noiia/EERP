@@ -320,3 +320,20 @@ func TestApp_MCPCron(t *testing.T) {
 		t.Errorf("build without cron:code:write through MCP: %s", got)
 	}
 }
+
+// TestApp_MCPModulePurges: the module data purge routes are admitted through
+// the real app's operation catalog.
+func TestApp_MCPModulePurges(t *testing.T) {
+	c := buildAppWith(t, func(cfg *types.Config) { cfg.MCPEnabled = true; cfg.MCPAllowWrites = true })
+	req := httptest.NewRequest("POST", "/api/v1/mcp", bytes.NewBufferString(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"eerp_list_operations","arguments":{"search":"module_purges","limit":50}}}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	rec := httptest.NewRecorder()
+	c.h.ServeHTTP(rec, req)
+	for _, op := range []string{"GET /api/v1/module_purges", "POST /api/v1/module_purges", "DELETE /api/v1/module_purges/:id", "GET /api/v1/module_purges/settings"} {
+		if !strings.Contains(rec.Body.String(), op) {
+			t.Errorf("%s is not an MCP operation: %s", op, rec.Body.String())
+		}
+	}
+}

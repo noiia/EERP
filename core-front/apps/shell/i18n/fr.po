@@ -3717,3 +3717,75 @@ msgstr "Durée par exécution (secondes)"
 
 msgid "API calls per run"
 msgstr "Appels d'API par exécution"
+
+msgid "Module data deleted"
+msgstr "Données du module supprimées"
+
+msgid "Module data purge failed"
+msgstr "Échec de la suppression des données du module"
+
+msgid "Delete data"
+msgstr "Supprimer les données"
+
+msgid "Deactivate the module first."
+msgstr "Désactivez d'abord le module."
+
+msgid "Data deletion is scheduled for this module."
+msgstr "La suppression des données de ce module est planifiée."
+
+msgid "Data deletion scheduled {date}"
+msgstr "Suppression des données planifiée le {date}"
+
+msgid "Data deleted"
+msgstr "Données supprimées"
+
+msgid "Delete the data of {module} on {date}?"
+msgstr "Supprimer les données de {module} le {date} ?"
+
+msgid "Tables deleted: {tables}"
+msgstr "Tables supprimées : {tables}"
+
+msgid "All data stored by this module will be deleted for every company on that date. You can roll it back until then from Settings → Developer."
+msgstr "Toutes les données de ce module seront supprimées pour toutes les sociétés à cette date. Vous pouvez annuler d'ici là depuis Paramètres → Développeur."
+
+msgid "Data deletion"
+msgstr "Suppression de données"
+
+msgid "Module data deleted from the App Store stays recoverable until its countdown ends."
+msgstr "Les données de module supprimées depuis l'App Store restent récupérables jusqu'à la fin du compte à rebours."
+
+msgid "No data deletion requested."
+msgstr "Aucune suppression de données demandée."
+
+msgid "Module"
+msgstr "Module"
+
+msgid "Tables"
+msgstr "Tables"
+
+msgid "Rows"
+msgstr "Lignes"
+
+msgid "Requested by"
+msgstr "Demandé par"
+
+msgid "Requested at"
+msgstr "Demandé le"
+
+msgid "Purge in"
+msgstr "Suppression dans"
+
+msgid "Pending"
+msgstr "En attente"
+
+msgid "Done"
+msgstr "Terminé"
+
+msgid "Rolled back"
+msgstr "Annulé"
+
+msgid "Roll back"
+msgstr "Annuler"
+
+msgid "Delay before deletion (days)"
+msgstr "Délai avant suppression (jours)"

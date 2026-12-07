@@ -2,6 +2,7 @@ package dbmanage
 
 import (
 	"archive/zip"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/labstack/echo/v5"
 	"go.uber.org/zap"
 
@@ -71,6 +73,13 @@ func (m *Manager) Restore(c *echo.Context) error {
 		}
 		return err
 	}
+	if err := rollBackOverduePurges(ctx, m.conn, name); err != nil {
+		// Fail closed: the sweeper would delete what the restore just brought back.
+		if dropErr := DropDatabase(ctx, m.conn, name, m.ActiveName()); dropErr != nil && common.Logger != nil {
+			common.Logger.Warn("dbmanage: drop failed restore", zap.String("database", name), zap.Error(dropErr))
+		}
+		return err
+	}
 
 	manifestFile, err := zr.Open("manifest.json")
 	if err != nil {
@@ -109,6 +118,35 @@ func (m *Manager) Restore(c *echo.Context) error {
 	}
 
 	return c.JSON(http.StatusCreated, map[string]any{"name": name, "s3_objects_restored": len(manifest)})
+}
+
+// rollBackOverduePurges marks rolled_back the module data purges (ADR-047) a
+// restored database carries pending and already due: an old backup's purge
+// date has usually passed, and the sweeper would otherwise delete, on its
+// first pass, the data the restore just brought back. A future purge stays
+// pending. A database from before module purges has no table: nothing to do.
+func rollBackOverduePurges(ctx context.Context, conn Conn, dbName string) error {
+	c, err := pgx.Connect(ctx, conn.DSN(dbName))
+	if err != nil {
+		return fmt.Errorf("dbmanage: connect to %s: %w", dbName, err)
+	}
+	defer func() { _ = c.Close(ctx) }()
+	var exists bool
+	if err := c.QueryRow(ctx, `SELECT to_regclass('module_purge') IS NOT NULL`).Scan(&exists); err != nil {
+		return fmt.Errorf("dbmanage: look up module_purge: %w", err)
+	}
+	if !exists {
+		return nil
+	}
+	tag, err := c.Exec(ctx, `UPDATE module_purge SET status = 'rolled_back', updated_at = now()
+		WHERE status = 'pending' AND purge_at <= now()`)
+	if err != nil {
+		return fmt.Errorf("dbmanage: roll back overdue purges: %w", err)
+	}
+	if n := tag.RowsAffected(); n > 0 && common.Logger != nil {
+		common.Logger.Info("dbmanage: restore rolled back overdue module purges", zap.String("database", dbName), zap.Int64("purges", n))
+	}
+	return nil
 }
 
 func saveUpload(fh *multipart.FileHeader, dst string) error {

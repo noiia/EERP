@@ -39,3 +39,15 @@ func LoadGoModule(ctx context.Context, db *orm.DB, m GoModule, ensured map[strin
 
 // OrderGoModules exposes orderGoModules for the boot-order test.
 var OrderGoModules = orderGoModules
+
+// BootstrapStateTable exposes bootstrapStateTable to the external tests.
+var BootstrapStateTable = bootstrapStateTable
+
+// BootstrapPurgeTables exposes bootstrapPurgeTables to the external tests.
+var BootstrapPurgeTables = bootstrapPurgeTables
+
+// WithModuleLock exposes withModuleLock to the external tests.
+var WithModuleLock = withModuleLock
+
+// RunOne exposes one purge's execution, to drive a row that vanished after selection.
+var RunOne = (*PurgeService).runOne

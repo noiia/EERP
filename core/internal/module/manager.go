@@ -8,7 +8,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
+	"time"
 )
 
 // Package-level errors and the raw module.json manager behind the App Store's
@@ -46,6 +48,9 @@ var writableModuleFields = map[string]bool{"active": true}
 // so unknown/future keys always survive a Patch untouched.
 type Manager struct {
 	moduleRoots []string
+	states      func(ctx context.Context) (map[string]ModuleState, error)
+	purges      func(ctx context.Context) (map[string]ModulePurge, error)
+	tables      func(name string) []string
 	mu          sync.Mutex // serializes writes so concurrent PUTs can't corrupt a file
 }
 
@@ -55,17 +60,113 @@ func NewManager(moduleRoots []string) *Manager {
 	return &Manager{moduleRoots: moduleRoots}
 }
 
+// WithStates makes List/Get report the database's state (active, purge info)
+// instead of module.json's.
+func (m *Manager) WithStates(fn func(ctx context.Context) (map[string]ModuleState, error)) *Manager {
+	m.states = fn
+	return m
+}
+
+// WithPurges makes List/Get report each module's pending purge.
+func (m *Manager) WithPurges(fn func(ctx context.Context) (map[string]ModulePurge, error)) *Manager {
+	m.purges = fn
+	return m
+}
+
+// WithTables makes List/Get report the tables each module owns (what a data
+// purge would drop).
+func (m *Manager) WithTables(fn func(name string) []string) *Manager {
+	m.tables = fn
+	return m
+}
+
+func (m *Manager) loadPurges(ctx context.Context) (map[string]ModulePurge, error) {
+	if m.purges == nil {
+		return nil, nil
+	}
+	return m.purges(ctx)
+}
+
+// overlay sets the database-owned fields on a raw record.
+func (m *Manager) overlay(raw map[string]any, states map[string]ModuleState, purges map[string]ModulePurge) {
+	raw["purgeable"] = IsPurgeable(raw)
+	raw["purge"] = nil
+	raw["data_purged_at"] = nil
+	name, _ := raw["name"].(string)
+	if m.tables != nil {
+		raw["tables"] = m.tables(name)
+	}
+	if p, ok := purges[name]; ok {
+		raw["purge"] = map[string]any{"id": p.ID, "purge_at": p.PurgeAt.Format(time.RFC3339)}
+	}
+	if st, ok := states[name]; ok {
+		raw["active"] = st.Active
+		if st.DataPurgedAt != nil {
+			raw["data_purged_at"] = st.DataPurgedAt.Format(time.RFC3339)
+		}
+	}
+}
+
+func (m *Manager) loadStates(ctx context.Context) (map[string]ModuleState, error) {
+	if m.states == nil {
+		return nil, nil
+	}
+	return m.states(ctx)
+}
+
+// sidecarPath is the file next to module.json holding the hash of the bytes
+// EERP itself last wrote: module.json is shared by every database while
+// module_state is per database, so this tells an EERP rewrite (another
+// database's decision) from a human or release edit.
+func sidecarPath(modulePath string) string { return modulePath + ".eerp" }
+
+func readSidecar(modulePath string) string {
+	b, _ := os.ReadFile(sidecarPath(modulePath))
+	return strings.TrimSpace(string(b))
+}
+
+// patchStamped is Patch plus the sidecar stamp (best effort); it returns the
+// bytes now on disk.
+func (m *Manager) patchStamped(_ context.Context, id string, changes map[string]any) ([]byte, error) {
+	m.mu.Lock() // the file, its re-read and its stamp, as one write
+	defer m.mu.Unlock()
+	_, path, err := m.patchLocked(id, changes)
+	if err != nil {
+		return nil, err
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	sc := sidecarPath(path)
+	if err := os.WriteFile(sc+".tmp", []byte(hashManifest(b)+"\n"), 0o644); err == nil {
+		_ = os.Rename(sc+".tmp", sc)
+	}
+	return b, nil
+}
+
 // List returns one raw record per module.json found under the configured
 // roots, INCLUDING active:false ones — the whole reason a store exists. The
 // App Store module itself is excluded: it manages other apps, it isn't one
 // to install/manage — direct lookups by id (Get/Patch) still resolve it.
-func (m *Manager) List(_ context.Context) ([]map[string]any, error) {
+func (m *Manager) List(ctx context.Context) ([]map[string]any, error) {
+	states, err := m.loadStates(ctx)
+	if err != nil {
+		return nil, err
+	}
+	purges, err := m.loadPurges(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var records []map[string]any
-	err := m.walk(func(path string, raw map[string]any) error {
+	err = m.walk(func(path string, raw map[string]any) error {
 		if name, _ := raw["name"].(string); name == appstoreModuleName {
 			return nil
 		}
 		raw["module_dir"] = filepath.Dir(path)
+		if m.states != nil {
+			m.overlay(raw, states, purges)
+		}
 		records = append(records, raw)
 		return nil
 	})
@@ -81,12 +182,23 @@ func (m *Manager) List(_ context.Context) ([]map[string]any, error) {
 // added here and in List only, never inside readModuleJSON/find directly —
 // Patch reuses find() too, and must never write a computed field back into
 // module.json.
-func (m *Manager) Get(_ context.Context, id string) (map[string]any, error) {
+func (m *Manager) Get(ctx context.Context, id string) (map[string]any, error) {
 	raw, path, err := m.find(id)
 	if err != nil {
 		return nil, err
 	}
 	raw["module_dir"] = filepath.Dir(path)
+	if m.states != nil {
+		states, err := m.states(ctx)
+		if err != nil {
+			return nil, err
+		}
+		purges, err := m.loadPurges(ctx)
+		if err != nil {
+			return nil, err
+		}
+		m.overlay(raw, states, purges)
+	}
 	return raw, nil
 }
 
@@ -98,20 +210,24 @@ func (m *Manager) Get(_ context.Context, id string) (map[string]any, error) {
 func (m *Manager) Patch(_ context.Context, id string, changes map[string]any) (map[string]any, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	raw, _, err := m.patchLocked(id, changes)
+	return raw, err
+}
 
+// patchLocked writes changes into id's module.json and returns the record and
+// its path; the caller holds mu.
+func (m *Manager) patchLocked(id string, changes map[string]any) (map[string]any, string, error) {
 	raw, path, err := m.find(id)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
-
 	if err := applyPatch(raw, changes, id); err != nil {
-		return nil, err
+		return nil, "", err
 	}
-
 	if err := writeModuleJSON(path, raw); err != nil {
-		return nil, fmt.Errorf("module manager: write %s: %w", path, err)
+		return nil, "", fmt.Errorf("module manager: write %s: %w", path, err)
 	}
-	return raw, nil
+	return raw, path, nil
 }
 
 // applyPatch mutates raw in place, field by field, failing closed on the
