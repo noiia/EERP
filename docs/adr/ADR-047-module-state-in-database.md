@@ -50,12 +50,18 @@ bumps `version` keeps a deactivated module deactivated.
 ### Lifecycle rules
 
 - `SetActive` writes the database first, then the file; a read-only file only logs a warning.
-- Activation is refused while a purge is pending (409 `PURGE_PENDING`). Activating a purged module
-  recreates its tables, empty, first. Deactivating drops a WASM module's store, and the sale and
-  event background loops pause while their module is inactive.
+- Activation is refused while a purge is pending (409 `PURGE_PENDING`), for the module itself or
+  for any module it depends on, directly or not (same code). Activating a purged module recreates
+  its tables, empty, first; so does activating a module one of whose dependencies was purged (the
+  dependency's tables come back empty, the dependency stays inactive). Activation holds the module
+  locks of the module and its whole dependency closure, taken in name order. Deactivating drops a
+  WASM module's store, and the module background loops (sale, event, POS closures) pause while
+  their module is inactive.
 - **Purgeable** = `app_mode` and not `contact`, `website`, `appstore` (shared by other apps).
   Scheduling checks, in order: 404 unknown, 422 `NOT_PURGEABLE`, 409 `MODULE_ACTIVE`,
-  409 `DEPENDENT_ACTIVE`, 409 `PURGE_PENDING`.
+  409 `DEPENDENT_ACTIVE` (any active module depending on it, directly or through others: with
+  event → sale → warehouse, an active event keeps warehouse unpurgeable while sale is inactive),
+  409 `PURGE_PENDING`.
 - The delay is workspace-wide, 1..365 days, default 30. Routes: `GET|POST /api/v1/module_purges`,
   `DELETE /api/v1/module_purges/:id` (rollback), `GET|PUT /api/v1/module_purges/settings`.
   Permissions `module_purges:module_purges:*` and `module_purges:settings:*` are held by `*:*:*`
@@ -65,13 +71,24 @@ bumps `version` keeps a deactivated module deactivated.
 
 An hourly sweeper, under the session advisory lock `7311990004`, runs each due purge under the
 per-module transaction lock `hashtext('eerp.module:'||name)` (also taken by scheduling and by
-`SetActive(true)`), then the schema lock; the order is always module, then schema. It re-checks
-that the module is inactive with no active dependent, then in **one transaction** drops the
-module's owned tables (no `CASCADE`), its `picture`/`attachment` rows, and its `app_settings`
-keys `<module>.*` and `views.<table>.*`. S3 objects (including Teams `chat_attachment` and
+`SetActive(true)`), then the schema lock; the order is always module(s), then schema, and never a
+module lock while holding the schema lock. It re-checks that the module is inactive with no active
+dependent (transitively), then in **one transaction** drops the tables captured at scheduling that
+the module still owns (others are kept and logged; no `CASCADE`), its `picture`/`attachment` rows,
+its `module_migrations` records (so a WASM module's migrations run again on reactivation), and its
+`app_settings` keys `<module>.*` and `views.<table>.*`. S3 objects (including Teams `chat_attachment` and
 `team_file`) are deleted after COMMIT, never the shared sample keys. A failure rolls back, marks
 the purge `failed` and notifies (category `modules`). Table ownership is kept, so a purged
 module's routes stay 403 rather than 500.
+
+### Restoring a backup
+
+A database restored from an extract or backup zip (`/database/management`, [ADR-021](ADR-021-database-management.md))
+may carry a purge that was pending when it was saved and whose date has passed since. Right after
+`pg_restore`, every `module_purge` row still `pending` with `purge_at <= now()` is marked
+`rolled_back`, so the sweeper never deletes, on its first pass, the data the restore just brought
+back; a purge still in the future stays pending. A database from before this feature has no
+`module_purge` table and is left as is. The zip format is unchanged.
 
 ## Alternatives rejected
 
@@ -92,3 +109,11 @@ module's routes stay 403 rather than 500.
 - POS tables hold French fiscal records (NF525): purging `pos` destroys them.
 - With several `core-back` replicas, the others learn the state at their next boot.
 - Never write `module_state` by hand; use the App Store or the API.
+- A database created from `/database/management` seeds its `module_state` from the shared
+  `module.json`, which may carry another database's EERP-written `active: false`: check the new
+  database's App Store.
+- Upgrade note: the first boot on this version after a container recreation seeds `module_state`
+  from the image's `module.json`, already reset, so modules deactivated before the upgrade come
+  back active once. Deactivate them again after upgrading.
+- Activation takes several pooled connections at once (the lock transaction, then the reload and
+  state writes): a pool of a single connection would deadlock.
