@@ -30,6 +30,7 @@ export function DeleteDataButton({
   purgeable,
   purge,
   dataPurgedAt,
+  tables = [],
 }: {
   name: string
   displayName: string
@@ -37,6 +38,7 @@ export function DeleteDataButton({
   purgeable?: boolean
   purge?: { id: string; purge_at: string } | null
   dataPurgedAt?: string | null
+  tables?: string[]
 }) {
   const t = useT()
   const router = useRouter()
@@ -98,6 +100,11 @@ export function DeleteDataButton({
           <DialogContentText>
             {t('Delete the data of {module} on {date}?').replace('{module}', displayName).replace('{date}', date)}
           </DialogContentText>
+          {tables.length > 0 && (
+            <DialogContentText sx={{ mt: 1 }}>
+              {t('Tables deleted: {tables}').replace('{tables}', tables.join(', '))}
+            </DialogContentText>
+          )}
           <DialogContentText sx={{ mt: 1 }}>
             {t(
               'All data stored by this module will be deleted for every company on that date. You can roll it back until then from Settings → Developer.',

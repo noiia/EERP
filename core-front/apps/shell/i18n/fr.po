@@ -3742,6 +3742,9 @@ msgstr "Données supprimées"
 msgid "Delete the data of {module} on {date}?"
 msgstr "Supprimer les données de {module} le {date} ?"
 
+msgid "Tables deleted: {tables}"
+msgstr "Tables supprimées : {tables}"
+
 msgid "All data stored by this module will be deleted for every company on that date. You can roll it back until then from Settings → Developer."
 msgstr "Toutes les données de ce module seront supprimées pour toutes les sociétés à cette date. Vous pouvez annuler d'ici là depuis Paramètres → Développeur."
 

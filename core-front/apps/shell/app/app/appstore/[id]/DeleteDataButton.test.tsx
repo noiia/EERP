@@ -47,6 +47,12 @@ describe('DeleteDataButton', () => {
     await waitFor(() => expect(refreshMock).toHaveBeenCalled())
   })
 
+  it('lists the tables in the confirmation dialog', async () => {
+    render(<DeleteDataButton {...base} tables={['crm_lead', 'crm_tag']} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Delete data' }))
+    expect(await screen.findByText('Tables deleted: crm_lead, crm_tag')).toBeInTheDocument()
+  })
+
   it('shows the scheduled chip', () => {
     render(<DeleteDataButton {...base} purge={{ id: 'p', purge_at: '2026-12-20T00:00:00Z' }} />)
     expect(screen.getByText(/Data deletion scheduled/)).toBeInTheDocument()

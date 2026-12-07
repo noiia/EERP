@@ -3608,6 +3608,9 @@ msgstr ""
 msgid "Delete the data of {module} on {date}?"
 msgstr ""
 
+msgid "Tables deleted: {tables}"
+msgstr ""
+
 msgid "All data stored by this module will be deleted for every company on that date. You can roll it back until then from Settings → Developer."
 msgstr ""
 

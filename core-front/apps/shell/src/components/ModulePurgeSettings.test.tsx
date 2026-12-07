@@ -55,6 +55,12 @@ describe('ModulePurgeSettings', () => {
     expect(screen.getByText('1d 01:02:02')).toBeInTheDocument()
   })
 
+  it('shows a dash when the requester has no email', async () => {
+    m.listPurges.mockResolvedValue([purge({ requested_by_email: '' })])
+    await mount()
+    expect(screen.getByText('—')).toBeInTheDocument()
+  })
+
   it('shows status and error instead of a countdown on a failed row', async () => {
     m.listPurges.mockResolvedValue([purge({ status: 'failed', error: 'lock timeout' })])
     await mount()

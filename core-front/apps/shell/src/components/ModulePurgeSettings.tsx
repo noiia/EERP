@@ -94,7 +94,7 @@ export default function ModulePurgeSettings() {
                   <TableCell>{p.tables.join(', ')}</TableCell>
                   <TableCell>{p.rows}</TableCell>
                   <TableCell>{formatBytes(p.size_bytes)}</TableCell>
-                  <TableCell>{p.requested_by_email ?? '—'}</TableCell>
+                  <TableCell>{p.requested_by_email || '—'}</TableCell>
                   <TableCell>{when(p.requested_at)}</TableCell>
                   <TableCell>
                     {t(STATUS_LABEL[p.status])}

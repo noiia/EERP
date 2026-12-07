@@ -42,6 +42,7 @@ type ModuleRecord = {
   purgeable?: boolean
   data_purged_at?: string | null
   purge?: { id: string; purge_at: string } | null
+  tables?: string[]
 } & Record<string, unknown>
 
 export default async function AppStoreFormPage({ params }: { params: Promise<{ id: string }> }) {
@@ -102,6 +103,7 @@ export default async function AppStoreFormPage({ params }: { params: Promise<{ i
                 purgeable={record.purgeable}
                 purge={record.purge}
                 dataPurgedAt={record.data_purged_at}
+                tables={record.tables}
               />
               <ActivateButton name={id} active={record.active} purgePending={!!record.purge} />
             </Stack>
