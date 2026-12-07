@@ -69,9 +69,12 @@ type sweep struct {
 	del            *fakeDeleter
 	note           *fakeNotifier
 	svc            *module.PurgeService
+	chain          []string // modules added on top of b, each depending on the previous one
 }
 
-func newSweep(t *testing.T, bDependsOnA bool) *sweep {
+// newSweep builds the fixture; each chain suffix adds an inactive module
+// <a>_<suffix> depending on the previous module (b first).
+func newSweep(t *testing.T, bDependsOnA bool, chain ...string) *sweep {
 	t.Helper()
 	ctx := context.Background()
 	f := newBootFixture(t)
@@ -91,6 +94,12 @@ func newSweep(t *testing.T, bDependsOnA bool) *sweep {
 	body := fmt.Sprintf(`{"name": %q, "type": "go", "active": true%s}`, s.b, depends)
 	if err := os.WriteFile(filepath.Join(dir, "module.json"), []byte(body), 0o644); err != nil {
 		t.Fatal(err)
+	}
+	prev := s.b
+	for _, c := range chain {
+		name := f.name + "_" + c
+		f.addModule(t, name, prev)
+		s.chain, prev = append(s.chain, name), name
 	}
 	module.RegisterGoModule(twoTableModule{f.name, s.a1, s.a2})
 	module.RegisterGoModule(twoTableModule{s.b, s.b1, s.b2})
@@ -114,7 +123,9 @@ func newSweep(t *testing.T, bDependsOnA bool) *sweep {
 		_, _ = db.Exec(ctx, `DELETE FROM app_settings WHERE tenant_id = $1`, s.tenant)
 	})
 	s.reg = f.boot(t)
-	for _, n := range []string{s.b, f.name} { // dependent first
+	order := slices.Clone(s.chain)
+	slices.Reverse(order)
+	for _, n := range append(order, s.b, f.name) { // dependents first
 		if _, err := s.reg.SetActive(ctx, n, false); err != nil {
 			t.Fatal(err)
 		}
@@ -345,5 +356,142 @@ func TestRunOne_VanishedRowIsANoop(t *testing.T) {
 	}
 	if len(s.note.titles) != 0 || len(s.del.keys) != 0 {
 		t.Fatalf("notified %v, deleted %v", s.note.titles, s.del.keys)
+	}
+}
+
+func TestRunDue_RefusesTransitiveDependent(t *testing.T) {
+	ctx := context.Background()
+	s := newSweep(t, true, "c") // c → b → a; a and b inactive
+	if _, err := s.reg.SetActive(ctx, s.chain[0], true); err != nil {
+		t.Fatal(err)
+	}
+	id := s.schedule(t, s.name, []string{s.a1, s.a2}, time.Now().Add(-time.Minute))
+	if err := s.svc.RunDue(ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if !s.exists(t, s.a1) || !s.exists(t, s.a2) {
+		t.Fatal("tables dropped under an active transitive dependent")
+	}
+	if st, e := s.status(t, id); st != "failed" || e != "an active module depends on it" {
+		t.Fatalf("status %q error %q", st, e)
+	}
+}
+
+func TestSetActive_RecreatesPurgedDependency(t *testing.T) {
+	ctx := context.Background()
+	s := newSweep(t, true) // b → a
+	id := s.schedule(t, s.name, []string{s.a1, s.a2}, time.Now().Add(-time.Minute))
+	if err := s.svc.RunDue(ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if st, e := s.status(t, id); st != "done" {
+		t.Fatalf("purge status %q (%s)", st, e)
+	}
+	if _, err := s.reg.SetActive(ctx, s.b, true); err != nil {
+		t.Fatalf("activate the dependent: %v", err)
+	}
+	if !s.exists(t, s.a1) || !s.exists(t, s.a2) {
+		t.Fatal("the purged dependency's tables were not recreated")
+	}
+	if _, purged := s.row(t); purged != nil {
+		t.Fatal("dependency's data_purged_at not cleared")
+	}
+	if s.reg.IsActive(s.name) {
+		t.Fatal("the dependency itself must stay inactive")
+	}
+}
+
+func TestSweep_DropsOnlyOwnedTables(t *testing.T) {
+	ctx := context.Background()
+	s := newSweep(t, false)
+	// A captured list naming another module's table (b's): only a's are dropped.
+	id := s.schedule(t, s.name, []string{s.a1, s.a2, s.b1}, time.Now().Add(-time.Minute))
+	if err := s.svc.RunDue(ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if st, e := s.status(t, id); st != "done" {
+		t.Fatalf("status %q (%s)", st, e)
+	}
+	if s.exists(t, s.a1) || !s.exists(t, s.b1) {
+		t.Fatalf("a1 exists=%v b1 exists=%v, want false/true", s.exists(t, s.a1), s.exists(t, s.b1))
+	}
+}
+
+func TestPurge_ClearsMigrationRecords(t *testing.T) {
+	ctx := context.Background()
+	s := newSweep(t, false)
+	if _, err := s.app.DB.Exec(ctx, `INSERT INTO module_migrations (module_name, version) VALUES ($1, 1)`, s.name); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = s.app.DB.Exec(ctx, `DELETE FROM module_migrations WHERE module_name = $1`, s.name) })
+	s.schedule(t, s.name, []string{s.a1, s.a2}, time.Now().Add(-time.Minute))
+	if err := s.svc.RunDue(ctx, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if n := s.count(t, `SELECT count(*) FROM module_migrations WHERE module_name = $1`, s.name); n != 0 {
+		t.Fatalf("%d migration records left", n)
+	}
+}
+
+// The purge must take the schema lock before touching module_purge or
+// module_state: a migration holding the schema lock waits on their tables'
+// ALTER, and a purge holding a table lock while it waits on the schema lock
+// would be a cycle Postgres cannot see.
+func TestRunOne_SchemaLockBeforeStateTables(t *testing.T) {
+	s := newSweep(t, false)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	id := s.schedule(t, s.name, []string{s.a1, s.a2}, time.Now().Add(-time.Minute))
+	b, _ := json.Marshal([]string{s.a1, s.a2})
+
+	conn, err := s.app.DB.Pool().Acquire(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Release()
+	const schemaLock int64 = 7311990001
+	if _, err := conn.Exec(ctx, `SELECT pg_advisory_lock($1)`, schemaLock); err != nil {
+		t.Fatal(err)
+	}
+	unlocked := false
+	unlock := func() {
+		if !unlocked {
+			unlocked = true
+			_, _ = conn.Exec(context.Background(), `SELECT pg_advisory_unlock($1)`, schemaLock)
+		}
+	}
+	defer unlock()
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		module.RunOne(s.svc, ctx, module.ModulePurge{ID: id, ModuleName: s.name, Tables: string(b), RequestedTenant: s.tenant, Status: "pending"})
+	}()
+
+	var pid int
+	for pid == 0 {
+		err := conn.QueryRow(ctx, `SELECT pid FROM pg_locks WHERE locktype = 'advisory' AND NOT granted
+			AND ((classid::bigint << 32) | objid::bigint) = $1 LIMIT 1`, schemaLock).Scan(&pid)
+		if err != nil && ctx.Err() != nil {
+			t.Fatal("the purge never waited on the schema lock")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	var held int
+	if err := conn.QueryRow(ctx, `SELECT count(*) FROM pg_locks WHERE pid = $1 AND locktype = 'relation'
+		AND relation IN ('module_purge'::regclass, 'module_state'::regclass)`, pid).Scan(&held); err != nil {
+		t.Fatal(err)
+	}
+	if held != 0 {
+		t.Fatalf("waiting on the schema lock while holding %d lock(s) on module_purge/module_state", held)
+	}
+	unlock()
+	select {
+	case <-done:
+	case <-ctx.Done():
+		t.Fatal("the purge did not finish once the schema lock was released")
+	}
+	if st, e := s.status(t, id); st != "done" {
+		t.Fatalf("status %q (%s)", st, e)
 	}
 }

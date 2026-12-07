@@ -193,25 +193,79 @@ func (s *PurgeService) Schedule(ctx context.Context, name string, tenant, user u
 	return p, nil
 }
 
-// hasActiveDependent reports whether an active module lists name in depends.
+// hasActiveDependent reports whether an active module depends on name,
+// directly or through other modules (event → sale → warehouse: an active event
+// keeps warehouse's data even while sale is inactive).
 func (r *Registry) hasActiveDependent(name string) bool {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	for dep, needs := range r.depends {
-		if r.active[dep] && slices.Contains(needs, name) {
+	for _, d := range r.dependentsOf(name) {
+		if r.IsActive(d) {
 			return true
 		}
 	}
 	return false
 }
 
+// dependentsOf lists every module depending on name, transitively, sorted.
+func (r *Registry) dependentsOf(name string) []string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return closure(name, func(n string) []string {
+		var out []string
+		for m, needs := range r.depends {
+			if slices.Contains(needs, n) {
+				out = append(out, m)
+			}
+		}
+		return out
+	})
+}
+
+// dependenciesOf lists every module name depends on, transitively, sorted.
+func (r *Registry) dependenciesOf(name string) []string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return closure(name, func(n string) []string { return r.depends[n] })
+}
+
+// closure walks next from start (breadth first, cycle-safe) and returns every
+// module reached, start excluded, sorted.
+func closure(start string, next func(string) []string) []string {
+	seen := map[string]bool{start: true}
+	queue := []string{start}
+	out := []string{}
+	for len(queue) > 0 {
+		n := queue[0]
+		queue = queue[1:]
+		for _, m := range next(n) {
+			if !seen[m] {
+				seen[m] = true
+				out = append(out, m)
+				queue = append(queue, m)
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
 // withModuleLock runs fn in a transaction holding a per-module advisory lock
 // (across processes), serializing a purge's scheduling or execution against
 // the module's activation.
 func withModuleLock(ctx context.Context, db *orm.DB, name string, fn func(tx *orm.Tx) error) error {
+	return withModuleLocks(ctx, db, []string{name}, fn)
+}
+
+// withModuleLocks is withModuleLock over several modules. The locks are taken
+// in sorted order (so two callers never wait on each other in a cycle) and
+// always before the schema lock — never call it while holding that one.
+func withModuleLocks(ctx context.Context, db *orm.DB, names []string, fn func(tx *orm.Tx) error) error {
+	names = slices.Clone(names)
+	sort.Strings(names)
 	return orm.Transact(ctx, db, func(tx *orm.Tx) error {
-		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('eerp.module:' || $1))`, name); err != nil {
-			return fmt.Errorf("module lock %s: %w", name, err)
+		for _, name := range slices.Compact(names) {
+			if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('eerp.module:' || $1))`, name); err != nil {
+				return fmt.Errorf("module lock %s: %w", name, err)
+			}
 		}
 		return fn(tx)
 	})

@@ -87,7 +87,7 @@ func NewRegistry(engine *wasmtime.Engine, linker *wasmtime.Linker, db *orm.DB, m
 		tableOwner:  map[string]string{},
 		loadedWasm:  map[string]*loadedWasmModule{},
 	}
-	r.manager = NewManager(moduleRoots).WithStates(r.States).WithPurges(r.PendingPurges)
+	r.manager = NewManager(moduleRoots).WithStates(r.States).WithPurges(r.PendingPurges).WithTables(r.OwnedTables)
 	return r
 }
 
@@ -103,54 +103,67 @@ var ErrPurgePending = errors.New("module data purge pending")
 // the live active gate from the row: the database owns `active`, the file wins
 // only for a deliberate edit of its own `active` (see reconcile). A file that
 // disagrees with the row is rewritten best effort. Runs under the boot lock.
-func (r *Registry) syncStates(ctx context.Context, modules map[string]types.Module) error {
+// A module whose state can't be synced is reported and gated by its file's
+// `active`; the others still boot.
+func (r *Registry) syncStates(ctx context.Context, modules map[string]types.Module) []error {
+	var errs []error
 	for _, mod := range modules {
 		if mod.Name == "" {
 			common.Logger.Warn("module state: module.json without a name, skipped", zap.String("path", mod.Path))
 			continue
 		}
-		fileBytes, err := os.ReadFile(mod.Path)
+		active, err := r.syncState(ctx, mod)
 		if err != nil {
-			return fmt.Errorf("module state: read %s: %w", mod.Path, err)
-		}
-		stored, err := r.states.get(ctx, mod.Name)
-		if err != nil {
-			return err
-		}
-		next, err := reconcile(stored, fileBytes)
-		if err != nil {
-			return fmt.Errorf("module state: %s: %w", mod.Path, err)
-		}
-		if stored != nil && stored.ManifestHash != hashManifest(fileBytes) && readSidecar(mod.Path) == hashManifest(fileBytes) {
-			// EERP wrote this file (maybe for another database sharing it): not an edit, this database wins.
-			next = *stored
-			next.ManifestHash = hashManifest(fileBytes)
-		}
-		next.Name = mod.Name
-		// A pending purge outranks the file: the row (not just the gate) stays inactive.
-		if pending, err := r.hasPendingPurge(ctx, mod.Name); err != nil {
-			return err
-		} else if pending && next.Active {
-			next.Active = false
-			msg := "module.json says active but a data purge is pending: kept inactive (roll the purge back to activate)"
-			common.Logger.Warn("module state: "+msg, zap.String("module", mod.Name))
-			NewOpLogger(r.opLogs, mod.Name, "deactivate").Log("backend", "warn", msg)
-		}
-		if next.Active != mod.Active {
-			if b, err := r.manager.patchStamped(ctx, mod.Name, map[string]any{"active": next.Active}); err != nil {
-				common.Logger.Warn("module state: module.json not rewritten", zap.String("module", mod.Name), zap.Error(err))
-			} else {
-				next.ManifestHash = hashManifest(b) // manifest stays the pre-rewrite file, see setHash
-			}
-		}
-		if err := r.states.upsert(ctx, next); err != nil {
-			return err
+			errs = append(errs, err)
+			active = mod.Active
 		}
 		r.mu.Lock()
-		r.active[mod.Name] = next.Active
+		r.active[mod.Name] = active
 		r.mu.Unlock()
 	}
-	return nil
+	return errs
+}
+
+// syncState reconciles one module and returns its active flag.
+func (r *Registry) syncState(ctx context.Context, mod types.Module) (bool, error) {
+	fileBytes, err := os.ReadFile(mod.Path)
+	if err != nil {
+		return false, fmt.Errorf("module state: read %s: %w", mod.Path, err)
+	}
+	stored, err := r.states.get(ctx, mod.Name)
+	if err != nil {
+		return false, err
+	}
+	next, err := reconcile(stored, fileBytes)
+	if err != nil {
+		return false, fmt.Errorf("module state: %s: %w", mod.Path, err)
+	}
+	if stored != nil && stored.ManifestHash != hashManifest(fileBytes) && readSidecar(mod.Path) == hashManifest(fileBytes) {
+		// EERP wrote this file (maybe for another database sharing it): not an edit, this database wins.
+		next = *stored
+		next.ManifestHash = hashManifest(fileBytes)
+	}
+	next.Name = mod.Name
+	// A pending purge outranks the file: the row (not just the gate) stays inactive.
+	if pending, err := r.hasPendingPurge(ctx, mod.Name); err != nil {
+		return false, err
+	} else if pending && next.Active {
+		next.Active = false
+		msg := "module.json says active but a data purge is pending: kept inactive (roll the purge back to activate)"
+		common.Logger.Warn("module state: "+msg, zap.String("module", mod.Name))
+		NewOpLogger(r.opLogs, mod.Name, "deactivate").Log("backend", "warn", msg)
+	}
+	if next.Active != mod.Active {
+		if b, err := r.manager.patchStamped(ctx, mod.Name, map[string]any{"active": next.Active}); err != nil {
+			common.Logger.Warn("module state: module.json not rewritten", zap.String("module", mod.Name), zap.Error(err))
+		} else {
+			next.ManifestHash = hashManifest(b) // manifest stays the pre-rewrite file, see setHash
+		}
+	}
+	if err := r.states.upsert(ctx, next); err != nil {
+		return false, err
+	}
+	return next.Active, nil
 }
 
 // Boot loads every discovered module — WASM and Go, active or not — and
@@ -214,13 +227,9 @@ func (r *Registry) bootLocked(ctx context.Context, onProgress func(done, total i
 		r.depends[mod.Name] = mod.Depends
 	}
 	r.mu.Unlock()
-	if err := r.syncStates(ctx, modules); err != nil {
-		return []error{err}
-	}
-
 	var (
 		errMu sync.Mutex
-		errs  []error
+		errs  = r.syncStates(ctx, modules)
 	)
 	addErr := func(err error) {
 		errMu.Lock()
@@ -374,9 +383,12 @@ func (r *Registry) SetActive(ctx context.Context, name string, want bool) (out m
 	if !want || !known {
 		return r.setActive(ctx, name, want)
 	}
-	// Activation holds the module's lock so a purge can't be scheduled between
-	// its pending-purge check and its state write.
-	err = withModuleLock(ctx, r.db, name, func(*orm.Tx) error {
+	// Activation holds the locks of the module and of everything it depends on,
+	// so no purge of any of them can be scheduled or run between the
+	// pending-purge checks and the state write. The lock transaction keeps its
+	// connection while Reload and the state writes take others from the pool:
+	// a pool of one connection would deadlock here.
+	err = withModuleLocks(ctx, r.db, append(r.dependenciesOf(name), name), func(*orm.Tx) error {
 		out, err = r.setActive(ctx, name, want)
 		return err
 	})
@@ -410,6 +422,18 @@ func (r *Registry) setActive(ctx context.Context, name string, want bool) (map[s
 		}
 		if pending {
 			return nil, ErrPurgePending
+		}
+		// A dependency must keep its tables: refuse while one's purge is
+		// pending, recreate (empty) those of one already purged.
+		for _, dep := range r.dependenciesOf(name) {
+			if pending, err := r.hasPendingPurge(ctx, dep); err != nil {
+				return nil, err
+			} else if pending {
+				return nil, fmt.Errorf("%w: dependency %s", ErrPurgePending, dep)
+			}
+			if err := r.restorePurged(ctx, dep, opLog); err != nil {
+				return nil, err
+			}
 		}
 	}
 	state, err := r.states.get(ctx, name)
@@ -459,6 +483,24 @@ func (r *Registry) setActive(ctx context.Context, name string, want bool) (map[s
 		opLog.Log("backend", "info", "module.json updated")
 	}
 	return r.manager.Get(ctx, name)
+}
+
+// restorePurged recreates the tables of name, a dependency being activated
+// with, if its data was purged; name itself keeps its active flag.
+func (r *Registry) restorePurged(ctx context.Context, name string, opLog *OpLogger) error {
+	state, err := r.states.get(ctx, name)
+	if err != nil || state == nil || state.DataPurgedAt == nil {
+		return err
+	}
+	if _, err := r.Reload(ctx, name); err != nil {
+		opLog.Log("backend", "error", fmt.Sprintf("dependency %s: reload failed, nothing changed: %v", name, err))
+		return err
+	}
+	if err := r.states.clearPurged(ctx, name); err != nil {
+		return err
+	}
+	opLog.Log("backend", "info", fmt.Sprintf("dependency %s: purged tables recreated, empty", name))
+	return nil
 }
 
 // Reload re-loads name without a backend restart — the "upgradable directly

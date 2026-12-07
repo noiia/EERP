@@ -96,6 +96,21 @@ func (s *PurgeService) runOne(ctx context.Context, p ModulePurge) {
 	ran := false
 	err := json.Unmarshal([]byte(p.Tables), &tables)
 	if err == nil {
+		// Only what the module still owns: the captured list is never trusted to name another module's table.
+		owned := s.reg.OwnedTables(name)
+		var skipped []string
+		tables = slices.DeleteFunc(tables, func(t string) bool {
+			if slices.Contains(owned, t) {
+				return false
+			}
+			skipped = append(skipped, t)
+			return true
+		})
+		if len(skipped) > 0 {
+			common.Logger.Warn("module purge: tables no longer owned by the module, kept",
+				zap.String("module", name), zap.Strings("tables", skipped))
+			opLog.Log("backend", "warn", "tables no longer owned by the module, kept: "+strings.Join(skipped, ", "))
+		}
 		err = withModuleLock(ctx, s.db, name, func(tx *orm.Tx) error {
 			// Same order as SetActive → Reload: module lock, then the schema lock every DDL takes (migration.go).
 			// Taken before the first read of module_purge/module_state: a read keeps its table lock until
@@ -180,14 +195,7 @@ func (s *PurgeService) checkInactive(ctx context.Context, tx *orm.Tx, name strin
 	if active || s.reg.IsActive(name) {
 		return errSweepActive
 	}
-	s.reg.mu.RLock()
-	var dependents []string
-	for dep, needs := range s.reg.depends {
-		if slices.Contains(needs, name) {
-			dependents = append(dependents, dep)
-		}
-	}
-	s.reg.mu.RUnlock()
+	dependents := s.reg.dependentsOf(name)
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM module_state WHERE active AND name = ANY($1))`, dependents).Scan(&active); err != nil {
 		return fmt.Errorf("read dependents' state: %w", err)
 	}
@@ -266,6 +274,10 @@ func purgeTx(ctx context.Context, tx *orm.Tx, name string, tables []string) ([]s
 				return nil, fmt.Errorf("delete %s rows: %w", src, err)
 			}
 		}
+	}
+	// So a WASM module's version-gated migrations run again when it comes back.
+	if _, err := tx.Exec(ctx, `DELETE FROM module_migrations WHERE module_name = $1`, name); err != nil {
+		return nil, fmt.Errorf("delete migration records: %w", err)
 	}
 	if ok, err := exists("app_settings"); err != nil {
 		return nil, err

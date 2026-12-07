@@ -50,6 +50,7 @@ type Manager struct {
 	moduleRoots []string
 	states      func(ctx context.Context) (map[string]ModuleState, error)
 	purges      func(ctx context.Context) (map[string]ModulePurge, error)
+	tables      func(name string) []string
 	mu          sync.Mutex // serializes writes so concurrent PUTs can't corrupt a file
 }
 
@@ -72,6 +73,13 @@ func (m *Manager) WithPurges(fn func(ctx context.Context) (map[string]ModulePurg
 	return m
 }
 
+// WithTables makes List/Get report the tables each module owns (what a data
+// purge would drop).
+func (m *Manager) WithTables(fn func(name string) []string) *Manager {
+	m.tables = fn
+	return m
+}
+
 func (m *Manager) loadPurges(ctx context.Context) (map[string]ModulePurge, error) {
 	if m.purges == nil {
 		return nil, nil
@@ -85,6 +93,9 @@ func (m *Manager) overlay(raw map[string]any, states map[string]ModuleState, pur
 	raw["purge"] = nil
 	raw["data_purged_at"] = nil
 	name, _ := raw["name"].(string)
+	if m.tables != nil {
+		raw["tables"] = m.tables(name)
+	}
 	if p, ok := purges[name]; ok {
 		raw["purge"] = map[string]any{"id": p.ID, "purge_at": p.PurgeAt.Format(time.RFC3339)}
 	}
@@ -116,11 +127,10 @@ func readSidecar(modulePath string) string {
 
 // patchStamped is Patch plus the sidecar stamp (best effort); it returns the
 // bytes now on disk.
-func (m *Manager) patchStamped(ctx context.Context, id string, changes map[string]any) ([]byte, error) {
-	if _, err := m.Patch(ctx, id, changes); err != nil {
-		return nil, err
-	}
-	_, path, err := m.find(id)
+func (m *Manager) patchStamped(_ context.Context, id string, changes map[string]any) ([]byte, error) {
+	m.mu.Lock() // the file, its re-read and its stamp, as one write
+	defer m.mu.Unlock()
+	_, path, err := m.patchLocked(id, changes)
 	if err != nil {
 		return nil, err
 	}
@@ -200,20 +210,24 @@ func (m *Manager) Get(ctx context.Context, id string) (map[string]any, error) {
 func (m *Manager) Patch(_ context.Context, id string, changes map[string]any) (map[string]any, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	raw, _, err := m.patchLocked(id, changes)
+	return raw, err
+}
 
+// patchLocked writes changes into id's module.json and returns the record and
+// its path; the caller holds mu.
+func (m *Manager) patchLocked(id string, changes map[string]any) (map[string]any, string, error) {
 	raw, path, err := m.find(id)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
-
 	if err := applyPatch(raw, changes, id); err != nil {
-		return nil, err
+		return nil, "", err
 	}
-
 	if err := writeModuleJSON(path, raw); err != nil {
-		return nil, fmt.Errorf("module manager: write %s: %w", path, err)
+		return nil, "", fmt.Errorf("module manager: write %s: %w", path, err)
 	}
-	return raw, nil
+	return raw, path, nil
 }
 
 // applyPatch mutates raw in place, field by field, failing closed on the

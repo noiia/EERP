@@ -71,7 +71,7 @@ func useDelay(t *testing.T, p *purgeFixture, days int) {
 		if existed {
 			_ = p.svc.SetDelayDays(ctx, prev)
 		} else {
-			_, _ = p.app.DB.Exec(ctx, `DELETE FROM module_purge_setting`)
+			_, _ = p.app.DB.Exec(ctx, `DELETE FROM module_purge_setting WHERE id = $1`, "00000000-0000-0000-0000-000000000001")
 		}
 	})
 	if err := p.svc.SetDelayDays(ctx, days); err != nil {
@@ -239,10 +239,14 @@ func TestManagerOverlay_ShowsPendingPurge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m := module.NewManager([]string{p.root}).WithStates(p.reg.States).WithPurges(p.reg.PendingPurges)
+	m := module.NewManager([]string{p.root}).WithStates(p.reg.States).WithPurges(p.reg.PendingPurges).
+		WithTables(func(string) []string { return []string{"t1", "t2"} })
 	got, err := m.Get(ctx, p.name)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if tables, _ := got["tables"].([]string); !slices.Equal(tables, []string{"t1", "t2"}) {
+		t.Fatalf("tables overlay = %v", got["tables"])
 	}
 	pur, _ := got["purge"].(map[string]any)
 	if pur == nil || pur["id"] != sched.ID {
@@ -269,6 +273,81 @@ func TestSchedule_WaitsForModuleLock(t *testing.T) {
 	select {
 	case <-done:
 		t.Fatal("Schedule ran while the module lock was held")
+	case <-time.After(300 * time.Millisecond):
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSchedule_TransitiveDependentActive(t *testing.T) {
+	ctx := context.Background()
+	f := newBootFixture(t)
+	body := fmt.Sprintf(`{"name": %q, "type": "go", "active": true, "app_mode": true}`, f.name)
+	if err := os.WriteFile(f.file, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// top → mid → f.name, like event → sale → warehouse.
+	mid, top := f.name+"_mid", f.name+"_top"
+	f.addModule(t, mid, f.name)
+	f.addModule(t, top, mid)
+	t.Cleanup(func() { _, _ = f.app.DB.Exec(ctx, `DELETE FROM module_purge WHERE module_name = $1`, f.name) })
+	r := f.boot(t)
+	for _, n := range []string{mid, f.name} {
+		if _, err := r.SetActive(ctx, n, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	svc := module.NewPurgeService(f.app.DB, r, nil, nil)
+	if _, err := svc.Schedule(ctx, f.name, uuid.New(), uuid.New()); !errors.Is(err, module.ErrDependentActive) {
+		t.Fatalf("got %v, want ErrDependentActive (top is active through mid)", err)
+	}
+}
+
+func TestSetActive_RefusedWhileDependencyPurgePending(t *testing.T) {
+	ctx := context.Background()
+	p := newPurgeFixture(t, true)
+	dep := p.name + "_dep"
+	if _, err := p.reg.SetActive(ctx, dep, false); err != nil {
+		t.Fatal(err)
+	}
+	p.deactivate(t)
+	if _, err := p.svc.Schedule(ctx, p.name, uuid.New(), uuid.New()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.reg.SetActive(ctx, dep, true); !errors.Is(err, module.ErrPurgePending) {
+		t.Fatalf("got %v, want ErrPurgePending", err)
+	}
+	if p.reg.IsActive(dep) {
+		t.Fatal("dependent activated over its dependency's pending purge")
+	}
+}
+
+func TestSetActive_WaitsForDependencyLock(t *testing.T) {
+	ctx := context.Background()
+	p := newPurgeFixture(t, true)
+	dep := p.name + "_dep"
+	if _, err := p.reg.SetActive(ctx, dep, false); err != nil {
+		t.Fatal(err)
+	}
+	p.deactivate(t)
+	release := make(chan struct{})
+	held := make(chan struct{})
+	go func() {
+		_ = module.WithModuleLock(ctx, p.app.DB, p.name, func(*orm.Tx) error {
+			close(held)
+			<-release
+			return nil
+		})
+	}()
+	<-held
+	done := make(chan error, 1)
+	go func() { _, err := p.reg.SetActive(ctx, dep, true); done <- err }()
+	select {
+	case <-done:
+		close(release)
+		t.Fatal("SetActive ran while its dependency's module lock was held")
 	case <-time.After(300 * time.Millisecond):
 	}
 	close(release)

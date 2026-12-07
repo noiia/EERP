@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -43,10 +44,17 @@ type bootFixture struct {
 	app              *orm.App
 }
 
+var preClean sync.Once
+
 // newBootFixture lays out one fake module.json (active:true) in its own root.
 func newBootFixture(t *testing.T) *bootFixture {
 	t.Helper()
 	app := testdb.Open(t)
+	preClean.Do(func() { // rows an interrupted earlier run leaked; a day old, so never a running test's
+		ctx := context.Background()
+		_, _ = app.DB.Exec(ctx, `DELETE FROM module_purge WHERE module_name LIKE 'fx\_%' AND created_at < now() - interval '1 day'`)
+		_, _ = app.DB.Exec(ctx, `DELETE FROM module_state WHERE name LIKE 'fx\_%' AND created_at < now() - interval '1 day'`)
+	})
 	id := strings.ReplaceAll(uuid.NewString(), "-", "")[:10]
 	f := &bootFixture{root: filepath.Join(t.TempDir(), "mr"+id), name: "fx_" + id, app: app}
 	dir := filepath.Join(f.root, f.name)
@@ -62,6 +70,26 @@ func newBootFixture(t *testing.T) *bootFixture {
 		_, _ = app.DB.Exec(ctx, `DELETE FROM module_operation_log WHERE module_name = $1`, f.name)
 	})
 	return f
+}
+
+// addModule writes another active Go module.json under the fixture's root,
+// its database rows cleaned up with the test.
+func (f *bootFixture) addModule(t *testing.T, name string, depends ...string) {
+	t.Helper()
+	dir := filepath.Join(f.root, name)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(map[string]any{"name": name, "type": "go", "active": true, "depends": depends})
+	if err := os.WriteFile(filepath.Join(dir, "module.json"), b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ctx := context.Background()
+		_, _ = f.app.DB.Exec(ctx, `DELETE FROM module_purge WHERE module_name = $1`, name)
+		_, _ = f.app.DB.Exec(ctx, `DELETE FROM module_state WHERE name = $1`, name)
+		_, _ = f.app.DB.Exec(ctx, `DELETE FROM module_operation_log WHERE module_name = $1`, name)
+	})
 }
 
 func (f *bootFixture) write(t *testing.T, active bool) {

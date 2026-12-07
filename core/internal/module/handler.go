@@ -102,7 +102,7 @@ func (h *Handler) Update(c *echo.Context) error {
 		case errors.Is(err, ErrModuleNotFound):
 			return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "No such module.")
 		case errors.Is(err, ErrPurgePending):
-			return errorJSON(c, http.StatusConflict, "PURGE_PENDING", "This module's data purge is pending; cancel it first.")
+			return errorJSON(c, http.StatusConflict, "PURGE_PENDING", "A data purge is pending for this module or a module it depends on; cancel it first.")
 		default:
 			return fmt.Errorf("modules: update: %w", err)
 		}
