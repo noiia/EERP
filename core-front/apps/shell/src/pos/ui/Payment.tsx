@@ -1,5 +1,5 @@
 'use client'
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import Dialog from '@mui/material/Dialog'
@@ -240,7 +240,8 @@ export function Payment({ store, boot, device, session, basket, online, onBack, 
   const open = !st.pendingCard && remaining(st) > 0 && ready
   const dialogOpen = confirmCash !== null || discarding !== null || ticket !== null
   const keyRef = useRef({ key, active: false })
-  useEffect(() => { keyRef.current = { key, active: open && !dialogOpen } })
+  // Layout effect: up to date before the screen shows, so no key typed as it appears is dropped.
+  useLayoutEffect(() => { keyRef.current = { key, active: open && !dialogOpen } })
   // A keyboard or numpad types the amount like the on-screen keys (in cents: 1, 2, 5, 0 → 12,50).
   // One listener for the screen's life, reading the current state: no key falls between two registrations.
   useEffect(() => {
