@@ -44,6 +44,7 @@ type ModuleRecord = {
   purge?: { id: string; purge_at: string } | null
   tables?: string[]
   active_dependents?: { name: string; display_name?: string }[]
+  inactive_dependencies?: { name: string; display_name?: string }[]
 } & Record<string, unknown>
 
 export default async function AppStoreFormPage({ params }: { params: Promise<{ id: string }> }) {
@@ -112,6 +113,7 @@ export default async function AppStoreFormPage({ params }: { params: Promise<{ i
                 active={record.active}
                 purgePending={!!record.purge}
                 activeDependents={record.active_dependents}
+                inactiveDependencies={record.inactive_dependencies}
               />
             </Stack>
           ) : null}

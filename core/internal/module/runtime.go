@@ -91,12 +91,12 @@ func NewRegistry(engine *wasmtime.Engine, linker *wasmtime.Linker, db *orm.DB, m
 		tableOwner:  map[string]string{},
 		loadedWasm:  map[string]*loadedWasmModule{},
 	}
-	r.manager = NewManager(moduleRoots).WithStates(r.States).WithPurges(r.PendingPurges).WithTables(r.OwnedTables).WithDependents(r.ActiveDependents)
+	r.manager = NewManager(moduleRoots).WithStates(r.States).WithPurges(r.PendingPurges).WithTables(r.OwnedTables).WithLinks(r.Links)
 	return r
 }
 
 // Manager is the Manager the registry answers with: module.json records with
-// their database state, owned tables and active dependents.
+// their database state, owned tables and linked modules (Links).
 func (r *Registry) Manager() *Manager { return r.manager }
 
 // States returns every module's database state, by name.
@@ -400,11 +400,49 @@ func (r *Registry) SetActive(ctx context.Context, name string, want bool) (out m
 	// pending-purge checks and the state write. The lock transaction keeps its
 	// connection while Reload and the state writes take others from the pool:
 	// a pool of one connection would deadlock here.
-	err = withModuleLocks(ctx, r.db, append(r.dependenciesOf(name), name), func(*orm.Tx) error {
-		out, err = r.setActive(ctx, name, want)
-		return err
+	//
+	// The inactive modules name depends on, transitively, are activated first,
+	// each before the modules depending on it: a module running over an
+	// inactive dependency fails on its gated routes. Pending purges are checked
+	// for all of them before anything changes. The answer is name's record
+	// with "activated": the dependencies turned on with it.
+	deps := r.dependenciesOf(name)
+	err = withModuleLocks(ctx, r.db, append(slices.Clone(deps), name), func(*orm.Tx) error {
+		for _, d := range append(slices.Clone(deps), name) {
+			if pending, err := r.hasPendingPurge(ctx, d); err != nil {
+				return err
+			} else if pending && d != name {
+				return fmt.Errorf("%w: dependency %s", ErrPurgePending, d)
+			} else if pending {
+				return ErrPurgePending
+			}
+		}
+		on := []string{}
+		leaves := r.leavesFirst(deps)
+		for i := len(leaves) - 1; i >= 0; i-- {
+			d := leaves[i]
+			if r.isKnown(d) && !r.IsActive(d) {
+				if _, err := r.setActive(ctx, d, true); err != nil {
+					return fmt.Errorf("activate dependency %s: %w", d, err)
+				}
+				on = append(on, d)
+			}
+		}
+		if out, err = r.setActive(ctx, name, want); err != nil {
+			return err
+		}
+		sort.Strings(on)
+		out["activated"] = on
+		return nil
 	})
 	return out, err
+}
+
+func (r *Registry) isKnown(name string) bool {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	_, ok := r.active[name]
+	return ok
 }
 
 // deactivate turns name off together with every active module depending on
@@ -456,21 +494,30 @@ func (r *Registry) leavesFirst(names []string) []string {
 	return out
 }
 
-// ActiveDependents lists the active modules depending on name, transitively —
-// the ones deactivating name turns off too.
-func (r *Registry) ActiveDependents(name string) []Dependent {
-	out := []Dependent{}
-	for _, d := range r.dependentsOf(name) {
-		if r.IsActive(d) {
-			r.mu.RLock()
-			out = append(out, Dependent{Name: d, DisplayName: r.display[d]})
-			r.mu.RUnlock()
+// Links reports, for the App Store, what a state change of name carries
+// along: active_dependents (the active modules depending on name,
+// transitively — deactivating name turns them off too) and
+// inactive_dependencies (the inactive modules name depends on, transitively —
+// activating name turns them on too).
+func (r *Registry) Links(name string) map[string][]Dependent {
+	pick := func(names []string, active bool) []Dependent {
+		out := []Dependent{}
+		for _, n := range names {
+			if r.isKnown(n) && r.IsActive(n) == active {
+				r.mu.RLock()
+				out = append(out, Dependent{Name: n, DisplayName: r.display[n]})
+				r.mu.RUnlock()
+			}
 		}
+		return out
 	}
-	return out
+	return map[string][]Dependent{
+		"active_dependents":     pick(r.dependentsOf(name), true),
+		"inactive_dependencies": pick(r.dependenciesOf(name), false),
+	}
 }
 
-// Dependent names a module depending on another, for the App Store.
+// Dependent names a module linked to another by depends, for the App Store.
 type Dependent struct {
 	Name        string `json:"name"`
 	DisplayName string `json:"display_name"`
@@ -503,18 +550,6 @@ func (r *Registry) setActive(ctx context.Context, name string, want bool) (map[s
 		}
 		if pending {
 			return nil, ErrPurgePending
-		}
-		// A dependency must keep its tables: refuse while one's purge is
-		// pending, recreate (empty) those of one already purged.
-		for _, dep := range r.dependenciesOf(name) {
-			if pending, err := r.hasPendingPurge(ctx, dep); err != nil {
-				return nil, err
-			} else if pending {
-				return nil, fmt.Errorf("%w: dependency %s", ErrPurgePending, dep)
-			}
-			if err := r.restorePurged(ctx, dep, opLog); err != nil {
-				return nil, err
-			}
 		}
 	}
 	state, err := r.states.get(ctx, name)
@@ -564,24 +599,6 @@ func (r *Registry) setActive(ctx context.Context, name string, want bool) (map[s
 		opLog.Log("backend", "info", "module.json updated")
 	}
 	return r.manager.Get(ctx, name)
-}
-
-// restorePurged recreates the tables of name, a dependency being activated
-// with, if its data was purged; name itself keeps its active flag.
-func (r *Registry) restorePurged(ctx context.Context, name string, opLog *OpLogger) error {
-	state, err := r.states.get(ctx, name)
-	if err != nil || state == nil || state.DataPurgedAt == nil {
-		return err
-	}
-	if _, err := r.Reload(ctx, name); err != nil {
-		opLog.Log("backend", "error", fmt.Sprintf("dependency %s: reload failed, nothing changed: %v", name, err))
-		return err
-	}
-	if err := r.states.clearPurged(ctx, name); err != nil {
-		return err
-	}
-	opLog.Log("backend", "info", fmt.Sprintf("dependency %s: purged tables recreated, empty", name))
-	return nil
 }
 
 // Reload re-loads name without a backend restart — the "upgradable directly

@@ -51,11 +51,14 @@ bumps `version` keeps a deactivated module deactivated.
 
 - `SetActive` writes the database first, then the file; a read-only file only logs a warning.
 - Activation is refused while a purge is pending (409 `PURGE_PENDING`), for the module itself or
-  for any module it depends on, directly or not (same code). Activating a purged module recreates
-  its tables, empty, first; so does activating a module one of whose dependencies was purged (the
-  dependency's tables come back empty, the dependency stays inactive). Activation holds the module
-  locks of the module and its whole dependency closure, taken in name order. Activating a module
-  whose dependency is inactive is allowed (its routes reach the inactive dependency's 403s).
+  for any module it depends on, directly or not (same code), checked for all of them before
+  anything changes. Activating a purged module recreates its tables, empty, first. Activation holds
+  the module locks of the module and its whole dependency closure, taken in name order.
+- **Activation cascades**: activating a module first activates every inactive module it depends
+  on, directly or not, each before the modules depending on it (a purged dependency gets its
+  tables back, empty), since a module running over an inactive dependency fails on its gated
+  routes. The `PUT` answer lists them in `activated`, and `GET /api/v1/modules[/:id]` reports
+  `inactive_dependencies`, which the App Store shows in a confirm dialog before activating.
 - **Deactivation cascades**: deactivating a module also deactivates every active module depending
   on it, directly or not (event → sale → warehouse: deactivating warehouse turns sale and event
   off), since a dependent left running fails on its parent's gated routes. Dependents go first,
@@ -127,4 +130,7 @@ back; a purge still in the future stays pending. A database from before this fea
 - Activation and deactivation take several pooled connections at once (the lock transaction,
   then the reload and state writes): a pool of a single connection would deadlock.
 - Reactivating a parent does not bring back the dependents deactivated with it: reactivate them
-  one by one.
+  one by one (activating the deepest one brings its whole chain back).
+- A boot from `module.json` files can still leave a module active over an inactive dependency
+  (files edited by hand): the cascades apply only to changes made through the App Store or the
+  API. Purges re-check active dependents for that reason.

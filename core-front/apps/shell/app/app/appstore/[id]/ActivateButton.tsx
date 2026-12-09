@@ -33,21 +33,24 @@ import { setModuleActive } from '@/lib/module-actions'
 // runtime.go), so there is nothing to tell the operator to come back for —
 // no more "requires restart" notice.
 //
-// Deactivating a module also deactivates every active module depending on it
-// (the backend does it in the same call); activeDependents lists them, and a
-// confirm dialog names them before anything changes.
+// Deactivating a module also deactivates every active module depending on it,
+// and activating one also activates every inactive module it depends on (the
+// backend does both in the same call). activeDependents / inactiveDependencies
+// list them, and a confirm dialog names them before anything changes.
 export function ActivateButton({
   name,
   active,
   purgePending = false,
   displayName = name,
   activeDependents = [],
+  inactiveDependencies = [],
 }: {
   name: string
   active: boolean
   purgePending?: boolean
   displayName?: string
   activeDependents?: { name: string; display_name?: string }[]
+  inactiveDependencies?: { name: string; display_name?: string }[]
 }) {
   const t = useT()
   const router = useRouter()
@@ -64,6 +67,9 @@ export function ActivateButton({
 
   // Mirrors the backend's self-protection: the store must not brick its own UI.
   const selfProtected = name === 'appstore' && optimisticActive
+
+  // The modules the click changes too, in the direction it goes.
+  const carried = optimisticActive ? activeDependents : inactiveDependencies
 
   const toggle = () => {
     setConfirming(false)
@@ -88,7 +94,7 @@ export function ActivateButton({
       variant="contained"
       color={optimisticActive ? 'error' : 'primary'}
       disabled={pending || selfProtected || (purgePending && !optimisticActive)}
-      onClick={() => (optimisticActive && activeDependents.length > 0 ? setConfirming(true) : toggle())}
+      onClick={() => (carried.length > 0 ? setConfirming(true) : toggle())}
     >
       {optimisticActive ? t('Deactivate') : t('Activate')}
     </Button>
@@ -109,21 +115,24 @@ export function ActivateButton({
       )}
       <ErrorAlert error={error} />
       <Dialog open={confirming} onClose={() => setConfirming(false)}>
-        <DialogTitle>{t('Deactivate')}</DialogTitle>
+        <DialogTitle>{optimisticActive ? t('Deactivate') : t('Activate')}</DialogTitle>
         <DialogContent>
           <DialogContentText>
-            {t('Deactivating {module} also deactivates the modules that depend on it:').replace('{module}', displayName)}
+            {(optimisticActive
+              ? t('Deactivating {module} also deactivates the modules that depend on it:')
+              : t('Activating {module} also activates the modules it depends on:')
+            ).replace('{module}', displayName)}
           </DialogContentText>
           <ul>
-            {activeDependents.map((d) => (
+            {carried.map((d) => (
               <li key={d.name}>{d.display_name || d.name}</li>
             ))}
           </ul>
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setConfirming(false)}>{t('Cancel')}</Button>
-          <Button color="error" onClick={toggle}>
-            {t('Deactivate all')}
+          <Button color={optimisticActive ? 'error' : 'primary'} onClick={toggle}>
+            {optimisticActive ? t('Deactivate all') : t('Activate all')}
           </Button>
         </DialogActions>
       </Dialog>

@@ -3795,3 +3795,9 @@ msgstr "Désactiver {module} désactive aussi les modules qui en dépendent :"
 
 msgid "Deactivate all"
 msgstr "Tout désactiver"
+
+msgid "Activating {module} also activates the modules it depends on:"
+msgstr "Activer {module} active aussi les modules dont il dépend :"
+
+msgid "Activate all"
+msgstr "Tout activer"

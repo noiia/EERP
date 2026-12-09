@@ -98,10 +98,8 @@ func TestSchedule(t *testing.T) {
 	t.Run("active dependent", func(t *testing.T) {
 		p := newPurgeFixture(t, true)
 		p.deactivate(t)
-		// Deactivating p turned its dependent off too; activating it alone is allowed.
-		if _, err := p.reg.SetActive(ctx, p.name+"_dep", true); err != nil {
-			t.Fatal(err)
-		}
+		// Deactivating p turned its dependent off too; a boot from files can still leave it on.
+		module.SetGate(p.reg, p.name+"_dep", true)
 		if _, err := p.svc.Schedule(ctx, p.name, tenant, user); !errors.Is(err, module.ErrDependentActive) {
 			t.Fatalf("got %v, want ErrDependentActive", err)
 		}
@@ -303,10 +301,8 @@ func TestSchedule_TransitiveDependentActive(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// Deactivating mid turned top off too; activating it alone is still allowed.
-	if _, err := r.SetActive(ctx, top, true); err != nil {
-		t.Fatal(err)
-	}
+	// Deactivating mid turned top off too; a boot from files can still leave it on.
+	module.SetGate(r, top, true)
 	svc := module.NewPurgeService(f.app.DB, r, nil, nil)
 	if _, err := svc.Schedule(ctx, f.name, uuid.New(), uuid.New()); !errors.Is(err, module.ErrDependentActive) {
 		t.Fatalf("got %v, want ErrDependentActive (top is active through mid)", err)
@@ -378,9 +374,9 @@ func TestSetActive_DeactivationCascadesToDependents(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got := r.ActiveDependents(f.name)
+	got := r.Links(f.name)["active_dependents"]
 	if len(got) != 2 || got[0].Name != mid || got[1].Name != top {
-		t.Fatalf("ActiveDependents = %+v, want [%s %s]", got, mid, top)
+		t.Fatalf("active_dependents = %+v, want [%s %s]", got, mid, top)
 	}
 	out, err := r.SetActive(ctx, f.name, false)
 	if err != nil {
@@ -396,6 +392,26 @@ func TestSetActive_DeactivationCascadesToDependents(t *testing.T) {
 	}
 	if d, _ := out["active_dependents"].([]module.Dependent); len(d) != 0 {
 		t.Fatalf("active_dependents after = %v, want none", d)
+	}
+
+	// Activating top brings its whole dependency chain back, not the sibling.
+	if got := r.Links(top)["inactive_dependencies"]; len(got) != 2 || got[0].Name != f.name || got[1].Name != mid {
+		t.Fatalf("inactive_dependencies = %+v, want [%s %s]", got, f.name, mid)
+	}
+	out, err = r.SetActive(ctx, top, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a, _ := out["activated"].([]string); !slices.Equal(a, []string{f.name, mid}) {
+		t.Fatalf("activated = %v, want [%s %s]", out["activated"], f.name, mid)
+	}
+	for _, n := range []string{f.name, mid, top} {
+		if !r.IsActive(n) {
+			t.Fatalf("%s not active", n)
+		}
+	}
+	if r.IsActive(other) {
+		t.Fatal("a sibling was activated")
 	}
 }
 

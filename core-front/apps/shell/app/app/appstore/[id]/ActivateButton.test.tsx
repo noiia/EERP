@@ -126,4 +126,26 @@ describe('ActivateButton', () => {
     expect(setModuleActiveMock).not.toHaveBeenCalled()
     expect(screen.getByRole('button', { name: 'Deactivate' })).toBeInTheDocument()
   })
+
+  it('lists the inactive dependencies and activates only once confirmed', async () => {
+    useSessionStore.setState({ identity: identityWith(['modules:modules:write']) })
+    setModuleActiveMock.mockResolvedValue({ active: true })
+    render(
+      <ActivateButton
+        name="event"
+        displayName="Events"
+        active={false}
+        activeDependents={[{ name: 'unused' }]}
+        inactiveDependencies={[{ name: 'sale', display_name: 'Sales' }]}
+      />,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Activate' }))
+    expect(screen.getByText('Sales')).toBeInTheDocument()
+    expect(screen.queryByText('unused')).not.toBeInTheDocument()
+    expect(setModuleActiveMock).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Activate all' }))
+    await waitFor(() => expect(setModuleActiveMock).toHaveBeenCalledWith('event', true))
+  })
 })
