@@ -51,6 +51,7 @@ type Manager struct {
 	states      func(ctx context.Context) (map[string]ModuleState, error)
 	purges      func(ctx context.Context) (map[string]ModulePurge, error)
 	tables      func(name string) []string
+	dependents  func(name string) []Dependent
 	mu          sync.Mutex // serializes writes so concurrent PUTs can't corrupt a file
 }
 
@@ -80,6 +81,13 @@ func (m *Manager) WithTables(fn func(name string) []string) *Manager {
 	return m
 }
 
+// WithDependents makes List/Get report each module's active dependents (what
+// deactivating it turns off too).
+func (m *Manager) WithDependents(fn func(name string) []Dependent) *Manager {
+	m.dependents = fn
+	return m
+}
+
 func (m *Manager) loadPurges(ctx context.Context) (map[string]ModulePurge, error) {
 	if m.purges == nil {
 		return nil, nil
@@ -95,6 +103,9 @@ func (m *Manager) overlay(raw map[string]any, states map[string]ModuleState, pur
 	name, _ := raw["name"].(string)
 	if m.tables != nil {
 		raw["tables"] = m.tables(name)
+	}
+	if m.dependents != nil {
+		raw["active_dependents"] = m.dependents(name)
 	}
 	if p, ok := purges[name]; ok {
 		raw["purge"] = map[string]any{"id": p.ID, "purge_at": p.PurgeAt.Format(time.RFC3339)}

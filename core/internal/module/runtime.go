@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"slices"
+	"sort"
 	"strings"
 	"sync"
 
@@ -51,6 +53,7 @@ type Registry struct {
 	active     map[string]bool     // module name -> active
 	modType    map[string]string   // module name -> module.json "type"
 	depends    map[string][]string // module name -> module.json "depends"
+	display    map[string]string   // module name -> module.json "display_name"
 	tableOwner map[string]string   // table name -> owning module name
 	loadedWasm map[string]*loadedWasmModule
 }
@@ -84,12 +87,17 @@ func NewRegistry(engine *wasmtime.Engine, linker *wasmtime.Linker, db *orm.DB, m
 		active:      map[string]bool{},
 		modType:     map[string]string{},
 		depends:     map[string][]string{},
+		display:     map[string]string{},
 		tableOwner:  map[string]string{},
 		loadedWasm:  map[string]*loadedWasmModule{},
 	}
-	r.manager = NewManager(moduleRoots).WithStates(r.States).WithPurges(r.PendingPurges).WithTables(r.OwnedTables)
+	r.manager = NewManager(moduleRoots).WithStates(r.States).WithPurges(r.PendingPurges).WithTables(r.OwnedTables).WithDependents(r.ActiveDependents)
 	return r
 }
+
+// Manager is the Manager the registry answers with: module.json records with
+// their database state, owned tables and active dependents.
+func (r *Registry) Manager() *Manager { return r.manager }
 
 // States returns every module's database state, by name.
 func (r *Registry) States(ctx context.Context) (map[string]ModuleState, error) {
@@ -225,6 +233,7 @@ func (r *Registry) bootLocked(ctx context.Context, onProgress func(done, total i
 	for _, mod := range modules {
 		r.modType[mod.Name] = mod.Type
 		r.depends[mod.Name] = mod.Depends
+		r.display[mod.Name] = mod.DisplayName
 	}
 	r.mu.Unlock()
 	var (
@@ -380,8 +389,11 @@ func (r *Registry) SetActive(ctx context.Context, name string, want bool) (out m
 	r.mu.RLock()
 	_, known := r.active[name]
 	r.mu.RUnlock()
-	if !want || !known {
+	if !known {
 		return r.setActive(ctx, name, want)
+	}
+	if !want {
+		return r.deactivate(ctx, name)
 	}
 	// Activation holds the locks of the module and of everything it depends on,
 	// so no purge of any of them can be scheduled or run between the
@@ -393,6 +405,75 @@ func (r *Registry) SetActive(ctx context.Context, name string, want bool) (out m
 		return err
 	})
 	return out, err
+}
+
+// deactivate turns name off together with every active module depending on
+// it, transitively — a dependent left running would hit its parent's gated
+// routes and tables. Dependents go first, leaves before what they depend on,
+// so a failure part way never leaves a module active over an inactive parent.
+// The locks of name and of all its dependents are held throughout, so no
+// dependent can be activated in between. The answer is name's record with
+// "deactivated": the dependents turned off with it.
+func (r *Registry) deactivate(ctx context.Context, name string) (out map[string]any, err error) {
+	if name == appstoreModuleName {
+		return nil, &ValidationError{Message: "the appstore module cannot deactivate itself."}
+	}
+	dependents := r.dependentsOf(name)
+	err = withModuleLocks(ctx, r.db, append(slices.Clone(dependents), name), func(*orm.Tx) error {
+		off := []string{}
+		for _, d := range r.leavesFirst(dependents) {
+			if !r.IsActive(d) {
+				continue
+			}
+			if d == appstoreModuleName {
+				return &ValidationError{Message: "the appstore module depends on this module and cannot be deactivated."}
+			}
+			if _, err := r.setActive(ctx, d, false); err != nil {
+				return fmt.Errorf("deactivate dependent %s: %w", d, err)
+			}
+			off = append(off, d)
+		}
+		if out, err = r.setActive(ctx, name, false); err != nil {
+			return err
+		}
+		sort.Strings(off)
+		out["deactivated"] = off
+		return nil
+	})
+	return out, err
+}
+
+// leavesFirst orders modules so each comes before every module it depends
+// on: a module's dependency closure strictly contains those of its
+// dependencies, so the larger closure goes first.
+func (r *Registry) leavesFirst(names []string) []string {
+	size := map[string]int{}
+	for _, n := range names {
+		size[n] = len(r.dependenciesOf(n))
+	}
+	out := slices.Clone(names)
+	slices.SortStableFunc(out, func(a, b string) int { return size[b] - size[a] })
+	return out
+}
+
+// ActiveDependents lists the active modules depending on name, transitively —
+// the ones deactivating name turns off too.
+func (r *Registry) ActiveDependents(name string) []Dependent {
+	out := []Dependent{}
+	for _, d := range r.dependentsOf(name) {
+		if r.IsActive(d) {
+			r.mu.RLock()
+			out = append(out, Dependent{Name: d, DisplayName: r.display[d]})
+			r.mu.RUnlock()
+		}
+	}
+	return out
+}
+
+// Dependent names a module depending on another, for the App Store.
+type Dependent struct {
+	Name        string `json:"name"`
+	DisplayName string `json:"display_name"`
 }
 
 func (r *Registry) setActive(ctx context.Context, name string, want bool) (map[string]any, error) {

@@ -296,8 +296,11 @@ func TestRunDue_RefusesWhenActive(t *testing.T) {
 			if _, err := s.reg.SetActive(ctx, tt.activate(s), true); err != nil {
 				t.Fatal(err)
 			}
-			if tt.dependent { // a is inactive again, b (its dependent) still active
+			if tt.dependent { // a is inactive again, b (its dependent) active alone
 				if _, err := s.reg.SetActive(ctx, s.name, false); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := s.reg.SetActive(ctx, tt.activate(s), true); err != nil {
 					t.Fatal(err)
 				}
 			}

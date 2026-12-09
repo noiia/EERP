@@ -3655,3 +3655,9 @@ msgstr ""
 
 msgid "Delay before deletion (days)"
 msgstr ""
+
+msgid "Deactivating {module} also deactivates the modules that depend on it:"
+msgstr ""
+
+msgid "Deactivate all"
+msgstr ""

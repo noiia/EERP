@@ -3789,3 +3789,9 @@ msgstr "Annuler"
 
 msgid "Delay before deletion (days)"
 msgstr "Délai avant suppression (jours)"
+
+msgid "Deactivating {module} also deactivates the modules that depend on it:"
+msgstr "Désactiver {module} désactive aussi les modules qui en dépendent :"
+
+msgid "Deactivate all"
+msgstr "Tout désactiver"
