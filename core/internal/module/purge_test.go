@@ -98,6 +98,8 @@ func TestSchedule(t *testing.T) {
 	t.Run("active dependent", func(t *testing.T) {
 		p := newPurgeFixture(t, true)
 		p.deactivate(t)
+		// Deactivating p turned its dependent off too; a boot from files can still leave it on.
+		module.SetGate(p.reg, p.name+"_dep", true)
 		if _, err := p.svc.Schedule(ctx, p.name, tenant, user); !errors.Is(err, module.ErrDependentActive) {
 			t.Fatalf("got %v, want ErrDependentActive", err)
 		}
@@ -299,6 +301,8 @@ func TestSchedule_TransitiveDependentActive(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Deactivating mid turned top off too; a boot from files can still leave it on.
+	module.SetGate(r, top, true)
 	svc := module.NewPurgeService(f.app.DB, r, nil, nil)
 	if _, err := svc.Schedule(ctx, f.name, uuid.New(), uuid.New()); !errors.Is(err, module.ErrDependentActive) {
 		t.Fatalf("got %v, want ErrDependentActive (top is active through mid)", err)
@@ -353,5 +357,76 @@ func TestSetActive_WaitsForDependencyLock(t *testing.T) {
 	close(release)
 	if err := <-done; err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestSetActive_DeactivationCascadesToDependents(t *testing.T) {
+	ctx := context.Background()
+	f := newBootFixture(t)
+	f.write(t, true)
+	// top → mid → f.name, plus other → f.name already inactive.
+	mid, top, other := f.name+"_mid", f.name+"_top", f.name+"_other"
+	f.addModule(t, mid, f.name)
+	f.addModule(t, top, mid)
+	f.addModule(t, other, f.name)
+	r := f.boot(t)
+	if _, err := r.SetActive(ctx, other, false); err != nil {
+		t.Fatal(err)
+	}
+
+	got := r.Links(f.name)["active_dependents"]
+	if len(got) != 2 || got[0].Name != mid || got[1].Name != top {
+		t.Fatalf("active_dependents = %+v, want [%s %s]", got, mid, top)
+	}
+	out, err := r.SetActive(ctx, f.name, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d, _ := out["deactivated"].([]string); !slices.Equal(d, []string{mid, top}) {
+		t.Fatalf("deactivated = %v, want [%s %s]", out["deactivated"], mid, top)
+	}
+	for _, n := range []string{f.name, mid, top, other} {
+		if r.IsActive(n) || f.moduleFileActive(t, n) {
+			t.Fatalf("%s still active (gate %v, module.json %v)", n, r.IsActive(n), f.moduleFileActive(t, n))
+		}
+	}
+	if d, _ := out["active_dependents"].([]module.Dependent); len(d) != 0 {
+		t.Fatalf("active_dependents after = %v, want none", d)
+	}
+
+	// Activating top brings its whole dependency chain back, not the sibling.
+	if got := r.Links(top)["inactive_dependencies"]; len(got) != 2 || got[0].Name != f.name || got[1].Name != mid {
+		t.Fatalf("inactive_dependencies = %+v, want [%s %s]", got, f.name, mid)
+	}
+	out, err = r.SetActive(ctx, top, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a, _ := out["activated"].([]string); !slices.Equal(a, []string{f.name, mid}) {
+		t.Fatalf("activated = %v, want [%s %s]", out["activated"], f.name, mid)
+	}
+	for _, n := range []string{f.name, mid, top} {
+		if !r.IsActive(n) || !f.moduleFileActive(t, n) {
+			t.Fatalf("%s not active (gate %v, module.json %v)", n, r.IsActive(n), f.moduleFileActive(t, n))
+		}
+	}
+	if r.IsActive(other) || f.moduleFileActive(t, other) {
+		t.Fatal("a sibling was activated")
+	}
+}
+
+func TestSetActive_DeactivatingALeafLeavesParents(t *testing.T) {
+	ctx := context.Background()
+	p := newPurgeFixture(t, true)
+	dep := p.name + "_dep"
+	out, err := p.reg.SetActive(ctx, dep, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d, _ := out["deactivated"].([]string); len(d) != 0 {
+		t.Fatalf("deactivated = %v, want none", d)
+	}
+	if !p.reg.IsActive(p.name) {
+		t.Fatal("parent deactivated with its dependent")
 	}
 }

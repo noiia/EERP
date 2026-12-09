@@ -296,10 +296,11 @@ func TestRunDue_RefusesWhenActive(t *testing.T) {
 			if _, err := s.reg.SetActive(ctx, tt.activate(s), true); err != nil {
 				t.Fatal(err)
 			}
-			if tt.dependent { // a is inactive again, b (its dependent) still active
+			if tt.dependent { // a is inactive again, b (its dependent) active alone
 				if _, err := s.reg.SetActive(ctx, s.name, false); err != nil {
 					t.Fatal(err)
 				}
+				module.SetGate(s.reg, tt.activate(s), true) // as a boot from files can leave it
 			}
 			id := s.schedule(t, s.name, []string{s.a1, s.a2}, time.Now().Add(-time.Minute))
 			if err := s.svc.RunDue(ctx, time.Now()); err != nil {
@@ -361,10 +362,8 @@ func TestRunOne_VanishedRowIsANoop(t *testing.T) {
 
 func TestRunDue_RefusesTransitiveDependent(t *testing.T) {
 	ctx := context.Background()
-	s := newSweep(t, true, "c") // c → b → a; a and b inactive
-	if _, err := s.reg.SetActive(ctx, s.chain[0], true); err != nil {
-		t.Fatal(err)
-	}
+	s := newSweep(t, true, "c")             // c → b → a; a and b inactive
+	module.SetGate(s.reg, s.chain[0], true) // as a boot from files can leave it
 	id := s.schedule(t, s.name, []string{s.a1, s.a2}, time.Now().Add(-time.Minute))
 	if err := s.svc.RunDue(ctx, time.Now()); err != nil {
 		t.Fatal(err)
@@ -377,7 +376,7 @@ func TestRunDue_RefusesTransitiveDependent(t *testing.T) {
 	}
 }
 
-func TestSetActive_RecreatesPurgedDependency(t *testing.T) {
+func TestSetActive_ActivatesPurgedDependency(t *testing.T) {
 	ctx := context.Background()
 	s := newSweep(t, true) // b → a
 	id := s.schedule(t, s.name, []string{s.a1, s.a2}, time.Now().Add(-time.Minute))
@@ -396,8 +395,8 @@ func TestSetActive_RecreatesPurgedDependency(t *testing.T) {
 	if _, purged := s.row(t); purged != nil {
 		t.Fatal("dependency's data_purged_at not cleared")
 	}
-	if s.reg.IsActive(s.name) {
-		t.Fatal("the dependency itself must stay inactive")
+	if !s.reg.IsActive(s.name) {
+		t.Fatal("the dependency was not activated with its dependent")
 	}
 }
 

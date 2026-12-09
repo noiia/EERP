@@ -2,6 +2,11 @@
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import Button from '@mui/material/Button'
+import Dialog from '@mui/material/Dialog'
+import DialogActions from '@mui/material/DialogActions'
+import DialogContent from '@mui/material/DialogContent'
+import DialogContentText from '@mui/material/DialogContentText'
+import DialogTitle from '@mui/material/DialogTitle'
 import Stack from '@mui/material/Stack'
 import Tooltip from '@mui/material/Tooltip'
 import {
@@ -27,14 +32,25 @@ import { setModuleActive } from '@/lib/module-actions'
 // active-gate before it even writes module.json (internal/module/
 // runtime.go), so there is nothing to tell the operator to come back for —
 // no more "requires restart" notice.
+//
+// Deactivating a module also deactivates every active module depending on it,
+// and activating one also activates every inactive module it depends on (the
+// backend does both in the same call). activeDependents / inactiveDependencies
+// list them, and a confirm dialog names them before anything changes.
 export function ActivateButton({
   name,
   active,
   purgePending = false,
+  displayName = name,
+  activeDependents = [],
+  inactiveDependencies = [],
 }: {
   name: string
   active: boolean
   purgePending?: boolean
+  displayName?: string
+  activeDependents?: { name: string; display_name?: string }[]
+  inactiveDependencies?: { name: string; display_name?: string }[]
 }) {
   const t = useT()
   const router = useRouter()
@@ -42,6 +58,7 @@ export function ActivateButton({
   const [pending, startTransition] = useTransition()
   const [optimisticActive, setOptimisticActive] = useState(active)
   const [error, setError] = useState<SerializedError | null>(null)
+  const [confirming, setConfirming] = useState(false)
   const markChanged = useRecentlyChangedStore((s) => s.markChanged)
 
   // Hidden entirely without the permission — CreateBar's posture, not a
@@ -51,7 +68,11 @@ export function ActivateButton({
   // Mirrors the backend's self-protection: the store must not brick its own UI.
   const selfProtected = name === 'appstore' && optimisticActive
 
-  const onClick = () => {
+  // The modules the click changes too, in the direction it goes.
+  const carried = optimisticActive ? activeDependents : inactiveDependencies
+
+  const toggle = () => {
+    setConfirming(false)
     const next = !optimisticActive
     setError(null)
     setOptimisticActive(next)
@@ -73,7 +94,7 @@ export function ActivateButton({
       variant="contained"
       color={optimisticActive ? 'error' : 'primary'}
       disabled={pending || selfProtected || (purgePending && !optimisticActive)}
-      onClick={onClick}
+      onClick={() => (carried.length > 0 ? setConfirming(true) : toggle())}
     >
       {optimisticActive ? t('Deactivate') : t('Activate')}
     </Button>
@@ -93,6 +114,28 @@ export function ActivateButton({
         button
       )}
       <ErrorAlert error={error} />
+      <Dialog open={confirming} onClose={() => setConfirming(false)}>
+        <DialogTitle>{optimisticActive ? t('Deactivate') : t('Activate')}</DialogTitle>
+        <DialogContent>
+          <DialogContentText>
+            {(optimisticActive
+              ? t('Deactivating {module} also deactivates the modules that depend on it:')
+              : t('Activating {module} also activates the modules it depends on:')
+            ).replace('{module}', displayName)}
+          </DialogContentText>
+          <ul>
+            {carried.map((d) => (
+              <li key={d.name}>{d.display_name || d.name}</li>
+            ))}
+          </ul>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setConfirming(false)}>{t('Cancel')}</Button>
+          <Button color={optimisticActive ? 'error' : 'primary'} onClick={toggle}>
+            {optimisticActive ? t('Deactivate all') : t('Activate all')}
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Stack>
   )
 }

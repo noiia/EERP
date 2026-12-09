@@ -51,6 +51,7 @@ type Manager struct {
 	states      func(ctx context.Context) (map[string]ModuleState, error)
 	purges      func(ctx context.Context) (map[string]ModulePurge, error)
 	tables      func(name string) []string
+	links       func(name string) map[string][]Dependent
 	mu          sync.Mutex // serializes writes so concurrent PUTs can't corrupt a file
 }
 
@@ -80,6 +81,13 @@ func (m *Manager) WithTables(fn func(name string) []string) *Manager {
 	return m
 }
 
+// WithLinks makes List/Get report the modules a state change of each module
+// carries along (Registry.Links).
+func (m *Manager) WithLinks(fn func(name string) map[string][]Dependent) *Manager {
+	m.links = fn
+	return m
+}
+
 func (m *Manager) loadPurges(ctx context.Context) (map[string]ModulePurge, error) {
 	if m.purges == nil {
 		return nil, nil
@@ -95,6 +103,11 @@ func (m *Manager) overlay(raw map[string]any, states map[string]ModuleState, pur
 	name, _ := raw["name"].(string)
 	if m.tables != nil {
 		raw["tables"] = m.tables(name)
+	}
+	if m.links != nil {
+		for k, v := range m.links(name) {
+			raw[k] = v
+		}
 	}
 	if p, ok := purges[name]; ok {
 		raw["purge"] = map[string]any{"id": p.ID, "purge_at": p.PurgeAt.Format(time.RFC3339)}
