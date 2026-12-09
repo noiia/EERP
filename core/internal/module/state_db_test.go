@@ -127,7 +127,13 @@ func (f *bootFixture) row(t *testing.T) (active bool, purged *time.Time) {
 
 func (f *bootFixture) fileActive(t *testing.T) bool {
 	t.Helper()
-	b, err := os.ReadFile(f.file)
+	return f.moduleFileActive(t, f.name)
+}
+
+// moduleFileActive reads `active` from the module.json of name under the root.
+func (f *bootFixture) moduleFileActive(t *testing.T, name string) bool {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(f.root, name, "module.json"))
 	if err != nil {
 		t.Fatal(err)
 	}

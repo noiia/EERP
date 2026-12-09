@@ -386,8 +386,8 @@ func TestSetActive_DeactivationCascadesToDependents(t *testing.T) {
 		t.Fatalf("deactivated = %v, want [%s %s]", out["deactivated"], mid, top)
 	}
 	for _, n := range []string{f.name, mid, top, other} {
-		if r.IsActive(n) {
-			t.Fatalf("%s still active", n)
+		if r.IsActive(n) || f.moduleFileActive(t, n) {
+			t.Fatalf("%s still active (gate %v, module.json %v)", n, r.IsActive(n), f.moduleFileActive(t, n))
 		}
 	}
 	if d, _ := out["active_dependents"].([]module.Dependent); len(d) != 0 {
@@ -406,11 +406,11 @@ func TestSetActive_DeactivationCascadesToDependents(t *testing.T) {
 		t.Fatalf("activated = %v, want [%s %s]", out["activated"], f.name, mid)
 	}
 	for _, n := range []string{f.name, mid, top} {
-		if !r.IsActive(n) {
-			t.Fatalf("%s not active", n)
+		if !r.IsActive(n) || !f.moduleFileActive(t, n) {
+			t.Fatalf("%s not active (gate %v, module.json %v)", n, r.IsActive(n), f.moduleFileActive(t, n))
 		}
 	}
-	if r.IsActive(other) {
+	if r.IsActive(other) || f.moduleFileActive(t, other) {
 		t.Fatal("a sibling was activated")
 	}
 }
