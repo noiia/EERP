@@ -68,6 +68,10 @@ for f in eerp-config.json eerp-config.docker.json; do
   done
   # Automated backups (ADR-044): a config predating them gets the key once.
   rg -q '"backup_dir"' "$f" || sed -i '1a\    "backup_dir": "backups",' "$f"
+  # Code crons (ADR-046): a config predating the builder gets its URL once.
+  builder=http://127.0.0.1:8091
+  [ "$f" = eerp-config.docker.json ] && builder=http://cron-builder:8091
+  rg -q '"cron_builder_url"' "$f" || sed -i "1a\\    \"cron_builder_url\": \"$builder\"," "$f"
   set_json "$f" euro_office_jwt_secret "$EERP_EURO_OFFICE_JWT_SECRET"
   set_json "$f" euro_office_url "https://localhost/euro-office"
   if [ "$f" = eerp-config.docker.json ]; then
