@@ -382,7 +382,7 @@ and SDK define JSON-RPC negotiation and the protocol lifecycle.
 
 ## Verification
 
-From `core/`, using Go 1.27.3 (the repository's pinned version):
+From `core/`, using Go 1.27.5 (the repository's pinned version):
 
 ```bash
 go test -race ./internal/mcpbridge ./orm/server

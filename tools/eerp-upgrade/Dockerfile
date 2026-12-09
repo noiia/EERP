@@ -4,7 +4,7 @@
 # Built from the repo root (context `.`): the tool compiles in core's modules.
 
 # shortcut: same Go pin as core/Dockerfile (wasmtime-go's LTO archive); move both together.
-FROM golang:1.27.3 AS builder
+FROM golang:1.27.5 AS builder
 
 WORKDIR /app
 

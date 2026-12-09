@@ -123,11 +123,17 @@ func addTool[In any](s *mcp.Server, name, description string, readOnly bool, fn 
 			if err != nil {
 				return nil, nil, err
 			}
-			result := &mcp.CallToolResult{}
-			if response, ok := out.(Response); ok {
-				result.IsError = response.Status >= 400
+			// An API error is a tool error carrying the API's answer. go-sdk drops
+			// the output of an error result (≥ v1.9), so it is set here.
+			if response, ok := out.(Response); ok && response.Status >= 400 {
+				b, err := json.Marshal(response)
+				if err != nil {
+					return nil, nil, err
+				}
+				return &mcp.CallToolResult{IsError: true, StructuredContent: json.RawMessage(b),
+					Content: []mcp.Content{&mcp.TextContent{Text: string(b)}}}, nil, nil
 			}
-			return result, out, nil
+			return nil, out, nil
 		})
 }
 
