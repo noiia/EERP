@@ -214,6 +214,9 @@ rg -q '"mcp_enabled"' "$CONFIG" || sed -i '1a\    "mcp_enabled": false,' "$CONFI
 # mounts at /app/backups; a config predating them gets the key once, never again,
 # so an admin's "" (backups off) or other path survives re-runs.
 rg -q '"backup_dir"' "$CONFIG" || sed -i '1a\    "backup_dir": "/app/backups",' "$CONFIG"
+# Code crons (ADR-046): a config predating the builder gets its URL once, so an
+# admin's "" (builder off) survives re-runs.
+rg -q '"cron_builder_url"' "$CONFIG" || sed -i '1a\    "cron_builder_url": "http://cron-builder:8091",' "$CONFIG"
 say "writing secrets and settings into $CONFIG"
 set_json master_key "$EERP_MASTER_KEY"
 set_json db_password "$POSTGRES_PASSWORD"
