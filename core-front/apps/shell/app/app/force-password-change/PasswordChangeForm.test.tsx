@@ -36,12 +36,12 @@ describe('PasswordChangeForm', () => {
 
   it.each([
     [
-      'a password shorter than 8 characters',
-      'short',
-      'short',
-      'Password must be at least 8 characters.',
+      'a password that breaks the workspace rules',
+      'longenough1',
+      'longenough1',
+      'The password does not meet the rules below.',
     ],
-    ['mismatched confirmation', 'longenough1', 'longenough2', 'Passwords do not match.'],
+    ['mismatched confirmation', 'Correct-Horse9', 'Correct-Horse8', 'Passwords do not match.'],
   ])('rejects %s without calling the server', async (_, password, confirm, message) => {
     render(<PasswordChangeForm profile={profile} />)
     fill(password, confirm)
@@ -52,7 +52,7 @@ describe('PasswordChangeForm', () => {
   it('shows the server error and stays on the page when the change fails', async () => {
     changeMyPassword.mockResolvedValue({ ok: false, message: 'Password too weak' })
     render(<PasswordChangeForm profile={profile} />)
-    fill('longenough1', 'longenough1')
+    fill('Correct-Horse9', 'Correct-Horse9')
     expect(await screen.findByText('Password too weak')).toBeInTheDocument()
     expect(router.push).not.toHaveBeenCalled()
   })
@@ -61,10 +61,20 @@ describe('PasswordChangeForm', () => {
     changeMyPassword.mockResolvedValue({ ok: true })
     render(<PasswordChangeForm profile={profile} />)
     fireEvent.change(screen.getByLabelText(/^Email/), { target: { value: 'me@x.test' } })
-    fill('longenough1', 'longenough1')
+    fill('Correct-Horse9', 'Correct-Horse9')
     await waitFor(() => expect(router.push).toHaveBeenCalledWith('/app'))
-    expect(changeMyPassword).toHaveBeenCalledWith(profile, 'longenough1', 'me@x.test')
+    expect(changeMyPassword).toHaveBeenCalledWith(profile, 'Correct-Horse9', 'me@x.test')
     expect(fetch).toHaveBeenCalledWith(expect.stringContaining('refresh'), { method: 'POST' })
     expect(router.refresh).toHaveBeenCalled()
+  })
+
+  it('ticks the workspace rules live while typing', async () => {
+    render(<PasswordChangeForm profile={profile} />)
+    fireEvent.change(screen.getByLabelText(/^New password/), { target: { value: 'abc' } })
+    expect(screen.getByText('At least 12 characters').closest('li')).toHaveAttribute(
+      'data-met',
+      'false',
+    )
+    expect(screen.getByText('A lowercase letter').closest('li')).toHaveAttribute('data-met', 'true')
   })
 })

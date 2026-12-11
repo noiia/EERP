@@ -9,7 +9,14 @@ import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
 import { changeMyPassword, type SelfUserProfile } from '@/lib/force-password-change'
 import { authBffUrl } from '@/lib/auth-url'
-import { erpPath, ViewBanner } from '@eerp/core-front'
+import {
+  erpPath,
+  failedPasswordRules,
+  PasswordRules,
+  usePasswordPolicy,
+  usePasswordPolicyOps,
+  ViewBanner,
+} from '@eerp/core-front'
 
 export default function PasswordChangeForm({ profile }: { profile: SelfUserProfile | null }) {
   const router = useRouter()
@@ -18,6 +25,8 @@ export default function PasswordChangeForm({ profile }: { profile: SelfUserProfi
   const [confirm, setConfirm] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
+  // The workspace rules (#114); the default ones until the policy loads.
+  const policy = usePasswordPolicy(usePasswordPolicyOps()?.get)
 
   async function onSubmit(event: React.FormEvent) {
     event.preventDefault()
@@ -27,8 +36,8 @@ export default function PasswordChangeForm({ profile }: { profile: SelfUserProfi
       setError('Could not load your profile. Refresh the page and try again.')
       return
     }
-    if (password.length < 8) {
-      setError('Password must be at least 8 characters.')
+    if (failedPasswordRules(policy, password).length > 0) {
+      setError('The password does not meet the rules below.')
       return
     }
     if (password !== confirm) {
@@ -69,7 +78,9 @@ export default function PasswordChangeForm({ profile }: { profile: SelfUserProfi
           </Typography>
           {error ? <ViewBanner status="error">{error}</ViewBanner> : null}
           {!profile ? (
-            <ViewBanner status="error">Could not load your profile. Refresh the page and try again.</ViewBanner>
+            <ViewBanner status="error">
+              Could not load your profile. Refresh the page and try again.
+            </ViewBanner>
           ) : null}
           <TextField
             id="force-password-change-email"
@@ -90,6 +101,7 @@ export default function PasswordChangeForm({ profile }: { profile: SelfUserProfi
             required
             disabled={!profile}
           />
+          {password !== '' && <PasswordRules policy={policy} password={password} />}
           <TextField
             id="force-password-change-confirm"
             label="Confirm new password"
