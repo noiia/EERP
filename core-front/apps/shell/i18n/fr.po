@@ -3801,3 +3801,15 @@ msgstr "Activer {module} active aussi les modules dont il dépend :"
 
 msgid "Activate all"
 msgstr "Tout activer"
+
+msgid "Reorder"
+msgstr "Réorganiser"
+
+msgid "Reset order"
+msgstr "Rétablir l’ordre"
+
+msgid "Move down"
+msgstr "Descendre"
+
+msgid "The order could not be saved."
+msgstr "L’ordre n’a pas pu être enregistré."
