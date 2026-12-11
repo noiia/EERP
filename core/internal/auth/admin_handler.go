@@ -49,9 +49,17 @@ type AdminHandler struct {
 	users    adminUserStore
 	roles    adminRoleStore
 	policies *PasswordPolicyStore // nil = the default policy
+	revoke   func(ctx context.Context, tenant, user uuid.UUID) error
 }
 
 // WithPasswordPolicy makes user writes follow each tenant's stored policy.
+// WithSessionRevoker sets what ends a user's sessions when an admin sets
+// another user's password.
+func (h *AdminHandler) WithSessionRevoker(f func(ctx context.Context, tenant, user uuid.UUID) error) *AdminHandler {
+	h.revoke = f
+	return h
+}
+
 func (h *AdminHandler) WithPasswordPolicy(s *PasswordPolicyStore) *AdminHandler {
 	h.policies = s
 	return h
@@ -383,6 +391,12 @@ func (h *AdminHandler) UpdateUser(c *echo.Context) error {
 			return adminErrorJSON(c, http.StatusConflict, "CONFLICT", "A user with that email already exists.")
 		}
 		return fmt.Errorf("admin: update user: %w", err)
+	}
+	// Someone else's password changed: their open sessions must sign in again.
+	if profile.Password != "" && id != identity.UserID && h.revoke != nil {
+		if err := h.revoke(c.Request().Context(), identity.TenantID, id); err != nil {
+			return fmt.Errorf("admin: revoke sessions: %w", err)
+		}
 	}
 	return c.JSON(http.StatusOK, toUserResponse(updated))
 }

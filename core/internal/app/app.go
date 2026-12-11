@@ -295,7 +295,8 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	ctx := context.Background()
 
 	// ── Auth layer ────────────────────────────────────────────────────────────
-	tokenSvc := auth.NewTokenService(configContent)
+	sessionRevocations := auth.NewSessionRevocations(app.DB)
+	tokenSvc := auth.NewTokenService(configContent).WithRevocations(sessionRevocations)
 	refreshStore := auth.NewRefreshStore(app.DB)
 	userRepo := auth.NewUserRepository(app.DB)
 	// A website signup also creates its contact (contact.website = true), in the
@@ -931,7 +932,17 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	// The auth tables are excluded from the generic CRUD surface; these dedicated,
 	// field-whitelisting endpoints are the only HTTP path to them. The permission
 	// middleware derives users:users:* and roles:roles:* from the routes.
-	adminHandler := auth.NewAdminHandler(userRepo, auth.NewRoleRepository(app.DB)).WithPasswordPolicy(a.passwordPolicy)
+	adminHandler := auth.NewAdminHandler(userRepo, auth.NewRoleRepository(app.DB)).WithPasswordPolicy(a.passwordPolicy).
+		WithSessionRevoker(func(ctx context.Context, tenant, user uuid.UUID) error {
+			if err := sessionRevocations.Revoke(ctx, user); err != nil {
+				return err
+			}
+			if err := refreshStore.RevokeAll(ctx, user); err != nil {
+				return err
+			}
+			presenceHub.CloseUser(tenant, user)
+			return nil
+		})
 	usersGroup := srv.Echo().Group("/api/v1/users", jwtMw, permMw)
 	usersGroup.GET("", adminHandler.ListUsers)
 	usersGroup.POST("", adminHandler.CreateUser)

@@ -3,6 +3,7 @@ package auth
 import (
 	"fmt"
 	"slices"
+	"context"
 	"time"
 
 	"core/internal/types"
@@ -56,7 +57,27 @@ type Claims struct {
 
 // TokenService issues and validates HS256 JWTs signed with master_key.
 type TokenService struct {
-	cfg *types.Config
+	cfg         *types.Config
+	revocations revocationChecker
+}
+
+type revocationChecker interface {
+	Revoked(ctx context.Context, user uuid.UUID, issuedAt time.Time) (bool, error)
+}
+
+// WithRevocations makes Revoked consult r (nil = no token is ever revoked).
+func (t *TokenService) WithRevocations(r revocationChecker) *TokenService {
+	t.revocations = r
+	return t
+}
+
+// Revoked reports whether claims' user had their sessions revoked after the
+// token was issued.
+func (t *TokenService) Revoked(ctx context.Context, claims *Claims) (bool, error) {
+	if t.revocations == nil || claims.IssuedAt == nil {
+		return false, nil
+	}
+	return t.revocations.Revoked(ctx, claims.Sub, claims.IssuedAt.Time)
 }
 
 // NewTokenService constructs a TokenService. cfg must have a non-empty MasterPassword.

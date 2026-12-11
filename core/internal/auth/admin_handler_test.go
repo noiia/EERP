@@ -460,3 +460,24 @@ func TestAdminUserPasswordPolicy(t *testing.T) {
 		t.Errorf("blank password (locked account) = %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+func TestAdminUpdateUserRevokesSessions(t *testing.T) {
+	admin := Identity{UserID: uuid.New(), TenantID: uuid.New()}
+	type call struct{ tenant, user uuid.UUID }
+	var calls []call
+	h := NewAdminHandler(&stubAdminUsers{}, &stubAdminRoles{}).WithSessionRevoker(func(_ context.Context, tenant, user uuid.UUID) error {
+		calls = append(calls, call{tenant, user})
+		return nil
+	})
+	other := uuid.New()
+	rec := serveAdmin(t, h.UpdateUser, http.MethodPut, "/users/:id", other.String(), `{"email":"u@x.io","password":"Correct horse 9!"}`, admin)
+	if rec.Code != http.StatusOK || len(calls) != 1 || calls[0] != (call{admin.TenantID, other}) {
+		t.Fatalf("password on another user = %d %v", rec.Code, calls)
+	}
+	calls = nil
+	serveAdmin(t, h.UpdateUser, http.MethodPut, "/users/:id", other.String(), `{"email":"u@x.io","password":""}`, admin)
+	serveAdmin(t, h.UpdateUser, http.MethodPut, "/users/:id", admin.UserID.String(), `{"email":"me@x.io","password":"Correct horse 9!"}`, admin)
+	if len(calls) != 0 {
+		t.Fatalf("blank or own password revoked: %v", calls)
+	}
+}

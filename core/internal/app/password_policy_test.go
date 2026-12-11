@@ -3,8 +3,10 @@ package app
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"core/internal/auth"
 	"core/internal/settings"
@@ -89,5 +91,52 @@ func TestPasswordPolicyReadKeepsLoginLimit(t *testing.T) {
 	if code, body := anon.do(http.MethodPost, "/api/v1/auth/login",
 		map[string]string{"email": auth.DevAdminEmail, "password": auth.DevAdminPassword}); code != http.StatusOK {
 		t.Fatalf("login after the reads = %d %s", code, body)
+	}
+}
+
+// An admin setting another user's password ends that user's sessions: the old
+// access token is refused and the refresh cookie no longer renews.
+func TestAdminPasswordChangeRevokesSessions(t *testing.T) {
+	c := buildSiteApp(t)
+	email := "revoke-" + uuid.NewString()[:8] + "@example.test"
+	t.Cleanup(func() {
+		_, _ = c.a.db.DB.Exec(context.Background(), `DELETE FROM users WHERE lower(email) = lower($1)`, email)
+	})
+	code, body := c.do(http.MethodPost, "/api/v1/users", map[string]any{"email": email, "password": "Correct horse 9!"})
+	if code != http.StatusCreated {
+		t.Fatalf("create = %d %s", code, body)
+	}
+	id, _ := decode(t, body)["id"].(string)
+
+	login := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login",
+		strings.NewReader(`{"email":"`+email+`","password":"Correct horse 9!"}`))
+	login.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	c.h.ServeHTTP(rec, login)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("login = %d %s", rec.Code, rec.Body.String())
+	}
+	user := &client{t: t, h: c.h, a: c.a}
+	user.token, _ = decode(t, rec.Body.Bytes())["access_token"].(string)
+	cookies := rec.Result().Cookies()
+	if code, body := user.do(http.MethodGet, "/api/v1/me/preferences", nil); code != http.StatusOK {
+		t.Fatalf("before = %d %s", code, body)
+	}
+	time.Sleep(1100 * time.Millisecond) // the token's iat must predate the revocation's second
+
+	if code, body := c.do(http.MethodPut, "/api/v1/users/"+id, map[string]any{"email": email, "password": "Another horse 9!"}); code != http.StatusOK {
+		t.Fatalf("admin set password = %d %s", code, body)
+	}
+	if code, _ := user.do(http.MethodGet, "/api/v1/me/preferences", nil); code != http.StatusUnauthorized {
+		t.Errorf("old token after the change = %d, want 401", code)
+	}
+	refresh := httptest.NewRequest(http.MethodPost, "/api/v1/auth/refresh", nil)
+	for _, ck := range cookies {
+		refresh.AddCookie(ck)
+	}
+	rec = httptest.NewRecorder()
+	c.h.ServeHTTP(rec, refresh)
+	if rec.Code != http.StatusUnauthorized {
+		t.Errorf("refresh after the change = %d %s, want 401", rec.Code, rec.Body.String())
 	}
 }

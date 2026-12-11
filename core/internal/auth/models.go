@@ -66,6 +66,9 @@ type Users struct {
 	// freshly-created default admin in production mode; cleared the moment any
 	// password change goes through UpdateProfile, regardless of who performed it.
 	MustChangePassword bool `db:"must_change_password"`
+	// SessionsRevokedAt: access tokens issued at or before this second are
+	// refused (SessionRevocations) — set when an admin changes the password.
+	SessionsRevokedAt *time.Time `db:"sessions_revoked_at"`
 	// Avatar is the picture flag of the (users, id, avatar) anchor — true while
 	// an LDAP-synced photo exists. Nullable so existing databases gain it.
 	Avatar *bool `db:"avatar"`
