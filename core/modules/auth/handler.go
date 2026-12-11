@@ -375,7 +375,7 @@ func (h *RightsHandler) reconcile(ctx context.Context, roleID uuid.UUID, entity 
 
 		switch {
 		case want && !granted:
-			if _, err := h.db.Exec(ctx, `INSERT INTO role_permissions (role_id, permission_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, roleID, permID); err != nil {
+			if err := auth.GrantPermission(ctx, h.db, roleID, permID); err != nil {
 				return fmt.Errorf("reconcile: grant %s:%s:%s: %w", entity, entity, action, err)
 			}
 		case !want && granted:

@@ -188,6 +188,11 @@ The WASM/JSON migration path supports the same via an operation: set `"index": t
 func (Invoice) TableName() string { return "billing_invoices" }
 ```
 
+A typed repository (`orm.MustRepo[T]`) names its table from `TableName()`, else the type name in
+snake case. `orm.Register[T](orm.WithTableName(...))` names it for the generic HTTP surface only, so
+a model registered under a name that isn't its snake-cased type (`Session` → `pos_session`) needs
+`TableName()` too before it is used through a typed repository.
+
 ---
 
 ## Part 1 — Typed ORM
@@ -244,6 +249,35 @@ n, err       := orders.HardDelete(ctx, id)        // always hard DELETE
 err          := orders.Restore(ctx, id)           // clear deleted_at
 created, err := orders.CreateBatch(ctx, []Order{o1, o2, o3}) // single round-trip
 ```
+
+#### Upsert
+
+```go
+// Insert, or apply the SET fragment when a row with the same natural key exists.
+// The conflict columns must be backed by a real unique index or primary key.
+_, err := secrets.Upsert(ctx, secret, []string{"market_id"},
+    "hash = EXCLUDED.hash, updated_at = now()")
+
+// "" = DO NOTHING: the existing row is re-read by the conflict columns and returned.
+_, err = links.Upsert(ctx, RolePermissions{RoleID: r, PermissionID: p}, []string{"role_id", "permission_id"}, "")
+
+// A partial unique index (… WHERE deleted_at IS NULL) needs its predicate, verbatim.
+_, err = templates.UpsertPartial(ctx, tpl, []string{"tenant_id", "key", "locale"}, "deleted_at IS NULL",
+    "subject = EXCLUDED.subject, updated_at = now()")
+```
+
+Use `Upsert`/`UpsertPartial` for every single-row insert-or-update on a modelled table. An upsert
+stays raw SQL, with a one-line `// raw upsert: <reason>` comment above it, only when the ORM can't
+say it:
+
+- **set-based** — `INSERT … SELECT` or `unnest($n)` writes many rows in one statement;
+- **a counter** seeded from another table's highest value and returned by the same statement
+  (document number sequences);
+- **SQL inside a trigger** or a migration;
+- **no Go model** for the table;
+- **DO NOTHING whose conflict columns don't identify the row** (`company`'s one default per tenant:
+  the re-read by `tenant_id` would return any company);
+- **a bare `ON CONFLICT DO NOTHING`** that must absorb a clash on *any* unique index, not just one.
 
 #### Drop to builders
 

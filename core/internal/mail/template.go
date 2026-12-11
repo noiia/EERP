@@ -127,11 +127,10 @@ func SaveTemplate(ctx context.Context, ex orm.Executor, tenant uuid.UUID, key, l
 	if err := ValidateTemplate(def, subject, body); err != nil {
 		return err
 	}
-	_, err := ex.Exec(ctx, `
-		INSERT INTO mail_template (tenant_id, key, locale, subject, body_html) VALUES ($1, $2, $3, $4, $5)
-		ON CONFLICT (tenant_id, key, locale) WHERE deleted_at IS NULL
-		DO UPDATE SET subject = EXCLUDED.subject, body_html = EXCLUDED.body_html, updated_at = now()`,
-		tenant, key, locale, strings.TrimSpace(subject), body)
+	_, err := orm.MustRepo[Template](ex).UpsertPartial(ctx,
+		Template{BaseModel: model.BaseModel{TenantID: tenant}, Key: key, Locale: locale, Subject: strings.TrimSpace(subject), HTML: body},
+		[]string{"tenant_id", "key", "locale"}, "deleted_at IS NULL",
+		"subject = EXCLUDED.subject, body_html = EXCLUDED.body_html, updated_at = now()")
 	return err
 }
 
@@ -220,3 +219,6 @@ func Render(ctx context.Context, ex orm.Executor, tenant uuid.UUID, key, locale 
 
 // oneLine keeps values from breaking the Subject header.
 var oneLine = strings.NewReplacer("\r\n", " ", "\r", " ", "\n", " ")
+
+// TableName names the table for the typed repository (SaveTemplate's upsert).
+func (Template) TableName() string { return "mail_template" }

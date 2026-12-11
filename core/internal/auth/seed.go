@@ -114,10 +114,7 @@ func SeedDevAdmin(ctx context.Context, db *orm.DB, environment string) error {
 		[]string{"user_id", "role_id"}, "deleted_at IS NULL", ""); err != nil {
 		return fmt.Errorf("seed dev admin: user_roles: %w", err)
 	}
-	if _, err := db.Exec(ctx,
-		`INSERT INTO role_permissions (role_id, permission_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
-		devRoleID, adminPerm.ID,
-	); err != nil {
+	if err := GrantPermission(ctx, db, devRoleID, adminPerm.ID); err != nil {
 		return fmt.Errorf("seed dev admin: role_permissions: %w", err)
 	}
 
@@ -253,10 +250,7 @@ func SeedDefaultRoles(ctx context.Context, db *orm.DB, tenantID uuid.UUID) error
 		{adminRoleID, adminPerm.ID},
 		{viewerRoleID, viewerPerm.ID},
 	} {
-		if _, err := db.Exec(ctx,
-			`INSERT INTO role_permissions (role_id, permission_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
-			rp.roleID, rp.permID,
-		); err != nil {
+		if err := GrantPermission(ctx, db, rp.roleID, rp.permID); err != nil {
 			return fmt.Errorf("seed default roles: role_permissions: %w", err)
 		}
 	}
@@ -315,9 +309,7 @@ func SeedWebsiteRoles(ctx context.Context, db *orm.DB, tenantID uuid.UUID) error
 		if err != nil {
 			return fmt.Errorf("seed website roles: permission %s: %w", code, err)
 		}
-		if _, err := db.Exec(ctx,
-			`INSERT INTO role_permissions (role_id, permission_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
-			seedUUID(tenantID, "role:website_admin"), p.ID); err != nil {
+		if err := GrantPermission(ctx, db, seedUUID(tenantID, "role:website_admin"), p.ID); err != nil {
 			return fmt.Errorf("seed website roles: role_permissions: %w", err)
 		}
 	}
@@ -329,3 +321,11 @@ func WebsiteUserRoleID(tenantID uuid.UUID) uuid.UUID { return seedUUID(tenantID,
 
 // IsDevAdmin reports whether u is the seeded default admin.
 func IsDevAdmin(u Users) bool { return u.ID == devUserID }
+// GrantPermission links a role to a permission; granting one it already holds
+// is a no-op (role_permissions' composite primary key).
+func GrantPermission(ctx context.Context, db *orm.DB, roleID, permissionID uuid.UUID) error {
+	_, err := orm.MustRepo[RolePermissions](db).Upsert(ctx,
+		RolePermissions{RoleID: roleID, PermissionID: permissionID},
+		[]string{"role_id", "permission_id"}, "")
+	return err
+}

@@ -151,7 +151,7 @@ func TestEnsure(t *testing.T) {
 		// so an entry cached before the pass must still be served after it.
 		var cache *orm.QueryCache
 		if url := os.Getenv("REDIS_URL"); url != "" {
-			c, err := orm.NewQueryCache(ctx, url, 0)
+			c, err := orm.NewQueryCache(ctx, url, 0, orm.CacheRules{MinReads: 1})
 			if err != nil {
 				t.Fatalf("redis: %v", err)
 			}

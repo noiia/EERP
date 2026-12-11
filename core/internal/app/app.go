@@ -130,6 +130,16 @@ func Build(ctx context.Context, cfg *types.Config, configPath string, debug bool
 		return nil, errors.New("db_password is set to a value previously committed to this repo's history — it must be treated as compromised; generate a new secret")
 	}
 
+	if configContent.RedisURL != "" {
+		ttl := time.Duration(configContent.RedisTTLSeconds) * time.Second
+		if ttl <= 0 {
+			ttl = orm.CacheDefaultTTL
+		}
+		// Checked here too: New only validates once Redis answers its ping.
+		if err := configContent.RedisRules.WithDefaults(ttl).Validate(ttl); err != nil {
+			return nil, err
+		}
+	}
 	if err := mail.ValidateConfig(configContent); err != nil {
 		return nil, err
 	}
@@ -270,7 +280,7 @@ func openQueryCache(ctx context.Context, cfg *types.Config) *orm.QueryCache {
 	if cfg.RedisURL == "" {
 		return nil
 	}
-	qc, err := orm.NewQueryCache(ctx, cfg.RedisURL, time.Duration(cfg.RedisTTLSeconds)*time.Second)
+	qc, err := orm.NewQueryCache(ctx, cfg.RedisURL, time.Duration(cfg.RedisTTLSeconds)*time.Second, cfg.RedisRules)
 	if err != nil {
 		common.Logger.Warn("⚠️  redis_url set but Redis is unreachable — running without the read cache", zap.Error(err))
 		return nil
@@ -636,6 +646,8 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 		})
 	}
 	srv.Echo().GET("/api/v1/versions", versions.Handler, jwtMw)
+	// Read cache rules and counters (ADR-022); cache:stats:read from the route.
+	srv.Echo().GET("/api/v1/cache/stats", cacheStatsHandler(a.cache, app.DB.Name), jwtMw, permMw)
 
 	// Set when report generation is configured; sale's quote/invoice Send
 	// attaches the rendered PDF through it.

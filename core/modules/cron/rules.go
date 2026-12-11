@@ -49,6 +49,7 @@ func actionRegistered(id string) bool {
 func SeedDeveloperRole(ctx context.Context, db *orm.DB, tenant uuid.UUID) error {
 	roleID := uuid.NewSHA1(tenant, []byte("role:cron_developer"))
 	name := "cron_developer"
+	// raw upsert: its bare ON CONFLICT also absorbs a (tenant_id, technical_name) clash, which an id-targeted Upsert would turn into an error.
 	if _, err := db.Exec(ctx, `INSERT INTO roles (id, tenant_id, name, description, technical_name)
 		VALUES ($1, $2, 'Cron developer', 'Writes, builds and runs cron code.', $3) ON CONFLICT DO NOTHING`,
 		roleID, tenant, name); err != nil {
@@ -61,6 +62,7 @@ func SeedDeveloperRole(ctx context.Context, db *orm.DB, tenant uuid.UUID) error 
 			uuid.NewSHA1(uuid.Nil, []byte("permission:"+code)), code); err != nil {
 			return fmt.Errorf("cron: seed permission %s: %w", code, err)
 		}
+		// raw upsert: set-based INSERT … SELECT (the permission id is looked up by code).
 		if _, err := db.Exec(ctx, `INSERT INTO role_permissions (role_id, permission_id)
 			SELECT $1, id FROM permissions WHERE code = $2 AND deleted_at IS NULL ON CONFLICT DO NOTHING`,
 			roleID, code); err != nil {

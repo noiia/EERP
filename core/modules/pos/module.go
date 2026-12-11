@@ -237,3 +237,9 @@ func (m *posModule) Migrate(ctx context.Context, db *orm.DB) error {
 	}
 	return nil
 }
+
+// Table names for the typed repositories (Register's WithTableName names them
+// for the generic surface only).
+func (Session) TableName() string      { return "pos_session" }
+func (Closure) TableName() string      { return "pos_closure" }
+func (MarketSecret) TableName() string { return "pos_market_secret" }

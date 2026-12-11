@@ -7,8 +7,10 @@ import (
 	"maps"
 	"slices"
 
+	"core/internal/graphfield"
 	"core/internal/settings"
 	"core/orm"
+	"core/orm/model"
 
 	"github.com/google/uuid"
 )
@@ -180,6 +182,7 @@ func seedGraphs(ctx context.Context, tx *orm.Tx, tenantID uuid.UUID) ([]Result, 
 		if err != nil {
 			return nil, err
 		}
+		// raw upsert: set-based, one row per company, merging JSON in the SET.
 		if _, err := tx.Exec(ctx, `
 INSERT INTO app_settings (tenant_id, company_id, key, value)
 SELECT $1, c.id, $2, '{"enable_graphs":true}' FROM company c WHERE c.tenant_id = $1 AND c.deleted_at IS NULL
@@ -188,6 +191,7 @@ SET value = (COALESCE(NULLIF(app_settings.value, ''), '{}')::jsonb || '{"enable_
 			tenantID, settings.ViewFieldsKey(entity)); err != nil {
 			return nil, fmt.Errorf("devseed: enable graphs %s: %w", entity, err)
 		}
+		// raw upsert: set-based, one row per company.
 		if _, err := tx.Exec(ctx, `
 INSERT INTO app_settings (tenant_id, company_id, key, value)
 SELECT $1, c.id, $2, $3 FROM company c WHERE c.tenant_id = $1 AND c.deleted_at IS NULL
@@ -196,11 +200,9 @@ ON CONFLICT (tenant_id, company_id, key) DO NOTHING`,
 			return nil, fmt.Errorf("devseed: graph layout %s: %w", entity, err)
 		}
 		for _, f := range spec.fields {
-			if _, err := tx.Exec(ctx, `
-INSERT INTO graph_field (tenant_id, entity, field_key, label, formula, roles, dated)
-VALUES ($1, $2, $3, $4, $5, '', false)
-ON CONFLICT (tenant_id, entity, field_key) DO NOTHING`,
-				tenantID, entity, f.Key, f.Label, f.Formula); err != nil {
+			if _, err := orm.MustRepo[graphfield.GraphField](tx).Upsert(ctx,
+				graphfield.GraphField{BaseModel: model.BaseModel{TenantID: tenantID}, Entity: entity, Key: f.Key, Label: f.Label, Formula: f.Formula},
+				[]string{"tenant_id", "entity", "field_key"}, ""); err != nil {
 				return nil, fmt.Errorf("devseed: graph field %s.%s: %w", entity, f.Key, err)
 			}
 		}

@@ -807,8 +807,8 @@ func (r *Repository) ToggleReaction(ctx context.Context, tenant, message, user u
 		if err != nil || tag.RowsAffected() > 0 {
 			return err
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO chat_reaction (tenant_id, message_id, user_id, emoji) VALUES ($1,$2,$3,$4)
-			ON CONFLICT (message_id, user_id, emoji) WHERE deleted_at IS NULL DO NOTHING`, tenant, message, user, emoji)
+		_, err = orm.MustRepo[Reaction](tx).UpsertPartial(ctx, Reaction{TenantID: tenant, MessageID: message, UserID: user, Emoji: emoji},
+			[]string{"message_id", "user_id", "emoji"}, "deleted_at IS NULL", "")
 		return err
 	})
 }
@@ -1128,6 +1128,7 @@ func (r *Repository) SetRecipients(ctx context.Context, tenant, file uuid.UUID, 
 		if _, err := tx.Exec(ctx, `DELETE FROM team_file_share WHERE tenant_id=$1 AND file_id=$2`, tenant, file); err != nil {
 			return err
 		}
+		// raw upsert: set-based insert over a list of user ids (unnest).
 		_, err := tx.Exec(ctx, `INSERT INTO team_file_share (tenant_id, file_id, user_id)
 			SELECT $1, $2, u FROM unnest($3::uuid[]) AS u ON CONFLICT DO NOTHING`, tenant, file, users)
 		return err
