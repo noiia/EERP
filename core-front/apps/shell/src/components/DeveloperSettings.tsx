@@ -22,6 +22,7 @@ import { byPrefixAndName, erpPath, FontAwesomeIcon, useNotificationStore, useT, 
 import { getSeedGroups, seedDemoData, type SeedEntityResult, type SeedGroup, type SeedVolume } from '@/lib/dev-seed'
 import { revalidateSeededEntities } from '@/lib/notification-actions'
 import BackupSettings from './BackupSettings'
+import CacheStats from './CacheStats'
 import ModulePurgeSettings from './ModulePurgeSettings'
 import CronLimitsSettings from './CronLimitsSettings'
 
@@ -196,6 +197,17 @@ export default function DeveloperSettings({ isDev }: { isDev: boolean }) {
           </AccordionSummary>
           <AccordionDetails>
             <BackupSettings />
+          </AccordionDetails>
+        </Accordion>
+
+        <Accordion disableGutters>
+          <AccordionSummary
+            expandIcon={<FontAwesomeIcon icon={byPrefixAndName.fas['chevron-down']} />}
+          >
+            <Typography variant="subtitle1">{t('Read cache')}</Typography>
+          </AccordionSummary>
+          <AccordionDetails>
+            <CacheStats />
           </AccordionDetails>
         </Accordion>
 
