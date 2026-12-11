@@ -11,6 +11,7 @@ import (
 
 	"core/internal/common"
 	"core/orm"
+	"core/orm/model"
 
 	"github.com/google/uuid"
 	"go.uber.org/zap"
@@ -105,9 +106,10 @@ func RunClosures(ctx context.Context, db *orm.DB, masterKey []byte, now time.Tim
 		for _, r := range todo {
 			r.p.DeviceID = r.device.String()
 			raw, _ := json.Marshal(r.p)
-			if _, err := db.Exec(ctx, `INSERT INTO pos_closure (tenant_id, device_id, kind, period, total_ttc, total_tax, grand_total, tickets, signature, payload)
-				VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT (device_id, kind, period) DO NOTHING`,
-				r.tenant, r.device, kind.name, r.p.Period, r.p.TotalTTC, r.p.TotalTax, r.p.GrandTotal, r.p.Tickets, hmacHex(masterKey, raw), string(raw)); err != nil {
+			if _, err := orm.MustRepo[Closure](db).Upsert(ctx, Closure{BaseModel: model.BaseModel{TenantID: r.tenant}, DeviceID: r.device,
+				Kind: kind.name, Period: r.p.Period, TotalTTC: r.p.TotalTTC, TotalTax: r.p.TotalTax, GrandTotal: r.p.GrandTotal,
+				Tickets: r.p.Tickets, Signature: hmacHex(masterKey, raw), Payload: string(raw)},
+				[]string{"device_id", "kind", "period"}, ""); err != nil {
 				return nil, err
 			}
 		}

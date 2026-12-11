@@ -807,8 +807,8 @@ func (r *Repository) ToggleReaction(ctx context.Context, tenant, message, user u
 		if err != nil || tag.RowsAffected() > 0 {
 			return err
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO chat_reaction (tenant_id, message_id, user_id, emoji) VALUES ($1,$2,$3,$4)
-			ON CONFLICT (message_id, user_id, emoji) WHERE deleted_at IS NULL DO NOTHING`, tenant, message, user, emoji)
+		_, err = orm.MustRepo[Reaction](tx).UpsertPartial(ctx, Reaction{TenantID: tenant, MessageID: message, UserID: user, Emoji: emoji},
+			[]string{"message_id", "user_id", "emoji"}, "deleted_at IS NULL", "")
 		return err
 	})
 }

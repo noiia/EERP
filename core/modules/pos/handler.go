@@ -10,6 +10,7 @@ import (
 	"core/internal/auth"
 	"core/internal/payment"
 	"core/orm"
+	"core/orm/model"
 
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
@@ -96,9 +97,9 @@ func (h *Handler) SetPassword(c *echo.Context) error {
 		if !ok {
 			return errNotFound
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO pos_market_secret (tenant_id, market_id, salt, iterations, hash) VALUES ($1,$2,$3,$4,$5)
-			ON CONFLICT (market_id) DO UPDATE SET salt=EXCLUDED.salt, iterations=EXCLUDED.iterations, hash=EXCLUDED.hash, updated_at=now()`,
-			tenant, id, s.Salt, s.Iterations, s.Hash)
+		_, err := orm.MustRepo[MarketSecret](tx).Upsert(ctx, MarketSecret{BaseModel: model.BaseModel{TenantID: tenant}, MarketID: id,
+			Salt: s.Salt, Iterations: s.Iterations, Hash: s.Hash}, []string{"market_id"},
+			"salt = EXCLUDED.salt, iterations = EXCLUDED.iterations, hash = EXCLUDED.hash, updated_at = now()")
 		return err
 	})
 	if err != nil {
