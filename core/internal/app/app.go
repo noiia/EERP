@@ -76,25 +76,26 @@ func init() { notify.RegisterCategory(notify.Category{Key: "modules", Label: "Mo
 
 // App is the fully wired backend.
 type App struct {
-	cfg           *types.Config
-	configPath    string // dbmanage persists database switches back into it
-	db            *orm.App
-	engine        *wasmtime.Engine
-	linker        *wasmtime.Linker
-	server        *ormserver.Server
-	userRepo      *auth.UserRepository
-	permRepo      *auth.PermissionRepository
-	presenceHub   *presence.Hub
-	modules       *module.Registry
-	notify        *notify.Service
-	startedAt     time.Time       // when Build began: activities created before it are from a previous process
-	cache         *orm.QueryCache // nil when redis_url is unset/unreachable
-	extAuth       *providers.Handler
-	rates         *website.LiveRates   // the site's live exchange rates, refreshed by Run
-	backups       *backup.Service      // nil when backup_dir is unset
-	purges        *module.PurgeService // data purges of inactive modules
-	cronRunner    *cron.Runner         // runs code crons' WASM (ADR-046)
-	cronScheduler *cron.Scheduler
+	cfg            *types.Config
+	configPath     string // dbmanage persists database switches back into it
+	db             *orm.App
+	engine         *wasmtime.Engine
+	linker         *wasmtime.Linker
+	server         *ormserver.Server
+	userRepo       *auth.UserRepository
+	permRepo       *auth.PermissionRepository
+	presenceHub    *presence.Hub
+	modules        *module.Registry
+	notify         *notify.Service
+	startedAt      time.Time       // when Build began: activities created before it are from a previous process
+	cache          *orm.QueryCache // nil when redis_url is unset/unreachable
+	extAuth        *providers.Handler
+	passwordPolicy *auth.PasswordPolicyStore // #114
+	rates          *website.LiveRates        // the site's live exchange rates, refreshed by Run
+	backups        *backup.Service           // nil when backup_dir is unset
+	purges         *module.PurgeService      // data purges of inactive modules
+	cronRunner     *cron.Runner              // runs code crons' WASM (ADR-046)
+	cronScheduler  *cron.Scheduler
 }
 
 // Build validates cfg (relative paths already resolved — types.Config.ResolvePaths),
@@ -308,6 +309,7 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	// The Project app's row scopes need it to tell project admins (ADR-038).
 	projectmodule.SetPermissions(permRepo)
 	authHandler := auth.NewHandler(userRepo, tokenSvc, refreshStore, permRepo)
+	a.passwordPolicy = auth.NewPasswordPolicyStore(settings.NewRepository(app.DB))
 
 	jwtMw := authmw.JWTMiddleware(tokenSvc)
 	permMw := authmw.PermissionMiddleware(permRepo)
@@ -468,6 +470,11 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	authGroup.POST("/oidc/providers/:id/exchange", a.extAuth.OIDCExchange)
 	settingsGroup.GET("/auth", a.extAuth.GetSettings)
 	settingsGroup.PUT("/auth", a.extAuth.PutSettings)
+	// Password policy (#114): admin settings + the anonymous read the live
+	// rule checklists use (the site tenant's policy, nothing secret).
+	settingsGroup.GET("/auth/password_policy", a.passwordPolicy.GetSettings)
+	settingsGroup.PUT("/auth/password_policy", a.passwordPolicy.PutSettings)
+	authGroup.GET("/password_policy", a.passwordPolicy.Public(siteTenant))
 	settingsGroup.POST("/auth/test", a.extAuth.TestSettings)
 	siteStore := settings.NewRepository(app.DB)
 	publisher := website.NewPublisher(siteStore, siteTenant)
