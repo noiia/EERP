@@ -112,6 +112,16 @@ test-upgrade:
 	$(COMPOSE) up -d --wait db
 	cd $(root)/tools/eerp-upgrade && CONFIG="$(CONFIG)" EERP_UPGRADE_SLOW=1 go test ./... -timeout 30m $(ARGS)
 
+# The same, for a host without PostgreSQL 18 client tools: runs in a Go + pg 18
+# client container on the host network, as the host user, sharing the Go caches.
+test-upgrade-docker:
+	$(COMPOSE) up -d --wait db
+	docker build -q -t eerp-test-upgrade -f $(root)/tools/eerp-upgrade/docker/test.Dockerfile $(root)/tools/eerp-upgrade/docker
+	docker run --rm --network host -u $$(id -u):$$(id -g) -e HOME=/tmp -e GOFLAGS=-buildvcs=false -e GOTOOLCHAIN=local \
+		-v $(abspath $(root)/..):$(abspath $(root)/..) -v $$(go env GOMODCACHE):$$(go env GOMODCACHE) -v $$(go env GOCACHE):$$(go env GOCACHE) \
+		-e GOMODCACHE=$$(go env GOMODCACHE) -e GOCACHE=$$(go env GOCACHE) -w $(abspath $(root))/tools/eerp-upgrade eerp-test-upgrade \
+		sh -c 'CONFIG="$(abspath $(CONFIG))" EERP_UPGRADE_SLOW=1 go test ./... -timeout 30m $(ARGS)'
+
 test-back:
 	$(COMPOSE) up -d --wait redis
 	REDIS_URL=redis://127.0.0.1:6379/0 $(MAKE) --no-print-directory run-back-tests ARGS="-timeout 30m $(GO_COVER_ARGS) $(ARGS)"
