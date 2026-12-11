@@ -1,9 +1,9 @@
 package auth
 
 import (
+	"context"
 	"fmt"
 	"slices"
-	"context"
 	"time"
 
 	"core/internal/types"
