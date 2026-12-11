@@ -195,7 +195,7 @@ core-front/                          # frontend SERVICE (Next.js) — own proces
     │   ├── layout.tsx               # RootLayout: MUI cache + theme + i18n/LocaleSync only (shared with the public site)
     │   ├── app/                     # the ERP, served under /app (see "ERP base path" below)
     │   │   ├── layout.tsx           # ERP chrome: top bar, module/session init, app-wide *OpsProviders
-    │   │   ├── page.tsx + Menu.tsx  # landing menu: requireAuth (anon → /app/login), else installed apps (permission-filtered)
+    │   │   ├── page.tsx + Menu.tsx  # landing menu: requireAuth (anon → /app/login), else installed apps (permission-filtered), in the user's own order (`menu_order`: drag a tile, Alt+←/→, or the Reorder list's ↑/↓ on phones)
     │   │   ├── login/page.tsx       # ERP login page (BFF)
     │   │   ├── settings/ appstore/ force-password-change/
     │   │   └── [...module]/page.tsx # catch-all: matches registry → server-fetch → client renderer

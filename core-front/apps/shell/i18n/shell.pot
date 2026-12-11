@@ -3687,4 +3687,14 @@ msgid "Stored"
 msgstr ""
 
 msgid "Skipped"
+msgid "Reorder"
+msgstr ""
+
+msgid "Reset order"
+msgstr ""
+
+msgid "Move down"
+msgstr ""
+
+msgid "The order could not be saved."
 msgstr ""
