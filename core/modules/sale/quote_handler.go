@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"time"
 
 	"core/internal/auth"
 	"core/modules/warehouse"
@@ -30,6 +31,14 @@ type QuoteHandler struct {
 	// productTaxes/taxes resolve a product's taxes (product_tax.go).
 	productTaxes *orm.Repository[ProductTax]
 	taxes        *orm.Repository[SaleTax]
+	// pricing: see Handler.pricing.
+	pricing orm.Executor
+}
+
+// WithPriceLists makes the handler price lines from the price lists.
+func (h *QuoteHandler) WithPriceLists(ex orm.Executor) *QuoteHandler {
+	h.pricing = ex
+	return h
 }
 
 func NewQuoteHandler(
@@ -57,12 +66,18 @@ func (h *QuoteHandler) Create(c *echo.Context) error {
 		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	body.TenantID = identity.TenantID
-	if _, err := findOwned(ctx, h.quotes, body.QuoteID, identity.TenantID); err != nil {
+	quote, err := findOwned(ctx, h.quotes, body.QuoteID, identity.TenantID)
+	if err != nil {
 		return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "Quote not found.")
 	}
 
-	if err := h.snapshotFromVariant(ctx, identity.TenantID, &body); err != nil {
+	productID, err := h.snapshotFromVariant(ctx, identity.TenantID, &body)
+	if err != nil {
 		return errorJSON(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", err.Error())
+	}
+	doc := docPricingOf(quote.CustomerID, quote.PricingDate, quote.DeliveryDate, time.Now())
+	if err := priceLine(ctx, h.pricing, identity.TenantID, doc, productID, body.VariantID, body.Quantity, &body.UnitPrice, &body.PriceListID); err != nil {
+		return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not read the price lists.")
 	}
 
 	created, err := h.lines.Create(ctx, body)
@@ -107,8 +122,21 @@ func (h *QuoteHandler) Update(c *echo.Context) error {
 		merged.Quantity = body.Quantity
 	}
 
-	if err := h.snapshotFromVariant(ctx, identity.TenantID, &merged); err != nil {
+	productID, err := h.snapshotFromVariant(ctx, identity.TenantID, &merged)
+	if err != nil {
 		return errorJSON(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", err.Error())
+	}
+	quote, err := findOwned(ctx, h.quotes, existing.QuoteID, identity.TenantID)
+	if err != nil {
+		return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "Quote not found.")
+	}
+	if quote.Status == "draft" {
+		doc := docPricingOf(quote.CustomerID, quote.PricingDate, quote.DeliveryDate, time.Now())
+		if err := priceLine(ctx, h.pricing, identity.TenantID, doc, productID, merged.VariantID, merged.Quantity, &merged.UnitPrice, &merged.PriceListID); err != nil {
+			return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not read the price lists.")
+		}
+	} else {
+		merged.UnitPrice, merged.PriceListID = existing.UnitPrice, existing.PriceListID
 	}
 
 	updated, err := h.lines.Update(ctx, merged, id)
@@ -148,35 +176,35 @@ func (h *QuoteHandler) Delete(c *echo.Context) error {
 }
 
 // snapshotFromVariant mirrors Handler.snapshotFromVariant for QuoteLine.
-func (h *QuoteHandler) snapshotFromVariant(ctx context.Context, tenant uuid.UUID, line *QuoteLine) error {
+func (h *QuoteHandler) snapshotFromVariant(ctx context.Context, tenant uuid.UUID, line *QuoteLine) (uuid.UUID, error) {
 	variant, err := findOwned(ctx, h.variants, line.VariantID, tenant)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return fmt.Errorf("variant_id must reference an existing product variant")
+			return uuid.Nil, fmt.Errorf("variant_id must reference an existing product variant")
 		}
-		return err
+		return uuid.Nil, err
 	}
 	product, err := findOwned(ctx, h.products, variant.ProductID, tenant)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return fmt.Errorf("the variant's product no longer exists")
+			return uuid.Nil, fmt.Errorf("the variant's product no longer exists")
 		}
-		return err
+		return uuid.Nil, err
 	}
 	// A quote line has no tax links of its own: its tax_rate is the
 	// product's percentage taxes plus the variant's own rate (a fixed-amount
 	// tax can't be a rate, so it isn't carried onto quotes).
 	taxes, err := productTaxes(ctx, h.productTaxes, h.taxes, tenant, product.ID)
 	if err != nil {
-		return err
+		return uuid.Nil, err
 	}
 	line.VariantName = variant.Name
 	if line.UomID, line.Unit, err = resolveLineUnit(ctx, h.uoms, tenant, line.UomID, product.UomID); err != nil {
-		return err
+		return uuid.Nil, err
 	}
 	line.TaxRate = percentageRate(taxes) + variantRate(variant)
 	line.UnitPrice = resolveUnitPrice(product, variant)
-	return nil
+	return product.ID, nil
 }
 
 // recomputeTotals mirrors Handler.recomputeTotals for Quote/QuoteLine.

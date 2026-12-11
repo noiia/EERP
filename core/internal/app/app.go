@@ -1203,7 +1203,7 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 		orm.MustRepo[warehouse.ProductUoms](app.DB),
 		settings.NewRepository(app.DB),
 		companyRepo,
-	)
+	).WithPriceLists(app.DB)
 	saleLineGroup := srv.Echo().Group("/api/v1/sale_line", jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
 	saleLineGroup.POST("", saleLineHandler.Create)
 	saleLineGroup.PUT("/:id", saleLineHandler.Update)
@@ -1272,7 +1272,7 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 		orm.MustRepo[sale.ProductTax](app.DB),
 		orm.MustRepo[sale.SaleTax](app.DB),
 		orm.MustRepo[warehouse.ProductUoms](app.DB),
-	)
+	).WithPriceLists(app.DB)
 	quoteLineGroup := srv.Echo().Group("/api/v1/quote_line", jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
 	quoteLineGroup.POST("", quoteLineHandler.Create)
 	quoteLineGroup.PUT("/:id", quoteLineHandler.Update)

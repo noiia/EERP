@@ -165,6 +165,21 @@ func TestApp_SaleFlow(t *testing.T) {
 	f.expect(http.MethodPut, "/api/v1/quote_line/"+quoteLine, map[string]any{"quantity": 4}, http.StatusOK)
 	f.expect(http.MethodDelete, "/api/v1/quote_line/"+quoteLine, nil, http.StatusNoContent)
 
+	// Price lists (#112): a client list prices the customer's lines, and its
+	// first client moved it to the client default priority.
+	customer := f.create("contact", map[string]any{"name": "Price list customer"})
+	list := f.create("price_list", map[string]any{"name": "App test list"})
+	f.create("price_list_client", map[string]any{"price_list_id": list, "contact_id": customer})
+	f.create("price_list_item", map[string]any{"price_list_id": list, "product_id": product, "kind": "fixed", "price": 7, "min_quantity": 0})
+	if got := number(t, f.expect(http.MethodGet, "/api/v1/price_list/"+list, nil, http.StatusOK), "priority"); got != 20 {
+		t.Errorf("priority after the first client = %v, want 20", got)
+	}
+	pricedQuote := f.create("quote", map[string]any{"customer_id": customer})
+	pricedLine := f.create("quote_line", map[string]any{"quote_id": pricedQuote, "variant_id": variant, "quantity": 1})
+	if got := number(t, f.expect(http.MethodGet, "/api/v1/quote_line/"+pricedLine, nil, http.StatusOK), "unit_price"); got != 7 {
+		t.Errorf("quote line unit price = %v, want the list's 7", got)
+	}
+
 	testSaleWorkflow(t, f, variant)
 }
 

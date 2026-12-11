@@ -193,3 +193,24 @@ func floatOrNil(v *float64) any {
 	}
 	return *v
 }
+
+// docPricingOf builds a document's pricing inputs as of now.
+func docPricingOf(customer *uuid.UUID, mode *string, delivery *time.Time, now time.Time) docPricing {
+	return docPricing{CustomerID: customer, Day: pricingDay(mode, delivery, now)}
+}
+
+// priceLine sets a line's unit price and list from the document's price
+// lists, the base price being what the snapshot left in *unitPrice. A nil
+// executor (price lists not wired) keeps the base price.
+func priceLine(ctx context.Context, ex orm.Executor, tenant uuid.UUID, doc docPricing, productID, variantID uuid.UUID, qty float64, unitPrice *float64, list **uuid.UUID) error {
+	*list = nil
+	if ex == nil {
+		return nil
+	}
+	price, l, err := linePrice(ctx, ex, tenant, doc, productID, variantID, qty, *unitPrice)
+	if err != nil {
+		return err
+	}
+	*unitPrice, *list = price, l
+	return nil
+}

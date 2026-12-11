@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
+	"time"
 
 	"core/internal/auth"
 	"core/internal/company"
@@ -43,6 +44,15 @@ type Handler struct {
 	uoms          *orm.Repository[warehouse.ProductUoms]
 	settingsStore *settings.Repository
 	companies     *company.Repository
+	// pricing reads the price lists (#112); nil prices every line at its
+	// product/variant price.
+	pricing orm.Executor
+}
+
+// WithPriceLists makes the handler price lines from the price lists.
+func (h *Handler) WithPriceLists(ex orm.Executor) *Handler {
+	h.pricing = ex
+	return h
 }
 
 func NewHandler(
@@ -81,13 +91,19 @@ func (h *Handler) Create(c *echo.Context) error {
 		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	body.TenantID = identity.TenantID
-	if _, err := findOwned(ctx, h.invoices, body.InvoiceID, identity.TenantID); err != nil {
+	invoice, err := findOwned(ctx, h.invoices, body.InvoiceID, identity.TenantID)
+	if err != nil {
 		return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "Invoice not found.")
 	}
 
 	productID, err := h.snapshotFromVariant(ctx, identity.TenantID, &body)
 	if err != nil {
 		return errorJSON(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", err.Error())
+	}
+	body.PriceLocked = nil // only an accepted quote locks a line's price
+	doc := docPricingOf(invoice.CustomerID, invoice.PricingDate, invoice.DeliveryDate, time.Now())
+	if err := priceLine(ctx, h.pricing, identity.TenantID, doc, productID, body.VariantID, body.Quantity, &body.UnitPrice, &body.PriceListID); err != nil {
+		return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not read the price lists.")
 	}
 	// The line starts with its product's taxes (product_tax.go), linked
 	// right after the insert — a sale_line_tax row needs the line's id.
@@ -152,6 +168,20 @@ func (h *Handler) Update(c *echo.Context) error {
 	productID, err := h.snapshotFromVariant(ctx, identity.TenantID, &merged)
 	if err != nil {
 		return errorJSON(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", err.Error())
+	}
+	invoice, err := findOwned(ctx, h.invoices, existing.InvoiceID, identity.TenantID)
+	if err != nil {
+		return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "Invoice not found.")
+	}
+	// A confirmed document's prices, and a line copied from an accepted
+	// quote, are commitments: the line keeps its price.
+	if invoice.Status == "draft" && (existing.PriceLocked == nil || !*existing.PriceLocked) {
+		doc := docPricingOf(invoice.CustomerID, invoice.PricingDate, invoice.DeliveryDate, time.Now())
+		if err := priceLine(ctx, h.pricing, identity.TenantID, doc, productID, merged.VariantID, merged.Quantity, &merged.UnitPrice, &merged.PriceListID); err != nil {
+			return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not read the price lists.")
+		}
+	} else {
+		merged.UnitPrice, merged.PriceListID = existing.UnitPrice, existing.PriceListID
 	}
 	// Another variant: the line's taxes become the new product's. A plain
 	// quantity edit keeps whatever taxes are linked (the user may have
