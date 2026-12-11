@@ -1257,6 +1257,12 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	srv.Echo().POST("/api/v1/quote/:id/accept", saleWorkflow.AcceptQuote, jwtMw, permMw, gate)
 	srv.Echo().POST("/api/v1/invoice/:id/confirm", saleWorkflow.ConfirmInvoice, jwtMw, permMw, gate)
 	srv.Echo().POST("/api/v1/invoice/:id/send", saleWorkflow.SendInvoice, jwtMw, permMw, gate)
+	// Price lists (#112): item consistency, and a list's first client moves it
+	// from the general default priority (10) to the client default (20).
+	priceLists := sale.NewPriceListHandler(app.DB)
+	srv.Echo().POST("/api/v1/price_list_item", handlers["price_list_item"].Create, jwtMw, permMw, gate, priceLists.ValidateItem)
+	srv.Echo().PUT("/api/v1/price_list_item/:id", handlers["price_list_item"].Update, jwtMw, permMw, gate, priceLists.ValidateItem)
+	srv.Echo().POST("/api/v1/price_list_client", handlers["price_list_client"].Create, jwtMw, permMw, gate, priceLists.BumpPriority)
 
 	quoteLineHandler := sale.NewQuoteHandler(
 		orm.MustRepo[sale.QuoteLine](app.DB),
