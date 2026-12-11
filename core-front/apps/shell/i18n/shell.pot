@@ -3698,3 +3698,15 @@ msgstr ""
 
 msgid "The order could not be saved."
 msgstr ""
+
+#: src/views/office-file.tsx
+msgid "Document bar"
+msgstr ""
+
+#: src/views/office-file.tsx
+msgid "Show the document bar"
+msgstr ""
+
+#: src/views/office-file.tsx
+msgid "Hide the document bar"
+msgstr ""

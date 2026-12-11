@@ -19,6 +19,15 @@ TXT, CSV, RTF, PDF and VSDX open for viewing and downloading. Other formats reta
 their ordinary download behavior. Use Euro-Office's **File → Download as** for PDF
 and other supported exports; the export comes from the current editor document.
 
+The viewer's top bar (file name, Share, Download, Close) hides once the document is
+open, to give it the full height. It slides back when the pointer reaches the top edge
+of the screen, when a phone user taps or pulls down the small tab at the top centre, or
+when keyboard focus moves into it. It stays in place while the document opens and
+while an error is shown, so error messages and their Retry/Download buttons stay
+visible. The bar floats over the document instead of resizing it: the editor is an
+iframe whose pointer and touch events never reach EERP, which is why the edge and the
+tab are EERP's own elements laid over it (`useAutoHideHeader` in `views/office-header.ts`).
+
 The editor synchronizes changes to DocumentServer while users work. EERP receives
 the final file when the last editor closes the document. Closing while changes are
 still synchronizing shows a confirmation. A save preserves the file ID, owner,
