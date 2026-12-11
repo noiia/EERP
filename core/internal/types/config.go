@@ -231,6 +231,9 @@ type Config struct {
 	// invalidating write (writes from outside the app — psql, another tool —
 	// are only caught by this). Defaults to 60.
 	RedisTTLSeconds int `json:"redis_ttl_seconds" needed:"false"`
+	// RedisRules decide which reads the cache stores and how long a hot one
+	// lives (ADR-022 § Promotion rules); zero fields take their defaults.
+	RedisRules orm.CacheRules `json:"redis_rules" needed:"false"`
 	// SMTP delivery for internal/mail. Empty SMTPHost disables the sender;
 	// enqueued mail waits as pending until it's configured. SMTPTLS is
 	// "starttls" (default), "implicit" (port 465) or "none" (dev Mailpit).
