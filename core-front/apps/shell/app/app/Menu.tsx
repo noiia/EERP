@@ -188,7 +188,10 @@ export default function Menu({ menu, icons = NO_ICONS, order = NO_ORDER }: MenuP
   // string, so a module can localize its tile by translating it in its .po.
   const t = useT()
   const palette = useGraphPalette().categorical
-  const [saved, setSaved] = useState(order)
+  // `base` builds the tiles and changes only on a reset: feeding each successful save back
+  // in would snap the list to that save's order while later moves are still in flight.
+  const [base, setBase] = useState(order)
+  const [custom, setCustom] = useState(order.length > 0)
   const [reordering, setReordering] = useState(false)
   const [error, setError] = useState('')
   const tiles = useMemo(() => {
@@ -210,13 +213,13 @@ export default function Menu({ menu, icons = NO_ICONS, order = NO_ORDER }: MenuP
       icon: <FontAwesomeIcon icon={byPrefixAndName.fas['gear']} />,
       color: menuIconColor('settings', undefined, palette),
     })
-    return orderTiles(all, saved)
-  }, [menu, icons, saved, t, palette])
+    return orderTiles(all, base)
+  }, [menu, icons, base, t, palette])
   const save = async (ids: string[]) => {
     const result = await setMyMenuOrder(ids)
     if (!result.ok) throw new Error(result.message)
     setError('')
-    setSaved(ids)
+    setCustom(ids.length > 0)
   }
   const fail = (e: unknown) =>
     setError(e instanceof Error && e.message ? e.message : t('The order could not be saved.'))
@@ -224,7 +227,7 @@ export default function Menu({ menu, icons = NO_ICONS, order = NO_ORDER }: MenuP
     prev: 'ArrowLeft',
     next: 'ArrowRight',
   })
-  const reset = () => save([]).catch(fail)
+  const reset = () => save([]).then(() => setBase([]), fail)
 
   return (
     <Container maxWidth={false} sx={{ py: 6 }}>
@@ -240,7 +243,7 @@ export default function Menu({ menu, icons = NO_ICONS, order = NO_ORDER }: MenuP
       )}
       {list.length > 1 && (
         <Stack direction="row" spacing={1} sx={{ mb: 2, justifyContent: 'flex-end' }}>
-          {saved.length > 0 && (
+          {custom && (
             <Button size="small" onClick={reset}>
               {t('Reset order')}
             </Button>

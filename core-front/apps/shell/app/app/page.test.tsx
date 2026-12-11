@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { MenuModule } from '@eerp/core-front'
 const setMyMenuOrder = vi.fn()
 vi.mock('@/lib/preferences', () => ({ setMyMenuOrder: (o: string[]) => setMyMenuOrder(o) }))
@@ -59,7 +59,9 @@ describe('orderTiles', () => {
 })
 
 describe('Menu order', () => {
-  beforeEach(() => setMyMenuOrder.mockReset().mockResolvedValue({ ok: true }))
+  beforeEach(() => {
+    setMyMenuOrder.mockReset().mockResolvedValue({ ok: true })
+  })
 
   it('shows the tiles in the saved order, new apps last', () => {
     render(<Menu menu={two} order={['settings', 'crm']} />)
@@ -94,6 +96,21 @@ describe('Menu order', () => {
     expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Sale', 'Crm', 'Settings'])
     fireEvent.click(screen.getByRole('button', { name: 'Done' }))
     expect(tileNames()).toEqual(['sale', 'crm', 'settings'])
+  })
+
+  it('keeps every quick move when earlier saves finish later', async () => {
+    const pending: Array<() => void> = []
+    setMyMenuOrder.mockImplementation(() => new Promise((r) => pending.push(() => r({ ok: true }))))
+    render(<Menu menu={two} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Reorder' }))
+    const items = () => within(screen.getByRole('list')).getAllByRole('listitem').map((li) => li.textContent)
+    fireEvent.click(within(screen.getByRole('list')).getAllByRole('button', { name: 'Move up' })[2]!)
+    fireEvent.click(within(screen.getByRole('list')).getAllByRole('button', { name: 'Move up' })[1]!)
+    expect(items()).toEqual(['Settings', 'Crm', 'Sale'])
+    await act(async () => pending.shift()!())
+    expect(items()).toEqual(['Settings', 'Crm', 'Sale'])
+    await act(async () => pending.shift()!())
+    expect(items()).toEqual(['Settings', 'Crm', 'Sale'])
   })
 
   it('offers Reset order only for a saved order, and resets to module order', async () => {
