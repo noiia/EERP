@@ -374,6 +374,9 @@ func TestApp_MCPPriceLists(t *testing.T) {
 		if !strings.Contains(ops, op) {
 			t.Errorf("%s is not an MCP operation", op)
 		}
+	}
+}
+
 // TestApp_MCPCacheStats: the read cache statistics are a read-only MCP operation.
 func TestApp_MCPCacheStats(t *testing.T) {
 	c := buildAppWith(t, func(cfg *types.Config) { cfg.MCPEnabled = true })
