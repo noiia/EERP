@@ -4,6 +4,7 @@ import { quoteRoutes, quoteLinesPageOperations, quotePartiesOperations } from '.
 import { saleLineRoutes } from './sale_line_views'
 import { quoteLineRoutes } from './quote_line_views'
 import { saleTaxRoutes } from './sale_tax_views'
+import { priceListRoutes } from './price_list_views'
 import { productTaxesOperations } from './product_tax_views'
 import { invoiceReport } from '../reports/invoice_report'
 import { quoteReport } from '../reports/quote_report'
@@ -35,6 +36,7 @@ const sale: FrontModule = {
     ...invoiceRoutes,
     ...saleLineRoutes,
     ...saleTaxRoutes,
+    ...priceListRoutes,
   ],
   reports: [invoiceReport, quoteReport],
   extends: [

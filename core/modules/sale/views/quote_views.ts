@@ -1,3 +1,4 @@
+import { orderPricingFields } from './price_list_views'
 import {
   exportReportPDF,
   FORM_COLUMNS_ID,
@@ -96,6 +97,15 @@ registerHeaderButtonAction({
   },
 })
 
+// Update prices re-prices the draft's lines from today's price lists.
+registerHeaderButtonAction({
+  entity: 'quote',
+  name: 'sale.repriceQuote',
+  handler: async (ctx) => {
+    await runAction(ctx, 'reprice', ['quote_line'])
+  },
+})
+
 registerHeaderButtonAction({
   entity: 'quote',
   name: 'sale.declineQuote',
@@ -154,6 +164,12 @@ const quoteHeaderButtons: HeaderButtonDescriptor[] = [
     variant: 'secondary',
     states: { visible: { field: 'status', op: 'eq', value: 'sent' } },
   },
+  {
+    name: 'sale.repriceQuote',
+    label: 'Update prices',
+    variant: 'secondary',
+    states: { visible: { field: 'status', op: 'eq', value: 'draft' } },
+  },
 ]
 
 // quote's own field set — same shape as invoice's (invoice_views.ts), entity
@@ -206,6 +222,7 @@ const quoteFormFields: ViewDescriptor['fields'] = [
   },
   { name: 'customer_email', label: 'Customer email', type: 'text', invisible: true },
   { name: 'customer_address', label: 'Billing address', type: 'address', widget: 'form' },
+  ...orderPricingFields,
   // No currency field — same as invoice's formFields (invoice_views.ts):
   // it's the issuing company's own property now (Settings -> Company).
   // Who else Send emails the quote to, beside the Customer — contacts linked

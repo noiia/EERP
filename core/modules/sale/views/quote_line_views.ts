@@ -1,3 +1,4 @@
+import { linePriceListField } from './price_list_views'
 import { type FrontRoute, type ViewDescriptor } from '@eerp/core-front'
 
 // quote_line — mirrors sale_line (sale_line_views.ts), scoped to a Quote.
@@ -42,6 +43,7 @@ const quoteLineFields: ViewDescriptor['fields'] = [
   },
   { name: 'tax_rate', label: 'Tax', type: 'number', widget: 'percent', readOnly: true },
   { name: 'unit_price', label: 'Unit price (excl. tax)', type: 'number', widget: 'float', readOnly: true },
+  linePriceListField,
 ]
 
 const quoteLineFormView: ViewDescriptor = {
