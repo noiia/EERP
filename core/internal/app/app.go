@@ -312,10 +312,9 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	authHandler := auth.NewHandler(userRepo, tokenSvc, refreshStore, permRepo)
 	a.passwordPolicy = auth.NewPasswordPolicyStore(settings.NewRepository(app.DB))
 	authHandler.WithPasswordPolicy(a.passwordPolicy) // copied into the website flavour (ForWebsite)
-	// In development the seeded admin keeps its well-known weak password.
-	authHandler.WithWeakPasswordCheck(userRepo.MarkMustChangePassword, func(u auth.Users) bool {
-		return configContent.Environment == "development" && auth.IsDevAdmin(u)
-	})
+	// The seeded admin is exempt: its well-known password is forced to change by
+	// the seed itself in production, and a new password must pass the policy.
+	authHandler.WithWeakPasswordCheck(userRepo.MarkMustChangePassword, auth.IsDevAdmin)
 
 	jwtMw := authmw.JWTMiddleware(tokenSvc)
 	permMw := authmw.PermissionMiddleware(permRepo)

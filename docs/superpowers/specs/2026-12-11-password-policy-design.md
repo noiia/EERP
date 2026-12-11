@@ -46,7 +46,7 @@ checklist tests; `make test`.
 permission middleware's lock to the self-credential route) takes over. That page becomes the wizard: the
 rules checklist plus a **strength bar** (weak / fair / good / strong, from length and character variety —
 guidance only, the rules decide). Not for website visitors (no forced-change page there) nor LDAP/OIDC.
-Exception: the seeded dev admin (`admin`) in `environment: development`, deliberately weak there.
+Exception: the seeded admin (`admin`), in every environment — the seed already forces its change in production, and any new password must pass the policy.
 
 **Admin password change → revoke the user's sessions (approach A, picked by the user).** When `PUT
 /api/v1/users/:id` sets a non-blank password on **another** user: their refresh tokens are revoked, the
