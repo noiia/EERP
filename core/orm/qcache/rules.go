@@ -20,9 +20,13 @@ type Rules struct {
 	HotTTLSeconds int `json:"hot_ttl_seconds"`
 }
 
+// DefaultTTL is the base TTL when redis_ttl_seconds is unset.
+const DefaultTTL = 60 * time.Second
+
 // WithDefaults fills zero fields: 60 s window, stored from the 2nd read or a
-// 50 ms read, hot from 20 reads with a 300 s TTL.
-func (r Rules) WithDefaults() Rules {
+// 50 ms read, hot from 20 reads with a 300 s TTL — or baseTTL when longer, so a
+// long redis_ttl_seconds never makes the default rules invalid.
+func (r Rules) WithDefaults(baseTTL time.Duration) Rules {
 	def := func(v *int, d int) {
 		if *v == 0 {
 			*v = d
@@ -32,7 +36,7 @@ func (r Rules) WithDefaults() Rules {
 	def(&r.MinReads, 2)
 	def(&r.MinLatencyMs, 50)
 	def(&r.HotReads, 20)
-	def(&r.HotTTLSeconds, 300)
+	def(&r.HotTTLSeconds, max(300, int(baseTTL/time.Second)))
 	return r
 }
 

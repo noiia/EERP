@@ -84,6 +84,8 @@ flowchart LR
     S -->|otherwise| SKIP[skip]
 ```
 
+**Requires Redis ≥ 7** (`EXPIRE … NX`; compose ships Redis 8). On an older server every lookup's pipeline fails, so the cache is effectively off and logs a Redis error once a minute.
+
 Counting rides the pipeline the lookup already sends, so the rules add no round trip; `Store`
 measures the Postgres time since the lookup. Invalid rules (negative, `hot_reads < min_reads`, hot
 TTL below the base TTL) refuse boot when `redis_url` is set.

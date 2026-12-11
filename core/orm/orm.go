@@ -127,6 +127,9 @@ type (
 	CacheTableStats = qcache.TableStats
 )
 
+// CacheDefaultTTL is the read cache's TTL when redis_ttl_seconds is unset.
+const CacheDefaultTTL = qcache.DefaultTTL
+
 // NewQueryCache connects to redisURL and pings it; see qcache.New.
 var NewQueryCache = qcache.New
 

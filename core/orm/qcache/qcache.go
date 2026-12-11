@@ -66,9 +66,9 @@ func New(ctx context.Context, redisURL string, ttl time.Duration, rules Rules) (
 		return nil, err
 	}
 	if ttl <= 0 {
-		ttl = 60 * time.Second
+		ttl = DefaultTTL
 	}
-	rules = rules.WithDefaults()
+	rules = rules.WithDefaults(ttl)
 	if err := rules.Validate(ttl); err != nil {
 		_ = rdb.Close()
 		return nil, err
@@ -178,7 +178,7 @@ func (c *Cache) Store(ctx context.Context, t Ticket, v any) {
 // Rules returns the rules in force (defaults filled).
 func (c *Cache) Rules() Rules {
 	if c == nil {
-		return Rules{}.WithDefaults()
+		return Rules{}.WithDefaults(DefaultTTL)
 	}
 	return c.rules
 }

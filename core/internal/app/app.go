@@ -132,9 +132,10 @@ func Build(ctx context.Context, cfg *types.Config, configPath string, debug bool
 	if configContent.RedisURL != "" {
 		ttl := time.Duration(configContent.RedisTTLSeconds) * time.Second
 		if ttl <= 0 {
-			ttl = 60 * time.Second // qcache.New's default
+			ttl = orm.CacheDefaultTTL
 		}
-		if err := configContent.RedisRules.WithDefaults().Validate(ttl); err != nil {
+		// Checked here too: New only validates once Redis answers its ping.
+		if err := configContent.RedisRules.WithDefaults(ttl).Validate(ttl); err != nil {
 			return nil, err
 		}
 	}

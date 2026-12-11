@@ -79,3 +79,10 @@ func TestBuild_RejectsBadRedisRules(t *testing.T) {
 		t.Fatalf("Build err = %v, want a redis_rules error", err)
 	}
 }
+
+// An existing config with a long redis_ttl_seconds and no redis_rules still boots.
+func TestBuild_LongBaseTTLWithoutRulesBoots(t *testing.T) {
+	buildAppWith(t, func(cfg *types.Config) {
+		cfg.RedisURL, cfg.RedisTTLSeconds = "redis://127.0.0.1:1/0", 600 // unreachable: runs uncached
+	})
+}
