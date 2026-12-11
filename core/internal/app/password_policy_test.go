@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 
 	"core/internal/auth"
@@ -53,4 +54,24 @@ func TestPasswordPolicyRoutes(t *testing.T) {
 	if code, body := c.do(http.MethodGet, "/api/v1/settings/auth/password_policy", nil); code != http.StatusOK || decode(t, body)["min_length"] != float64(9) {
 		t.Errorf("admin get = %d %s", code, body)
 	}
+}
+
+// Signup follows the site tenant's own policy, here every rule off but length 8.
+func TestPasswordPolicySignup(t *testing.T) {
+	c := buildSiteApp(t)
+	anon := &client{t: t, h: c.h}
+	keepPasswordPolicy(t, c)
+
+	email := "pp-" + uuid.NewString() + "@example.com"
+	code, body := anon.do(http.MethodPost, "/api/v1/website/auth/signup", map[string]string{"email": email, "password": "abcdefgh", "name": "P"})
+	if code != http.StatusUnprocessableEntity || !strings.Contains(string(body), `"upper"`) {
+		t.Fatalf("default policy = %d %s", code, body)
+	}
+	if code, body := c.do(http.MethodPut, "/api/v1/settings/auth/password_policy", map[string]any{"min_length": 8}); code != http.StatusOK {
+		t.Fatalf("put = %d %s", code, body)
+	}
+	if code, body = anon.do(http.MethodPost, "/api/v1/website/auth/signup", map[string]string{"email": email, "password": "abcdefgh", "name": "P"}); code != http.StatusOK {
+		t.Fatalf("relaxed policy = %d %s", code, body)
+	}
+	_, _ = c.a.db.DB.Exec(context.Background(), `UPDATE users SET deleted_at = now() WHERE lower(email) = $1`, email)
 }

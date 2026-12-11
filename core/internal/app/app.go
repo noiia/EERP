@@ -310,6 +310,7 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	projectmodule.SetPermissions(permRepo)
 	authHandler := auth.NewHandler(userRepo, tokenSvc, refreshStore, permRepo)
 	a.passwordPolicy = auth.NewPasswordPolicyStore(settings.NewRepository(app.DB))
+	authHandler.WithPasswordPolicy(a.passwordPolicy) // copied into the website flavour (ForWebsite)
 
 	jwtMw := authmw.JWTMiddleware(tokenSvc)
 	permMw := authmw.PermissionMiddleware(permRepo)
@@ -927,7 +928,7 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	// The auth tables are excluded from the generic CRUD surface; these dedicated,
 	// field-whitelisting endpoints are the only HTTP path to them. The permission
 	// middleware derives users:users:* and roles:roles:* from the routes.
-	adminHandler := auth.NewAdminHandler(userRepo, auth.NewRoleRepository(app.DB))
+	adminHandler := auth.NewAdminHandler(userRepo, auth.NewRoleRepository(app.DB)).WithPasswordPolicy(a.passwordPolicy)
 	usersGroup := srv.Echo().Group("/api/v1/users", jwtMw, permMw)
 	usersGroup.GET("", adminHandler.ListUsers)
 	usersGroup.POST("", adminHandler.CreateUser)

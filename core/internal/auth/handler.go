@@ -58,7 +58,14 @@ type Handler struct {
 	website    bool
 	siteTenant uuid.UUID
 	creator    WebsiteUserCreator
-	siteURL    string // verification links point here
+	siteURL    string               // verification links point here
+	policies   *PasswordPolicyStore // signup's password policy; nil = the default
+}
+
+// WithPasswordPolicy makes signup follow the site tenant's stored policy (#114).
+func (h *Handler) WithPasswordPolicy(s *PasswordPolicyStore) *Handler {
+	h.policies = s
+	return h
 }
 
 // WebsiteUserCreator creates a website account (Task 8: *UserRepository).
@@ -344,8 +351,12 @@ func (h *Handler) Signup(c *echo.Context) error {
 	if addr, err := mail.ParseAddress(email); err != nil || addr.Address != email {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid email")
 	}
-	if len(req.Password) < 8 || len(req.Password) > 72 { // 72: bcrypt's input limit
-		return echo.NewHTTPError(http.StatusBadRequest, "password must be 8 to 72 characters")
+	policy, err := h.policies.policyFor(c.Request().Context(), h.siteTenant)
+	if err != nil {
+		return err
+	}
+	if failed := policy.Check(req.Password); len(failed) > 0 {
+		return PasswordError(c, policy, failed)
 	}
 	name := strings.TrimSpace(req.Name)
 	if name == "" || len(name) > 200 {
