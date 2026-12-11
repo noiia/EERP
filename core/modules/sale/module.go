@@ -77,8 +77,12 @@ type Invoice struct {
 	CustomerAddressState      string     `db:"customer_address_state"`
 	CustomerAddressCountry    string     `db:"customer_address_country"`
 	DueDate                   *time.Time `db:"due_date"`
-	Status                    string     `db:"status"`    // "draft", "sent", "paid", "overdue", "cancelled"
-	Reference                 string     `db:"reference"` // customer PO / reference number
+	// DeliveryDate / PricingDate (#112): PricingDate "delivery" prices the
+	// lines as of DeliveryDate, "now" (or NULL) as of the confirmation day.
+	DeliveryDate *time.Time `db:"delivery_date"`
+	PricingDate  *string    `db:"pricing_date"`
+	Status       string     `db:"status"`    // "draft", "sent", "paid", "overdue", "cancelled"
+	Reference    string     `db:"reference"` // customer PO / reference number
 	// QuoteID is the quote this invoice was raised FROM, when it was —
 	// nil for an invoice created directly, never through a quote's Accept
 	// flow. Set once, at creation, by the quote form's Accept header button
@@ -184,6 +188,11 @@ type SaleLine struct {
 	// rollup only has each line's own stored columns to work from, not its
 	// resolved tax tags.
 	Subtotal float64 `db:"subtotal" json:"subtotal"`
+	// PriceListID is the list that priced the line (read-only, set by the
+	// line handlers); PriceLocked marks lines copied from an accepted quote,
+	// whose prices are never re-priced.
+	PriceListID *uuid.UUID `db:"price_list_id" json:"price_list_id"`
+	PriceLocked *bool      `db:"price_locked" json:"price_locked"`
 }
 
 // SaleTax is one reusable tax definition — a percentage (0..1 ratio, applied
@@ -261,7 +270,10 @@ type Quote struct {
 	// DueDate is the quote's validity/expiry date — same column shape as
 	// Invoice.DueDate, different meaning ("valid until" vs "payment due by").
 	DueDate *time.Time `db:"due_date"`
-	Status  string     `db:"status"` // "draft", "confirmed", "sent", "accepted", "declined", "expired"
+	// DeliveryDate / PricingDate: see Invoice's.
+	DeliveryDate *time.Time `db:"delivery_date"`
+	PricingDate  *string    `db:"pricing_date"`
+	Status       string     `db:"status"` // "draft", "confirmed", "sent", "accepted", "declined", "expired"
 	// No Reference column on the struct any more (removed from the quote): the
 	// DB column stays, NOT NULL DEFAULT '', since migrations never drop one.
 	// See Invoice's doc comment: Subtotal/TaxAmount/Total is the HT/TVA/TTC
@@ -288,6 +300,8 @@ type QuoteLine struct {
 	UnitPrice   float64   `db:"unit_price" json:"unit_price"`
 	// UomID: see SaleLine.UomID.
 	UomID *uuid.UUID `db:"uom_id" json:"uom_id"`
+	// PriceListID: see SaleLine.PriceListID.
+	PriceListID *uuid.UUID `db:"price_list_id" json:"price_list_id"`
 }
 
 // QuoteRecipient / InvoiceRecipient: the extra contacts a quote or invoice
@@ -347,6 +361,8 @@ func (m *saleModule) Migrate(ctx context.Context, db *orm.DB) error {
 			ON invoice_recipient (invoice_id, contact_id) WHERE deleted_at IS NULL`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_product_tax_unique
 			ON product_tax (product_id, sale_tax_id) WHERE deleted_at IS NULL`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_price_list_client_unique
+			ON price_list_client (price_list_id, contact_id) WHERE deleted_at IS NULL`,
 	} {
 		if _, err := db.Exec(ctx, ddl); err != nil {
 			return fmt.Errorf("sale: migrate: %w", err)
@@ -377,6 +393,15 @@ func (m *saleModule) Register() error {
 		return err
 	}
 	if err := orm.Register[QuoteRecipient](); err != nil {
+		return err
+	}
+	if err := orm.Register[PriceList](); err != nil {
+		return err
+	}
+	if err := orm.Register[PriceListClient](); err != nil {
+		return err
+	}
+	if err := orm.Register[PriceListItem](); err != nil {
 		return err
 	}
 	if err := orm.Register[ProductTax](); err != nil {
