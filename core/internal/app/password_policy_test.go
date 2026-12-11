@@ -75,3 +75,19 @@ func TestPasswordPolicySignup(t *testing.T) {
 	}
 	_, _ = c.a.db.DB.Exec(context.Background(), `UPDATE users SET deleted_at = now() WHERE lower(email) = $1`, email)
 }
+
+// The checklists read the policy on every password form: that read must not
+// spend the sign-in rate limit (login/refresh share it per client IP).
+func TestPasswordPolicyReadKeepsLoginLimit(t *testing.T) {
+	c := buildSiteApp(t)
+	anon := &client{t: t, h: c.h}
+	for i := 0; i < 40; i++ {
+		if code, _ := anon.do(http.MethodGet, "/api/v1/auth/password_policy", nil); code != http.StatusOK {
+			t.Fatalf("read #%d = %d", i+1, code)
+		}
+	}
+	if code, body := anon.do(http.MethodPost, "/api/v1/auth/login",
+		map[string]string{"email": auth.DevAdminEmail, "password": auth.DevAdminPassword}); code != http.StatusOK {
+		t.Fatalf("login after the reads = %d %s", code, body)
+	}
+}

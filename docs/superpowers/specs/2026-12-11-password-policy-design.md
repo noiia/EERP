@@ -16,7 +16,7 @@ C. 12 chars + all four kinds (**picked by the user**).
   codes (`min_length`, `max_length`, `upper`, `lower`, `digit`, `special`); `ResolvePasswordPolicy(ctx, db, tenant)`.
 - **Enforced on every path that sets a password:** `POST|PUT /api/v1/users` (non-blank password; blank still
   = locked / unchanged) and `POST /api/v1/website/auth/signup` (policy of the site tenant). Failure:
-  **422 `VALIDATION_ERROR`** with `fields: {password: [<rule codes>]}` and a readable message. LDAP/OIDC
+  **422 `VALIDATION_ERROR`** with `fields: ["password"]` and `rules: [<rule codes>]` and a readable message. LDAP/OIDC
   untouched (they never set a local password); existing hashes keep working (checked only when set);
   dev seeds (`admin`) are not API writes and stay as they are.
 - **Settings:** `GET|PUT /api/v1/settings/auth/password_policy` (`settings:auth:read|write`), a card on

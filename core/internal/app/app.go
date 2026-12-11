@@ -475,7 +475,10 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	// rule checklists use (the site tenant's policy, nothing secret).
 	settingsGroup.GET("/auth/password_policy", a.passwordPolicy.GetSettings)
 	settingsGroup.PUT("/auth/password_policy", a.passwordPolicy.PutSettings)
-	authGroup.GET("/password_policy", a.passwordPolicy.Public(siteTenant))
+	// Its own (public) limiter: every password form reads it, and the auth
+	// group's bucket is the one login and refresh spend.
+	srv.Echo().GET("/api/v1/auth/password_policy", a.passwordPolicy.Public(siteTenant),
+		ormserver.AuthRateLimiter(publicRateLimit(configContent)))
 	settingsGroup.POST("/auth/test", a.extAuth.TestSettings)
 	siteStore := settings.NewRepository(app.DB)
 	publisher := website.NewPublisher(siteStore, siteTenant)

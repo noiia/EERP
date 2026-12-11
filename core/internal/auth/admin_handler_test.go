@@ -444,7 +444,7 @@ func TestAdminUserPasswordPolicy(t *testing.T) {
 	h := NewAdminHandler(&stubAdminUsers{}, &stubAdminRoles{})
 
 	rec := serveAdmin(t, h.CreateUser, http.MethodPost, "/users", "", `{"email":"new@x.io","password":"Ab1!"}`, identity)
-	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), `"password":["min_length"]`) {
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), `"fields":["password"]`) || !strings.Contains(rec.Body.String(), `"rules":["min_length"]`) {
 		t.Errorf("create weak = %d %s", rec.Code, rec.Body.String())
 	}
 	if !strings.Contains(rec.Body.String(), "at least 12 characters") {
@@ -452,7 +452,7 @@ func TestAdminUserPasswordPolicy(t *testing.T) {
 	}
 	id := uuid.New().String()
 	rec = serveAdmin(t, h.UpdateUser, http.MethodPut, "/users/:id", id, `{"email":"new@x.io","password":"alllowercase-1"}`, identity)
-	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), `"password":["upper"]`) {
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), `"rules":["upper"]`) {
 		t.Errorf("update weak = %d %s", rec.Code, rec.Body.String())
 	}
 	rec = serveAdmin(t, h.CreateUser, http.MethodPost, "/users", "", `{"email":"new@x.io","password":""}`, identity)

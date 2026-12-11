@@ -113,7 +113,7 @@ describe('SiteAuthForm', () => {
   })
 
   it('signup explains a 422 from the server as the rules', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => json(422, { error: { code: 'VALIDATION_ERROR', fields: { password: ['digit'] } } })))
+    vi.stubGlobal('fetch', vi.fn(async () => json(422, { error: { code: 'VALIDATION_ERROR', fields: ['password'], rules: ['digit'] } })))
     render(<SiteAuthForm mode="signup" />)
     fill({ name: 'Ada', email: 'v@x.fr', password: 'Longenough-1' })
     fireEvent.click(screen.getByRole('button', { name: /sign up|create/i }))

@@ -91,13 +91,15 @@ func (p PasswordPolicy) Message(failed []string) string {
 	return "Password must have " + list + "."
 }
 
-// PasswordError writes the 422 every password-setting path answers.
+// PasswordError writes the 422 every password-setting path answers: the API's
+// usual `fields` (the field names) plus `rules`, the failed rule codes.
 func PasswordError(c *echo.Context, p PasswordPolicy, failed []string) error {
 	return c.JSON(http.StatusUnprocessableEntity, map[string]any{
 		"error": map[string]any{
 			"code":       "VALIDATION_ERROR",
 			"message":    p.Message(failed),
-			"fields":     map[string][]string{"password": failed},
+			"fields":     []string{"password"},
+			"rules":      failed,
 			"request_id": c.Response().Header().Get(echo.HeaderXRequestID),
 		},
 	})
