@@ -37,3 +37,21 @@ blank password still locks), settings round-trip + validation (min_length out of
 checklist tests; `make test`.
 
 **Left to the builder:** exact wording of rule labels (en + fr .po).
+
+## Additions (asked after the first review)
+
+**Weak existing passwords → wizard.** Only hashes are stored, so a weak password is spotted at a local
+**staff** sign-in, while the plaintext is in hand: if it breaks the workspace policy, the user's
+`must_change_password` is set and the session carries it, so the existing forced-change page (and the
+permission middleware's lock to the self-credential route) takes over. That page becomes the wizard: the
+rules checklist plus a **strength bar** (weak / fair / good / strong, from length and character variety —
+guidance only, the rules decide). Not for website visitors (no forced-change page there) nor LDAP/OIDC.
+Exception: the seeded dev admin (`admin`) in `environment: development`, deliberately weak there.
+
+**Admin password change → revoke the user's sessions (approach A, picked by the user).** When `PUT
+/api/v1/users/:id` sets a non-blank password on **another** user: their refresh tokens are revoked, the
+user's new `sessions_revoked_at` is set, and any access token (ERP or MCP) issued before it is refused
+(401) — checked per request through `TokenService`, cached 30 s per user, so the user is signed out
+within about 30 s (immediately on the replica that made the change); their live websocket connections
+(presence, chat) are closed. A user changing their own password keeps their session. B (refresh
+revocation only, up to the 6 h access TTL) was rejected as too slow.

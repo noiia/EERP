@@ -54,3 +54,14 @@
 - [ ] CLAUDE.md `internal/auth/` paragraph: the policy, paths, 422 shape, pitfall (anonymous read = site tenant). docs/mcp.md if the operation list changed.
 - [ ] Light demo seed (`dev-seed.ts`) and e2e/frontend fixtures posting weak passwords → strong ones.
 - [ ] `make test` alone, green. Commit `docs(auth): password policy (#114)`.
+
+### Task 5: Session revocation on an admin password change
+**Files:** `core/internal/auth/models.go` (`Users.SessionsRevokedAt *time.Time "sessions_revoked_at"`), create `core/internal/auth/revocation.go` (+ test), `core/internal/auth/token.go` (`WithRevocations`), `core/internal/middleware/jwt.go`, `core/internal/auth/admin_handler.go`, `core/internal/presence/hub.go` (`CloseUser(tenant, user uuid.UUID)`), `core/internal/app/app.go`.
+**Interfaces — Produces:** `type SessionRevocations` (`NewSessionRevocations(db *orm.DB)`, `Revoke(ctx, user uuid.UUID) error`, `Revoked(ctx, user uuid.UUID, issuedAt time.Time) (bool, error)` — 30 s cache, a token issued before the revocation second is revoked); `(*TokenService).WithRevocations(r)` and `(*TokenService).Revoked(ctx, claims) (bool, error)` (nil = never); `(*AdminHandler).WithSessionRevoker(func(ctx, tenant, user uuid.UUID) error)`.
+- [ ] Tests first: `TestSessionRevocations` (DB: not revoked → false; Revoke → a token issued a second before is revoked, one issued after is not; cache: a second Revoked call within 30 s makes no query); middleware test: a revoked identity gets 401; admin handler: password set on another user → revoker called once with (tenant, user); on self or blank password → not called; app flow: admin sets a user's password → that user's old access token is 401 and its refresh fails.
+- [ ] Implement, run, PASS. Commit `feat(auth): revoke a user's sessions when an admin changes their password (#114)`.
+
+### Task 6: Weak password at sign-in → forced change wizard with a strength bar
+**Files:** `core/internal/auth/handler.go` (Login), `core/internal/auth/admin_repository.go` (`MarkMustChangePassword(ctx, id)`), `core/internal/app/app.go`; engine `password-policy.tsx` (`passwordStrength(pw): 0..4`, `PasswordStrengthBar`), shell `PasswordChangeForm.tsx` (wizard copy for a weak password, the bar), i18n.
+- [ ] Tests first: login with a password breaking the policy → `must_change_password` set and the token carries it; a compliant password → unchanged; website login → never flagged; the development dev admin → not flagged; `passwordStrength` table (empty 0, short 1, … long varied 4); the form shows the bar and the weak-password explanation.
+- [ ] Implement, run, PASS. Docs (CLAUDE.md internal/auth paragraph). `make test` alone. Commit `feat(auth): weak passwords change at sign-in, strength bar (#114)`.
