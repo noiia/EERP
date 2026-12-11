@@ -374,31 +374,31 @@ type cachingDB interface {
 // cacheable=false skips the cache entirely (no lookup, so no store either):
 // entries are invalidated by THIS table's generation only, so a read whose
 // result depends on another table can't be cached — see ListFilter.cacheable.
-func (r *Repository) lookup(ctx context.Context, cacheable bool, sql string, args []any, dst any) (string, bool) {
+func (r *Repository) lookup(ctx context.Context, cacheable bool, sql string, args []any, dst any) (qcache.Ticket, bool) {
 	// A row-scoped result depends on who asks, which the key doesn't capture.
 	if !cacheable || r.meta.RowScope != nil {
-		return "", false
+		return qcache.Ticket{}, false
 	}
 	c, name := cacheFor(r.db)
 	if c == nil {
-		return "", false
+		return qcache.Ticket{}, false
 	}
 	return c.Lookup(ctx, name, r.meta.TableName, sql, args, dst)
 }
 
-func (r *Repository) store(ctx context.Context, key string, v any) {
-	if key == "" {
+func (r *Repository) store(ctx context.Context, t qcache.Ticket, v any) {
+	if !t.Valid() {
 		return
 	}
 	if c, _ := cacheFor(r.db); c != nil {
-		c.Store(ctx, key, v)
+		c.Store(ctx, t, v)
 	}
 }
 
 // readCache is what lookup/store use of *qcache.Cache.
 type readCache interface {
-	Lookup(ctx context.Context, database, table, sql string, args []any, dst any) (string, bool)
-	Store(ctx context.Context, key string, v any)
+	Lookup(ctx context.Context, database, table, sql string, args []any, dst any) (qcache.Ticket, bool)
+	Store(ctx context.Context, t qcache.Ticket, v any)
 }
 
 // cacheFor returns the executor's read cache and database name (nil when the
