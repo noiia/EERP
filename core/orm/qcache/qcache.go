@@ -20,6 +20,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -33,8 +35,9 @@ const allTables = "*"
 // Cache is a Redis-backed query-result cache. The zero value is not usable;
 // build one with New. A nil *Cache is a disabled cache.
 type Cache struct {
-	rdb *redis.Client
-	ttl time.Duration
+	rdb   *redis.Client
+	ttl   time.Duration
+	rules Rules
 	// OnError, when set, is told about Redis failures (the cache itself only
 	// ever fails open). Set it before first use.
 	OnError func(error)
@@ -45,7 +48,8 @@ type Cache struct {
 // (writes the ORM can't see — e.g. a psql session — are only caught by TTL);
 // <= 0 defaults to 60s. Timeouts are deliberately short: the cache sits on
 // the request path and a slow Redis must never be slower than Postgres.
-func New(ctx context.Context, redisURL string, ttl time.Duration) (*Cache, error) {
+// rules (zero fields defaulted) decide what is stored and for how long.
+func New(ctx context.Context, redisURL string, ttl time.Duration, rules Rules) (*Cache, error) {
 	opts, err := redis.ParseURL(redisURL)
 	if err != nil {
 		return nil, err
@@ -64,7 +68,12 @@ func New(ctx context.Context, redisURL string, ttl time.Duration) (*Cache, error
 	if ttl <= 0 {
 		ttl = 60 * time.Second
 	}
-	return &Cache{rdb: rdb, ttl: ttl}, nil
+	rules = rules.WithDefaults()
+	if err := rules.Validate(ttl); err != nil {
+		_ = rdb.Close()
+		return nil, err
+	}
+	return &Cache{rdb: rdb, ttl: ttl, rules: rules}, nil
 }
 
 // Close releases the Redis connection pool.
@@ -75,58 +84,159 @@ func (c *Cache) Close() error {
 	return c.rdb.Close()
 }
 
+// Ticket carries a Lookup's outcome to the Store that may follow it.
+type Ticket struct {
+	// Key is the entry's Redis key; empty means the read must not be cached.
+	Key             string
+	database, table string
+	count           int64     // the shape's reads in the current window, this one included
+	at              time.Time // when the lookup finished: Store measures the Postgres read from it
+}
+
+// Valid reports whether a Store may follow (false: the read must not be cached).
+func (t Ticket) Valid() bool { return t.Key != "" }
+
 // Lookup tries the entry for (database, table, sql, args) and decodes it into
-// dst on a hit. It always returns the key a later Store must use: the key is
+// dst on a hit. It always returns the ticket a later Store must use: the key is
 // derived from the generations read HERE, before the caller queries Postgres,
 // so a write that commits in between bumps past it and the stored entry is
-// born unreachable instead of stale. key == "" means "don't Store".
+// born unreachable instead of stale. A ticket with no key means "don't Store".
+//
+// The same pipeline as the generations counts the query shape in its window
+// and the table's lookups, so the rules cost no extra round trip.
 //
 // Numbers decode as json.Number, so re-encoding a hit yields the same JSON the
 // uncached value would (no float64 precision loss on numeric columns).
-func (c *Cache) Lookup(ctx context.Context, database, table, sql string, args []any, dst any) (key string, hit bool) {
+func (c *Cache) Lookup(ctx context.Context, database, table, sql string, args []any, dst any) (Ticket, bool) {
 	if c == nil {
-		return "", false
+		return Ticket{}, false
 	}
 	argsJSON, err := json.Marshal(args)
 	if err != nil {
-		return "", false // unhashable args: just don't cache this query
-	}
-	gens, err := c.rdb.MGet(ctx, genKey(database, table), genKey(database, allTables)).Result()
-	if err != nil {
-		c.fail(err)
-		return "", false
+		return Ticket{}, false // unhashable args: just don't cache this query
 	}
 	sum := sha256.Sum256(append([]byte(sql+"\x00"), argsJSON...))
-	key = "eerp:" + database + ":q:" + table + ":" + genOf(gens[0]) + ":" + genOf(gens[1]) + ":" + hex.EncodeToString(sum[:])
+	shape := hex.EncodeToString(sum[:])
+	shapeKey := "eerp:" + database + ":n:" + shape
+	pipe := c.rdb.Pipeline()
+	gensCmd := pipe.MGet(ctx, genKey(database, table), genKey(database, allTables))
+	countCmd := pipe.Incr(ctx, shapeKey)
+	pipe.ExpireNX(ctx, shapeKey, time.Duration(c.rules.WindowSeconds)*time.Second)
+	pipe.HIncrBy(ctx, statsKey(database), table+":lookups", 1)
+	if _, err := pipe.Exec(ctx); err != nil {
+		c.fail(err)
+		return Ticket{}, false
+	}
+	gens := gensCmd.Val()
+	t := Ticket{
+		Key:      "eerp:" + database + ":q:" + table + ":" + genOf(gens[0]) + ":" + genOf(gens[1]) + ":" + shape,
+		database: database,
+		table:    table,
+		count:    countCmd.Val(),
+	}
 
-	raw, err := c.rdb.Get(ctx, key).Bytes()
+	raw, err := c.rdb.Get(ctx, t.Key).Bytes()
+	t.at = time.Now()
 	if err != nil {
 		if !errors.Is(err, redis.Nil) {
 			c.fail(err)
-			return "", false
+			return Ticket{}, false
 		}
-		return key, false
+		return t, false
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
 	if err := dec.Decode(dst); err != nil {
-		return key, false // corrupt/old-shape entry: overwrite it
+		return t, false // corrupt/old-shape entry: overwrite it
 	}
-	return key, true
+	return t, true
 }
 
-// Store saves v under a key returned by Lookup.
-func (c *Cache) Store(ctx context.Context, key string, v any) {
-	if c == nil || key == "" {
+// Store saves v under a ticket returned by Lookup when the rules promote it,
+// with the hot TTL for a hot shape; either way the table's counters record it.
+func (c *Cache) Store(ctx context.Context, t Ticket, v any) {
+	if c == nil || t.Key == "" {
 		return
 	}
-	raw, err := json.Marshal(v)
-	if err != nil {
-		return
+	store, ttl := c.rules.decide(t.count, time.Since(t.at), c.ttl)
+	pipe := c.rdb.Pipeline()
+	if store {
+		raw, err := json.Marshal(v)
+		if err != nil {
+			return
+		}
+		pipe.Set(ctx, t.Key, raw, ttl)
+		pipe.HIncrBy(ctx, statsKey(t.database), t.table+":stored", 1)
+	} else {
+		pipe.HIncrBy(ctx, statsKey(t.database), t.table+":skipped", 1)
 	}
-	if err := c.rdb.Set(ctx, key, raw, c.ttl).Err(); err != nil {
+	if _, err := pipe.Exec(ctx); err != nil {
 		c.fail(err)
 	}
+}
+
+// Rules returns the rules in force (defaults filled).
+func (c *Cache) Rules() Rules {
+	if c == nil {
+		return Rules{}.WithDefaults()
+	}
+	return c.rules
+}
+
+// TableStats is one table's read cache counters since they were first kept.
+// Hits is derived: lookups that were neither stored nor skipped (a read that
+// failed between its lookup and its store counts as a hit).
+type TableStats struct {
+	Table   string `json:"table"`
+	Lookups int64  `json:"lookups"`
+	Hits    int64  `json:"hits"`
+	Stored  int64  `json:"stored"`
+	Skipped int64  `json:"skipped"`
+}
+
+// Stats returns database's per-table counters, most looked-up first.
+func (c *Cache) Stats(ctx context.Context, database string) ([]TableStats, error) {
+	if c == nil {
+		return []TableStats{}, nil
+	}
+	fields, err := c.rdb.HGetAll(ctx, statsKey(database)).Result()
+	if err != nil {
+		return nil, err
+	}
+	byTable := map[string]*TableStats{}
+	for f, v := range fields {
+		i := strings.LastIndexByte(f, ':')
+		n, err := strconv.ParseInt(v, 10, 64)
+		if i < 0 || err != nil {
+			continue
+		}
+		table := f[:i]
+		s := byTable[table]
+		if s == nil {
+			s = &TableStats{Table: table}
+			byTable[table] = s
+		}
+		switch f[i+1:] {
+		case "lookups":
+			s.Lookups = n
+		case "stored":
+			s.Stored = n
+		case "skipped":
+			s.Skipped = n
+		}
+	}
+	out := make([]TableStats, 0, len(byTable))
+	for _, s := range byTable {
+		s.Hits = max(0, s.Lookups-s.Stored-s.Skipped)
+		out = append(out, *s)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Lookups != out[j].Lookups {
+			return out[i].Lookups > out[j].Lookups
+		}
+		return out[i].Table < out[j].Table
+	})
+	return out, nil
 }
 
 // Invalidate bumps the generation of each table in database (tables empty =
@@ -158,6 +268,8 @@ func (c *Cache) fail(err error) {
 		c.OnError(err)
 	}
 }
+
+func statsKey(database string) string { return "eerp:" + database + ":stats" }
 
 func genKey(database, table string) string {
 	return "eerp:" + database + ":gen:" + table

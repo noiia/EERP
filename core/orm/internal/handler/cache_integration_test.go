@@ -25,7 +25,7 @@ func TestIntegration_ReadCache(t *testing.T) {
 	}
 	app, e := setupIntegration(t)
 	ctx := context.Background()
-	qc, err := orm.NewQueryCache(ctx, url, 0)
+	qc, err := orm.NewQueryCache(ctx, url, 0, orm.CacheRules{MinReads: 1}) // store on first read: the test checks invalidation
 	if err != nil {
 		t.Fatalf("connect redis: %v", err)
 	}

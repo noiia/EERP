@@ -269,7 +269,7 @@ func openQueryCache(ctx context.Context, cfg *types.Config) *orm.QueryCache {
 	if cfg.RedisURL == "" {
 		return nil
 	}
-	qc, err := orm.NewQueryCache(ctx, cfg.RedisURL, time.Duration(cfg.RedisTTLSeconds)*time.Second)
+	qc, err := orm.NewQueryCache(ctx, cfg.RedisURL, time.Duration(cfg.RedisTTLSeconds)*time.Second, orm.CacheRules{})
 	if err != nil {
 		common.Logger.Warn("⚠️  redis_url set but Redis is unreachable — running without the read cache", zap.Error(err))
 		return nil
