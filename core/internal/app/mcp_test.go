@@ -337,3 +337,21 @@ func TestApp_MCPModulePurges(t *testing.T) {
 		}
 	}
 }
+
+// The password policy settings are MCP operations; the anonymous read is not.
+func TestApp_MCPPasswordPolicy(t *testing.T) {
+	c := buildSiteApp(t)
+	req := httptest.NewRequest("POST", "/api/v1/mcp", bytes.NewBufferString(
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"eerp_list_operations","arguments":{"search":"password_policy","limit":200}}}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	rec := httptest.NewRecorder()
+	c.h.ServeHTTP(rec, req)
+	body := rec.Body.String()
+	if !strings.Contains(body, "GET /api/v1/settings/auth/password_policy") ||
+		!strings.Contains(body, "PUT /api/v1/settings/auth/password_policy") ||
+		strings.Contains(body, "/api/v1/auth/password_policy") {
+		t.Fatalf("MCP operations: %d %s", rec.Code, body)
+	}
+}
