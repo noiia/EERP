@@ -42,6 +42,16 @@ func TestSeedDemoData_Idempotent(t *testing.T) {
 			t.Fatalf("seed #%d: %v", i+1, err)
 		}
 	}
+	// A demo row deleted from the UI (soft delete) is skipped, never an error.
+	if _, err := app.DB.Exec(ctx, `UPDATE property_management SET deleted_at = now() WHERE id = $1 AND deleted_at IS NULL`, demoProperty2ID); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = app.DB.Exec(context.Background(), `UPDATE property_management SET deleted_at = NULL WHERE id = $1`, demoProperty2ID)
+	})
+	if err := SeedDemoData(ctx, app.DB); err != nil {
+		t.Fatalf("seed over a deleted demo row: %v", err)
+	}
 	var name, state string
 	var parent *string
 	if err := app.DB.QueryRow(ctx, `SELECT p.name, e.current_state, r.parent_id::text

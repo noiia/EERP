@@ -2,6 +2,7 @@ package propertymanagement
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -114,5 +115,8 @@ func SeedDemoData(ctx context.Context, db *orm.DB) error {
 // seedRow inserts row unless its fixed id already exists.
 func seedRow[T any](ctx context.Context, db *orm.DB, row T) error {
 	_, err := orm.MustRepo[T](db).Upsert(ctx, row, []string{"id"}, "")
+	if errors.Is(err, orm.ErrNotFound) {
+		return nil // the row exists but was deleted: leave it so (the re-read skips deleted rows)
+	}
 	return err
 }
