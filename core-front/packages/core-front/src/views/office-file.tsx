@@ -310,7 +310,17 @@ export function OfficeDialog({
                 data-testid="office-reveal-strip"
                 aria-hidden
                 onMouseEnter={bar.reveal}
-                sx={{ position: 'absolute', top: 0, left: 0, right: 0, height: 8, zIndex: 1 }}
+                onMouseLeave={bar.scheduleHide}
+                sx={{
+                  position: 'absolute',
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  height: 8,
+                  zIndex: 1,
+                  // Touch screens use the pull tab: a tap here would only pin the bar open.
+                  '@media (hover: none)': { display: 'none' },
+                }}
               />
               <IconButton
                 size="small"
@@ -332,6 +342,8 @@ export function OfficeDialog({
                   bgcolor: 'background.paper',
                   boxShadow: 2,
                   transition: 'top 200ms ease',
+                  // A drag at the very top is pull-to-refresh, which would reload the page.
+                  touchAction: 'none',
                   '@media (hover: hover)': { display: 'none' },
                   '@media (prefers-reduced-motion: reduce)': { transition: 'none' },
                 }}

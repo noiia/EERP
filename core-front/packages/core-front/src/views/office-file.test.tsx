@@ -229,6 +229,13 @@ describe('OfficeDialog auto-hiding bar', () => {
       act(() => vi.advanceTimersByTime(1500))
       expect(bar()).toHaveAttribute('data-shown', 'false')
 
+      // Leaving through the top edge (to the browser's tabs) hides it too.
+      fireEvent.mouseEnter(screen.getByTestId('office-reveal-strip'))
+      expect(bar()).toHaveAttribute('data-shown', 'true')
+      fireEvent.mouseLeave(screen.getByTestId('office-reveal-strip'))
+      act(() => vi.advanceTimersByTime(600))
+      expect(bar()).toHaveAttribute('data-shown', 'false')
+
       fireEvent.mouseEnter(screen.getByTestId('office-reveal-strip'))
       expect(bar()).toHaveAttribute('data-shown', 'true')
       fireEvent.mouseLeave(bar())
@@ -251,6 +258,8 @@ describe('OfficeDialog auto-hiding bar', () => {
       // jsdom matches `(hover: hover)`, which hides the touch-only tab: query it by label.
       const tab = screen.getByLabelText('Show the document bar')
       expect(tab).toHaveAttribute('aria-expanded', 'false')
+      // A downward drag at the top of a phone must not become pull-to-refresh.
+      expect(tab).toHaveStyle({ touchAction: 'none' })
       fireEvent.click(tab)
       expect(bar()).toHaveAttribute('data-shown', 'true')
       fireEvent.click(screen.getByLabelText('Hide the document bar'))
