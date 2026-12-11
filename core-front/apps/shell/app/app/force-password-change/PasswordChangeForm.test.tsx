@@ -78,3 +78,18 @@ describe('PasswordChangeForm', () => {
     expect(screen.getByText('A lowercase letter').closest('li')).toHaveAttribute('data-met', 'true')
   })
 })
+
+describe('PasswordChangeForm wizard', () => {
+  it('explains why and shows the strength bar while typing', () => {
+    render(<PasswordChangeForm profile={{ email: 'a@x.io' } as SelfUserProfile} />)
+    expect(screen.getByText(/does not meet the workspace's password rules/)).toBeInTheDocument()
+    expect(screen.queryByRole('meter')).toBeNull()
+    fireEvent.change(screen.getByLabelText(/^New password/), {
+      target: { value: 'Correct horse 9!' },
+    })
+    expect(screen.getByRole('meter', { name: 'Password strength' })).toHaveAttribute(
+      'aria-valuenow',
+      '4',
+    )
+  })
+})

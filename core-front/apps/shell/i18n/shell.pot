@@ -3731,3 +3731,23 @@ msgstr ""
 #: src/views/password-policy.tsx, app/settings/authentication/PasswordPolicyForm.tsx
 msgid "Could not load the password policy."
 msgstr ""
+
+#: src/views/password-policy.tsx
+msgid "Password strength"
+msgstr ""
+
+#: src/views/password-policy.tsx
+msgid "Weak"
+msgstr ""
+
+#: src/views/password-policy.tsx
+msgid "Fair"
+msgstr ""
+
+#: src/views/password-policy.tsx
+msgid "Good"
+msgstr ""
+
+#: src/views/password-policy.tsx
+msgid "Strong"
+msgstr ""

@@ -1,6 +1,8 @@
 package auth_test
 
 import (
+	"context"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -202,6 +204,67 @@ func TestLogin_RefusesTheOtherKind(t *testing.T) {
 			e.ServeHTTP(rec, req)
 			if rec.Code != tt.want {
 				t.Errorf("status = %d, want %d; body = %s", rec.Code, tt.want, rec.Body.String())
+			}
+		})
+	}
+}
+
+// A staff sign-in with a password weaker than the policy flags the account for
+// a forced change, and the session carries the flag.
+func TestLogin_WeakPasswordForcesChange(t *testing.T) {
+	login := func(t *testing.T, password string, website bool, exempt bool) (marked int, claim bool) {
+		t.Helper()
+		hash, _ := bcrypt.GenerateFromPassword([]byte(password), bcrypt.MinCost)
+		user := auth.Users{Email: "alice@example.com", PasswordHash: string(hash)}
+		user.BaseModel.ID = uuid.New()
+		user.TenantID = uuid.New()
+		if website {
+			user.Kind = auth.KindWebsite
+		}
+		h := buildHandler(user, nil, nil, nil).WithWeakPasswordCheck(
+			func(_ context.Context, id uuid.UUID) error {
+				if id == user.ID {
+					marked++
+				}
+				return nil
+			},
+			func(auth.Users) bool { return exempt })
+		if website {
+			h = h.ForWebsite(user.TenantID, nil, "")
+		}
+		e := buildEchoForAuth()
+		e.POST("/auth/login", h.Login)
+		req := httptest.NewRequest(http.MethodPost, "/auth/login",
+			strings.NewReader(`{"email":"alice@example.com","password":"`+password+`"}`))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		e.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("login = %d %s", rec.Code, rec.Body.String())
+		}
+		var resp struct {
+			AccessToken string `json:"access_token"`
+		}
+		_ = json.Unmarshal(rec.Body.Bytes(), &resp)
+		payload, _ := base64.RawURLEncoding.DecodeString(strings.Split(resp.AccessToken, ".")[1])
+		return marked, strings.Contains(string(payload), `"must_change_password":true`)
+	}
+	tests := []struct {
+		name            string
+		password        string
+		website, exempt bool
+		wantMarked      bool
+	}{
+		{"weak staff password", "secret", false, false, true},
+		{"compliant staff password", "Correct horse 9!", false, false, false},
+		{"weak website password", "secret", true, false, false},
+		{"exempt account (dev admin in development)", "secret", false, true, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			marked, claim := login(t, tc.password, tc.website, tc.exempt)
+			if (marked == 1) != tc.wantMarked || claim != tc.wantMarked {
+				t.Fatalf("marked = %d claim = %v, want %v", marked, claim, tc.wantMarked)
 			}
 		})
 	}

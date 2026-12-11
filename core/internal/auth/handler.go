@@ -60,9 +60,21 @@ type Handler struct {
 	creator    WebsiteUserCreator
 	siteURL    string               // verification links point here
 	policies   *PasswordPolicyStore // signup's password policy; nil = the default
+	// markWeak flags a staff account whose sign-in password breaks the policy
+	// (nil = no check); exemptWeak skips accounts that may stay weak.
+	markWeak   func(ctx context.Context, user uuid.UUID) error
+	exemptWeak func(Users) bool
 }
 
 // WithPasswordPolicy makes signup follow the site tenant's stored policy (#114).
+// WithWeakPasswordCheck turns on the sign-in check: a staff password breaking
+// the workspace policy (only known at sign-in — hashes are all that's stored)
+// marks the account for a forced change through mark.
+func (h *Handler) WithWeakPasswordCheck(mark func(ctx context.Context, user uuid.UUID) error, exempt func(Users) bool) *Handler {
+	h.markWeak, h.exemptWeak = mark, exempt
+	return h
+}
+
 func (h *Handler) WithPasswordPolicy(s *PasswordPolicyStore) *Handler {
 	h.policies = s
 	return h
@@ -160,6 +172,18 @@ func (h *Handler) Login(c *echo.Context) error {
 
 	if user.DeletedAt != nil || !h.kindMatches(user) {
 		return h.unauthMsg(c, errMsg)
+	}
+	if !h.website && h.markWeak != nil && !user.MustChangePassword && (h.exemptWeak == nil || !h.exemptWeak(user)) {
+		policy, err := h.policies.policyFor(c.Request().Context(), user.TenantID)
+		if err != nil {
+			return fmt.Errorf("login: password policy: %w", err)
+		}
+		if len(policy.Check(req.Password)) > 0 {
+			if err := h.markWeak(c.Request().Context(), user.ID); err != nil {
+				return fmt.Errorf("login: flag weak password: %w", err)
+			}
+			user.MustChangePassword = true
+		}
 	}
 
 	return h.issueSession(c, user)

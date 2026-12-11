@@ -138,3 +138,58 @@ export function usePasswordPolicy(
   }, [get])
   return policy
 }
+
+/** A 0..4 strength estimate (0 = empty, 1 weak … 4 strong) from length and
+ *  character variety — guidance only; the policy decides what is accepted. */
+export function passwordStrength(pw: string): number {
+  if (pw === '') return 0
+  const n = [...pw].length
+  const kinds = [/\p{Lu}/u, /\p{Ll}/u, /\p{Nd}/u, /[^\p{L}\p{N}]/u].filter((r) => r.test(pw)).length
+  const score = Number(n >= 8) + Number(n >= 12) + Number(n >= 16) + Number(kinds >= 3)
+  return Math.max(1, kinds < 2 ? Math.min(score, 2) : score)
+}
+
+const STRENGTH = [
+  null,
+  { label: 'Weak', color: 'error' },
+  { label: 'Fair', color: 'warning' },
+  { label: 'Good', color: 'info' },
+  { label: 'Strong', color: 'success' },
+] as const
+
+/** A four-segment bar showing passwordStrength, with its level named. */
+export function PasswordStrengthBar({ password }: { password: string }) {
+  const t = useT()
+  const score = passwordStrength(password)
+  const level = STRENGTH[score]
+  if (!level) return null
+  return (
+    <Box
+      role="meter"
+      aria-label={t('Password strength')}
+      aria-valuemin={1}
+      aria-valuemax={4}
+      aria-valuenow={score}
+      aria-valuetext={t(level.label)}
+      sx={{ display: 'flex', alignItems: 'center', gap: 1 }}
+    >
+      <Box sx={{ display: 'flex', gap: 0.5, flex: 1 }}>
+        {[1, 2, 3, 4].map((i) => (
+          <Box
+            key={i}
+            sx={{
+              height: 6,
+              flex: 1,
+              borderRadius: 3,
+              bgcolor: i <= score ? `${level.color}.main` : 'action.disabledBackground',
+              transition: 'background-color 150ms',
+            }}
+          />
+        ))}
+      </Box>
+      <Typography variant="caption" color={`${level.color}.main`} sx={{ minWidth: 48 }}>
+        {t(level.label)}
+      </Typography>
+    </Box>
+  )
+}

@@ -13,6 +13,7 @@ import {
   erpPath,
   failedPasswordRules,
   PasswordRules,
+  PasswordStrengthBar,
   usePasswordPolicy,
   usePasswordPolicyOps,
   ViewBanner,
@@ -73,8 +74,8 @@ export default function PasswordChangeForm({ profile }: { profile: SelfUserProfi
             Change your password
           </Typography>
           <Typography variant="body2" color="text.secondary">
-            This account still has its default password. Set a new one to continue — you can
-            optionally update your email address too.
+            Your password must be changed before you continue: it is the default one, or it does not
+            meet the workspace&apos;s password rules. You can update your email address too.
           </Typography>
           {error ? <ViewBanner status="error">{error}</ViewBanner> : null}
           {!profile ? (
@@ -101,7 +102,12 @@ export default function PasswordChangeForm({ profile }: { profile: SelfUserProfi
             required
             disabled={!profile}
           />
-          {password !== '' && <PasswordRules policy={policy} password={password} />}
+          {password !== '' && (
+            <>
+              <PasswordStrengthBar password={password} />
+              <PasswordRules policy={policy} password={password} />
+            </>
+          )}
           <TextField
             id="force-password-change-confirm"
             label="Confirm new password"

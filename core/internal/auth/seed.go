@@ -326,3 +326,6 @@ func SeedWebsiteRoles(ctx context.Context, db *orm.DB, tenantID uuid.UUID) error
 
 // WebsiteUserRoleID is the deterministic id of tenantID's website_user role.
 func WebsiteUserRoleID(tenantID uuid.UUID) uuid.UUID { return seedUUID(tenantID, "role:website_user") }
+
+// IsDevAdmin reports whether u is the seeded default admin.
+func IsDevAdmin(u Users) bool { return u.ID == devUserID }

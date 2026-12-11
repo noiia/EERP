@@ -140,3 +140,42 @@ func TestAdminPasswordChangeRevokesSessions(t *testing.T) {
 		t.Errorf("refresh after the change = %d %s, want 401", rec.Code, rec.Body.String())
 	}
 }
+
+// A staff sign-in with a password weaker than the policy must change it first;
+// the development admin is exempt.
+func TestWeakPasswordAtSignIn(t *testing.T) {
+	c := buildSiteApp(t)
+	keepPasswordPolicy(t, c)
+	email := "weak-" + uuid.NewString()[:8] + "@example.test"
+	t.Cleanup(func() {
+		_, _ = c.a.db.DB.Exec(context.Background(), `DELETE FROM users WHERE lower(email) = lower($1)`, email)
+	})
+	// Created under a lenient policy, then the policy gets stricter.
+	lenient := map[string]any{"min_length": 8, "require_upper": false, "require_lower": false, "require_digit": false, "require_special": false}
+	if code, body := c.do(http.MethodPut, "/api/v1/settings/auth/password_policy", lenient); code != http.StatusOK {
+		t.Fatalf("lenient = %d %s", code, body)
+	}
+	if code, body := c.do(http.MethodPost, "/api/v1/users", map[string]any{"email": email, "password": "simplepass"}); code != http.StatusCreated {
+		t.Fatalf("create = %d %s", code, body)
+	}
+	if code, body := c.do(http.MethodPut, "/api/v1/settings/auth/password_policy", auth.DefaultPasswordPolicy); code != http.StatusOK {
+		t.Fatalf("strict = %d %s", code, body)
+	}
+	anon := &client{t: t, h: c.h, a: c.a}
+	code, body := anon.do(http.MethodPost, "/api/v1/auth/login", map[string]string{"email": email, "password": "simplepass"})
+	if code != http.StatusOK {
+		t.Fatalf("login = %d %s", code, body)
+	}
+	var flagged bool
+	if err := c.a.db.DB.QueryRow(context.Background(), `SELECT must_change_password FROM users WHERE lower(email) = lower($1)`, email).Scan(&flagged); err != nil || !flagged {
+		t.Errorf("weak sign-in not flagged for a change: %v %v", flagged, err)
+	}
+	if code, body := anon.do(http.MethodPost, "/api/v1/auth/login", map[string]string{"email": auth.DevAdminEmail, "password": auth.DevAdminPassword}); code != http.StatusOK ||
+		strings.Contains(string(body), "must_change") {
+		t.Fatalf("dev admin login = %d", code)
+	}
+	var must bool
+	if err := c.a.db.DB.QueryRow(context.Background(), `SELECT must_change_password FROM users WHERE lower(email) = lower($1)`, auth.DevAdminEmail).Scan(&must); err != nil || must {
+		t.Fatalf("dev admin flagged = %v %v", must, err)
+	}
+}

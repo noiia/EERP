@@ -3852,3 +3852,18 @@ msgstr "S’applique quand un mot de passe est défini (nouveaux comptes, change
 
 msgid "Could not load the password policy."
 msgstr "Impossible de charger la politique de mot de passe."
+
+msgid "Password strength"
+msgstr "Robustesse du mot de passe"
+
+msgid "Weak"
+msgstr "Faible"
+
+msgid "Fair"
+msgstr "Moyen"
+
+msgid "Good"
+msgstr "Bon"
+
+msgid "Strong"
+msgstr "Fort"
