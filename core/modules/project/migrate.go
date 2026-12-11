@@ -251,6 +251,7 @@ var migrations = slices.Concat(
 			IF TG_OP = 'INSERT' AND NEW.criticity IS NULL AND NEW.residual_criticity IS NULL AND NEW.deleted_at IS NULL THEN
 				RETURN NULL; -- an unscored risk has nothing to record
 			END IF;
+			-- raw upsert: SQL inside a trigger function.
 			INSERT INTO project_risk_history (tenant_id, risk_id, project_id, recorded_on, criticity, residual_criticity, deleted)
 			VALUES (NEW.tenant_id, NEW.id, NEW.project_id, CURRENT_DATE, NEW.criticity, NEW.residual_criticity, NEW.deleted_at IS NOT NULL)
 			ON CONFLICT (risk_id, recorded_on) DO UPDATE

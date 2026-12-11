@@ -134,6 +134,7 @@ func (s *PurgeService) SetDelayDays(ctx context.Context, days int) error {
 	if days < 1 || days > 365 {
 		return ErrInvalidDelay
 	}
+	// raw upsert: module_purge_setting has no Go model (built by ensureTable/ensureColumns).
 	_, err := s.db.Exec(ctx, `INSERT INTO module_purge_setting (id, delay_days) VALUES ($1, $2)
 		ON CONFLICT (id) DO UPDATE SET delay_days = EXCLUDED.delay_days, updated_at = now()`, settingID, days)
 	return err

@@ -27,6 +27,7 @@ func NewRepository(db *orm.DB) *Repository { return &Repository{db: db} }
 // doesn't see it come back on the next boot.
 func (r *Repository) SyncCatalog(ctx context.Context) error {
 	for _, c := range Categories() {
+		// raw upsert: set-based INSERT … SELECT whose RETURNING tells which tenants got the row.
 		rows, err := r.db.Query(ctx, `
 			INSERT INTO notification_category (tenant_id, key, label, name)
 			SELECT DISTINCT u.tenant_id, $1, $2, $2 FROM users u
@@ -253,6 +254,7 @@ func (r *Repository) MarkRead(ctx context.Context, tenant, user uuid.UUID, ids [
 	if err != nil {
 		return nil, err
 	}
+	// raw upsert: set-based INSERT … SELECT over the visible notifications.
 	rows, err := r.db.Query(ctx, `
 		INSERT INTO notification_read (tenant_id, user_id, notification_id, read_at)
 		SELECT $1, $2, n.id, now() FROM notification n
