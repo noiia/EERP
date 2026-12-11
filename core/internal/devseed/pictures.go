@@ -101,6 +101,7 @@ func seedPictures(ctx context.Context, tx *orm.Tx, store SampleStore, tenant uui
 			continue
 		}
 		s := pool[t.kind]
+		// raw upsert: set-based INSERT … SELECT over the seeded rows.
 		tag, err := tx.Exec(ctx, fmt.Sprintf(`
 INSERT INTO picture (tenant_id, table_name, record_id, field, object_key, mime, size)
 SELECT $1, '%s', r.id, '%s', ($2::text[])[k.i], 'image/png', ($3::bigint[])[k.i]

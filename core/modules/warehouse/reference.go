@@ -75,6 +75,7 @@ const (
 func nextReference(ctx context.Context, ex orm.Executor, tenant uuid.UUID) (string, error) {
 	pattern := `^` + referencePrefix + `-(\d+)$`
 	var n int
+	// raw upsert: a counter seeded from the products' highest reference, returned in the same statement.
 	err := ex.QueryRow(ctx, `
 		INSERT INTO warehouse_sequence (tenant_id, kind, last)
 		SELECT $1, $2, COALESCE(MAX(substring(reference from $3)::int), 0) + 1

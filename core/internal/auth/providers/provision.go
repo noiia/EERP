@@ -188,6 +188,7 @@ func syncRoles(ctx context.Context, tx *orm.Tx, tenant, user uuid.UUID, granted,
 		return fmt.Errorf("provision: drop roles: %w", err)
 	}
 	for _, r := range granted {
+		// raw upsert: INSERT … SELECT, inserting only while the role is live in this tenant.
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO user_roles (id, tenant_id, user_id, role_id)
 			SELECT $1, $2, $3, r.id FROM roles r WHERE r.id = $4 AND r.tenant_id = $2 AND r.deleted_at IS NULL

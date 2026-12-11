@@ -708,3 +708,31 @@ func TestIntegration_SeedWebsiteRoles_EventPermissions(t *testing.T) {
 		}
 	}
 }
+
+func TestIntegration_GrantPermission_Idempotent(t *testing.T) {
+	app, _ := integrationSetup(t)
+	ctx := context.Background()
+	tenantID := newTenant(t, app)
+	if err := auth.SeedDefaultRoles(ctx, app.DB, tenantID); err != nil {
+		t.Fatalf("seed default roles: %v", err)
+	}
+	// A second seed re-grants every link: no error, no duplicate.
+	if err := auth.SeedDefaultRoles(ctx, app.DB, tenantID); err != nil {
+		t.Fatalf("second seed: %v", err)
+	}
+	var roleID, permID uuid.UUID
+	if err := app.DB.QueryRow(ctx, `SELECT rp.role_id, rp.permission_id FROM role_permissions rp
+		JOIN roles r ON r.id = rp.role_id WHERE r.tenant_id = $1 LIMIT 1`, tenantID).Scan(&roleID, &permID); err != nil {
+		t.Fatalf("find a grant: %v", err)
+	}
+	for i := 0; i < 2; i++ {
+		if err := auth.GrantPermission(ctx, app.DB, roleID, permID); err != nil {
+			t.Fatalf("grant #%d: %v", i+1, err)
+		}
+	}
+	var n int
+	if err := app.DB.QueryRow(ctx, `SELECT count(*) FROM role_permissions WHERE role_id = $1 AND permission_id = $2`,
+		roleID, permID).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("grants = %d (%v), want 1", n, err)
+	}
+}

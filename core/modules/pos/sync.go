@@ -14,6 +14,7 @@ import (
 	"core/internal/notify"
 	"core/internal/payment"
 	"core/orm"
+	"core/orm/model"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -320,8 +321,8 @@ func storeSession(ctx context.Context, tx *orm.Tx, tenant, device uuid.UUID, s s
 	if !ok {
 		return chainf("session %s: unknown market %s", s.ID, s.MarketID)
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO pos_session (id, tenant_id, market_id, device_id, opened_at, opening_float) VALUES ($1,$2,$3,$4,$5,$6)
-		ON CONFLICT (id) DO NOTHING`, s.ID, tenant, s.MarketID, device, s.OpenedAt, s.OpeningFloat); err != nil {
+	if _, err := orm.MustRepo[Session](tx).Upsert(ctx, Session{BaseModel: model.BaseModel{ID: s.ID, TenantID: tenant},
+		MarketID: s.MarketID, DeviceID: device, OpenedAt: s.OpenedAt, OpeningFloat: s.OpeningFloat}, []string{"id"}, ""); err != nil {
 		return err
 	}
 	var dev, market uuid.UUID
