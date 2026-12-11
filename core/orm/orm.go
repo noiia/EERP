@@ -120,6 +120,16 @@ var Open = db.Open
 // db.SetQueryCache(c); a nil cache (the default) means no Redis at all.
 type QueryCache = qcache.Cache
 
+// CacheRules decide which reads the cache stores and for how long (config
+// redis_rules); CacheTableStats is one table's counters. See qcache.Rules.
+type (
+	CacheRules      = qcache.Rules
+	CacheTableStats = qcache.TableStats
+)
+
+// CacheDefaultTTL is the read cache's TTL when redis_ttl_seconds is unset.
+const CacheDefaultTTL = qcache.DefaultTTL
+
 // NewQueryCache connects to redisURL and pings it; see qcache.New.
 var NewQueryCache = qcache.New
 

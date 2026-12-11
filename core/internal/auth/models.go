@@ -56,6 +56,9 @@ type Users struct {
 	// company.Repository.ResolveActive lazily bootstraps it on first touch of
 	// any company-scoped setting, same posture as PreferredLocale.
 	ActiveCompanyID *uuid.UUID `db:"active_company_id"`
+	// MenuOrder is the user's home menu tile order: a JSON array of module
+	// names ("settings" for the Settings tile). nil = module order.
+	MenuOrder *string `db:"menu_order"`
 	// MustChangePassword forces a self-service credential change before the
 	// caller can touch anything else (core/internal/middleware.PermissionMiddleware
 	// enforces it; the JWT carries it as a claim, resolved once at token issue —

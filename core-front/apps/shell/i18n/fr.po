@@ -3801,3 +3801,35 @@ msgstr "Activer {module} active aussi les modules dont il dépend :"
 
 msgid "Activate all"
 msgstr "Tout activer"
+
+msgid "Read cache"
+msgstr "Cache de lecture"
+
+msgid "The read cache is off (no redis_url)."
+msgstr "Le cache de lecture est désactivé (pas de redis_url)."
+
+msgid "Could not load the read cache statistics."
+msgstr "Impossible de charger les statistiques du cache de lecture."
+
+msgid "Lookups"
+msgstr "Consultations"
+
+msgid "Hits"
+msgstr "Succès"
+
+msgid "Stored"
+msgstr "Stockées"
+
+msgid "Skipped"
+msgstr "Ignorées"
+msgid "Reorder"
+msgstr "Réorganiser"
+
+msgid "Reset order"
+msgstr "Rétablir l’ordre"
+
+msgid "Move down"
+msgstr "Descendre"
+
+msgid "The order could not be saved."
+msgstr "L’ordre n’a pas pu être enregistré."

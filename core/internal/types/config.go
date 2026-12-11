@@ -224,13 +224,16 @@ type Config struct {
 	BackupDir string `json:"backup_dir" needed:"false"`
 	// RedisURL enables the OPTIONAL read cache between the generic CRUD API
 	// and Postgres (docs/adr/ADR-022-optional-redis-query-cache.md), e.g.
-	// "redis://redis:6379/0". Empty = no cache, no Redis needed. Set but
+	// "redis://redis:6379/0" (Redis >= 7). Empty = no cache, no Redis needed. Set but
 	// unreachable at boot = logged and the app runs uncached.
 	RedisURL string `json:"redis_url" needed:"false"`
 	// RedisTTLSeconds caps how long a cached read lives even without an
 	// invalidating write (writes from outside the app — psql, another tool —
 	// are only caught by this). Defaults to 60.
 	RedisTTLSeconds int `json:"redis_ttl_seconds" needed:"false"`
+	// RedisRules decide which reads the cache stores and how long a hot one
+	// lives (ADR-022 § Promotion rules); zero fields take their defaults.
+	RedisRules orm.CacheRules `json:"redis_rules" needed:"false"`
 	// SMTP delivery for internal/mail. Empty SMTPHost disables the sender;
 	// enqueued mail waits as pending until it's configured. SMTPTLS is
 	// "starttls" (default), "implicit" (port 465) or "none" (dev Mailpit).

@@ -92,6 +92,24 @@ func (r *UserRepository) SetActiveCompany(ctx context.Context, userID uuid.UUID,
 	return nil
 }
 
+// SetMenuOrder stores the user's home menu tile order (a JSON array of
+// module names). nil clears it (module order).
+func (r *UserRepository) SetMenuOrder(ctx context.Context, userID uuid.UUID, order *string) error {
+	n, err := r.users.UpdateQuery().
+		Set("menu_order", order).
+		Set("updated_at", time.Now()).
+		Where(orm.Cond("id = $1", userID)).
+		Where(orm.Cond("deleted_at IS NULL")).
+		Exec(ctx, r.db)
+	if err != nil {
+		return fmt.Errorf("user: set menu order: %w", err)
+	}
+	if n == 0 {
+		return fmt.Errorf("user: set menu order: %w", orm.ErrNotFound)
+	}
+	return nil
+}
+
 // FindRoleNames returns the role names assigned to the given user.
 func (r *UserRepository) FindRoleNames(ctx context.Context, userID uuid.UUID) ([]string, error) {
 	rows, err := r.db.Query(ctx, `

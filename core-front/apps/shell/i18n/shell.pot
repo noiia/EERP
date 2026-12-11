@@ -3667,3 +3667,34 @@ msgstr ""
 
 msgid "Activate all"
 msgstr ""
+
+msgid "Read cache"
+msgstr ""
+
+msgid "The read cache is off (no redis_url)."
+msgstr ""
+
+msgid "Could not load the read cache statistics."
+msgstr ""
+
+msgid "Lookups"
+msgstr ""
+
+msgid "Hits"
+msgstr ""
+
+msgid "Stored"
+msgstr ""
+
+msgid "Skipped"
+msgid "Reorder"
+msgstr ""
+
+msgid "Reset order"
+msgstr ""
+
+msgid "Move down"
+msgstr ""
+
+msgid "The order could not be saved."
+msgstr ""

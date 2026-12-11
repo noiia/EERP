@@ -232,6 +232,9 @@ only `*:*:*` holds `backups:backups:*` by default), module data purges
 delay; only `*:*:*` holds `module_purges:module_purges:*` and `module_purges:settings:*` by default). A purge drops a
 module's tables for every tenant once its delay has passed, not only the
 caller's; it is rolled back with `DELETE` until its date, then it cannot be.
+The read cache statistics (`GET /api/v1/cache/stats`: promotion rules and
+per-table counters, [ADR-022](adr/ADR-022-optional-redis-query-cache.md)) are a
+read-only operation; only `*:*:*` holds `cache:stats:read` by default.
 Which of these routes exist depends on the services available in the deployment.
 
 Schemas respect field exclusions and group restrictions. Accounts and roles

@@ -154,6 +154,7 @@ func TestApp_Routes(t *testing.T) {
 	}{
 		{http.MethodGet, "/health", nil, http.StatusOK},
 		{http.MethodGet, "/api/v1/me/preferences", nil, http.StatusOK},
+		{http.MethodGet, "/api/v1/cache/stats", nil, http.StatusOK},
 		{http.MethodGet, "/api/v1/me/view_layout/project_task/wbs", nil, http.StatusOK},
 		{http.MethodGet, "/api/v1/notifications", nil, http.StatusOK},
 		{http.MethodGet, "/api/v1/settings/views/crm/fields", nil, http.StatusOK},

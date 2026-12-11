@@ -43,6 +43,17 @@ export async function setMyPreferredLocale(locale: string | null): Promise<SaveR
   }
 }
 
+/** Save the caller's home menu tile order (module names, "settings" for the Settings
+ * tile); an empty list restores module order. */
+export async function setMyMenuOrder(order: string[]): Promise<SaveResult> {
+  try {
+    await apiRequest('PUT', '/me/preferences', { menu_order: order })
+    return { ok: true }
+  } catch (e) {
+    return failure(e, 'The order could not be saved.')
+  }
+}
+
 /**
  * Save the workspace default language (null = source language). Go authorizes:
  * callers without settings:i18n:write get the error envelope back as a message.

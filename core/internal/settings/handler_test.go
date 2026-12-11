@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -32,6 +33,16 @@ type stubUsers struct {
 	setActiveCalled    bool
 	gotActiveCompanyID *uuid.UUID
 	setActiveErr       error
+	setMenuCalled      bool
+	gotMenuOrder       *string
+	setMenuErr         error
+}
+
+func (s *stubUsers) SetMenuOrder(_ context.Context, userID uuid.UUID, order *string) error {
+	s.setMenuCalled = true
+	s.gotUserID = userID
+	s.gotMenuOrder = order
+	return s.setMenuErr
 }
 
 func (s *stubUsers) FindByID(_ context.Context, _ uuid.UUID) (auth.Users, error) {
@@ -2040,5 +2051,81 @@ func TestGetMyPreferences_HasAvatar(t *testing.T) {
 		if resp["has_avatar"] != tc.want {
 			t.Errorf("has_avatar = %v, want %v", resp["has_avatar"], tc.want)
 		}
+	}
+}
+
+// ── menu_order (home menu tile order, #109) ───────────────────────────────────
+
+func TestGetMyPreferences_MenuOrder(t *testing.T) {
+	identity := auth.Identity{UserID: uuid.New(), TenantID: uuid.New()}
+	tests := []struct {
+		name   string
+		stored *string
+		want   []any
+	}{
+		{name: "stored order", stored: new(`["a","settings"]`), want: []any{"a", "settings"}},
+		{name: "unset reads as empty", stored: nil, want: []any{}},
+		{name: "corrupt reads as empty", stored: new("{"), want: []any{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := NewHandler(&stubUsers{user: auth.Users{MenuOrder: tt.stored}}, &stubStore{}, &stubCompanies{}, "development")
+			rec := serve(t, h.GetMyPreferences, http.MethodGet, "/me/preferences", "", identity)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d; body = %s", rec.Code, rec.Body.String())
+			}
+			var resp map[string]any
+			if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(resp["menu_order"], tt.want) {
+				t.Errorf("menu_order = %#v, want %#v", resp["menu_order"], tt.want)
+			}
+		})
+	}
+}
+
+func TestPutMyPreferences_MenuOrder(t *testing.T) {
+	identity := auth.Identity{UserID: uuid.New(), TenantID: uuid.New()}
+	many := make([]string, 101)
+	for i := range many {
+		many[i] = fmt.Sprintf(`"m%d"`, i)
+	}
+	tests := []struct {
+		name        string
+		body        string
+		wantStatus  int
+		wantMenu    bool
+		wantOrder   *string
+		wantLocale  bool
+		wantCompany bool
+	}{
+		{name: "order alone leaves the locale untouched", body: `{"menu_order":["crm","settings"]}`, wantStatus: http.StatusNoContent, wantMenu: true, wantOrder: new(`["crm","settings"]`)},
+		{name: "company alone leaves the locale untouched", body: `{"active_company_id":"` + defaultStubCompanyID.String() + `"}`, wantStatus: http.StatusNoContent, wantCompany: true},
+		{name: "null resets", body: `{"menu_order":null}`, wantStatus: http.StatusNoContent, wantMenu: true},
+		{name: "empty resets", body: `{"menu_order":[]}`, wantStatus: http.StatusNoContent, wantMenu: true},
+		{name: "locale and order together", body: `{"preferred_locale":"fr","menu_order":["crm"]}`, wantStatus: http.StatusNoContent, wantMenu: true, wantOrder: new(`["crm"]`), wantLocale: true},
+		{name: "duplicate rejected", body: `{"menu_order":["crm","crm"]}`, wantStatus: http.StatusBadRequest},
+		{name: "bad name rejected", body: `{"menu_order":["Bad!"]}`, wantStatus: http.StatusBadRequest},
+		{name: "not a list rejected", body: `{"menu_order":"crm"}`, wantStatus: http.StatusBadRequest},
+		{name: "too many rejected", body: `{"menu_order":[` + strings.Join(many, ",") + `]}`, wantStatus: http.StatusBadRequest},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			users := &stubUsers{}
+			companies := &stubCompanies{byID: map[uuid.UUID]company.Company{defaultStubCompanyID: {}}}
+			h := NewHandler(users, &stubStore{}, companies, "development")
+			rec := serve(t, h.PutMyPreferences, http.MethodPut, "/me/preferences", tt.body, identity)
+			if rec.Code != tt.wantStatus {
+				t.Fatalf("status = %d, want %d; body = %s", rec.Code, tt.wantStatus, rec.Body.String())
+			}
+			if users.setMenuCalled != tt.wantMenu || users.setCalled != tt.wantLocale || users.setActiveCalled != tt.wantCompany {
+				t.Fatalf("menu/locale/company called = %v/%v/%v, want %v/%v/%v",
+					users.setMenuCalled, users.setCalled, users.setActiveCalled, tt.wantMenu, tt.wantLocale, tt.wantCompany)
+			}
+			if !reflect.DeepEqual(users.gotMenuOrder, tt.wantOrder) {
+				t.Errorf("stored order = %v, want %v", users.gotMenuOrder, tt.wantOrder)
+			}
+		})
 	}
 }
