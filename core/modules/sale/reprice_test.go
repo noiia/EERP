@@ -117,6 +117,16 @@ func TestReprice(t *testing.T) {
 		}
 	})
 
+	t.Run("update prices on another tenant's quote is 404", func(t *testing.T) {
+		f := newRepriceFixture(t)
+		q, _ := f.quoteWithLine(t, "")
+		stranger := f.me
+		stranger.TenantID, stranger.UserID = uuid.New(), uuid.New()
+		if rec := serveAs(t, f.w.RepriceQuote, http.MethodPost, "", stranger, q.String()); rec.Code != http.StatusNotFound {
+			t.Errorf("got %d %s", rec.Code, rec.Body.String())
+		}
+	})
+
 	t.Run("confirm re-prices", func(t *testing.T) {
 		f := newRepriceFixture(t)
 		q, line := f.quoteWithLine(t, "")

@@ -241,10 +241,6 @@ func (h *WorkflowHandler) confirm(c *echo.Context, k docKind) error {
 	if err != nil {
 		return reply(c, err)
 	}
-	included, err := h.taxIncluded(ctx, identity)
-	if err != nil {
-		return err
-	}
 	err = orm.Transact(ctx, h.db, func(tx *orm.Tx) error {
 		if err := requireStatus(ctx, tx, k, identity.TenantID, id, "draft", "confirmed"); err != nil {
 			return err
@@ -255,6 +251,11 @@ func (h *WorkflowHandler) confirm(c *echo.Context, k docKind) error {
 		}
 		if n == 0 {
 			return noLines(k)
+		}
+		// Resolved only once the document is known to be the caller's.
+		included, err := h.taxIncluded(ctx, identity)
+		if err != nil {
+			return err
 		}
 		// "Now" pricing means the confirmation day: the draft's prices were
 		// provisional until here.

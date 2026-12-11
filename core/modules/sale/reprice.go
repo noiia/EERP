@@ -152,10 +152,6 @@ func (h *WorkflowHandler) reprice(c *echo.Context, k docKind) error {
 	if err != nil {
 		return reply(c, err)
 	}
-	included, err := h.taxIncluded(ctx, identity)
-	if err != nil {
-		return err
-	}
 	err = orm.Transact(ctx, h.db, func(tx *orm.Tx) error {
 		s, err := status(ctx, tx, k, identity.TenantID, id)
 		if err != nil {
@@ -163,6 +159,10 @@ func (h *WorkflowHandler) reprice(c *echo.Context, k docKind) error {
 		}
 		if s != "draft" {
 			return refuse(http.StatusConflict, "NOT_DRAFT", fmt.Sprintf("Only a draft %s can have its prices updated.", k.label))
+		}
+		included, err := h.taxIncluded(ctx, identity)
+		if err != nil {
+			return err
 		}
 		return repriceDocument(ctx, tx, k, identity.TenantID, id, time.Now(), included)
 	})
