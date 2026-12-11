@@ -663,33 +663,33 @@ func (h *WorkflowHandler) guardOnUpdate(k docKind, next echo.HandlerFunc) echo.H
 				return reply(c, noLines(k))
 			}
 		}
+		before, err := pricingSnapshot(ctx, h.db, k, identity.TenantID, id)
+		if err != nil {
+			return err
+		}
 		if err := writeBody(c, body); err != nil {
 			return err
 		}
 		if err := next(c); err != nil {
 			return err
 		}
-		return h.repriceAfterUpdate(c, k, identity, id, body)
+		return h.repriceAfterUpdate(c, k, identity, id, before)
 	}
 }
 
 // repriceAfterUpdate re-prices a draft whose customer, delivery date or
-// pricing date the update just changed. The update's own answer was already
-// written (its totals may predate this); the form reloads the record.
-func (h *WorkflowHandler) repriceAfterUpdate(c *echo.Context, k docKind, identity auth.Identity, id uuid.UUID, body map[string]any) error {
+// pricing date the update actually changed (the form sends them on every
+// save, so their presence means nothing). The update's own answer was
+// already written (its totals may predate this); the form reloads.
+func (h *WorkflowHandler) repriceAfterUpdate(c *echo.Context, k docKind, identity auth.Identity, id uuid.UUID, before string) error {
 	if resp, _ := echo.UnwrapResponse(c.Response()); resp == nil || resp.Status >= http.StatusMultipleChoices {
 		return nil
 	}
-	named := false
-	for _, key := range pricingInputs {
-		if _, ok := body[key]; ok {
-			named = true
-		}
-	}
-	if !named {
-		return nil
-	}
 	ctx := c.Request().Context()
+	after, err := pricingSnapshot(ctx, h.db, k, identity.TenantID, id)
+	if err != nil || after == before {
+		return err
+	}
 	included, err := h.taxIncluded(ctx, identity)
 	if err != nil {
 		return err

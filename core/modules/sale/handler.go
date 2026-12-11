@@ -173,9 +173,16 @@ func (h *Handler) Update(c *echo.Context) error {
 	if err != nil {
 		return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "Invoice not found.")
 	}
-	// A confirmed document's prices, and a line copied from an accepted
-	// quote, are commitments: the line keeps its price.
-	if invoice.Status == "draft" && (existing.PriceLocked == nil || !*existing.PriceLocked) {
+	// A line is re-priced when its variant changes (always: a new product,
+	// which also ends an accepted quote's lock) or its quantity changes on a
+	// draft it isn't locked on. Otherwise — a confirmed document's prices, an
+	// accepted quote's, or a save that changed neither — it keeps its price;
+	// list edits reach a draft through Update prices.
+	variantChanged := merged.VariantID != existing.VariantID
+	if variantChanged {
+		merged.PriceLocked = nil
+	}
+	if variantChanged || (merged.Quantity != existing.Quantity && invoice.Status == "draft" && (existing.PriceLocked == nil || !*existing.PriceLocked)) {
 		doc := docPricingOf(invoice.CustomerID, invoice.PricingDate, invoice.DeliveryDate, time.Now())
 		if err := priceLine(ctx, h.pricing, identity.TenantID, doc, productID, merged.VariantID, merged.Quantity, &merged.UnitPrice, &merged.PriceListID); err != nil {
 			return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not read the price lists.")

@@ -178,8 +178,18 @@ func (h *WorkflowHandler) RepriceQuote(c *echo.Context) error { return h.reprice
 // RepriceInvoice handles POST /api/v1/invoice/:id/reprice.
 func (h *WorkflowHandler) RepriceInvoice(c *echo.Context) error { return h.reprice(c, invoiceKind) }
 
-// pricingInputs are the document fields whose change re-prices a draft.
-var pricingInputs = []string{"customer_id", "delivery_date", "pricing_date"}
+// pricingSnapshot is a document's pricing inputs as one comparable string
+// ("" when it doesn't exist).
+func pricingSnapshot(ctx context.Context, ex orm.Executor, k docKind, tenant, id uuid.UUID) (string, error) {
+	var snap string
+	// #nosec G201 — table names come from docKind constants.
+	err := ex.QueryRow(ctx, fmt.Sprintf(`SELECT concat_ws('|', customer_id::text, delivery_date::text, COALESCE(pricing_date, 'now'))
+		FROM %s WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`, k.table), id, tenant).Scan(&snap)
+	if errors.Is(err, orm.ErrNotFound) {
+		return "", nil
+	}
+	return snap, err
+}
 
 // badPricingDate refuses a pricing_date other than now/delivery (or null).
 func badPricingDate(body map[string]any) error {

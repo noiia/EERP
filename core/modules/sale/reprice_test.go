@@ -189,6 +189,27 @@ func TestReprice(t *testing.T) {
 		}
 	})
 
+	t.Run("a save that leaves customer and dates as they are does not re-price", func(t *testing.T) {
+		f := newRepriceFixture(t)
+		q, line := f.quoteWithLine(t, "")
+		f.setListActive(t, true) // a list edit after the line was priced
+		// The form sends the whole draft: same customer, a note changed.
+		updated := func(c *echo.Context) error {
+			_, err := f.db.Exec(ctx, `UPDATE quote SET payment_terms = 'net 30' WHERE id = $1`, q)
+			if err != nil {
+				return err
+			}
+			return c.JSON(http.StatusOK, map[string]any{})
+		}
+		body := `{"customer_id":"` + f.customer.String() + `","delivery_date":null,"pricing_date":null,"payment_terms":"net 30"}`
+		if rec := serveAs(t, f.w.GuardQuote(updated), http.MethodPut, body, f.me, q.String()); rec.Code != http.StatusOK {
+			t.Fatalf("put: %d %s", rec.Code, rec.Body.String())
+		}
+		if got := f.unitPrice(t, line); got != 100 {
+			t.Errorf("re-priced to %v by an unrelated save, want 100", got)
+		}
+	})
+
 	t.Run("pricing_date must be now or delivery", func(t *testing.T) {
 		f := newRepriceFixture(t)
 		q, _ := f.quoteWithLine(t, "")

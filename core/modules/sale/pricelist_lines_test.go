@@ -164,4 +164,35 @@ func TestLinePricing(t *testing.T) {
 			t.Errorf("got %v locked %v, want the quoted 85, still locked", price, locked)
 		}
 	})
+
+	t.Run("a draft line save that changes nothing keeps its price", func(t *testing.T) {
+		f := newLinePricingFixture(t)
+		q, err := f.quotes.Create(ctx, Quote{BaseModel: f.in, Status: "draft", CustomerID: &f.customer})
+		must(t, err)
+		rec := serveAs(t, f.qh.Create, http.MethodPost, `{"quote_id":"`+q.ID.String()+`","variant_id":"`+f.variant.ID.String()+`","quantity":2}`, f.me, "")
+		var line map[string]any
+		must(t, json.Unmarshal(rec.Body.Bytes(), &line))
+		_, _ = f.db.Exec(ctx, `UPDATE price_list_item SET price = 50 WHERE price_list_id = $1 AND min_quantity = 0`, f.clientList)
+		rec = serveAs(t, f.qh.Update, http.MethodPut, `{"quantity":2}`, f.me, line["id"].(string))
+		if price, _, _ := decodeLine(t, rec.Body.Bytes()); price != 70 {
+			t.Errorf("got %v, want the kept 70 (list edits need Update prices)", price)
+		}
+	})
+
+	t.Run("a variant change re-prices even a locked line, and unlocks it", func(t *testing.T) {
+		f := newLinePricingFixture(t)
+		inv, err := f.invoices.Create(ctx, Invoice{BaseModel: f.in, Number: "INV-P4", Status: "draft", CustomerID: &f.customer})
+		must(t, err)
+		other, err := orm.MustRepo[warehouse.Product](f.db).Create(ctx, warehouse.Product{BaseModel: f.in, Name: "Chair", UnitPrice: 40})
+		must(t, err)
+		otherVariant, err := orm.MustRepo[warehouse.ProductVariant](f.db).Create(ctx, warehouse.ProductVariant{BaseModel: f.in, ProductID: other.ID, Name: "Chair"})
+		must(t, err)
+		var id uuid.UUID
+		must(t, f.db.QueryRow(ctx, `INSERT INTO sale_line (tenant_id, invoice_id, variant_id, variant_name, quantity, unit, tax_rate, unit_price, total, subtotal, price_locked)
+			VALUES ($1, $2, $3, 'Desk', 1, '', 0, 85, 85, 85, true) RETURNING id`, f.in.TenantID, inv.ID, f.variant.ID).Scan(&id))
+		rec := serveAs(t, f.h.Update, http.MethodPut, `{"variant_id":"`+otherVariant.ID.String()+`"}`, f.me, id.String())
+		if price, list, locked := decodeLine(t, rec.Body.Bytes()); price != 40 || list != nil || locked == true {
+			t.Errorf("got %v from %v locked %v, want the chair's 40, unlocked", price, list, locked)
+		}
+	})
 }

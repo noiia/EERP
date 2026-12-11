@@ -130,7 +130,9 @@ func (h *QuoteHandler) Update(c *echo.Context) error {
 	if err != nil {
 		return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "Quote not found.")
 	}
-	if quote.Status == "draft" {
+	// Same rule as Handler.Update: re-priced on a variant change, or a
+	// quantity change on a draft; otherwise the line keeps its price.
+	if merged.VariantID != existing.VariantID || (merged.Quantity != existing.Quantity && quote.Status == "draft") {
 		doc := docPricingOf(quote.CustomerID, quote.PricingDate, quote.DeliveryDate, time.Now())
 		if err := priceLine(ctx, h.pricing, identity.TenantID, doc, productID, merged.VariantID, merged.Quantity, &merged.UnitPrice, &merged.PriceListID); err != nil {
 			return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not read the price lists.")
