@@ -377,7 +377,9 @@ func (m *saleModule) Register() error {
 	if err := orm.Register[Invoice](); err != nil {
 		return err
 	}
-	if err := orm.Register[SaleLine](); err != nil {
+	// The list that priced a line, and the lock an accepted quote sets, are
+	// the server's to write (#112).
+	if err := orm.Register[SaleLine](orm.WithReadOnlyFields("price_list_id", "price_locked")); err != nil {
 		return err
 	}
 	if err := orm.Register[SaleTax](); err != nil {
@@ -389,7 +391,7 @@ func (m *saleModule) Register() error {
 	if err := orm.Register[Quote](); err != nil {
 		return err
 	}
-	if err := orm.Register[QuoteLine](); err != nil {
+	if err := orm.Register[QuoteLine](orm.WithReadOnlyFields("price_list_id")); err != nil {
 		return err
 	}
 	if err := orm.Register[QuoteRecipient](); err != nil {

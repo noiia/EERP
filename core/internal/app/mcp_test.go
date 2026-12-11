@@ -337,3 +337,42 @@ func TestApp_MCPModulePurges(t *testing.T) {
 		}
 	}
 }
+
+// Price lists (#112) reach MCP: the three tables as models, the pricing
+// fields on quotes, the line's read-only price trace, and Update prices.
+func TestApp_MCPPriceLists(t *testing.T) {
+	c := buildAppWith(t, func(cfg *types.Config) { cfg.MCPEnabled = true; cfg.MCPAllowWrites = true })
+	call := func(args string) string {
+		req := httptest.NewRequest("POST", "/api/v1/mcp", bytes.NewBufferString(args))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		req.Header.Set("Authorization", "Bearer "+c.token)
+		rec := httptest.NewRecorder()
+		c.h.ServeHTTP(rec, req)
+		return rec.Body.String()
+	}
+	models := call(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"eerp_list_models","arguments":{"search":"price_list","limit":50}}}`)
+	for _, m := range []string{"price_list", "price_list_client", "price_list_item"} {
+		if !strings.Contains(models, `\"`+m+`\"`) {
+			t.Errorf("model %s missing", m)
+		}
+	}
+	quote := call(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"eerp_describe_model","arguments":{"model":"quote"}}}`)
+	for _, f := range []string{"delivery_date", "pricing_date"} {
+		if !strings.Contains(quote, `\"name\":\"`+f+`\"`) {
+			t.Errorf("quote.%s missing", f)
+		}
+	}
+	line := call(`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"eerp_describe_model","arguments":{"model":"sale_line"}}}`)
+	for _, f := range []string{"price_list_id", "price_locked"} {
+		if !regexp.MustCompile(`\\"name\\":\\"` + f + `\\"[^}]*\\"read_only\\":true`).MatchString(line) {
+			t.Errorf("sale_line.%s is not read-only in the MCP schema", f)
+		}
+	}
+	ops := call(`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"eerp_list_operations","arguments":{"search":"reprice","limit":20}}}`)
+	for _, op := range []string{"POST /api/v1/quote/:id/reprice", "POST /api/v1/invoice/:id/reprice"} {
+		if !strings.Contains(ops, op) {
+			t.Errorf("%s is not an MCP operation", op)
+		}
+	}
+}
