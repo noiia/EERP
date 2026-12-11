@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
 import Alert from '@mui/material/Alert'
 import Badge from '@mui/material/Badge'
@@ -25,6 +25,7 @@ import {
   createChannel, deleteChannel, deleteDirect, deleteTeam, listFiles, muteChannel, openDirect, orderChannels, orderDirect, removeMember, renameChannel, updateTeam,
   type Channel, type DirectChat, type DirectoryUser, type Folder, type Member, type Role, type Team,
 } from './client'
+import { useReorder } from '@/lib/use-reorder'
 import { AccessDialog } from './AccessDialog'
 import { FolderMenu } from './FolderMenu'
 import { GroupsDialog } from './GroupsDialog'
@@ -45,40 +46,6 @@ function NavItem({ href, selected, unread = 0, children, indent = 0 }: { href: s
       {unread > 0 && <Badge badgeContent={unread} color="primary" sx={{ mr: 1.5 }} />}
     </ListItemButton>
   )
-}
-
-// Locally ordered list: HTML5 drag-and-drop (as the Kanban renderer) or Alt+ArrowUp/Down on a
-// focused item reorders at once, then saves; a rejected save puts the old order back.
-function useReorder<T extends { id: string }>(items: T[], save: (ids: string[]) => Promise<unknown>, onError: (e: unknown) => void) {
-  const [list, setList] = useState(items)
-  useEffect(() => setList(items), [items])
-  const dragged = useRef<string | null>(null)
-  const moveTo = (id: string, to: number) => {
-    const from = list.findIndex((x) => x.id === id)
-    if (from < 0 || to < 0 || to >= list.length || from === to) return
-    const next = [...list]
-    next.splice(to, 0, next.splice(from, 1)[0])
-    const prev = list
-    setList(next)
-    save(next.map((x) => x.id)).catch((e: unknown) => { setList(prev); onError(e) })
-  }
-  const itemProps = (id: string) => ({
-    draggable: true,
-    onDragStart: () => { dragged.current = id },
-    onDragOver: (e: DragEvent) => e.preventDefault(),
-    onDrop: (e: DragEvent) => {
-      e.preventDefault()
-      const from = dragged.current
-      dragged.current = null
-      if (from) moveTo(from, list.findIndex((x) => x.id === id))
-    },
-    onKeyDown: (e: KeyboardEvent) => {
-      if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return
-      e.preventDefault()
-      moveTo(id, list.findIndex((x) => x.id === id) + (e.key === 'ArrowUp' ? -1 : 1))
-    },
-  })
-  return { list, itemProps }
 }
 
 function MutedIcon() {

@@ -13,6 +13,7 @@ vi.mock('@eerp/core-front/server', async (importOriginal) => {
 import {
   getMyLocalePreferences,
   setDefaultLocale,
+  setMyMenuOrder,
   setMyPreferredLocale,
   setWorkspaceNumberFormat,
 } from './preferences'
@@ -83,5 +84,18 @@ describe('locale preference actions', () => {
       ok: false,
       message: 'Could not save your language preference.',
     })
+  })
+})
+
+describe('menu order action', () => {
+  it('saves the order via PUT /me/preferences', async () => {
+    apiRequestMock.mockResolvedValue(undefined)
+    await expect(setMyMenuOrder(['crm', 'settings'])).resolves.toEqual({ ok: true })
+    expect(apiRequestMock).toHaveBeenCalledWith('PUT', '/me/preferences', { menu_order: ['crm', 'settings'] })
+  })
+
+  it('returns the error message instead of throwing', async () => {
+    apiRequestMock.mockRejectedValue(new ApiError({ code: 'VALIDATION_ERROR', message: 'bad', status: 400 }))
+    await expect(setMyMenuOrder(['x'])).resolves.toEqual({ ok: false, message: 'bad' })
   })
 })

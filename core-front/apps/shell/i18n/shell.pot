@@ -3667,3 +3667,15 @@ msgstr ""
 
 msgid "Activate all"
 msgstr ""
+
+msgid "Reorder"
+msgstr ""
+
+msgid "Reset order"
+msgstr ""
+
+msgid "Move down"
+msgstr ""
+
+msgid "The order could not be saved."
+msgstr ""

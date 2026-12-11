@@ -46,6 +46,25 @@ func TestUserRepository_Writes(t *testing.T) {
 		}
 	})
 
+	t.Run("menu order: set, cleared, unknown user", func(t *testing.T) {
+		order := `["crm","settings"]`
+		if err := users.SetMenuOrder(ctx, id, &order); err != nil {
+			t.Fatal(err)
+		}
+		if u, _ := users.FindByID(ctx, id); u.MenuOrder == nil || *u.MenuOrder != order {
+			t.Fatalf("menu order = %v, want %s", u.MenuOrder, order)
+		}
+		if err := users.SetMenuOrder(ctx, id, nil); err != nil {
+			t.Fatal(err)
+		}
+		if u, _ := users.FindByID(ctx, id); u.MenuOrder != nil {
+			t.Fatalf("menu order = %v, want nil", *u.MenuOrder)
+		}
+		if err := users.SetMenuOrder(ctx, uuid.New(), &order); !errors.Is(err, orm.ErrNotFound) {
+			t.Fatalf("unknown user: %v, want ErrNotFound", err)
+		}
+	})
+
 	t.Run("a user is only found in its own tenant", func(t *testing.T) {
 		if _, err := users.FindInTenant(ctx, uuid.New(), id); !errors.Is(err, orm.ErrNotFound) {
 			t.Fatalf("other tenant: %v, want ErrNotFound", err)

@@ -62,6 +62,7 @@ type userPreferenceStore interface {
 	FindByID(ctx context.Context, id uuid.UUID) (auth.Users, error)
 	SetPreferredLocale(ctx context.Context, userID uuid.UUID, locale *string) error
 	SetActiveCompany(ctx context.Context, userID uuid.UUID, companyID *uuid.UUID) error
+	SetMenuOrder(ctx context.Context, userID uuid.UUID, order *string) error
 }
 
 type settingStore interface {
@@ -136,6 +137,36 @@ type preferencesResponse struct {
 	UnitSystem string `json:"unit_system"`
 	// HasAvatar: the caller has a profile picture (users.avatar).
 	HasAvatar bool `json:"has_avatar"`
+	// MenuOrder: the caller's home menu tile order (module names, "settings"
+	// for the Settings tile); empty = module order.
+	MenuOrder []string `json:"menu_order"`
+}
+
+// menuOrderMax caps a stored menu order; a deployment has far fewer apps.
+const menuOrderMax = 100
+
+var menuNamePattern = regexp.MustCompile(`^[a-z0-9_-]{1,64}$`)
+
+// parseMenuOrder validates a PUT's menu_order: null or [] reset it (nil),
+// else at most menuOrderMax distinct module-name-shaped entries.
+func parseMenuOrder(raw json.RawMessage) (*string, bool) {
+	var names []string
+	if err := json.Unmarshal(raw, &names); err != nil || len(names) > menuOrderMax {
+		return nil, false
+	}
+	if len(names) == 0 {
+		return nil, true
+	}
+	seen := make(map[string]bool, len(names))
+	for _, n := range names {
+		if seen[n] || !menuNamePattern.MatchString(n) {
+			return nil, false
+		}
+		seen[n] = true
+	}
+	b, _ := json.Marshal(names)
+	stored := string(b)
+	return &stored, true
 }
 
 // activeCompanyRef is the minimal company shape callers need to render a
@@ -197,6 +228,14 @@ func (h *Handler) GetMyPreferences(c *echo.Context) error {
 		ActiveCompany:   &activeCompanyRef{ID: active.ID, Name: active.Name, Currency: active.Currency},
 		Environment:     h.environment,
 		HasAvatar:       user.Avatar != nil && *user.Avatar,
+		MenuOrder:       []string{},
+	}
+	if user.MenuOrder != nil {
+		// A corrupt stored value degrades to module order, like NumberFormat below.
+		var order []string
+		if json.Unmarshal([]byte(*user.MenuOrder), &order) == nil && order != nil {
+			resp.MenuOrder = order
+		}
 	}
 	if ok && defaultLocale != "" {
 		resp.DefaultLocale = &defaultLocale
@@ -249,24 +288,45 @@ func (h *Handler) GetMyPreferences(c *echo.Context) error {
 func (h *Handler) PutMyPreferences(c *echo.Context) error {
 	identity := auth.MustIdentity(c.Request().Context())
 
-	var req struct {
-		PreferredLocale *string    `json:"preferred_locale"`
-		ActiveCompanyID *uuid.UUID `json:"active_company_id"`
-	}
-	if err := c.Bind(&req); err != nil {
+	// Keys absent from the body leave their preference unchanged: the company
+	// switcher sends only active_company_id, the menu only menu_order.
+	var body map[string]json.RawMessage
+	if err := json.NewDecoder(c.Request().Body).Decode(&body); err != nil {
 		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
-	if req.PreferredLocale != nil && *req.PreferredLocale != SourceLocale && !localeTagPattern.MatchString(*req.PreferredLocale) {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR",
-			"preferred_locale must be null, \"source\", or a locale tag like \"fr\" or \"pt-BR\".")
+	var locale *string
+	rawLocale, setLocale := body["preferred_locale"]
+	if setLocale {
+		if err := json.Unmarshal(rawLocale, &locale); err != nil {
+			return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		}
+		if locale != nil && *locale != SourceLocale && !localeTagPattern.MatchString(*locale) {
+			return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR",
+				"preferred_locale must be null, \"source\", or a locale tag like \"fr\" or \"pt-BR\".")
+		}
+	}
+	var activeCompanyID *uuid.UUID
+	if raw, ok := body["active_company_id"]; ok {
+		if err := json.Unmarshal(raw, &activeCompanyID); err != nil {
+			return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		}
+	}
+	var menuOrder *string
+	rawMenu, setMenu := body["menu_order"]
+	if setMenu {
+		var ok bool
+		if menuOrder, ok = parseMenuOrder(rawMenu); !ok {
+			return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR",
+				"menu_order must be null or a list of at most 100 distinct module names.")
+		}
 	}
 
-	if req.ActiveCompanyID != nil {
+	if activeCompanyID != nil {
 		// The real cross-tenant-switch defense: FindByID 404s (via
 		// orm.ErrNotFound) for a company belonging to another tenant, the
 		// same shape as one that doesn't exist at all — a malicious caller
 		// learns nothing either way.
-		if _, err := h.companies.FindByID(c.Request().Context(), identity.TenantID, *req.ActiveCompanyID); err != nil {
+		if _, err := h.companies.FindByID(c.Request().Context(), identity.TenantID, *activeCompanyID); err != nil {
 			if errors.Is(err, orm.ErrNotFound) {
 				return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "active_company_id is not a company you belong to.")
 			}
@@ -274,18 +334,24 @@ func (h *Handler) PutMyPreferences(c *echo.Context) error {
 		}
 	}
 
-	if err := h.users.SetPreferredLocale(c.Request().Context(), identity.UserID, req.PreferredLocale); err != nil {
-		if errors.Is(err, orm.ErrNotFound) {
-			return errorJSON(c, http.StatusUnauthorized, "UNAUTHENTICATED", "Authentication required.")
-		}
-		return fmt.Errorf("preferences: set preferred locale: %w", err)
+	writes := []struct {
+		do   bool
+		what string
+		fn   func() error
+	}{
+		{setLocale, "preferred locale", func() error { return h.users.SetPreferredLocale(c.Request().Context(), identity.UserID, locale) }},
+		{activeCompanyID != nil, "active company", func() error { return h.users.SetActiveCompany(c.Request().Context(), identity.UserID, activeCompanyID) }},
+		{setMenu, "menu order", func() error { return h.users.SetMenuOrder(c.Request().Context(), identity.UserID, menuOrder) }},
 	}
-	if req.ActiveCompanyID != nil {
-		if err := h.users.SetActiveCompany(c.Request().Context(), identity.UserID, req.ActiveCompanyID); err != nil {
+	for _, w := range writes {
+		if !w.do {
+			continue
+		}
+		if err := w.fn(); err != nil {
 			if errors.Is(err, orm.ErrNotFound) {
 				return errorJSON(c, http.StatusUnauthorized, "UNAUTHENTICATED", "Authentication required.")
 			}
-			return fmt.Errorf("preferences: set active company: %w", err)
+			return fmt.Errorf("preferences: set %s: %w", w.what, err)
 		}
 	}
 	return c.NoContent(http.StatusNoContent)
