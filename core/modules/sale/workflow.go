@@ -241,6 +241,10 @@ func (h *WorkflowHandler) confirm(c *echo.Context, k docKind) error {
 	if err != nil {
 		return reply(c, err)
 	}
+	included, err := h.taxIncluded(ctx, identity)
+	if err != nil {
+		return err
+	}
 	err = orm.Transact(ctx, h.db, func(tx *orm.Tx) error {
 		if err := requireStatus(ctx, tx, k, identity.TenantID, id, "draft", "confirmed"); err != nil {
 			return err
@@ -251,6 +255,11 @@ func (h *WorkflowHandler) confirm(c *echo.Context, k docKind) error {
 		}
 		if n == 0 {
 			return noLines(k)
+		}
+		// "Now" pricing means the confirmation day: the draft's prices were
+		// provisional until here.
+		if err := repriceDocument(ctx, tx, k, identity.TenantID, id, time.Now(), included); err != nil {
+			return err
 		}
 		return move(ctx, tx, k, identity.TenantID, id, "draft", "confirmed")
 	})
@@ -482,15 +491,19 @@ func convertQuote(ctx context.Context, tx *orm.Tx, q Quote, lines []QuoteLine, c
 		CustomerAddressCity: q.CustomerAddressCity, CustomerAddressState: q.CustomerAddressState,
 		CustomerAddressCountry: q.CustomerAddressCountry,
 		Status:                 "draft", QuoteID: &quoteID,
+		DeliveryDate: q.DeliveryDate, PricingDate: q.PricingDate,
 		PaymentMethod: q.PaymentMethod, PaymentTerms: q.PaymentTerms, LegalNotice: q.LegalNotice,
 
 		TenantID: q.TenantID}
 
+	locked := true
 	saleLines := make([]SaleLine, len(lines))
 	for i, l := range lines {
 		sl := SaleLine{
 			VariantID: l.VariantID, VariantName: l.VariantName, Quantity: l.Quantity,
 			Unit: l.Unit, UomID: l.UomID, TaxRate: l.TaxRate, UnitPrice: l.UnitPrice,
+			// The customer accepted these prices: never re-priced.
+			PriceListID: l.PriceListID, PriceLocked: &locked,
 
 			TenantID: q.TenantID}
 		sl.Subtotal, sl.Total = computeLineTotal(l.Quantity*l.UnitPrice, l.TaxRate, nil, taxIncluded)
@@ -563,6 +576,9 @@ func (h *WorkflowHandler) numberOnCreate(k docKind, next echo.HandlerFunc) echo.
 		if err != nil {
 			return reply(c, err)
 		}
+		if err := badPricingDate(body); err != nil {
+			return reply(c, err)
+		}
 		co, err := h.companies.ResolveActive(ctx, identity.TenantID, identity.UserID)
 		if err != nil {
 			return fmt.Errorf("sale: resolve active company: %w", err)
@@ -612,6 +628,9 @@ func (h *WorkflowHandler) guardOnUpdate(k docKind, next echo.HandlerFunc) echo.H
 		if err != nil {
 			return reply(c, err)
 		}
+		if err := badPricingDate(body); err != nil {
+			return reply(c, err)
+		}
 		var number string
 		// #nosec G201 — table names come from docKind constants.
 		err = h.db.QueryRow(ctx, fmt.Sprintf(`SELECT number FROM %s WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`, k.table),
@@ -646,6 +665,35 @@ func (h *WorkflowHandler) guardOnUpdate(k docKind, next echo.HandlerFunc) echo.H
 		if err := writeBody(c, body); err != nil {
 			return err
 		}
-		return next(c)
+		if err := next(c); err != nil {
+			return err
+		}
+		return h.repriceAfterUpdate(c, k, identity, id, body)
 	}
+}
+
+// repriceAfterUpdate re-prices a draft whose customer, delivery date or
+// pricing date the update just changed. The update's own answer was already
+// written (its totals may predate this); the form reloads the record.
+func (h *WorkflowHandler) repriceAfterUpdate(c *echo.Context, k docKind, identity auth.Identity, id uuid.UUID, body map[string]any) error {
+	if resp, _ := echo.UnwrapResponse(c.Response()); resp == nil || resp.Status >= http.StatusMultipleChoices {
+		return nil
+	}
+	named := false
+	for _, key := range pricingInputs {
+		if _, ok := body[key]; ok {
+			named = true
+		}
+	}
+	if !named {
+		return nil
+	}
+	ctx := c.Request().Context()
+	included, err := h.taxIncluded(ctx, identity)
+	if err != nil {
+		return err
+	}
+	return orm.Transact(ctx, h.db, func(tx *orm.Tx) error {
+		return repriceDocument(ctx, tx, k, identity.TenantID, id, time.Now(), included)
+	})
 }

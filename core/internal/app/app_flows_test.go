@@ -179,6 +179,8 @@ func TestApp_SaleFlow(t *testing.T) {
 	if got := number(t, f.expect(http.MethodGet, "/api/v1/quote_line/"+pricedLine, nil, http.StatusOK), "unit_price"); got != 7 {
 		t.Errorf("quote line unit price = %v, want the list's 7", got)
 	}
+	// Update prices answers the draft (the route is wired, not a 404/405).
+	f.expect(http.MethodPost, "/api/v1/quote/"+pricedQuote+"/reprice", nil, http.StatusOK)
 
 	testSaleWorkflow(t, f, variant)
 }

@@ -1257,6 +1257,8 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	srv.Echo().POST("/api/v1/quote/:id/accept", saleWorkflow.AcceptQuote, jwtMw, permMw, gate)
 	srv.Echo().POST("/api/v1/invoice/:id/confirm", saleWorkflow.ConfirmInvoice, jwtMw, permMw, gate)
 	srv.Echo().POST("/api/v1/invoice/:id/send", saleWorkflow.SendInvoice, jwtMw, permMw, gate)
+	srv.Echo().POST("/api/v1/quote/:id/reprice", saleWorkflow.RepriceQuote, jwtMw, permMw, gate)
+	srv.Echo().POST("/api/v1/invoice/:id/reprice", saleWorkflow.RepriceInvoice, jwtMw, permMw, gate)
 	// Price lists (#112): item consistency, and a list's first client moves it
 	// from the general default priority (10) to the client default (20).
 	priceLists := sale.NewPriceListHandler(app.DB)
