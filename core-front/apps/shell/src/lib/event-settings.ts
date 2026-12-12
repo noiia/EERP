@@ -1,5 +1,6 @@
 'use server'
-import { ApiError, apiRequest } from '@eerp/core-front/server'
+import { apiRequest } from '@eerp/core-front/server'
+import { toFailure, type SaveResult } from './save-result'
 
 // Server Actions for the Event app's workspace settings (Go: GET|PUT
 // /api/v1/settings/events, modules/event/reminders.go).
@@ -10,8 +11,6 @@ export interface EventSettings {
   /** How long a waiting-list offer stays claimable, in hours (1–168). */
   waitlist_claim_hours: number
 }
-
-export type SaveResult = { ok: true } | { ok: false; message: string }
 
 export async function getEventSettings(): Promise<EventSettings | null> {
   try {
@@ -26,7 +25,7 @@ export async function saveEventSettings(s: EventSettings): Promise<SaveResult> {
     await apiRequest('PUT', '/settings/events', s)
     return { ok: true }
   } catch (e) {
-    return { ok: false, message: e instanceof ApiError ? e.message : '' }
+    return toFailure(e, '')
   }
 }
 
@@ -41,11 +40,13 @@ export async function getMyEventFeed(): Promise<{ enabled: boolean } | null> {
 }
 
 /** A new secret link (the previous one stops working); `path` is shown once. */
-export async function createMyEventFeed(): Promise<{ ok: true; path: string } | { ok: false; message: string }> {
+export async function createMyEventFeed(): Promise<
+  { ok: true; path: string } | { ok: false; message: string }
+> {
   try {
     return { ok: true, path: (await apiRequest<{ path: string }>('POST', '/me/event_feed')).path }
   } catch (e) {
-    return { ok: false, message: e instanceof ApiError ? e.message : '' }
+    return toFailure(e, '')
   }
 }
 

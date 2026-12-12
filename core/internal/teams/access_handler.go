@@ -1,6 +1,7 @@
 package teams
 
 import (
+	"core/internal/httperr"
 	"errors"
 	"net/http"
 
@@ -53,7 +54,7 @@ func (h *Handler) saveGroup(c *echo.Context, update bool) error {
 	}
 	var b groupBody
 	if err := c.Bind(&b); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	ctx := c.Request().Context()
 	g, err := h.repo.SaveGroup(ctx, auth.MustIdentity(ctx).TenantID, team, gid, b.Name, b.UserIDs)
@@ -61,9 +62,9 @@ func (h *Handler) saveGroup(c *echo.Context, update bool) error {
 	case errors.Is(err, ErrInvalidName):
 		return badName(c)
 	case errors.Is(err, ErrOutsideTeam):
-		return errorJSON(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "user_ids must be members of this team.")
+		return httperr.Write(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "user_ids must be members of this team.")
 	case errors.Is(err, ErrGroupExists):
-		return errorJSON(c, http.StatusConflict, "CONFLICT", "A group with this name already exists.")
+		return httperr.Write(c, http.StatusConflict, "CONFLICT", "A group with this name already exists.")
 	case errors.Is(err, orm.ErrNotFound):
 		return notFound(c, "group")
 	case err != nil:
@@ -140,12 +141,12 @@ func (h *Handler) PutChannelAccess(c *echo.Context) error {
 	}
 	var b accessBody
 	if err := c.Bind(&b); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	ctx := c.Request().Context()
 	err = h.repo.SetAccessList(ctx, auth.MustIdentity(ctx).TenantID, team, channel, b.UserIDs, b.GroupIDs)
 	if errors.Is(err, ErrOutsideTeam) {
-		return errorJSON(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "user_ids and group_ids must belong to this team.")
+		return httperr.Write(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "user_ids and group_ids must belong to this team.")
 	}
 	if err != nil {
 		return err

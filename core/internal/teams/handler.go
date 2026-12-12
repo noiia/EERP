@@ -2,6 +2,7 @@ package teams
 
 import (
 	"context"
+	"core/internal/httperr"
 	"errors"
 	"net/http"
 
@@ -42,22 +43,12 @@ func NewHandler(repo *Repository, users UserLister, hub Pusher, notifier Notifie
 	return &Handler{repo: repo, users: users, hub: hub, notifier: notifier, objects: objects}
 }
 
-func errorJSON(c *echo.Context, status int, code, msg string) error {
-	return c.JSON(status, map[string]any{
-		"error": map[string]any{
-			"code":       code,
-			"message":    msg,
-			"request_id": c.Response().Header().Get(echo.HeaderXRequestID),
-		},
-	})
-}
-
 // ActiveGate 404s every Teams route while the module is deactivated.
 func ActiveGate(isActive func(string) bool) echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c *echo.Context) error {
 			if !isActive("teams") {
-				return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "Teams is not active.")
+				return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "Teams is not active.")
 			}
 			return next(c)
 		}
@@ -70,13 +61,13 @@ func (h *Handler) requireRole(c *echo.Context, team uuid.UUID, ok func(string) b
 	id := auth.MustIdentity(c.Request().Context())
 	role, err := h.repo.RoleOf(c.Request().Context(), id.TenantID, team, id.UserID)
 	if errors.Is(err, orm.ErrNotFound) {
-		return "", errorJSON(c, http.StatusNotFound, "NOT_FOUND", "No such team.")
+		return "", httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "No such team.")
 	}
 	if err != nil {
 		return "", err
 	}
 	if !ok(role) {
-		return "", errorJSON(c, http.StatusForbidden, "FORBIDDEN", "Your role does not allow this.")
+		return "", httperr.Write(c, http.StatusForbidden, "FORBIDDEN", "Your role does not allow this.")
 	}
 	return role, nil
 }
@@ -86,7 +77,7 @@ func (h *Handler) requireRole(c *echo.Context, team uuid.UUID, ok func(string) b
 func (h *Handler) access(c *echo.Context, ok func(string) bool) (team uuid.UUID, role string, err error) {
 	team, err = echo.PathParam[uuid.UUID](c, "id")
 	if err != nil {
-		return team, "", errorJSON(c, http.StatusNotFound, "NOT_FOUND", "No such team.")
+		return team, "", httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "No such team.")
 	}
 	role, err = h.requireRole(c, team, ok)
 	return team, role, err
@@ -130,6 +121,19 @@ func Mount(g *echo.Group, h *Handler, upload echo.MiddlewareFunc) {
 	g.PUT("/messages/:message/checks", h.SetCheck)
 	g.DELETE("/messages/:message", h.DeleteMessage)
 	g.GET("/attachments/:id", h.GetAttachment)
+	g.GET("/todo_lists", h.ListPersonalTodoLists)
+	g.POST("/todo_lists", h.CreatePersonalTodoList)
+	g.PUT("/todo_lists/order", h.OrderPersonalTodoLists)
+	g.PUT("/todo_lists/:list", h.UpdateTodoList)
+	g.DELETE("/todo_lists/:list", h.DeleteTodoList)
+	g.GET("/todo_lists/:list/items", h.ListTodoItems)
+	g.POST("/todo_lists/:list/items", h.CreateTodoItem)
+	g.PUT("/todo_lists/:list/items/order", h.OrderTodoItems)
+	g.PUT("/todo_items/:item", h.UpdateTodoItem)
+	g.DELETE("/todo_items/:item", h.DeleteTodoItem)
+	g.GET("/:id/todo_lists", h.ListTeamTodoLists)
+	g.POST("/:id/todo_lists", h.CreateTeamTodoList)
+	g.PUT("/:id/todo_lists/order", h.OrderTeamTodoLists)
 	if h.objects == nil {
 		return
 	}

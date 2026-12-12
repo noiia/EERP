@@ -1,7 +1,8 @@
 'use server'
 import { revalidateTag } from 'next/cache'
 import { headers } from 'next/headers'
-import { ApiError, apiRequest } from '@eerp/core-front/server'
+import { apiRequest } from '@eerp/core-front/server'
+import { attempt, type SaveResult } from './save-result'
 
 // Server Actions for Settings -> Website: published data, routing and website
 // accounts (dedicated Go endpoints, not the generic CRUD surface). Mutations
@@ -9,19 +10,17 @@ import { ApiError, apiRequest } from '@eerp/core-front/server'
 
 /** `message` is Go's message, or '' for an unexpected failure: the form shows
  * its own translated fallback (Server Actions have no user locale). */
-export type SaveResult = { ok: true } | { ok: false; message: string }
 
-function failure(e: unknown): SaveResult {
-  return { ok: false, message: e instanceof ApiError ? e.message : '' }
-}
-
-async function save(method: 'PUT', path: string, body: unknown, extra?: Record<string, string>): Promise<SaveResult> {
-  try {
-    await (extra ? apiRequest(method, path, body, extra) : apiRequest(method, path, body))
-    return { ok: true }
-  } catch (e) {
-    return failure(e)
-  }
+async function save(
+  method: 'PUT',
+  path: string,
+  body: unknown,
+  extra?: Record<string, string>,
+): Promise<SaveResult> {
+  return attempt(
+    () => (extra ? apiRequest(method, path, body, extra) : apiRequest(method, path, body)),
+    '',
+  )
 }
 
 export interface PublishedTable {
@@ -131,12 +130,7 @@ export async function listOutbox(status?: OutboxStatus): Promise<OutboxMail[]> {
 
 /** A failed row back to pending with a fresh attempt budget. */
 export async function retryOutbox(id: string): Promise<SaveResult> {
-  try {
-    await apiRequest('POST', `/mail_outbox/${encodeURIComponent(id)}/retry`)
-    return { ok: true }
-  } catch (e) {
-    return failure(e)
-  }
+  return attempt(() => apiRequest('POST', `/mail_outbox/${encodeURIComponent(id)}/retry`), '')
 }
 
 export interface LegalNotice {
@@ -156,13 +150,27 @@ export interface LegalNotice {
 }
 
 const EMPTY_LEGAL: LegalNotice = {
-  company_name: '', legal_form: '', share_capital: '', address: '', registration: '', vat_number: '',
-  publication_director: '', contact_email: '', contact_phone: '', host_name: '', host_address: '', host_phone: '', extra_text: '',
+  company_name: '',
+  legal_form: '',
+  share_capital: '',
+  address: '',
+  registration: '',
+  vat_number: '',
+  publication_director: '',
+  contact_email: '',
+  contact_phone: '',
+  host_name: '',
+  host_address: '',
+  host_phone: '',
+  extra_text: '',
 }
 
 export async function getLegal(): Promise<LegalNotice> {
   try {
-    return { ...EMPTY_LEGAL, ...(await apiRequest<Partial<LegalNotice>>('GET', '/settings/website/legal')) }
+    return {
+      ...EMPTY_LEGAL,
+      ...(await apiRequest<Partial<LegalNotice>>('GET', '/settings/website/legal')),
+    }
   } catch {
     return EMPTY_LEGAL
   }
@@ -186,7 +194,14 @@ export interface SecurityTxt {
 }
 
 export async function getSecurityTxt(): Promise<SecurityTxt> {
-  const empty: SecurityTxt = { contacts: [], expires: '', policy: '', acknowledgments: '', encryption: '', preferred_languages: '' }
+  const empty: SecurityTxt = {
+    contacts: [],
+    expires: '',
+    policy: '',
+    acknowledgments: '',
+    encryption: '',
+    preferred_languages: '',
+  }
   try {
     const s = await apiRequest<Partial<SecurityTxt>>('GET', '/settings/website/security')
     return { ...empty, ...s, contacts: s.contacts ?? [] }
@@ -217,7 +232,10 @@ export async function previewSiteFile(name: 'robots.txt' | 'security.txt'): Prom
   const host = (await headers()).get('host') ?? ''
   const q = name === 'robots.txt' ? `?host=${encodeURIComponent(host)}` : ''
   try {
-    const res = await fetch(`${process.env.API_BASE}/api/v${process.env.API_VERSION ?? '1'}/public/${name}${q}`, { cache: 'no-store' })
+    const res = await fetch(
+      `${process.env.API_BASE}/api/v${process.env.API_VERSION ?? '1'}/public/${name}${q}`,
+      { cache: 'no-store' },
+    )
     return res.ok ? await res.text() : ''
   } catch {
     return ''
@@ -241,9 +259,23 @@ export interface WebsiteLocalizationView extends WebsiteLocalization {
 }
 
 export async function getWebsiteLocalization(): Promise<WebsiteLocalizationView> {
-  const empty: WebsiteLocalizationView = { default_locale: '', default_currency: '', currencies: [], overrides: {}, base: '', live: {}, live_date: '' }
+  const empty: WebsiteLocalizationView = {
+    default_locale: '',
+    default_currency: '',
+    currencies: [],
+    overrides: {},
+    base: '',
+    live: {},
+    live_date: '',
+  }
   try {
-    return { ...empty, ...(await apiRequest<Partial<WebsiteLocalizationView>>('GET', '/settings/website/localization')) }
+    return {
+      ...empty,
+      ...(await apiRequest<Partial<WebsiteLocalizationView>>(
+        'GET',
+        '/settings/website/localization',
+      )),
+    }
   } catch {
     return empty
   }

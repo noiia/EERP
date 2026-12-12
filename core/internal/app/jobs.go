@@ -67,6 +67,14 @@ func (a *App) backgroundJobs() []jobs.Job {
 			return errors.Join(wrap("send reminders", err), wrap("expire waiting-list offers", eventSvc.ExpireOffers(ctx)),
 				wrap("release unpaid holds", eventSvc.ExpireHolds(ctx)))
 		}},
+		// Teams to-do reminders: open items due within 24 h, once each (internal/teams).
+		{Name: "teams.todo_reminders", Every: 5 * time.Minute, Run: func(ctx context.Context, now time.Time) error {
+			if !a.modules.IsActive("teams") {
+				return nil
+			}
+			_, err := a.teams.SendTodoReminders(ctx, now)
+			return err
+		}},
 	}
 	// Mail outbox: without smtp_host, queued mail stays pending until SMTP is configured.
 	if mail.Configured(a.cfg) {

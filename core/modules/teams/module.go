@@ -37,6 +37,8 @@ func (m *teamsModule) Register() error {
 		orm.Register[teams.Group](orm.WithTableName("team_group"), orm.WithExcluded()),
 		orm.Register[teams.GroupMember](orm.WithTableName("team_group_member"), orm.WithExcluded()),
 		orm.Register[teams.ChannelAccess](orm.WithTableName("chat_channel_access"), orm.WithExcluded()),
+		orm.Register[teams.TodoList](orm.WithTableName("todo_list"), orm.WithExcluded()),
+		orm.Register[teams.TodoItem](orm.WithTableName("todo_item"), orm.WithExcluded()),
 	} {
 		if err != nil {
 			return err
@@ -60,6 +62,10 @@ func (m *teamsModule) Migrate(ctx context.Context, db *orm.DB) error {
 		`CREATE UNIQUE INDEX IF NOT EXISTS uq_chat_channel_access_user ON chat_channel_access (channel_id, user_id) WHERE user_id IS NOT NULL AND deleted_at IS NULL`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS uq_chat_channel_access_group ON chat_channel_access (channel_id, group_id) WHERE group_id IS NOT NULL AND deleted_at IS NULL`,
 		`CREATE INDEX IF NOT EXISTS idx_team_group_member_user ON team_group_member (user_id)`,
+		`CREATE INDEX IF NOT EXISTS idx_todo_list_team ON todo_list (tenant_id, team_id) WHERE deleted_at IS NULL`,
+		`CREATE INDEX IF NOT EXISTS idx_todo_list_owner ON todo_list (tenant_id, owner_id) WHERE team_id IS NULL AND deleted_at IS NULL`,
+		`CREATE INDEX IF NOT EXISTS idx_todo_item_list ON todo_item (list_id, position) WHERE deleted_at IS NULL`,
+		`CREATE INDEX IF NOT EXISTS idx_todo_item_due ON todo_item (due_at) WHERE checked = false AND reminder_sent_at IS NULL AND deleted_at IS NULL`,
 		`ALTER TABLE chat_channel ADD COLUMN IF NOT EXISTS restricted boolean`,
 		notNullFalse("chat_channel", "restricted"),
 		// owners_only: the folder lost its private conversation; only team owners see it until relinked.

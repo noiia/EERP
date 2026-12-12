@@ -2,6 +2,7 @@ package cron
 
 import (
 	"context"
+	"core/internal/httperr"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -81,10 +82,10 @@ func (h *Handler) Create(c *echo.Context) error {
 
 	var body cron.Cron
 	if err := c.Bind(&body); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	if body.Kind == cron.KindCode && !h.canWriteCode(c) {
-		return errorJSON(c, http.StatusForbidden, "FORBIDDEN", "Writing cron code needs the "+CodePermission+" permission.")
+		return httperr.Write(c, http.StatusForbidden, "FORBIDDEN", "Writing cron code needs the "+CodePermission+" permission.")
 	}
 	body.TenantID = identity.TenantID
 	if body.Status == "" {
@@ -95,12 +96,12 @@ func (h *Handler) Create(c *echo.Context) error {
 	}
 	body.BuildStatus, body.BuildOutput, body.BuiltAt = cron.BuildNone, "", nil
 	if err := prepare(&body); err != nil {
-		return errorJSON(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", err.Error())
+		return httperr.Write(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", err.Error())
 	}
 
 	created, err := h.repo.Create(c.Request().Context(), body)
 	if err != nil {
-		return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not create the cron.")
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not create the cron.")
 	}
 	return c.JSON(http.StatusCreated, toColumnMap(h.repo, created))
 }
@@ -116,19 +117,19 @@ func (h *Handler) Update(c *echo.Context) error {
 
 	id, err := echo.PathParam[uuid.UUID](c, "id")
 	if err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "invalid id format")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "invalid id format")
 	}
 	// Tenant-pinned: an id from another tenant is a 404.
 	existing, err := h.repo.FindOne(ctx, orm.Cond("id = $1", id), orm.Cond("tenant_id = $1", identity.TenantID))
 	if err != nil {
-		return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "Cron not found.")
+		return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "Cron not found.")
 	}
 
 	raw, err := io.ReadAll(c.Request().Body)
 	var present map[string]json.RawMessage
 	var body cron.Cron
 	if err != nil || json.Unmarshal(raw, &present) != nil || json.Unmarshal(raw, &body) != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	has := func(k string) bool { _, ok := present[k]; return ok }
 
@@ -168,18 +169,18 @@ func (h *Handler) Update(c *echo.Context) error {
 	runAsChanged := !sameUser(merged.RunAsUserID, existing.RunAsUserID)
 	becameCode := merged.Kind == cron.KindCode && existing.Kind != cron.KindCode
 	if merged.Kind == cron.KindCode && (codeChanged || runAsChanged || becameCode) && !h.canWriteCode(c) {
-		return errorJSON(c, http.StatusForbidden, "FORBIDDEN", "Changing cron code or its run-as user needs the "+CodePermission+" permission.")
+		return httperr.Write(c, http.StatusForbidden, "FORBIDDEN", "Changing cron code or its run-as user needs the "+CodePermission+" permission.")
 	}
 	if codeChanged && existing.BuildStatus == cron.BuildOK {
 		merged.BuildStatus = cron.BuildStale
 	}
 	if err := prepare(&merged); err != nil {
-		return errorJSON(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", err.Error())
+		return httperr.Write(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", err.Error())
 	}
 
 	updated, err := h.repo.Update(ctx, merged, id)
 	if err != nil {
-		return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not update the cron.")
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not update the cron.")
 	}
 	return c.JSON(http.StatusOK, toColumnMap(h.repo, updated))
 }
@@ -219,14 +220,4 @@ func toColumnMap(repo *orm.Repository[cron.Cron], entity cron.Cron) map[string]a
 		out[f.Column] = f.FieldValue(v).Interface()
 	}
 	return out
-}
-
-func errorJSON(c *echo.Context, status int, code, msg string) error {
-	return c.JSON(status, map[string]any{
-		"error": map[string]any{
-			"code":       code,
-			"message":    msg,
-			"request_id": c.Response().Header().Get(echo.HeaderXRequestID),
-		},
-	})
 }

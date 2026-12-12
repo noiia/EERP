@@ -3,6 +3,7 @@ package dbmanage
 import (
 	"archive/zip"
 	"context"
+	"core/internal/httperr"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -32,7 +33,7 @@ var dumpDB = PgDump
 // Extract streams dbName's bundle (WriteBundle) as a zip download.
 func (m *Manager) Extract(c *echo.Context, dbName string, includeS3 bool) error {
 	if includeS3 && m.objects == nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR",
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR",
 			"S3 content was requested but this instance has no s3_* object store configured.")
 	}
 	c.Response().Header().Set(echo.HeaderContentType, "application/zip")

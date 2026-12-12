@@ -2,6 +2,7 @@ package cron
 
 import (
 	"context"
+	"core/internal/settings"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -62,22 +63,22 @@ func TestLoadLimits(t *testing.T) {
 	}
 }
 
-func limitsRequest(h *LimitsHandler, tenant uuid.UUID, method, body string) *httptest.ResponseRecorder {
+func limitsRequest(store SettingsStore, tenant uuid.UUID, method, body string) *httptest.ResponseRecorder {
 	e := echo.New()
 	req := httptest.NewRequest(method, "/api/v1/settings/cron", strings.NewReader(body))
 	rec := httptest.NewRecorder()
 	c := withIdentity(e.NewContext(req, rec), tenant)
 	if method == http.MethodGet {
-		_ = h.GetLimits(c)
+		_ = LimitsDef.Get(settings.Source{Store: store})(c)
 	} else {
-		_ = h.PutLimits(c)
+		_ = LimitsDef.Put(settings.Source{Store: store})(c)
 	}
 	return rec
 }
 
 func TestLimitsHandler(t *testing.T) {
 	store := memSettings{}
-	h := NewLimitsHandler(store)
+	h := SettingsStore(store)
 	tenant, other := uuid.New(), uuid.New()
 
 	if rec := limitsRequest(h, tenant, http.MethodPut, `{"memory_mb":600,"timeout_seconds":60,"max_api_calls":1000}`); rec.Code != http.StatusBadRequest {

@@ -1,5 +1,6 @@
 'use server'
-import { ApiError, apiRequest } from '@eerp/core-front/server'
+import { apiRequest } from '@eerp/core-front/server'
+import { attempt, type SaveResult } from './save-result'
 
 // Server Actions for Settings -> Global settings -> Tax: the workspace's tax
 // pricing mode — whether a line's price already has tax baked in
@@ -9,12 +10,6 @@ import { ApiError, apiRequest } from '@eerp/core-front/server'
 // helper, gated by settings:tax:read|write. Mutations return a result object
 // instead of throwing — Next masks errors thrown inside Server Actions in
 // production.
-
-export type SaveResult = { ok: true } | { ok: false; message: string }
-
-function failure(e: unknown, fallback: string): SaveResult {
-  return { ok: false, message: e instanceof ApiError ? e.message : fallback }
-}
 
 export type TaxPriceMode = 'tax_excluded' | 'tax_included'
 
@@ -36,10 +31,8 @@ export async function getTaxSettings(): Promise<TaxSettings> {
 /** Save the workspace's tax price mode. Go authorizes: callers without
  * settings:tax:write get the error envelope back as a message. */
 export async function setTaxSettings(settings: TaxSettings): Promise<SaveResult> {
-  try {
-    await apiRequest('PUT', '/settings/tax', settings)
-    return { ok: true }
-  } catch (e) {
-    return failure(e, 'Could not save the tax price mode.')
-  }
+  return attempt(
+    () => apiRequest('PUT', '/settings/tax', settings),
+    'Could not save the tax price mode.',
+  )
 }

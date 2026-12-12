@@ -2,6 +2,7 @@ package presence
 
 import (
 	"context"
+	"core/internal/httperr"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -83,10 +84,10 @@ func (h *Handler) SetStatus(c *echo.Context) error {
 		Status string `json:"status"`
 	}
 	if err := c.Bind(&req); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	if !ValidManualStatus(req.Status) {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", `status must be "busy", "do_not_disturb", or "".`)
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", `status must be "busy", "do_not_disturb", or "".`)
 	}
 
 	row, err := h.repo.SetManualStatus(c.Request().Context(), identity.TenantID, identity.UserID, req.Status)
@@ -195,14 +196,4 @@ func writePump(cl *client, done <-chan struct{}) {
 			}
 		}
 	}
-}
-
-func errorJSON(c *echo.Context, status int, code, msg string) error {
-	return c.JSON(status, map[string]any{
-		"error": map[string]any{
-			"code":       code,
-			"message":    msg,
-			"request_id": c.Response().Header().Get(echo.HeaderXRequestID),
-		},
-	})
 }

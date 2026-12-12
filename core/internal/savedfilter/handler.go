@@ -2,6 +2,7 @@ package savedfilter
 
 import (
 	"context"
+	"core/internal/httperr"
 	"errors"
 	"fmt"
 	"net/http"
@@ -82,7 +83,7 @@ func (h *Handler) List(c *echo.Context) error {
 
 	entity := c.QueryParam("entity")
 	if !entityNamePattern.MatchString(entity) {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "entity must be a lowercase identifier.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "entity must be a lowercase identifier.")
 	}
 
 	filters, err := h.store.ListVisible(c.Request().Context(), identity.TenantID, identity.UserID, entity)
@@ -109,13 +110,13 @@ func (h *Handler) Create(c *echo.Context) error {
 		Config string `json:"config"`
 	}
 	if err := c.Bind(&req); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	if !entityNamePattern.MatchString(req.Entity) {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "entity must be a lowercase identifier.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "entity must be a lowercase identifier.")
 	}
 	if msg := validateName(req.Name); msg != "" {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", msg)
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", msg)
 	}
 
 	created, err := h.store.Create(c.Request().Context(), SavedFilter{
@@ -124,7 +125,7 @@ func (h *Handler) Create(c *echo.Context) error {
 	})
 	if err != nil {
 		if errors.Is(err, ErrDuplicateSavedFilterName) {
-			return errorJSON(c, http.StatusConflict, "CONFLICT", ErrDuplicateSavedFilterName.Error())
+			return httperr.Write(c, http.StatusConflict, "CONFLICT", ErrDuplicateSavedFilterName.Error())
 		}
 		return fmt.Errorf("saved_filter: create: %w", err)
 	}
@@ -138,7 +139,7 @@ func (h *Handler) Update(c *echo.Context) error {
 
 	id, err := echo.PathParam[uuid.UUID](c, "id")
 	if err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "id must be a UUID.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "id must be a UUID.")
 	}
 	var req struct {
 		Name   string `json:"name"`
@@ -146,21 +147,21 @@ func (h *Handler) Update(c *echo.Context) error {
 		Config string `json:"config"`
 	}
 	if err := c.Bind(&req); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	if msg := validateName(req.Name); msg != "" {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", msg)
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", msg)
 	}
 
 	existing, err := h.store.FindInTenant(c.Request().Context(), identity.TenantID, id)
 	if err != nil {
 		if errors.Is(err, orm.ErrNotFound) {
-			return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "No such saved filter.")
+			return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "No such saved filter.")
 		}
 		return fmt.Errorf("saved_filter: update: find: %w", err)
 	}
 	if existing.UserID != identity.UserID {
-		return errorJSON(c, http.StatusForbidden, "FORBIDDEN", "Only the owner can change this saved filter.")
+		return httperr.Write(c, http.StatusForbidden, "FORBIDDEN", "Only the owner can change this saved filter.")
 	}
 	existing.Name = req.Name
 	existing.Shared = req.Shared
@@ -169,7 +170,7 @@ func (h *Handler) Update(c *echo.Context) error {
 	updated, err := h.store.Update(c.Request().Context(), existing, id)
 	if err != nil {
 		if errors.Is(err, ErrDuplicateSavedFilterName) {
-			return errorJSON(c, http.StatusConflict, "CONFLICT", ErrDuplicateSavedFilterName.Error())
+			return httperr.Write(c, http.StatusConflict, "CONFLICT", ErrDuplicateSavedFilterName.Error())
 		}
 		return fmt.Errorf("saved_filter: update: %w", err)
 	}
@@ -183,23 +184,23 @@ func (h *Handler) Delete(c *echo.Context) error {
 
 	id, err := echo.PathParam[uuid.UUID](c, "id")
 	if err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "id must be a UUID.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "id must be a UUID.")
 	}
 
 	existing, err := h.store.FindInTenant(c.Request().Context(), identity.TenantID, id)
 	if err != nil {
 		if errors.Is(err, orm.ErrNotFound) {
-			return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "No such saved filter.")
+			return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "No such saved filter.")
 		}
 		return fmt.Errorf("saved_filter: delete: find: %w", err)
 	}
 	if existing.UserID != identity.UserID {
-		return errorJSON(c, http.StatusForbidden, "FORBIDDEN", "Only the owner can delete this saved filter.")
+		return httperr.Write(c, http.StatusForbidden, "FORBIDDEN", "Only the owner can delete this saved filter.")
 	}
 
 	if err := h.store.Delete(c.Request().Context(), identity.TenantID, id); err != nil {
 		if errors.Is(err, orm.ErrNotFound) {
-			return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "No such saved filter.")
+			return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "No such saved filter.")
 		}
 		return fmt.Errorf("saved_filter: delete: %w", err)
 	}
@@ -214,14 +215,4 @@ func validateName(name string) string {
 		return fmt.Sprintf("name too long (max %d characters).", maxNameLen)
 	}
 	return ""
-}
-
-func errorJSON(c *echo.Context, status int, code, msg string) error {
-	return c.JSON(status, map[string]any{
-		"error": map[string]any{
-			"code":       code,
-			"message":    msg,
-			"request_id": c.Response().Header().Get(echo.HeaderXRequestID),
-		},
-	})
 }

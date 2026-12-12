@@ -1,6 +1,7 @@
 'use server'
-import { ApiError, apiRequest } from '@eerp/core-front/server'
+import { apiRequest } from '@eerp/core-front/server'
 import { EMPTY_CHATTER_VISIBILITY, type ChatterVisibilityConfig } from '@eerp/core-front'
+import { attempt, type SaveResult } from './save-result'
 
 // Server Actions for the form chatter-panel visibility override an admin sets
 // per entity from Settings -> Apps -> :module ("Form chatter panel" row).
@@ -11,12 +12,6 @@ import { EMPTY_CHATTER_VISIBILITY, type ChatterVisibilityConfig } from '@eerp/co
 // in production, so the envelope message would never reach the settings UI
 // otherwise.
 
-export type SaveResult = { ok: true } | { ok: false; message: string }
-
-function failure(e: unknown, fallback: string): SaveResult {
-  return { ok: false, message: e instanceof ApiError ? e.message : fallback }
-}
-
 /**
  * Read one entity's chatter-visibility override. Degrades to the empty
  * config (no override) on any failure (missing settings:views:read, session
@@ -25,7 +20,10 @@ function failure(e: unknown, fallback: string): SaveResult {
  */
 export async function getEntityChatterVisibility(entity: string): Promise<ChatterVisibilityConfig> {
   try {
-    const raw = await apiRequest<{ enabled: boolean | null }>('GET', `/settings/views/${entity}/chatter`)
+    const raw = await apiRequest<{ enabled: boolean | null }>(
+      'GET',
+      `/settings/views/${entity}/chatter`,
+    )
     return { enabled: raw.enabled }
   } catch {
     return EMPTY_CHATTER_VISIBILITY
@@ -41,10 +39,8 @@ export async function setEntityChatterVisibility(
   entity: string,
   enabled: boolean | null,
 ): Promise<SaveResult> {
-  try {
-    await apiRequest('PUT', `/settings/views/${entity}/chatter`, { enabled })
-    return { ok: true }
-  } catch (e) {
-    return failure(e, 'Could not save the chatter visibility setting.')
-  }
+  return attempt(
+    () => apiRequest('PUT', `/settings/views/${entity}/chatter`, { enabled }),
+    'Could not save the chatter visibility setting.',
+  )
 }

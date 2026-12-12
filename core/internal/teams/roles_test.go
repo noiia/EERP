@@ -32,6 +32,13 @@ func TestRolePredicates(t *testing.T) {
 	}
 }
 
+func TestDirectKey_SelfIsTheUserID(t *testing.T) {
+	a := uuid.New()
+	if DirectKey(a, a) != a.String() {
+		t.Fatalf("self key = %q", DirectKey(a, a))
+	}
+}
+
 func TestDirectKey_OrderIndependent(t *testing.T) {
 	a, b := uuid.New(), uuid.New()
 	if DirectKey(a, b) != DirectKey(b, a) {

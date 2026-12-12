@@ -2,6 +2,7 @@ package pictures
 
 import (
 	"context"
+	"core/internal/httperr"
 	"errors"
 	"fmt"
 	"net/http"
@@ -37,17 +38,17 @@ func (h *AvatarHandler) Get(c *echo.Context) error {
 	tenant := auth.MustIdentity(ctx).TenantID
 	id, err := echo.PathParam[uuid.UUID](c, "user")
 	if err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "user must be a UUID.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "user must be a UUID.")
 	}
 	if _, err := h.users.FindInTenant(ctx, tenant, id); err != nil {
 		if errors.Is(err, orm.ErrNotFound) {
-			return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "No such avatar.")
+			return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "No such avatar.")
 		}
 		return err
 	}
 	p, err := h.repo.FindByAnchor(ctx, tenant, "users", id, "avatar")
 	if errors.Is(err, orm.ErrNotFound) {
-		return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "No such avatar.")
+		return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "No such avatar.")
 	}
 	if err != nil {
 		return err

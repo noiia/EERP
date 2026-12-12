@@ -2,6 +2,7 @@ package pictures
 
 import (
 	"context"
+	"core/internal/httperr"
 	"errors"
 	"fmt"
 	"net/http"
@@ -103,7 +104,7 @@ func (h *Handler) Upload(c *echo.Context) error {
 	table := c.FormValue("table_name")
 	field := c.FormValue("field")
 	if !anchorNamePattern.MatchString(table) || !anchorNamePattern.MatchString(field) {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR",
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR",
 			"table_name and field must be lowercase identifiers.")
 	}
 	if reservedAnchor(table, field) {
@@ -111,22 +112,22 @@ func (h *Handler) Upload(c *echo.Context) error {
 	}
 	recordID, err := uuid.Parse(c.FormValue("record_id"))
 	if err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "record_id must be a UUID.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "record_id must be a UUID.")
 	}
 
 	if hide, err := h.hidden(c.Request().Context(), table, recordID); err != nil {
 		return fmt.Errorf("pictures: row scope: %w", err)
 	} else if hide {
-		return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "No such record.")
+		return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "No such record.")
 	}
 
 	fileHeader, err := c.FormFile("file")
 	if err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "A `file` part is required.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "A `file` part is required.")
 	}
 	mime := fileHeader.Header.Get("Content-Type")
 	if !allowedMimes[mime] {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR",
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR",
 			"file must be image/png, image/jpeg or image/webp.")
 	}
 
@@ -173,7 +174,7 @@ func (h *Handler) Upload(c *echo.Context) error {
 func reservedAnchor(table, field string) bool { return table == "users" && field == "avatar" }
 
 func reservedErr(c *echo.Context) error {
-	return errorJSON(c, http.StatusForbidden, "FORBIDDEN", "User avatars are synced from the directory.")
+	return httperr.Write(c, http.StatusForbidden, "FORBIDDEN", "User avatars are synced from the directory.")
 }
 
 // Get handles GET /api/v1/pictures/:id — streams the image bytes.
@@ -182,19 +183,19 @@ func (h *Handler) Get(c *echo.Context) error {
 
 	id, err := echo.PathParam[uuid.UUID](c, "id")
 	if err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "id must be a UUID.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "id must be a UUID.")
 	}
 	picture, err := h.store.FindInTenant(c.Request().Context(), identity.TenantID, id)
 	if err != nil {
 		if errors.Is(err, orm.ErrNotFound) {
-			return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "No such picture.")
+			return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "No such picture.")
 		}
 		return fmt.Errorf("pictures: find: %w", err)
 	}
 	if hide, err := h.hidden(c.Request().Context(), picture.TableName, picture.RecordID); err != nil {
 		return fmt.Errorf("pictures: row scope: %w", err)
 	} else if hide {
-		return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "No such picture.")
+		return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "No such picture.")
 	}
 
 	body, contentType, err := h.objects.Get(c.Request().Context(), picture.ObjectKey)
@@ -217,24 +218,24 @@ func (h *Handler) Find(c *echo.Context) error {
 	table := c.QueryParam("table")
 	field := c.QueryParam("field")
 	if !anchorNamePattern.MatchString(table) || !anchorNamePattern.MatchString(field) {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR",
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR",
 			"table and field must be lowercase identifiers.")
 	}
 	recordID, err := uuid.Parse(c.QueryParam("record"))
 	if err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "record must be a UUID.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "record must be a UUID.")
 	}
 
 	if hide, err := h.hidden(c.Request().Context(), table, recordID); err != nil {
 		return fmt.Errorf("pictures: row scope: %w", err)
 	} else if hide {
-		return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "No such record.")
+		return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "No such record.")
 	}
 
 	picture, err := h.store.FindByAnchor(c.Request().Context(), identity.TenantID, table, recordID, field)
 	if err != nil {
 		if errors.Is(err, orm.ErrNotFound) {
-			return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "No picture on this field.")
+			return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "No picture on this field.")
 		}
 		return fmt.Errorf("pictures: find anchor: %w", err)
 	}
@@ -249,19 +250,19 @@ func (h *Handler) Delete(c *echo.Context) error {
 
 	id, err := echo.PathParam[uuid.UUID](c, "id")
 	if err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "id must be a UUID.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "id must be a UUID.")
 	}
 	picture, err := h.store.FindInTenant(c.Request().Context(), identity.TenantID, id)
 	if err != nil {
 		if errors.Is(err, orm.ErrNotFound) {
-			return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "No such picture.")
+			return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "No such picture.")
 		}
 		return fmt.Errorf("pictures: find: %w", err)
 	}
 	if hide, err := h.hidden(c.Request().Context(), picture.TableName, picture.RecordID); err != nil {
 		return fmt.Errorf("pictures: row scope: %w", err)
 	} else if hide {
-		return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "No such picture.")
+		return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "No such picture.")
 	}
 	if reservedAnchor(picture.TableName, picture.Field) {
 		return reservedErr(c)
@@ -294,14 +295,4 @@ func (h *Handler) syncFlag(ctx context.Context, tenant uuid.UUID, table string, 
 	if err := h.store.SetFlag(ctx, tenant, table, record, field, has); err != nil {
 		common.Logger.Warn("pictures: flag not synced", zap.String("table", table), zap.String("field", field), zap.Error(err))
 	}
-}
-
-func errorJSON(c *echo.Context, status int, code, msg string) error {
-	return c.JSON(status, map[string]any{
-		"error": map[string]any{
-			"code":       code,
-			"message":    msg,
-			"request_id": c.Response().Header().Get(echo.HeaderXRequestID),
-		},
-	})
 }

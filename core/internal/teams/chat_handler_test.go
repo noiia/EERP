@@ -259,11 +259,58 @@ func cleanupDirect(t *testing.T, f chatFixture, id uuid.UUID) {
 	})
 }
 
-func TestDirect_SelfIs422(t *testing.T) {
+// A conversation with yourself (notes, files to self, #117): one member row, keyed on
+// the user id alone, listed first and named after yourself, never notifying or unread.
+func TestDirect_Self(t *testing.T) {
 	f := newChatFixture(t, false)
-	if code, _ := direct(t, f, f.owner, f.owner); code != 422 {
-		t.Fatalf("self: %d", code)
+	_, pair := direct(t, f, f.owner, f.staff)
+	cleanupDirect(t, f, pair)
+	code, self := direct(t, f, f.owner, f.owner)
+	if code != 200 || self == uuid.Nil || self == pair {
+		t.Fatalf("self: %d %s", code, self)
 	}
+	cleanupDirect(t, f, self)
+	var key string
+	var members int
+	_ = f.app.DB.QueryRow(context.Background(), `SELECT direct_key, (SELECT count(*) FROM chat_channel_member WHERE channel_id=c.id)
+		FROM chat_channel c WHERE id=$1`, self).Scan(&key, &members)
+	if key != f.owner.String() || members != 1 {
+		t.Fatalf("self key %q members %d", key, members)
+	}
+	if code, again := direct(t, f, f.owner, f.owner); code != 200 || again != self {
+		t.Fatalf("reopen self: %d %s", code, again)
+	}
+	f.post(t, f.owner, self, `{"body":"note","mentions":["`+f.owner.String()+`"]}`)
+	if len(f.notes.sent) != 0 {
+		t.Fatalf("a note to self notified: %+v", f.notes.sent)
+	}
+	if fr := f.hub.frames[len(f.hub.frames)-1]; !sameSet(fr.users, []uuid.UUID{f.owner}) {
+		t.Fatalf("self frame audience: %v", fr.users)
+	}
+	var out struct {
+		Data []struct {
+			ID        uuid.UUID
+			Unread    int
+			Self      bool                   `json:"self"`
+			OtherUser struct{ ID uuid.UUID } `json:"other_user"`
+		}
+	}
+	if err := jsonDecode(serve(t, f.h.ListDirect, "GET", "", f.as(f.owner), nil), &out); err != nil || len(out.Data) != 2 {
+		t.Fatalf("list: %v %+v", err, out)
+	}
+	if d := out.Data[0]; d.ID != self || !d.Self || d.OtherUser.ID != f.owner || d.Unread != 0 {
+		t.Fatalf("self must come first, named after the caller, never unread: %+v", out.Data)
+	}
+	if out.Data[1].Self {
+		t.Fatalf("a pair conversation is not self: %+v", out.Data[1])
+	}
+	if rec := serve(t, f.h.ListMessages, "GET", "", f.as(f.staff), map[string]string{"channel": self.String()}); rec.Code != 404 {
+		t.Fatalf("someone else reads my notes: %d", rec.Code)
+	}
+}
+
+func TestDirect_InvalidUsersAre422(t *testing.T) {
+	f := newChatFixture(t, false)
 	if code, _ := direct(t, f, f.owner, f.website); code != 422 {
 		t.Fatalf("website user: %d", code)
 	}
@@ -660,5 +707,60 @@ func TestPostMessage_Reply(t *testing.T) {
 		if m.ID == reply["id"] && (m.ReplyTo == nil || !m.ReplyTo.Deleted || m.ReplyTo.Body != "" || m.ReplyTo.ID != orig["id"]) {
 			t.Fatalf("deleted reply_to: %+v", m.ReplyTo)
 		}
+	}
+}
+
+// Every conversation exists once: concurrent opens of the same pair, or of a self
+// conversation, all land on one channel — also after a per-user hide.
+func TestDirect_ConcurrentOpensMakeOne(t *testing.T) {
+	f := newChatFixture(t, false)
+	for _, c := range []struct {
+		name string
+		a, b uuid.UUID
+	}{{"pair", f.owner, f.staff}, {"self", f.owner, f.owner}} {
+		t.Run(c.name, func(t *testing.T) {
+			open := func() []uuid.UUID {
+				ids := make([]uuid.UUID, 8)
+				var wg sync.WaitGroup
+				for i := range ids {
+					wg.Add(1)
+					go func() {
+						defer wg.Done()
+						as, with := c.a, c.b
+						if i%2 == 1 {
+							as, with = c.b, c.a
+						}
+						code, id := direct(t, f, as, with)
+						if code != 200 {
+							t.Errorf("open %d: %d", i, code)
+						}
+						ids[i] = id
+					}()
+				}
+				wg.Wait()
+				return ids
+			}
+			ids := open()
+			cleanupDirect(t, f, ids[0])
+			for _, id := range ids {
+				if id != ids[0] {
+					t.Fatalf("two conversations: %v", ids)
+				}
+			}
+			if rec := serve(t, f.h.HideDirect, "DELETE", "", f.as(c.a), map[string]string{"channel": ids[0].String()}); rec.Code != 204 {
+				t.Fatalf("hide: %d", rec.Code)
+			}
+			for _, id := range open() {
+				if id != ids[0] {
+					t.Fatalf("a new conversation after hide: %s != %s", id, ids[0])
+				}
+			}
+			var n int
+			_ = f.app.DB.QueryRow(context.Background(), `SELECT count(*) FROM chat_channel WHERE tenant_id=$1 AND direct_key=$2 AND deleted_at IS NULL`,
+				f.tenant, teams.DirectKey(c.a, c.b)).Scan(&n)
+			if n != 1 {
+				t.Fatalf("live conversations for the key: %d", n)
+			}
+		})
 	}
 }

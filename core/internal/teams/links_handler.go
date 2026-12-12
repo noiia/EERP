@@ -2,6 +2,7 @@ package teams
 
 import (
 	"context"
+	"core/internal/httperr"
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
@@ -95,7 +96,7 @@ func (h *Handler) CreateLink(c *echo.Context) error {
 		Public    bool      `json:"public"`
 	}
 	if err := c.Bind(&b); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	if now := time.Now(); !b.ExpiresAt.After(now) || b.ExpiresAt.After(now.Add(MaxLinkLifetime)) {
 		return invalid(c, "expires_at must be in the future and at most 90 days away.")

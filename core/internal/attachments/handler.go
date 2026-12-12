@@ -2,6 +2,7 @@ package attachments
 
 import (
 	"context"
+	"core/internal/httperr"
 	"errors"
 	"fmt"
 	"mime"
@@ -109,27 +110,27 @@ func (h *Handler) Upload(c *echo.Context) error {
 	table := c.FormValue("table_name")
 	field := c.FormValue("field")
 	if !anchorNamePattern.MatchString(table) || !anchorNamePattern.MatchString(field) {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR",
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR",
 			"table_name and field must be lowercase identifiers.")
 	}
 	recordID, err := uuid.Parse(c.FormValue("record_id"))
 	if err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "record_id must be a UUID.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "record_id must be a UUID.")
 	}
 
 	if hide, err := h.hidden(c.Request().Context(), table, recordID); err != nil {
 		return fmt.Errorf("attachments: row scope: %w", err)
 	} else if hide {
-		return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "No such record.")
+		return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "No such record.")
 	}
 
 	fileHeader, err := c.FormFile("file")
 	if err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "A `file` part is required.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "A `file` part is required.")
 	}
 	filename := fileHeader.Filename
 	if filename == "" {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "The uploaded file needs a name.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "The uploaded file needs a name.")
 	}
 	fileMime := fileHeader.Header.Get("Content-Type")
 	if fileMime == "" {
@@ -183,19 +184,19 @@ func (h *Handler) Get(c *echo.Context) error {
 
 	id, err := echo.PathParam[uuid.UUID](c, "id")
 	if err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "id must be a UUID.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "id must be a UUID.")
 	}
 	attachment, err := h.store.FindInTenant(c.Request().Context(), identity.TenantID, id)
 	if err != nil {
 		if errors.Is(err, orm.ErrNotFound) {
-			return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "No such attachment.")
+			return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "No such attachment.")
 		}
 		return fmt.Errorf("attachments: find: %w", err)
 	}
 	if hide, err := h.hidden(c.Request().Context(), attachment.TableName, attachment.RecordID); err != nil {
 		return fmt.Errorf("attachments: row scope: %w", err)
 	} else if hide {
-		return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "No such attachment.")
+		return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "No such attachment.")
 	}
 
 	body, contentType, err := h.objects.Get(c.Request().Context(), attachment.ObjectKey)
@@ -220,24 +221,24 @@ func (h *Handler) Find(c *echo.Context) error {
 	table := c.QueryParam("table")
 	field := c.QueryParam("field")
 	if !anchorNamePattern.MatchString(table) || !anchorNamePattern.MatchString(field) {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR",
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR",
 			"table and field must be lowercase identifiers.")
 	}
 	recordID, err := uuid.Parse(c.QueryParam("record"))
 	if err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "record must be a UUID.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "record must be a UUID.")
 	}
 
 	if hide, err := h.hidden(c.Request().Context(), table, recordID); err != nil {
 		return fmt.Errorf("attachments: row scope: %w", err)
 	} else if hide {
-		return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "No such record.")
+		return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "No such record.")
 	}
 
 	attachment, err := h.store.FindByAnchor(c.Request().Context(), identity.TenantID, table, recordID, field)
 	if err != nil {
 		if errors.Is(err, orm.ErrNotFound) {
-			return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "No attachment on this field.")
+			return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "No attachment on this field.")
 		}
 		return fmt.Errorf("attachments: find anchor: %w", err)
 	}
@@ -252,19 +253,19 @@ func (h *Handler) Delete(c *echo.Context) error {
 
 	id, err := echo.PathParam[uuid.UUID](c, "id")
 	if err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "id must be a UUID.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "id must be a UUID.")
 	}
 	attachment, err := h.store.FindInTenant(c.Request().Context(), identity.TenantID, id)
 	if err != nil {
 		if errors.Is(err, orm.ErrNotFound) {
-			return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "No such attachment.")
+			return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "No such attachment.")
 		}
 		return fmt.Errorf("attachments: find: %w", err)
 	}
 	if hide, err := h.hidden(c.Request().Context(), attachment.TableName, attachment.RecordID); err != nil {
 		return fmt.Errorf("attachments: row scope: %w", err)
 	} else if hide {
-		return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "No such attachment.")
+		return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "No such attachment.")
 	}
 
 	if err := h.store.Delete(c.Request().Context(), identity.TenantID, id); err != nil {
@@ -274,14 +275,4 @@ func (h *Handler) Delete(c *echo.Context) error {
 		common.Logger.Warn("attachments: orphaned object after delete", zap.String("key", attachment.ObjectKey), zap.Error(err))
 	}
 	return c.NoContent(http.StatusNoContent)
-}
-
-func errorJSON(c *echo.Context, status int, code, msg string) error {
-	return c.JSON(status, map[string]any{
-		"error": map[string]any{
-			"code":       code,
-			"message":    msg,
-			"request_id": c.Response().Header().Get(echo.HeaderXRequestID),
-		},
-	})
 }

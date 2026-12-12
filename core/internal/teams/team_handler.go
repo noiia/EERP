@@ -2,6 +2,7 @@ package teams
 
 import (
 	"context"
+	"core/internal/httperr"
 	"errors"
 	"net/http"
 	"sort"
@@ -54,7 +55,7 @@ func (h *Handler) deleteObjects(ctx context.Context, keys []string, after string
 }
 
 func badName(c *echo.Context) error {
-	return errorJSON(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "Name must be 1-200 characters.")
+	return httperr.Write(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "Name must be 1-200 characters.")
 }
 
 // summary re-reads one team the caller belongs to.
@@ -94,7 +95,7 @@ func (h *Handler) CreateTeam(c *echo.Context) error {
 	id := auth.MustIdentity(c.Request().Context())
 	var b teamBody
 	if err := c.Bind(&b); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	t, _, err := h.repo.CreateTeam(c.Request().Context(), Team{TenantID: id.TenantID, Name: b.Name, Description: b.Description}, id.UserID)
 	if errors.Is(err, ErrInvalidName) {
@@ -125,7 +126,7 @@ func (h *Handler) UpdateTeam(c *echo.Context) error {
 	}
 	var b teamBody
 	if err := c.Bind(&b); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	if _, err := h.repo.UpdateTeam(c.Request().Context(), auth.MustIdentity(c.Request().Context()).TenantID, team, b.Name, b.Description); err != nil {
 		if errors.Is(err, ErrInvalidName) {
@@ -234,7 +235,7 @@ func (h *Handler) AddMember(c *echo.Context) error {
 	}
 	var b memberBody
 	if err := c.Bind(&b); err != nil || !validRole(b.Role) {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "user_id and a valid role are required.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "user_id and a valid role are required.")
 	}
 	ctx := c.Request().Context()
 	tenant := auth.MustIdentity(ctx).TenantID
@@ -249,11 +250,11 @@ func (h *Handler) AddMember(c *echo.Context) error {
 		}
 	}
 	if target == nil {
-		return errorJSON(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "user_id is not a staff user of this workspace.")
+		return httperr.Write(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "user_id is not a staff user of this workspace.")
 	}
 	if _, err := h.repo.AddMember(ctx, tenant, team, b.UserID, b.Role); err != nil {
 		if errors.Is(err, ErrExists) {
-			return errorJSON(c, http.StatusConflict, "CONFLICT", "Already a member of this team.")
+			return httperr.Write(c, http.StatusConflict, "CONFLICT", "Already a member of this team.")
 		}
 		return err
 	}
@@ -263,7 +264,7 @@ func (h *Handler) AddMember(c *echo.Context) error {
 func (h *Handler) memberUser(c *echo.Context) (uuid.UUID, error) {
 	u, err := echo.PathParam[uuid.UUID](c, "user")
 	if err != nil {
-		return u, errorJSON(c, http.StatusNotFound, "NOT_FOUND", "No such member.")
+		return u, httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "No such member.")
 	}
 	return u, nil
 }
@@ -271,9 +272,9 @@ func (h *Handler) memberUser(c *echo.Context) (uuid.UUID, error) {
 func (h *Handler) memberResult(c *echo.Context, err error) error {
 	switch {
 	case errors.Is(err, ErrLastOwner):
-		return errorJSON(c, http.StatusConflict, "LAST_OWNER", "A team needs at least one owner.")
+		return httperr.Write(c, http.StatusConflict, "LAST_OWNER", "A team needs at least one owner.")
 	case errors.Is(err, orm.ErrNotFound):
-		return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "No such member.")
+		return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "No such member.")
 	}
 	return err
 }
@@ -285,7 +286,7 @@ func (h *Handler) SetMemberRole(c *echo.Context) error {
 	}
 	var b memberBody
 	if err := c.Bind(&b); err != nil || !validRole(b.Role) {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "A valid role is required.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "A valid role is required.")
 	}
 	user, err := h.memberUser(c)
 	if err != nil {
@@ -383,7 +384,7 @@ func (h *Handler) CreateChannel(c *echo.Context) error {
 	}
 	var b teamBody
 	if err := c.Bind(&b); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	ctx := c.Request().Context()
 	ch, err := h.repo.CreateChannel(ctx, auth.MustIdentity(ctx).TenantID, team, b.Name)
@@ -399,7 +400,7 @@ func (h *Handler) CreateChannel(c *echo.Context) error {
 func (h *Handler) channelParam(c *echo.Context) (uuid.UUID, error) {
 	ch, err := echo.PathParam[uuid.UUID](c, "channel")
 	if err != nil {
-		return ch, errorJSON(c, http.StatusNotFound, "NOT_FOUND", "No such channel.")
+		return ch, httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "No such channel.")
 	}
 	return ch, nil
 }
@@ -416,7 +417,7 @@ func (h *Handler) RenameChannel(c *echo.Context) error {
 		FolderID *string `json:"folder_id"`
 	}
 	if err := c.Bind(&b); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	chID, err := h.channelParam(c)
 	if err != nil {
@@ -469,7 +470,7 @@ func (h *Handler) channelResult(c *echo.Context, err error) error {
 	case errors.Is(err, ErrInvalidName):
 		return badName(c)
 	case errors.Is(err, orm.ErrNotFound):
-		return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "No such channel.")
+		return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "No such channel.")
 	}
 	return err
 }
@@ -487,9 +488,9 @@ func (h *Handler) DeleteChannel(c *echo.Context) error {
 	keys, err := h.repo.DeleteChannel(ctx, auth.MustIdentity(ctx).TenantID, team, chID)
 	switch {
 	case errors.Is(err, ErrLastChannel):
-		return errorJSON(c, http.StatusConflict, "LAST_CHANNEL", "A team needs at least one channel.")
+		return httperr.Write(c, http.StatusConflict, "LAST_CHANNEL", "A team needs at least one channel.")
 	case errors.Is(err, orm.ErrNotFound):
-		return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "No such channel.")
+		return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "No such channel.")
 	case err != nil:
 		return err
 	}
@@ -507,11 +508,11 @@ type orderBody struct {
 func (h *Handler) setOrder(c *echo.Context, visible map[uuid.UUID]bool) error {
 	var b orderBody
 	if err := c.Bind(&b); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	for _, i := range b.IDs {
 		if !visible[i] {
-			return errorJSON(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "ids must be conversations you can see.")
+			return httperr.Write(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "ids must be conversations you can see.")
 		}
 	}
 	id := auth.MustIdentity(c.Request().Context())

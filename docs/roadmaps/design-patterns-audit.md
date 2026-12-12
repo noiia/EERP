@@ -48,6 +48,16 @@ delete their copy and import it. The envelope's shape stays exactly the same.
 
 **Cost.** Mechanical, behavior-neutral; tests that assert on the body keep passing.
 
+**Status: done** (#119). `core/internal/httperr` holds `Write` and `WriteFields`; no package
+keeps a copy. The three variants were reconciled: `devseed` and `backup` now carry
+`request_id` like everyone else (an added key), and `graphfield` answers the shared codes
+(`VALIDATION_ERROR`, `NOT_FOUND`, `CONFLICT`) instead of HTTP status texts (`"Bad Request"`…),
+which no client read. `mcpoauth`'s `authErrorJSON` stays: it answers the consent page a 200
+with `{ok: false, error, error_description}` on purpose (its doc comment says why), so it is not
+this envelope. Inline envelopes in the JWT/permission middlewares and the ORM's generic handler
+are left as they are: `core/orm` must not import `core/internal`, and the middlewares answer
+before a handler runs.
+
 ## 2. Typed setting definitions + one generic handler — adopt
 
 **Problem.** 33 hand-written `Get…Settings`/`Put…Settings` handlers each decode JSON,
@@ -80,6 +90,17 @@ secret encryption, website routing's host check) keep a hand-written handler aro
 **Cost.** Medium. Migrate one module at a time; the wire format of each route is kept, so
 the frontend doesn't change. Settle once whether PUT answers `204` or the stored value
 (recommended: the stored value, which lets the UI drop a re-read).
+
+**Status: started** (#120). `internal/settings/def.go`: `Def[T]{Key, Scope, Default, Validate}`,
+`Def.Load`, `Def.Get`/`Put`, `settings.Mount`. Decisions, taken once: a PUT answers **200 with
+the stored value**; a body is decoded onto `Default()`, so an omitted key keeps its default;
+a malformed body or a `Validate` error is a 400 `VALIDATION_ERROR` in the shared envelope; a
+corrupt or invalid stored value reads as the default. Migrated: warehouse, property
+management, events, cron limits (tenant-wide) and the OSM connector (active company; its PUT
+went from 204 to 200). Left: the settings stored as a raw string rather than JSON (tax, units,
+i18n, number/date format, picture size — moving them would change stored data, so they need a
+codec or an eerp-upgrade step first), the per-entity view settings (a key built from a path
+parameter), and those with side effects (auth methods, website routing, payment keys).
 
 ## 3. A background job runner — adopt
 
@@ -147,6 +168,11 @@ server actions).
 
 **Pattern.** One `src/lib/save-result.ts` exporting `SaveResult` and
 `toFailure(e, fallback)`, plus `attempt(fn, fallback)` that wraps the `try/catch`.
+
+**Status: done** (#122). `apps/shell/src/lib/save-result.ts`; the 18 action files import it,
+and their inline `{ok: false, message: e instanceof ApiError ? …}` answers became `toFailure`.
+`toFailure` returns only the failure half (`SaveFailure`), so actions whose success carries data
+(`{ok: true, path}`, `{ok: true, policy}`) use it too.
 
 ## 7. Plugin registries — keep
 

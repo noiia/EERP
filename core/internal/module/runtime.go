@@ -2,6 +2,7 @@ package module
 
 import (
 	"context"
+	"core/internal/httperr"
 	"errors"
 	"fmt"
 	"net/http"
@@ -357,7 +358,7 @@ func (r *Registry) ActiveGateMiddleware() echo.MiddlewareFunc {
 		return func(c *echo.Context) error {
 			table := routeTable(c.Path())
 			if table != "" && !r.IsTableActive(table) {
-				return errorJSON(c, http.StatusForbidden, "MODULE_INACTIVE", "This module is currently deactivated.")
+				return httperr.Write(c, http.StatusForbidden, "MODULE_INACTIVE", "This module is currently deactivated.")
 			}
 			return next(c)
 		}

@@ -58,6 +58,7 @@ func TestDisplayTaxesOnReport(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := &Handler{rentReceipts: receipts, settingsStore: settings.NewRepository(app.DB)}
+	src := settings.Source{Store: h.settingsStore}
 	me := auth.Identity{TenantID: tenant, UserID: uuid.New()}
 
 	displayTaxes := func(identity auth.Identity) (any, int) {
@@ -67,7 +68,7 @@ func TestDisplayTaxesOnReport(t *testing.T) {
 		return out["display_taxes"], rec.Code
 	}
 
-	rec := serveSettings(t, h.GetSettings, http.MethodGet, "", me, "")
+	rec := serveSettings(t, SettingsDef.Get(src), http.MethodGet, "", me, "")
 	if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"display_taxes_on_report":false}` {
 		t.Fatalf("default settings = %d %s, want off", rec.Code, rec.Body.String())
 	}
@@ -75,7 +76,7 @@ func TestDisplayTaxesOnReport(t *testing.T) {
 		t.Fatalf("display_taxes before saving = %v (%d), want false", got, code)
 	}
 
-	if rec := serveSettings(t, h.PutSettings, http.MethodPut, `{"display_taxes_on_report":true}`, me, ""); rec.Code != http.StatusOK {
+	if rec := serveSettings(t, SettingsDef.Put(src), http.MethodPut, `{"display_taxes_on_report":true}`, me, ""); rec.Code != http.StatusOK {
 		t.Fatalf("PUT = %d %s", rec.Code, rec.Body.String())
 	}
 	if got, _ := displayTaxes(me); got != true {
@@ -85,7 +86,7 @@ func TestDisplayTaxesOnReport(t *testing.T) {
 	if _, code := displayTaxes(auth.Identity{TenantID: other, UserID: uuid.New()}); code != http.StatusNotFound {
 		t.Errorf("another tenant reading the receipt got %d, want 404", code)
 	}
-	if rec := serveSettings(t, h.PutSettings, http.MethodPut, `not json`, me, ""); rec.Code != http.StatusBadRequest {
+	if rec := serveSettings(t, SettingsDef.Put(src), http.MethodPut, `not json`, me, ""); rec.Code != http.StatusBadRequest {
 		t.Errorf("malformed PUT = %d, want 400", rec.Code)
 	}
 }

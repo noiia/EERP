@@ -1,6 +1,7 @@
 package backup
 
 import (
+	"core/internal/httperr"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -28,10 +29,6 @@ func Mount(g *echo.Group, h *Handler) {
 	g.POST("/run", h.RunNow)
 	g.POST("/cancel", h.Cancel)
 	g.POST("/cleanup", h.Cleanup)
-}
-
-func errorJSON(c *echo.Context, status int, code, msg string) error {
-	return c.JSON(status, map[string]any{"error": map[string]string{"code": code, "message": msg}})
 }
 
 type failure struct {
@@ -88,7 +85,7 @@ func (h *Handler) Get(c *echo.Context) error {
 func (h *Handler) Put(c *echo.Context) error {
 	s := Defaults()
 	if err := json.NewDecoder(c.Request().Body).Decode(&s); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	ctx := c.Request().Context()
 	known, err := h.svc.bundler.DatabaseNames(ctx)
@@ -96,7 +93,7 @@ func (h *Handler) Put(c *echo.Context) error {
 		return err
 	}
 	if err := s.Validate(known); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 	}
 	id := auth.MustIdentity(ctx)
 	s.UpdatedAt, s.NotifyTenant, s.NotifyUser = time.Now().UTC(), id.TenantID, id.UserID
@@ -130,9 +127,9 @@ func (h *Handler) RunNow(c *echo.Context) error {
 	run, err := h.svc.Start("manual", nil, id.TenantID, id.UserID)
 	switch {
 	case errors.Is(err, ErrBusy):
-		return errorJSON(c, http.StatusConflict, "BACKUP_RUNNING", err.Error())
+		return httperr.Write(c, http.StatusConflict, "BACKUP_RUNNING", err.Error())
 	case errors.Is(err, ErrNoDatabases):
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Select at least one database first.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Select at least one database first.")
 	case err != nil:
 		return err
 	}

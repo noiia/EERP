@@ -3,6 +3,7 @@ package sale
 import (
 	"bytes"
 	"context"
+	"core/internal/httperr"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -145,7 +146,7 @@ func refuse(status int, code, msg string) error { return &workflowError{status, 
 // reply turns a workflow error into its envelope; any other error propagates.
 func reply(c *echo.Context, err error) error {
 	if we, ok := errors.AsType[*workflowError](err); ok {
-		return errorJSON(c, we.status, we.code, we.msg)
+		return httperr.Write(c, we.status, we.code, we.msg)
 	}
 	return err
 }

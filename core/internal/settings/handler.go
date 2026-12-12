@@ -2,6 +2,7 @@ package settings
 
 import (
 	"context"
+	"core/internal/httperr"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -207,7 +208,7 @@ func (h *Handler) GetMyPreferences(c *echo.Context) error {
 	if err != nil {
 		if errors.Is(err, orm.ErrNotFound) {
 			// Token valid but the account is gone — read as unauthenticated.
-			return errorJSON(c, http.StatusUnauthorized, "UNAUTHENTICATED", "Authentication required.")
+			return httperr.Write(c, http.StatusUnauthorized, "UNAUTHENTICATED", "Authentication required.")
 		}
 		return fmt.Errorf("preferences: find user: %w", err)
 	}
@@ -292,23 +293,23 @@ func (h *Handler) PutMyPreferences(c *echo.Context) error {
 	// switcher sends only active_company_id, the menu only menu_order.
 	var body map[string]json.RawMessage
 	if err := json.NewDecoder(c.Request().Body).Decode(&body); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	var locale *string
 	rawLocale, setLocale := body["preferred_locale"]
 	if setLocale {
 		if err := json.Unmarshal(rawLocale, &locale); err != nil {
-			return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+			return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 		}
 		if locale != nil && *locale != SourceLocale && !localeTagPattern.MatchString(*locale) {
-			return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR",
+			return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR",
 				"preferred_locale must be null, \"source\", or a locale tag like \"fr\" or \"pt-BR\".")
 		}
 	}
 	var activeCompanyID *uuid.UUID
 	if raw, ok := body["active_company_id"]; ok {
 		if err := json.Unmarshal(raw, &activeCompanyID); err != nil {
-			return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+			return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 		}
 	}
 	var menuOrder *string
@@ -316,7 +317,7 @@ func (h *Handler) PutMyPreferences(c *echo.Context) error {
 	if setMenu {
 		var ok bool
 		if menuOrder, ok = parseMenuOrder(rawMenu); !ok {
-			return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR",
+			return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR",
 				"menu_order must be null or a list of at most 100 distinct module names.")
 		}
 	}
@@ -328,7 +329,7 @@ func (h *Handler) PutMyPreferences(c *echo.Context) error {
 		// learns nothing either way.
 		if _, err := h.companies.FindByID(c.Request().Context(), identity.TenantID, *activeCompanyID); err != nil {
 			if errors.Is(err, orm.ErrNotFound) {
-				return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "active_company_id is not a company you belong to.")
+				return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "active_company_id is not a company you belong to.")
 			}
 			return fmt.Errorf("preferences: validate active company: %w", err)
 		}
@@ -349,7 +350,7 @@ func (h *Handler) PutMyPreferences(c *echo.Context) error {
 		}
 		if err := w.fn(); err != nil {
 			if errors.Is(err, orm.ErrNotFound) {
-				return errorJSON(c, http.StatusUnauthorized, "UNAUTHENTICATED", "Authentication required.")
+				return httperr.Write(c, http.StatusUnauthorized, "UNAUTHENTICATED", "Authentication required.")
 			}
 			return fmt.Errorf("preferences: set %s: %w", w.what, err)
 		}
@@ -367,10 +368,10 @@ func (h *Handler) PutI18nSettings(c *echo.Context) error {
 		DefaultLocale *string `json:"default_locale"`
 	}
 	if err := c.Bind(&req); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	if req.DefaultLocale != nil && !localeTagPattern.MatchString(*req.DefaultLocale) {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR",
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR",
 			"default_locale must be null or a locale tag like \"fr\" or \"pt-BR\".")
 	}
 
@@ -399,18 +400,18 @@ func (h *Handler) PutFormatSettings(c *echo.Context) error {
 
 	var req numberFormat
 	if err := c.Bind(&req); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	if !decimalSeparators[req.DecimalSeparator] {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR",
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR",
 			`decimal_separator must be "." or ",".`)
 	}
 	if !thousandsSeparators[req.ThousandsSeparator] {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR",
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR",
 			`thousands_separator must be "", " ", ".", ",", "'" or a narrow space.`)
 	}
 	if req.DecimalSeparator == req.ThousandsSeparator {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR",
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR",
 			"decimal_separator and thousands_separator must differ.")
 	}
 
@@ -461,7 +462,7 @@ func (h *Handler) GetViewFieldsSettings(c *echo.Context) error {
 
 	entity := c.Param("entity")
 	if !entitySlugPattern.MatchString(entity) {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "entity must be a lowercase snake_case identifier.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "entity must be a lowercase snake_case identifier.")
 	}
 
 	active, err := h.companies.ResolveActive(c.Request().Context(), identity.TenantID, identity.UserID)
@@ -491,15 +492,15 @@ func (h *Handler) PutViewFieldsSettings(c *echo.Context) error {
 
 	entity := c.Param("entity")
 	if !entitySlugPattern.MatchString(entity) {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "entity must be a lowercase snake_case identifier.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "entity must be a lowercase snake_case identifier.")
 	}
 
 	var req viewFieldsConfig
 	if err := c.Bind(&req); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	if req.KanbanStatusField != nil && !fieldNamePattern.MatchString(*req.KanbanStatusField) {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR",
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR",
 			"kanban_status_field must be a lowercase snake_case field name.")
 	}
 	for name, field := range map[string]*string{
@@ -508,7 +509,7 @@ func (h *Handler) PutViewFieldsSettings(c *echo.Context) error {
 		"gantt_end_field":     req.GanttEndField,
 	} {
 		if field != nil && !fieldNamePattern.MatchString(*field) {
-			return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR",
+			return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR",
 				name+" must be a lowercase snake_case field name.")
 		}
 	}
@@ -549,7 +550,7 @@ func (h *Handler) GetChatterSettings(c *echo.Context) error {
 
 	entity := c.Param("entity")
 	if !entitySlugPattern.MatchString(entity) {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "entity must be a lowercase snake_case identifier.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "entity must be a lowercase snake_case identifier.")
 	}
 
 	active, err := h.companies.ResolveActive(c.Request().Context(), identity.TenantID, identity.UserID)
@@ -579,12 +580,12 @@ func (h *Handler) PutChatterSettings(c *echo.Context) error {
 
 	entity := c.Param("entity")
 	if !entitySlugPattern.MatchString(entity) {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "entity must be a lowercase snake_case identifier.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "entity must be a lowercase snake_case identifier.")
 	}
 
 	var req chatterVisibility
 	if err := c.Bind(&req); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 
 	active, err := h.companies.ResolveActive(c.Request().Context(), identity.TenantID, identity.UserID)
@@ -656,7 +657,7 @@ func (h *Handler) GetStatusBarSettings(c *echo.Context) error {
 
 	entity := c.Param("entity")
 	if !entitySlugPattern.MatchString(entity) {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "entity must be a lowercase snake_case identifier.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "entity must be a lowercase snake_case identifier.")
 	}
 
 	active, err := h.companies.ResolveActive(c.Request().Context(), identity.TenantID, identity.UserID)
@@ -688,15 +689,15 @@ func (h *Handler) PutStatusBarSettings(c *echo.Context) error {
 
 	entity := c.Param("entity")
 	if !entitySlugPattern.MatchString(entity) {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "entity must be a lowercase snake_case identifier.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "entity must be a lowercase snake_case identifier.")
 	}
 
 	var req statusBarConfig
 	if err := c.Bind(&req); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	if err := req.validate(); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 	}
 
 	active, err := h.companies.ResolveActive(c.Request().Context(), identity.TenantID, identity.UserID)
@@ -787,7 +788,7 @@ func (h *Handler) GetGraphLayoutSettings(c *echo.Context) error {
 
 	entity := c.Param("entity")
 	if !entitySlugPattern.MatchString(entity) {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "entity must be a lowercase snake_case identifier.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "entity must be a lowercase snake_case identifier.")
 	}
 
 	active, err := h.companies.ResolveActive(c.Request().Context(), identity.TenantID, identity.UserID)
@@ -823,15 +824,15 @@ func (h *Handler) PutGraphLayoutSettings(c *echo.Context) error {
 
 	entity := c.Param("entity")
 	if !entitySlugPattern.MatchString(entity) {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "entity must be a lowercase snake_case identifier.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "entity must be a lowercase snake_case identifier.")
 	}
 
 	var req graphLayout
 	if err := c.Bind(&req); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	if err := validateGraphLayout(req); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 	}
 	// A tile with no config in the request body unmarshals its RawMessage as
 	// nil; normalize to an empty object so every stored tile round-trips a
@@ -900,7 +901,7 @@ func (h *Handler) GetPictureSizeSettings(c *echo.Context) error {
 
 	module := c.Param("module")
 	if !entitySlugPattern.MatchString(module) {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "module must be a lowercase snake_case identifier.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "module must be a lowercase snake_case identifier.")
 	}
 
 	active, err := h.companies.ResolveActive(c.Request().Context(), identity.TenantID, identity.UserID)
@@ -939,20 +940,20 @@ func (h *Handler) PutPictureSizeSettings(c *echo.Context) error {
 
 	module := c.Param("module")
 	if !entitySlugPattern.MatchString(module) {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "module must be a lowercase snake_case identifier.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "module must be a lowercase snake_case identifier.")
 	}
 
 	var req struct {
 		Size *pictureSize `json:"size"`
 	}
 	if err := c.Bind(&req); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 
 	value := ""
 	if req.Size != nil {
 		if err := validatePictureSize(*req.Size); err != nil {
-			return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+			return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 		}
 		marshaled, err := json.Marshal(req.Size)
 		if err != nil {
@@ -1018,14 +1019,14 @@ func (h *Handler) PutReportsLayoutSettings(c *echo.Context) error {
 
 	var req reportsLayout
 	if err := c.Bind(&req); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	if len(req.Footer) > reportsLayoutMaxLen {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR",
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR",
 			fmt.Sprintf("footer exceeds %d characters", reportsLayoutMaxLen))
 	}
 	if len(req.Address) > reportsLayoutMaxLen {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR",
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR",
 			fmt.Sprintf("address exceeds %d characters", reportsLayoutMaxLen))
 	}
 
@@ -1084,7 +1085,7 @@ func (h *Handler) PutAccountsSettings(c *echo.Context) error {
 
 	var req accountsSettings
 	if err := c.Bind(&req); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 
 	active, err := h.companies.ResolveActive(c.Request().Context(), identity.TenantID, identity.UserID)
@@ -1187,10 +1188,10 @@ func (h *Handler) PutTaxSettings(c *echo.Context) error {
 
 	var req taxSettings
 	if err := c.Bind(&req); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	if req.PriceMode != TaxPriceModeExcluded && req.PriceMode != TaxPriceModeIncluded {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR",
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR",
 			fmt.Sprintf("price_mode must be %q or %q", TaxPriceModeExcluded, TaxPriceModeIncluded))
 	}
 
@@ -1258,10 +1259,10 @@ func (h *Handler) PutUnitSettings(c *echo.Context) error {
 
 	var req unitSettings
 	if err := c.Bind(&req); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	if req.System != UnitSystemMetric && req.System != UnitSystemImperial {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR",
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR",
 			fmt.Sprintf("system must be %q or %q", UnitSystemMetric, UnitSystemImperial))
 	}
 
@@ -1316,69 +1317,35 @@ type osmConnector struct {
 // footer/address get.
 const osmConnectorMaxLen = 500
 
-// GetOSMSettings handles GET /api/v1/settings/integrations/osm — the
-// workspace's OpenStreetMap/Nominatim connector config. Absent returns the
-// zero value (enabled: false), not a 404: no connector configured yet is a
-// normal state. Mounted behind the permission middleware, which derives
-// settings:integrations:read from the route.
-func (h *Handler) GetOSMSettings(c *echo.Context) error {
-	identity := auth.MustIdentity(c.Request().Context())
-
-	active, err := h.companies.ResolveActive(c.Request().Context(), identity.TenantID, identity.UserID)
-	if err != nil {
-		return fmt.Errorf("settings: resolve active company: %w", err)
-	}
-
-	raw, ok, err := h.store.Get(c.Request().Context(), identity.TenantID, active.ID, OSMConnectorKey)
-	if err != nil {
-		return fmt.Errorf("settings: get osm connector: %w", err)
-	}
-
-	var resp osmConnector
-	if ok && raw != "" {
-		// An unparsable stored value degrades to the disabled connector rather
-		// than failing the read — same posture as every other settings GET here.
-		_ = json.Unmarshal([]byte(raw), &resp)
-	}
-	return c.JSON(http.StatusOK, resp)
+// osmDef: the active company's OpenStreetMap/Nominatim connector config. Absent
+// reads as the zero value (enabled: false), not a 404: no connector yet is normal.
+var osmDef = Def[osmConnector]{
+	Key:     OSMConnectorKey,
+	Scope:   ActiveCompany,
+	Default: func() osmConnector { return osmConnector{} },
+	Validate: func(o *osmConnector) error {
+		if len(o.BaseURL) > osmConnectorMaxLen {
+			return fmt.Errorf("base_url exceeds %d characters", osmConnectorMaxLen)
+		}
+		if len(o.UserAgent) > osmConnectorMaxLen {
+			return fmt.Errorf("user_agent exceeds %d characters", osmConnectorMaxLen)
+		}
+		if o.Enabled && o.BaseURL == "" {
+			return errors.New("base_url is required to enable the connector")
+		}
+		return nil
+	},
 }
 
-// PutOSMSettings handles PUT /api/v1/settings/integrations/osm. Mounted
-// behind the permission middleware, which derives settings:integrations:write
-// from the route.
-func (h *Handler) PutOSMSettings(c *echo.Context) error {
-	identity := auth.MustIdentity(c.Request().Context())
+func (h *Handler) source() Source { return Source{Store: h.store, Companies: h.companies} }
 
-	var req osmConnector
-	if err := c.Bind(&req); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
-	}
-	if len(req.BaseURL) > osmConnectorMaxLen {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR",
-			fmt.Sprintf("base_url exceeds %d characters", osmConnectorMaxLen))
-	}
-	if len(req.UserAgent) > osmConnectorMaxLen {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR",
-			fmt.Sprintf("user_agent exceeds %d characters", osmConnectorMaxLen))
-	}
-	if req.Enabled && req.BaseURL == "" {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "base_url is required to enable the connector.")
-	}
+// GetOSMSettings handles GET /api/v1/settings/integrations/osm
+// (settings:integrations:read, route-derived).
+func (h *Handler) GetOSMSettings(c *echo.Context) error { return osmDef.Get(h.source())(c) }
 
-	active, err := h.companies.ResolveActive(c.Request().Context(), identity.TenantID, identity.UserID)
-	if err != nil {
-		return fmt.Errorf("settings: resolve active company: %w", err)
-	}
-
-	value, err := json.Marshal(req)
-	if err != nil {
-		return fmt.Errorf("settings: marshal osm connector: %w", err)
-	}
-	if err := h.store.Set(c.Request().Context(), identity.TenantID, active.ID, OSMConnectorKey, string(value)); err != nil {
-		return fmt.Errorf("settings: set osm connector: %w", err)
-	}
-	return c.NoContent(http.StatusNoContent)
-}
+// PutOSMSettings handles PUT /api/v1/settings/integrations/osm
+// (settings:integrations:write, route-derived).
+func (h *Handler) PutOSMSettings(c *echo.Context) error { return osmDef.Put(h.source())(c) }
 
 // CloneCompanySettings handles POST /api/v1/company/:id/clone-settings —
 // copies every setting from the company named by :id (the source, normally
@@ -1393,24 +1360,24 @@ func (h *Handler) CloneCompanySettings(c *echo.Context) error {
 
 	sourceID, err := echo.PathParam[uuid.UUID](c, "id")
 	if err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "id must be a UUID.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "id must be a UUID.")
 	}
 	var req struct {
 		TargetCompanyID uuid.UUID `json:"target_company_id"`
 	}
 	if err := c.Bind(&req); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 
 	if _, err := h.companies.FindByID(c.Request().Context(), identity.TenantID, sourceID); err != nil {
 		if errors.Is(err, orm.ErrNotFound) {
-			return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "id is not a company you belong to.")
+			return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "id is not a company you belong to.")
 		}
 		return fmt.Errorf("settings: validate clone source company: %w", err)
 	}
 	if _, err := h.companies.FindByID(c.Request().Context(), identity.TenantID, req.TargetCompanyID); err != nil {
 		if errors.Is(err, orm.ErrNotFound) {
-			return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "target_company_id is not a company you belong to.")
+			return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "target_company_id is not a company you belong to.")
 		}
 		return fmt.Errorf("settings: validate clone target company: %w", err)
 	}
@@ -1422,13 +1389,3 @@ func (h *Handler) CloneCompanySettings(c *echo.Context) error {
 }
 
 // ── helpers ───────────────────────────────────────────────────────────────────
-
-func errorJSON(c *echo.Context, status int, code, msg string) error {
-	return c.JSON(status, map[string]any{
-		"error": map[string]any{
-			"code":       code,
-			"message":    msg,
-			"request_id": c.Response().Header().Get(echo.HeaderXRequestID),
-		},
-	})
-}

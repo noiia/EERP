@@ -1,6 +1,7 @@
 package crminheritdemo
 
 import (
+	"core/internal/httperr"
 	"net/http"
 	"reflect"
 
@@ -45,14 +46,14 @@ func (h *Handler) Create(c *echo.Context) error {
 
 	var body CRM
 	if err := c.Bind(&body); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	body.TenantID = identity.TenantID
 	body = rewordComment(body)
 
 	created, err := h.repo.Create(c.Request().Context(), body)
 	if err != nil {
-		return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not create the record.")
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not create the record.")
 	}
 	return c.JSON(http.StatusCreated, toColumnMap(h.repo, created))
 }
@@ -83,14 +84,4 @@ func toColumnMap(repo *orm.Repository[CRM], entity CRM) map[string]any {
 		out[f.Column] = f.FieldValue(v).Interface()
 	}
 	return out
-}
-
-func errorJSON(c *echo.Context, status int, code, msg string) error {
-	return c.JSON(status, map[string]any{
-		"error": map[string]any{
-			"code":       code,
-			"message":    msg,
-			"request_id": c.Response().Header().Get(echo.HeaderXRequestID),
-		},
-	})
 }

@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"core/internal/httperr"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -122,7 +123,7 @@ func layoutParams(c *echo.Context) (entity, mode string, ok bool) {
 }
 
 func badLayoutParams(c *echo.Context) error {
-	return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Unknown entity or mode.")
+	return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Unknown entity or mode.")
 }
 
 // Get: nothing saved (or an unreadable value) reads as an empty layout.
@@ -160,10 +161,10 @@ func (h *ViewLayoutHandler) Put(c *echo.Context) error {
 	}
 	var l viewLayout
 	if err := c.Bind(&l); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	if err := l.validate(); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 	}
 	if l.Positions == nil {
 		l.Positions = map[string]layoutPoint{}

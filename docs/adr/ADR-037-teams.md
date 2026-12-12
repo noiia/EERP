@@ -142,6 +142,16 @@ for them. A new message un-hides it for both, so a deleted conversation comes ba
 reply, starting at that message. A full delete for both was rejected: either participant could
 erase the other's history.
 
+### Conversation with yourself (#117)
+
+A place for notes and files to self, without a fake second account: `POST /direct` with your own
+user id opens it. Its `direct_key` is your id alone (a pair's is the two sorted ids), so the same
+live unique `(tenant_id, direct_key)` index that keeps one conversation per pair keeps one per user
+too — concurrent opens, and opens after a per-user delete, land on the same row. It has one
+participant (one `chat_channel_member` row), so its audience, notifications (none: the only reader is
+the author) and unread counts (own messages never count) follow from the existing rules. The direct
+list puts it first and marks it `self: true`; the sidebar reads "<your name> (you)".
+
 ### Unique names per folder, folder menu (2026-11-18)
 
 Creating a folder sometimes made two: the dialog's Save stayed clickable while the request ran, and
@@ -242,6 +252,26 @@ sequenceDiagram
   through the members route. Every failure there — and the route itself while Teams is inactive
   (`PublicGate`) — is the same plain-text 404, readable in a browser. The create answer's `url` is that route for a public link,
   `/app/teams/links/<token>` otherwise. The route is not an MCP root.
+- **To-do lists** (#116, design `docs/superpowers/specs/2026-12-12-teams-todo-lists-design.md`):
+  a team keeps shared checklists and every user keeps personal ones, so follow-up work agreed in a
+  conversation has a place next to it instead of a separate tool. `todo_list` (`team_id` set = a
+  team's list, NULL = its `owner_id`'s personal list; `position` orders the sidebar) and
+  `todo_item` (`text`, `checked` + who/when, `position`, optional `assignee_id` and `due_at`) are
+  excluded tables. Team lists follow the team roles: guests read, owners and members add, tick,
+  edit and delete items; a list is renamed or deleted by its creator or a team owner. A personal
+  list is its owner's alone (anyone else: 404) and takes no assignee. An assignee must be an owner
+  or member of the team (else 422) and is notified when assigned by someone else. Limits: 200
+  lists per team or per user, 1000 items per list, text 1–2000 characters (422).
+  Routes: `GET|POST /todo_lists` (personal), `GET|POST /:id/todo_lists`, `PUT /todo_lists/order`,
+  `PUT /:id/todo_lists/order`, `PUT|DELETE /todo_lists/:list`, `GET|POST /todo_lists/:list/items`,
+  `PUT /todo_lists/:list/items/order`, `PUT|DELETE /todo_items/:item` (`assignee_id`/`due_at`
+  absent = unchanged, null = cleared). Writes send `{type: "todo_list"|"todo_item", action, …}`
+  frames to the team's members or the personal list's owner. **Reminders**: every 5 minutes
+  `SendTodoReminders` notifies, once, the assignee of an open team item (still an owner or member)
+  or the owner of a personal item due within 24 hours; a due time set inside that window counts as
+  reminded when someone would be reminded, a changed due time or a new assignee resets it, and an
+  item with no one to remind stays unmarked so assigning it later still reminds. Pitfall: a removed member's items keep their
+  assignee but are no longer reminded.
 
 ## Consequences
 

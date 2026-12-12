@@ -2,6 +2,7 @@ package dbmanage
 
 import (
 	"context"
+	"core/internal/httperr"
 	"errors"
 	"net/http"
 
@@ -56,10 +57,10 @@ func (h *Handler) Create(c *echo.Context) error {
 	}
 	var req createRequest
 	if err := c.Bind(&req); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	if err := validateName(req.Name); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 	}
 	if err := h.mgr.CreateAndProvision(c.Request().Context(), req.Name); err != nil {
 		return err
@@ -93,7 +94,7 @@ func (h *Handler) Prepare(c *echo.Context) error {
 	}
 	name := c.Param("name")
 	if err := validateName(name); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 	}
 	go func() { _ = h.mgr.Prepare(context.Background(), name) }()
 	return c.JSON(http.StatusAccepted, map[string]any{"name": name, "status": StatusPreparing})
@@ -109,7 +110,7 @@ func (h *Handler) Activate(c *echo.Context) error {
 	name := c.Param("name")
 	if err := h.mgr.Activate(c.Request().Context(), name); err != nil {
 		if errors.Is(err, ErrNotReady) {
-			return errorJSON(c, http.StatusConflict, "NOT_READY", err.Error())
+			return httperr.Write(c, http.StatusConflict, "NOT_READY", err.Error())
 		}
 		return err
 	}
@@ -133,7 +134,7 @@ func (h *Handler) Delete(c *echo.Context) error {
 	}
 	name := c.Param("name")
 	if err := h.mgr.Delete(c.Request().Context(), name); err != nil {
-		return errorJSON(c, http.StatusConflict, "CONFLICT", err.Error())
+		return httperr.Write(c, http.StatusConflict, "CONFLICT", err.Error())
 	}
 	return c.NoContent(http.StatusNoContent)
 }
