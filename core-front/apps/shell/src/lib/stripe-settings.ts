@@ -1,5 +1,6 @@
 'use server'
-import { ApiError, apiRequest } from '@eerp/core-front/server'
+import { apiRequest } from '@eerp/core-front/server'
+import { toFailure, type SaveResult } from './save-result'
 
 // Server Actions for Settings → Global settings → Integrations → Stripe (Go:
 // modules/payment_stripe, GET|PUT /settings/integrations/stripe,
@@ -14,8 +15,6 @@ export interface StripeStatus {
   active: boolean
 }
 
-export type SaveResult = { ok: true } | { ok: false; message: string }
-
 /** null: the module isn't installed (or the caller can't read integrations). */
 export async function getStripeStatus(): Promise<StripeStatus | null> {
   try {
@@ -26,11 +25,15 @@ export async function getStripeStatus(): Promise<StripeStatus | null> {
 }
 
 /** Empty keys keep the saved ones. */
-export async function saveStripeSettings(s: { enabled: boolean; secret_key: string; webhook_secret: string }): Promise<SaveResult> {
+export async function saveStripeSettings(s: {
+  enabled: boolean
+  secret_key: string
+  webhook_secret: string
+}): Promise<SaveResult> {
   try {
     await apiRequest('PUT', '/settings/integrations/stripe', s)
     return { ok: true }
   } catch (e) {
-    return { ok: false, message: e instanceof ApiError ? e.message : '' }
+    return toFailure(e, '')
   }
 }

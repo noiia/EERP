@@ -1,5 +1,6 @@
 'use server'
-import { ApiError, apiRequest } from '@eerp/core-front/server'
+import { apiRequest } from '@eerp/core-front/server'
+import { attempt, type SaveResult } from './save-result'
 
 // Server Actions for Settings -> Global settings -> Units: the workspace's
 // default unit system (metric or imperial) — propertymanagement's own
@@ -9,12 +10,6 @@ import { ApiError, apiRequest } from '@eerp/core-front/server'
 // (non-CRUD) backend endpoint reached through the BFF request helper, gated
 // by settings:units:read|write. Mutations return a result object instead of
 // throwing — Next masks errors thrown inside Server Actions in production.
-
-export type SaveResult = { ok: true } | { ok: false; message: string }
-
-function failure(e: unknown, fallback: string): SaveResult {
-  return { ok: false, message: e instanceof ApiError ? e.message : fallback }
-}
 
 export type UnitSystem = 'metric' | 'imperial'
 
@@ -36,10 +31,8 @@ export async function getUnitSettings(): Promise<UnitSettings> {
 /** Save the workspace's default unit system. Go authorizes: callers without
  * settings:units:write get the error envelope back as a message. */
 export async function setUnitSettings(settings: UnitSettings): Promise<SaveResult> {
-  try {
-    await apiRequest('PUT', '/settings/units', settings)
-    return { ok: true }
-  } catch (e) {
-    return failure(e, 'Could not save the unit system.')
-  }
+  return attempt(
+    () => apiRequest('PUT', '/settings/units', settings),
+    'Could not save the unit system.',
+  )
 }

@@ -33,6 +33,8 @@ Phases are **sequential**; tasks inside a phase are mostly parallel unless noted
 
 **Model routing:** lightweight model by default. Escalate (🔺) for: ApiClient auth/refresh, store factories, discovery codegen, the BFF auth layer — security + shared-infra surfaces.
 
+**Server Action results:** Next masks an error thrown in a Server Action, so a shell action that saves answers a `SaveResult` (`{ok: true}` or `{ok: false, message}`) instead of throwing — import `SaveResult`, `toFailure(e, fallback)` (Go's `ApiError` message passes through, anything else becomes the fallback) and `attempt(fn, fallback)` from `apps/shell/src/lib/save-result.ts`; never redeclare them. That module is not `'use server'` (such a file may only export async functions).
+
 **Test rule (non-negotiable):** every file ships with tests. Unit tests mock `ApiClient`/Server Actions (no network). Integration tests run against MSW or a live backend, are named `*.integration.test.ts`, and are skipped unless `TEST_API_BASE` is set.
 
 DOM assertions come from `@testing-library/jest-dom/vitest` (the setup files import that entry, and the shell's tsconfig `types` lists it); since v7, the bare `@testing-library/jest-dom` entry no longer augments Vitest's `expect` type. jsdom (30+) resolves `rem`/`vw`/`vh` in `getComputedStyle`, so assert computed `px` values, e.g. `${window.innerWidth * 0.9}px` for `90vw`. MSW 3's unhandled-request option is `onUnhandledFrame`.
