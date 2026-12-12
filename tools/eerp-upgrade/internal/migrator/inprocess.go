@@ -15,7 +15,7 @@ import (
 	_ "core/modules/all"
 	"core/orm"
 
-	"github.com/bytecodealliance/wasmtime-go/v50"
+	"github.com/bytecodealliance/wasmtime-go/v51"
 )
 
 // InProcess migrates with this build's own modules.

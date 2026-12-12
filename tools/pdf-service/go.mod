@@ -3,7 +3,7 @@ module pdf-service
 go 1.27.5
 
 require (
-	github.com/chromedp/cdproto v0.161.4
+	github.com/chromedp/cdproto v0.161.7
 	github.com/chromedp/chromedp v0.24.8
 	github.com/nats-io/nats-server/v2 v2.15.3
 	github.com/nats-io/nats.go v1.56.0
