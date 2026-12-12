@@ -391,3 +391,21 @@ func TestApp_MCPCacheStats(t *testing.T) {
 		t.Fatalf("MCP operations: %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+// Teams to-do lists (#116) are MCP operations under the admitted teams root.
+func TestApp_MCPTodoLists(t *testing.T) {
+	c := buildAppWith(t, func(cfg *types.Config) { cfg.MCPEnabled, cfg.MCPAllowWrites = true, true })
+	req := httptest.NewRequest("POST", "/api/v1/mcp", bytes.NewBufferString(
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"eerp_list_operations","arguments":{"search":"todo","limit":200}}}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	rec := httptest.NewRecorder()
+	c.h.ServeHTTP(rec, req)
+	for _, op := range []string{"GET /api/v1/teams/todo_lists", "POST /api/v1/teams/:id/todo_lists",
+		"POST /api/v1/teams/todo_lists/:list/items", "PUT /api/v1/teams/todo_items/:item", "DELETE /api/v1/teams/todo_lists/:list"} {
+		if !strings.Contains(rec.Body.String(), op) {
+			t.Errorf("%s is not an MCP operation: %d %s", op, rec.Code, rec.Body.String())
+		}
+	}
+}
