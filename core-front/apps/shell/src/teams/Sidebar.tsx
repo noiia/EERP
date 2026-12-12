@@ -556,6 +556,7 @@ export function Sidebar({
                     src={avatarUrl(d.other_user.id, d.other_user.has_avatar)}
                   />
                   {d.other_user.display_name}
+                  {d.self && ` ${t('(you)')}`}
                   {d.muted && <MutedIcon />}
                 </Box>
               </NavItem>

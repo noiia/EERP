@@ -537,3 +537,6 @@ msgstr "Créez une liste avec le + à côté de Listes de tâches."
 
 msgid "This list no longer exists."
 msgstr "Cette liste n’existe plus."
+
+msgid "(you)"
+msgstr "(vous)"
