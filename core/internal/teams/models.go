@@ -185,3 +185,34 @@ func (Link) TableName() string          { return "team_file_link" }
 func (Group) TableName() string         { return "team_group" }
 func (GroupMember) TableName() string   { return "team_group_member" }
 func (ChannelAccess) TableName() string { return "chat_channel_access" }
+
+// TodoList is a to-do list page (#116): a team's when TeamID is set, else its
+// owner's personal list. Position orders the sidebar.
+type TodoList struct {
+	model.BaseModel
+	TenantID uuid.UUID  `db:"tenant_id,index"`
+	TeamID   *uuid.UUID `db:"team_id"`
+	OwnerID  uuid.UUID  `db:"owner_id"`
+	Name     string     `db:"name"`
+	Position int        `db:"position"`
+}
+
+// TodoItem is one line of a to-do list. ReminderSentAt marks the due-time
+// reminder as done (also set at once for a due time set inside the window).
+type TodoItem struct {
+	model.BaseModel
+	TenantID       uuid.UUID  `db:"tenant_id,index"`
+	ListID         uuid.UUID  `db:"list_id"`
+	Text           string     `db:"text"`
+	Checked        bool       `db:"checked"`
+	CheckedAt      *time.Time `db:"checked_at"`
+	CheckedBy      *uuid.UUID `db:"checked_by"`
+	Position       int        `db:"position"`
+	AssigneeID     *uuid.UUID `db:"assignee_id"`
+	DueAt          *time.Time `db:"due_at"`
+	ReminderSentAt *time.Time `db:"reminder_sent_at"`
+	CreatedBy      uuid.UUID  `db:"created_by"`
+}
+
+func (TodoList) TableName() string { return "todo_list" }
+func (TodoItem) TableName() string { return "todo_item" }
