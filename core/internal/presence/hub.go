@@ -138,6 +138,22 @@ func updatePayload(userID uuid.UUID, status string) []byte {
 	return payload
 }
 
+// CloseUser force-closes every open connection of one user in tenantID — their
+// sessions were revoked; the client's reconnect then fails authentication.
+func (h *Hub) CloseUser(tenantID, userID uuid.UUID) {
+	h.mu.Lock()
+	var targets []*client
+	for c := range h.byUser[userID] {
+		if c.tenantID == tenantID {
+			targets = append(targets, c)
+		}
+	}
+	h.mu.Unlock()
+	for _, c := range targets {
+		_ = c.conn.Close()
+	}
+}
+
 // SendToUsers delivers payload to every open connection of the given users in
 // tenantID — the targeted path notifications use (a personal one to its owner,
 // a global one to its audience). Visibility is decided by the caller

@@ -101,6 +101,12 @@ func authenticate(c *echo.Context, next echo.HandlerFunc, tokens *auth.TokenServ
 		}})
 	}
 
+	if revoked, err := tokens.Revoked(c.Request().Context(), claims); err != nil {
+		return err
+	} else if revoked {
+		return unauthenticated(c)
+	}
+
 	identity := auth.NewIdentityFromClaims(claims)
 	ctx := auth.SetIdentity(c.Request().Context(), identity)
 	// Stamp the tenant so the generic CRUD layer can isolate rows to this

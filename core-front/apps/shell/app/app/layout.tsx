@@ -18,6 +18,7 @@ import {
   BannerSlot,
   ChatterOpsProvider,
   GraphOpsProvider,
+  PasswordPolicyOpsProvider,
   NotebookOpsProvider,
   RelationOpsProvider,
   SavedFilterOpsProvider,
@@ -38,6 +39,7 @@ import {
   setEntityGraphLayout,
   updateEntityGraphField,
 } from '../../src/lib/graph-actions'
+import { getPasswordPolicy } from '../../src/lib/password-policy-actions'
 import {
   createNotebookPage,
   listNotebookPages,
@@ -149,64 +151,70 @@ export default async function ErpLayout({ children }: { children: ReactNode }) {
             aggregate: aggregateEntity,
           }}
         >
-          {/* A record's own runtime notebook pages (docs/roadmaps/
+          {/* The workspace password policy, ticked live under every
+              password field (#114). */}
+          <PasswordPolicyOpsProvider ops={{ get: getPasswordPolicy }}>
+            {/* A record's own runtime notebook pages (docs/roadmaps/
               responsive-displays.md, Phase 5) — per-record data, not
               per-entity settings, so its own context rather than folded
               into GraphOps. */}
-          <NotebookOpsProvider
-            ops={{
-              list: listNotebookPages,
-              create: createNotebookPage,
-              update: updateNotebookPage,
-              remove: removeNotebookPage,
-            }}
-          >
-            {/* A record's own activity feed (the form chatter panel) —
+            <NotebookOpsProvider
+              ops={{
+                list: listNotebookPages,
+                create: createNotebookPage,
+                update: updateNotebookPage,
+                remove: removeNotebookPage,
+              }}
+            >
+              {/* A record's own activity feed (the form chatter panel) —
                 per-record data like NotebookOps, its own context for the
                 same reason. */}
-            <ChatterOpsProvider ops={{ list: listChatterMessages, create: createChatterMessage }}>
-              {/* The search bar's named, reusable filter combinations
+              <ChatterOpsProvider ops={{ list: listChatterMessages, create: createChatterMessage }}>
+                {/* The search bar's named, reusable filter combinations
                   (docs/adr/ADR-014-search-filter-bar.md) — independent
                   named rows a user creates/renames/deletes, the same
                   shape NotebookOps already takes. */}
-              <SavedFilterOpsProvider
-                ops={{
-                  list: listSavedFilters,
-                  create: createSavedFilter,
-                  update: updateSavedFilter,
-                  remove: removeSavedFilter,
-                }}
-              >
-                {/* The ONE page-content inset, applied once here — everything below
+                <SavedFilterOpsProvider
+                  ops={{
+                    list: listSavedFilters,
+                    create: createSavedFilter,
+                    update: updateSavedFilter,
+                    remove: removeSavedFilter,
+                  }}
+                >
+                  {/* The ONE page-content inset, applied once here — everything below
                   the top bar (list/form/dashboard/settings, any view) sits inside
                   it, never against or past the screen edge. Graph mode's canvas
                   (react-grid-layout) measures ITS OWN container width to derive its
                   column count, so it naturally sizes itself to whatever this inset
                   provides — overflowX: 'auto' remains a defensive fallback for any
                   other wide inner surface, never a per-view width hack. */}
-                <Box
-                  className="erp-page"
-                  sx={{
-                    px: { xs: layout.pageInsetPhone, sm: layout.pageInsetX },
-                    py: { xs: layout.pageInsetPhone, sm: layout.pageInsetY },
-                    overflowX: 'auto',
-                    // On phone the inset IS the gutter: every page's MUI Container drops its own 16px.
-                    [`@media (max-width:${layout.phoneMaxWidth - 0.05}px)`]: { '& .MuiContainer-root': { px: 0 } },
-                    '@media print': { p: 0, overflowX: 'visible' },
-                  }}
-                >
-                  {/* The page's banner scope: errors and notices raised by
+                  <Box
+                    className="erp-page"
+                    sx={{
+                      px: { xs: layout.pageInsetPhone, sm: layout.pageInsetX },
+                      py: { xs: layout.pageInsetPhone, sm: layout.pageInsetY },
+                      overflowX: 'auto',
+                      // On phone the inset IS the gutter: every page's MUI Container drops its own 16px.
+                      [`@media (max-width:${layout.phoneMaxWidth - 0.05}px)`]: {
+                        '& .MuiContainer-root': { px: 0 },
+                      },
+                      '@media print': { p: 0, overflowX: 'visible' },
+                    }}
+                  >
+                    {/* The page's banner scope: errors and notices raised by
                       anything outside a form/list/dashboard (settings pages,
                       the App Store's buttons…) show at the top of the page.
                       Each view opens its own, nearer scope (banner.tsx). */}
-                  <BannerScope>
-                    <BannerSlot />
-                    {children}
-                  </BannerScope>
-                </Box>
-              </SavedFilterOpsProvider>
-            </ChatterOpsProvider>
-          </NotebookOpsProvider>
+                    <BannerScope>
+                      <BannerSlot />
+                      {children}
+                    </BannerScope>
+                  </Box>
+                </SavedFilterOpsProvider>
+              </ChatterOpsProvider>
+            </NotebookOpsProvider>
+          </PasswordPolicyOpsProvider>
         </GraphOpsProvider>
       </RelationOpsProvider>
     </>
