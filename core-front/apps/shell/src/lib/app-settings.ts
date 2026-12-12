@@ -1,5 +1,6 @@
 'use server'
-import { ApiError, apiRequest } from '@eerp/core-front/server'
+import { apiRequest } from '@eerp/core-front/server'
+import { attempt, type SaveResult } from './save-result'
 
 // Server Actions for Settings -> Apps: the boolean/picture widget's box size,
 // either the workspace-wide Base default (module: 'base') or one specific
@@ -8,12 +9,6 @@ import { ApiError, apiRequest } from '@eerp/core-front/server'
 // endpoint reached through the BFF request helper, gated by
 // settings:apps:read|write. Mutations return a result object instead of
 // throwing — Next masks errors thrown inside Server Actions in production.
-
-export type SaveResult = { ok: true } | { ok: false; message: string }
-
-function failure(e: unknown, fallback: string): SaveResult {
-  return { ok: false, message: e instanceof ApiError ? e.message : fallback }
-}
 
 export interface PictureSize {
   width: number
@@ -28,7 +23,10 @@ export interface PictureSize {
  */
 export async function getModulePictureSize(module: string): Promise<PictureSize | null> {
   try {
-    const raw = await apiRequest<{ size: PictureSize | null }>('GET', `/settings/apps/${module}/picture-size`)
+    const raw = await apiRequest<{ size: PictureSize | null }>(
+      'GET',
+      `/settings/apps/${module}/picture-size`,
+    )
     return raw.size
   } catch {
     return null
@@ -40,11 +38,12 @@ export async function getModulePictureSize(module: string): Promise<PictureSize 
  * Go authorizes: callers without settings:apps:write get the error envelope
  * back as a message.
  */
-export async function setModulePictureSize(module: string, size: PictureSize | null): Promise<SaveResult> {
-  try {
-    await apiRequest('PUT', `/settings/apps/${module}/picture-size`, { size })
-    return { ok: true }
-  } catch (e) {
-    return failure(e, 'Could not save the picture size.')
-  }
+export async function setModulePictureSize(
+  module: string,
+  size: PictureSize | null,
+): Promise<SaveResult> {
+  return attempt(
+    () => apiRequest('PUT', `/settings/apps/${module}/picture-size`, { size }),
+    'Could not save the picture size.',
+  )
 }

@@ -1,6 +1,7 @@
 'use server'
-import { ApiError, apiRequest } from '@eerp/core-front/server'
+import { apiRequest } from '@eerp/core-front/server'
 import { EMPTY_VIEW_FIELDS, type ViewFieldsConfig } from '@eerp/core-front'
+import { toFailure, type SaveResult } from './save-result'
 
 // Server Actions for the Kanban/Calendar/Gantt field config an admin sets per entity
 // from Settings -> Views (docs/roadmaps/list-view-modes.md, ADR-006). Same
@@ -10,12 +11,6 @@ import { EMPTY_VIEW_FIELDS, type ViewFieldsConfig } from '@eerp/core-front'
 // object instead of throwing — Next masks errors thrown inside Server Actions
 // in production, so the envelope message would never reach the settings UI
 // otherwise.
-
-export type SaveResult = { ok: true } | { ok: false; message: string }
-
-function failure(e: unknown, fallback: string): SaveResult {
-  return { ok: false, message: e instanceof ApiError ? e.message : fallback }
-}
 
 interface RawViewFields {
   kanban_status_field: string | null
@@ -64,6 +59,6 @@ export async function setEntityViewFields(
     })
     return { ok: true }
   } catch (e) {
-    return failure(e, 'Could not save the view field configuration.')
+    return toFailure(e, 'Could not save the view field configuration.')
   }
 }

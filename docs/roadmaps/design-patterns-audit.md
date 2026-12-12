@@ -136,6 +136,11 @@ server actions).
 **Pattern.** One `src/lib/save-result.ts` exporting `SaveResult` and
 `toFailure(e, fallback)`, plus `attempt(fn, fallback)` that wraps the `try/catch`.
 
+**Status: done** (#122). `apps/shell/src/lib/save-result.ts`; the 18 action files import it,
+and their inline `{ok: false, message: e instanceof ApiError ? …}` answers became `toFailure`.
+`toFailure` returns only the failure half (`SaveFailure`), so actions whose success carries data
+(`{ok: true, path}`, `{ok: true, policy}`) use it too.
+
 ## 7. Plugin registries — keep
 
 Payment providers, terminals, mail templates, notify categories, cron actions, website form
