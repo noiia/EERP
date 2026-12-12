@@ -392,6 +392,25 @@ func TestApp_MCPCacheStats(t *testing.T) {
 	}
 }
 
+// The password policy settings are MCP operations; the anonymous read is not.
+func TestApp_MCPPasswordPolicy(t *testing.T) {
+	// Writes pinned on: CI's config hides write operations, and the PUT must be listed.
+	c := buildAppWith(t, func(cfg *types.Config) { cfg.MCPEnabled, cfg.MCPAllowWrites = true, true })
+	req := httptest.NewRequest("POST", "/api/v1/mcp", bytes.NewBufferString(
+		`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"eerp_list_operations","arguments":{"search":"password_policy","limit":200}}}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	rec := httptest.NewRecorder()
+	c.h.ServeHTTP(rec, req)
+	body := rec.Body.String()
+	if !strings.Contains(body, "GET /api/v1/settings/auth/password_policy") ||
+		!strings.Contains(body, "PUT /api/v1/settings/auth/password_policy") ||
+		strings.Contains(body, "/api/v1/auth/password_policy") {
+		t.Fatalf("MCP operations: %d %s", rec.Code, body)
+	}
+}
+
 // Teams to-do lists (#116) are MCP operations under the admitted teams root.
 func TestApp_MCPTodoLists(t *testing.T) {
 	c := buildAppWith(t, func(cfg *types.Config) { cfg.MCPEnabled, cfg.MCPAllowWrites = true, true })

@@ -229,8 +229,8 @@ func TestAdminCreateUser(t *testing.T) {
 		{name: "extra fields ignored", body: `{"email":"new@x.io","password_hash":"evil","id":"11111111-1111-1111-1111-111111111111"}`, wantStatus: http.StatusCreated, wantEmail: "new@x.io"},
 		{name: "invalid email rejected", body: `{"email":"nope"}`, wantStatus: http.StatusBadRequest},
 		{name: "empty body rejected", body: `{}`, wantStatus: http.StatusBadRequest},
-		{name: "a real password creates an unlocked account", body: `{"email":"new@x.io","password":"longenough1"}`, wantStatus: http.StatusCreated, wantEmail: "new@x.io"},
-		{name: "too-short password rejected", body: `{"email":"new@x.io","password":"short"}`, wantStatus: http.StatusBadRequest},
+		{name: "a strong password creates an unlocked account", body: `{"email":"new@x.io","password":"Correct-Horse9"}`, wantStatus: http.StatusCreated, wantEmail: "new@x.io"},
+		{name: "a weak password is refused with its rules", body: `{"email":"new@x.io","password":"longenough1"}`, wantStatus: http.StatusUnprocessableEntity},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -434,5 +434,50 @@ func TestAdminListUsers_SearchAndIDs(t *testing.T) {
 				t.Errorf("emails = %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+// The policy is checked on create and update alike; a blank password keeps
+// its meaning (locked on create, unchanged on update).
+func TestAdminUserPasswordPolicy(t *testing.T) {
+	identity := Identity{UserID: uuid.New(), TenantID: uuid.New()}
+	h := NewAdminHandler(&stubAdminUsers{}, &stubAdminRoles{})
+
+	rec := serveAdmin(t, h.CreateUser, http.MethodPost, "/users", "", `{"email":"new@x.io","password":"Ab1!"}`, identity)
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), `"fields":["password"]`) || !strings.Contains(rec.Body.String(), `"rules":["min_length"]`) {
+		t.Errorf("create weak = %d %s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "at least 12 characters") {
+		t.Errorf("message does not name the rule: %s", rec.Body.String())
+	}
+	id := uuid.New().String()
+	rec = serveAdmin(t, h.UpdateUser, http.MethodPut, "/users/:id", id, `{"email":"new@x.io","password":"alllowercase-1"}`, identity)
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), `"rules":["upper"]`) {
+		t.Errorf("update weak = %d %s", rec.Code, rec.Body.String())
+	}
+	rec = serveAdmin(t, h.CreateUser, http.MethodPost, "/users", "", `{"email":"new@x.io","password":""}`, identity)
+	if rec.Code != http.StatusCreated {
+		t.Errorf("blank password (locked account) = %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestAdminUpdateUserRevokesSessions(t *testing.T) {
+	admin := Identity{UserID: uuid.New(), TenantID: uuid.New()}
+	type call struct{ tenant, user uuid.UUID }
+	var calls []call
+	h := NewAdminHandler(&stubAdminUsers{}, &stubAdminRoles{}).WithSessionRevoker(func(_ context.Context, tenant, user uuid.UUID) error {
+		calls = append(calls, call{tenant, user})
+		return nil
+	})
+	other := uuid.New()
+	rec := serveAdmin(t, h.UpdateUser, http.MethodPut, "/users/:id", other.String(), `{"email":"u@x.io","password":"Correct horse 9!"}`, admin)
+	if rec.Code != http.StatusOK || len(calls) != 1 || calls[0] != (call{admin.TenantID, other}) {
+		t.Fatalf("password on another user = %d %v", rec.Code, calls)
+	}
+	calls = nil
+	serveAdmin(t, h.UpdateUser, http.MethodPut, "/users/:id", other.String(), `{"email":"u@x.io","password":""}`, admin)
+	serveAdmin(t, h.UpdateUser, http.MethodPut, "/users/:id", admin.UserID.String(), `{"email":"me@x.io","password":"Correct horse 9!"}`, admin)
+	if len(calls) != 0 {
+		t.Fatalf("blank or own password revoked: %v", calls)
 	}
 }

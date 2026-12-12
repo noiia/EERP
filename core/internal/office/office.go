@@ -154,7 +154,7 @@ type grant struct {
 func (s *Service) signedURL(c *echo.Context, doc Document, purpose string) (string, error) {
 	id := auth.MustIdentity(c.Request().Context())
 	g := grant{Purpose: purpose, Source: c.Param("source"), File: doc.ID, Tenant: id.TenantID, User: id.UserID, Key: Version(doc.ObjectKey),
-		RegisteredClaims: jwt.RegisteredClaims{ExpiresAt: jwt.NewNumericDate(time.Now().Add(24 * time.Hour)), Audience: jwt.ClaimStrings{"eerp-office"}}}
+		RegisteredClaims: jwt.RegisteredClaims{ExpiresAt: jwt.NewNumericDate(time.Now().Add(24 * time.Hour)), IssuedAt: jwt.NewNumericDate(time.Now()), Audience: jwt.ClaimStrings{"eerp-office"}}}
 	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, g).SignedString(s.secret)
 	if err != nil {
 		return "", err
@@ -175,7 +175,10 @@ func (s *Service) authorize(c *echo.Context, purpose string) (*grant, bool, erro
 		return nil, false, replyError(c, 401, "UNAUTHENTICATED", "Invalid document access.")
 	}
 	u, err := s.users.FindByID(c.Request().Context(), g.User)
-	if err != nil || u.TenantID != g.Tenant || u.IsWebsite() {
+	// A link signed before an admin changed the user's password is dead
+	// (a link with no iat predates this rule).
+	revoked := u.SessionsRevokedAt != nil && (g.IssuedAt == nil || !g.IssuedAt.After(u.SessionsRevokedAt.Truncate(time.Second)))
+	if err != nil || u.TenantID != g.Tenant || u.IsWebsite() || revoked {
 		return nil, false, replyError(c, 401, "UNAUTHENTICATED", "Invalid document access.")
 	}
 	roles, err := s.users.FindRoleNames(c.Request().Context(), u.ID)

@@ -3698,3 +3698,87 @@ msgstr ""
 
 msgid "The order could not be saved."
 msgstr ""
+
+#: src/views/password-policy.tsx, app/settings/authentication/PasswordPolicyForm.tsx
+msgid "Password rules"
+msgstr ""
+
+#: src/views/password-policy.tsx, app/settings/authentication/PasswordPolicyForm.tsx
+msgid "At least {n} characters"
+msgstr ""
+
+#: src/views/password-policy.tsx, app/settings/authentication/PasswordPolicyForm.tsx
+msgid "At most 72 bytes"
+msgstr ""
+
+#: src/views/password-policy.tsx, app/settings/authentication/PasswordPolicyForm.tsx
+msgid "An uppercase letter"
+msgstr ""
+
+#: src/views/password-policy.tsx, app/settings/authentication/PasswordPolicyForm.tsx
+msgid "A lowercase letter"
+msgstr ""
+
+#: src/views/password-policy.tsx, app/settings/authentication/PasswordPolicyForm.tsx
+msgid "A digit"
+msgstr ""
+
+#: src/views/password-policy.tsx, app/settings/authentication/PasswordPolicyForm.tsx
+msgid "A special character"
+msgstr ""
+
+#: src/views/password-policy.tsx, app/settings/authentication/PasswordPolicyForm.tsx
+msgid "The password does not meet the rules below."
+msgstr ""
+
+#: src/views/password-policy.tsx, app/settings/authentication/PasswordPolicyForm.tsx
+msgid "Password policy"
+msgstr ""
+
+#: src/views/password-policy.tsx, app/settings/authentication/PasswordPolicyForm.tsx
+msgid "Minimum length"
+msgstr ""
+
+#: src/views/password-policy.tsx, app/settings/authentication/PasswordPolicyForm.tsx
+msgid "Save password policy"
+msgstr ""
+
+#: src/views/password-policy.tsx, app/settings/authentication/PasswordPolicyForm.tsx
+msgid "Applies when a password is set (new accounts, password changes); existing passwords keep working."
+msgstr ""
+
+#: src/views/password-policy.tsx, app/settings/authentication/PasswordPolicyForm.tsx
+msgid "Could not load the password policy."
+msgstr ""
+
+#: src/views/password-policy.tsx
+msgid "Password strength"
+msgstr ""
+
+#: src/views/password-policy.tsx
+msgid "Weak"
+msgstr ""
+
+#: src/views/password-policy.tsx
+msgid "Fair"
+msgstr ""
+
+#: src/views/password-policy.tsx
+msgid "Good"
+msgstr ""
+
+#: src/views/password-policy.tsx
+msgid "Strong"
+msgstr ""
+
+#: src/views/office-file.tsx
+msgid "Document bar"
+msgstr ""
+
+#: src/views/office-file.tsx
+msgid "Show the document bar"
+msgstr ""
+
+#: src/views/office-file.tsx
+msgid "Hide the document bar"
+msgstr ""

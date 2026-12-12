@@ -173,7 +173,9 @@ func (s *Store) RotateRefresh(ctx context.Context, raw, clientID string, ttl tim
 // that user: not revoked, not expired.
 func (s *Store) GrantLive(ctx context.Context, grant, user uuid.UUID) (bool, error) {
 	rows, err := s.grants.FindAll(ctx, orm.Cond("id = $1", grant), orm.Cond("user_id = $1", user),
-		orm.Cond("deleted_at IS NULL"), orm.Cond("expires_at > now()"))
+		orm.Cond("deleted_at IS NULL"), orm.Cond("expires_at > now()"),
+		// An admin password change after the grant ends it (sessions revoked).
+		orm.Cond("NOT EXISTS (SELECT 1 FROM users u WHERE u.id = oauth_grant.user_id AND u.sessions_revoked_at >= oauth_grant.created_at)"))
 	if err != nil {
 		return false, fmt.Errorf("mcpoauth: grant live: %w", err)
 	}

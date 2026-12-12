@@ -24,11 +24,11 @@ func TestHashOrLock(t *testing.T) {
 	})
 
 	t.Run("a real password hashes to something that verifies", func(t *testing.T) {
-		hash, err := hashOrLock("correct horse battery staple")
+		hash, err := hashOrLock("Correct horse 9 battery staple")
 		if err != nil {
 			t.Fatalf("hashOrLock() error: %v", err)
 		}
-		if err := bcrypt.CompareHashAndPassword([]byte(hash), []byte("correct horse battery staple")); err != nil {
+		if err := bcrypt.CompareHashAndPassword([]byte(hash), []byte("Correct horse 9 battery staple")); err != nil {
 			t.Errorf("the real password did not verify against its own hash: %v", err)
 		}
 		if err := bcrypt.CompareHashAndPassword([]byte(hash), []byte("wrong")); err == nil {
