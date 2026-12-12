@@ -44,6 +44,28 @@ type Def[T any] struct {
 	// Validate checks (and may normalize) a value; nil accepts anything. Its error
 	// message is shown to the user.
 	Validate func(*T) error
+	// Encode/Decode, both set, store the value as a raw string instead of JSON —
+	// for the settings stored that way before Def existed (tax, units), so their
+	// rows need no conversion. Decode's error reads as the default.
+	Encode func(T) string
+	Decode func(raw string) (T, error)
+}
+
+func (d Def[T]) decode(raw string) (T, bool) {
+	if d.Decode != nil {
+		v, err := d.Decode(raw)
+		return v, err == nil
+	}
+	v := d.Default()
+	return v, json.Unmarshal([]byte(raw), &v) == nil
+}
+
+func (d Def[T]) encode(v T) (string, error) {
+	if d.Encode != nil {
+		return d.Encode(v), nil
+	}
+	raw, err := json.Marshal(v)
+	return string(raw), err
 }
 
 // Source is where settings live; Companies is only needed for ActiveCompany scope.
@@ -78,11 +100,11 @@ func (d Def[T]) Load(ctx context.Context, src Source, tenant, user uuid.UUID) (T
 	if err != nil {
 		return d.Default(), fmt.Errorf("settings: get %s: %w", d.Key, err)
 	}
-	v := d.Default()
 	if !ok || raw == "" {
-		return v, nil
+		return d.Default(), nil
 	}
-	if json.Unmarshal([]byte(raw), &v) != nil || (d.Validate != nil && d.Validate(&v) != nil) {
+	v, decoded := d.decode(raw)
+	if !decoded || (d.Validate != nil && d.Validate(&v) != nil) {
 		return d.Default(), nil
 	}
 	return v, nil
@@ -123,11 +145,11 @@ func (d Def[T]) Put(src Source) echo.HandlerFunc {
 		if err != nil {
 			return err
 		}
-		raw, err := json.Marshal(v)
+		raw, err := d.encode(v)
 		if err != nil {
 			return err
 		}
-		if err := src.Store.Set(ctx, id.TenantID, slot, d.Key, string(raw)); err != nil {
+		if err := src.Store.Set(ctx, id.TenantID, slot, d.Key, raw); err != nil {
 			return fmt.Errorf("settings: set %s: %w", d.Key, err)
 		}
 		return c.JSON(http.StatusOK, v)

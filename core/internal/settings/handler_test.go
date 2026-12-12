@@ -1380,14 +1380,14 @@ func TestPutReportsLayoutSettings(t *testing.T) {
 		{
 			name:       "saves footer and address",
 			body:       `{"footer":"Thank you.","address":"1 Rue de la Paix"}`,
-			wantStatus: http.StatusNoContent,
+			wantStatus: http.StatusOK,
 			wantSet:    true,
 			wantValue:  `{"footer":"Thank you.","address":"1 Rue de la Paix"}`,
 		},
 		{
 			name:       "saves an empty letterhead (clear)",
 			body:       `{"footer":"","address":""}`,
-			wantStatus: http.StatusNoContent,
+			wantStatus: http.StatusOK,
 			wantSet:    true,
 			wantValue:  `{"footer":"","address":""}`,
 		},
@@ -1612,14 +1612,14 @@ func TestPutTaxSettings(t *testing.T) {
 		{
 			name:       "saves tax_included",
 			body:       `{"price_mode":"tax_included"}`,
-			wantStatus: http.StatusNoContent,
+			wantStatus: http.StatusOK,
 			wantSet:    true,
 			wantValue:  TaxPriceModeIncluded,
 		},
 		{
 			name:       "saves tax_excluded",
 			body:       `{"price_mode":"tax_excluded"}`,
-			wantStatus: http.StatusNoContent,
+			wantStatus: http.StatusOK,
 			wantSet:    true,
 			wantValue:  TaxPriceModeExcluded,
 		},
@@ -1715,14 +1715,14 @@ func TestPutUnitSettings(t *testing.T) {
 		{
 			name:       "saves imperial",
 			body:       `{"system":"imperial"}`,
-			wantStatus: http.StatusNoContent,
+			wantStatus: http.StatusOK,
 			wantSet:    true,
 			wantValue:  UnitSystemImperial,
 		},
 		{
 			name:       "saves metric",
 			body:       `{"system":"metric"}`,
-			wantStatus: http.StatusNoContent,
+			wantStatus: http.StatusOK,
 			wantSet:    true,
 			wantValue:  UnitSystemMetric,
 		},
@@ -1982,7 +1982,7 @@ func TestAccountsSettings(t *testing.T) {
 			t.Fatalf("unset = %d %s", rec.Code, rec.Body.String())
 		}
 		rec = serve(t, h.PutAccountsSettings, http.MethodPut, "/settings/accounts", `{"username_at_format":true}`, identity)
-		if rec.Code != http.StatusNoContent || store.gotKey != AccountsUsernameAtFormatKey || store.gotValue != `{"username_at_format":true}` {
+		if rec.Code != http.StatusOK || store.gotKey != AccountsUsernameAtFormatKey || store.gotValue != `{"username_at_format":true}` {
 			t.Fatalf("put = %d, stored %q=%q", rec.Code, store.gotKey, store.gotValue)
 		}
 		store.values = map[string]string{AccountsUsernameAtFormatKey: store.gotValue}
