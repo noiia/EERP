@@ -36,13 +36,14 @@ func (n posNotifier) LateTicket(ctx context.Context, tenant uuid.UUID, device, p
 		"Till "+device+" synced a ticket issued in "+period+" after that period was sealed; it is stored flagged late.")
 }
 
-// runPOSClosures seals elapsed months/years hourly. A period held by an open
-// session is announced once per device, period and day to the category's audience.
-func (a *App) runPOSClosures(ctx context.Context) {
+// posClosures is the pos.closures job's pass: seal elapsed months/years. A period
+// held by an open session is announced once per device, period and day to the
+// category's audience (told lives as long as the job; only its goroutine runs it).
+func (a *App) posClosures() func(context.Context, time.Time) error {
 	told := map[string]bool{}
-	tick := func(now time.Time) {
+	return func(ctx context.Context, now time.Time) error {
 		if !a.modules.IsActive("pos") {
-			return
+			return nil
 		}
 		today := now.Format("2006-01-02")
 		for k := range told {
@@ -51,9 +52,6 @@ func (a *App) runPOSClosures(ctx context.Context) {
 			}
 		}
 		held, err := pos.RunClosures(ctx, a.db.DB, []byte(a.cfg.MasterPassword), now)
-		if err != nil {
-			common.Logger.Warn("pos: run closures", zap.Error(err))
-		}
 		for _, h := range held {
 			key := h.TenantID.String() + h.DeviceCode + h.Period + now.Format("2006-01-02")
 			if told[key] {
@@ -67,17 +65,7 @@ func (a *App) runPOSClosures(ctx context.Context) {
 			}
 			run.Finish(nil, "A session is still open on till "+h.DeviceCode+"; close it to seal "+h.Period+".", nil)
 		}
-	}
-	tick(time.Now())
-	t := time.NewTicker(time.Hour)
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case now := <-t.C:
-			tick(now)
-		}
+		return err
 	}
 }
 
