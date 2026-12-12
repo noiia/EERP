@@ -7,6 +7,7 @@ package app
 
 import (
 	"context"
+	"core/internal/jobs"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -40,7 +41,6 @@ import (
 	"core/internal/presence"
 	"core/internal/reports"
 	"core/internal/savedfilter"
-	"core/internal/searchindex"
 	"core/internal/settings"
 	"core/internal/teams"
 	"core/internal/types"
@@ -1403,8 +1403,6 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 // Run starts the background jobs and serves HTTP until ctx is canceled, then
 // drains gracefully.
 func (a *App) Run(ctx context.Context) error {
-	app := a.db
-
 	// The cron scheduler polls for due crons every minute until ctx is
 	// canceled (see internal/cron/scheduler.go) — started here, alongside
 	// the server, so it stops on the same SIGINT/SIGTERM.
@@ -1416,117 +1414,21 @@ func (a *App) Run(ctx context.Context) error {
 		go a.backups.Run(ctx)
 	}
 
-	// Quote expiry sweep (modules/sale/expiry.go): "if the valid until date
-	// is reached, the quote's status goes to expired" is unconditional
-	// business logic, not a user-configured scheduled action — a separate,
-	// simpler ticker from the cron scheduler above, hourly since expiry
-	// doesn't need minute-level precision. Runs once immediately so a quote
-	// already overdue at boot doesn't wait a full hour for its first check.
-	go func() {
-		expire := func() {
-			if !a.modules.IsActive("sale") {
-				return
-			}
-			if err := sale.ExpireOverdueQuotes(ctx, app.DB); err != nil {
-				common.Logger.Warn("sale: expire overdue quotes", zap.Error(err))
-			}
-		}
-		expire()
-		ticker := time.NewTicker(time.Hour)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				expire()
-			}
-		}
-	}()
-
-	// Module data purges whose grace period is over (internal/module/purge_run.go), hourly.
-	go a.purges.Run(ctx)
-
-	// Presence absent -> offline sweep (internal/presence/sweeper.go): every
-	// minute, push the status of any user who's been disconnected past
-	// absentAfter — nothing else triggers that transition, since no request
-	// happens at the exact moment the 30 minutes elapse. Same inline-ticker
-	// shape as the quote-expiry sweep above, since it's a single fixed job
-	// too (unlike the cron scheduler, which manages many user-defined rows).
 	// Activities a previous process left running can't finish any more: fail
 	// them. Only here, at a real server start — a test's Build may share the
 	// database with a live server whose runs are in flight.
 	if err := a.notify.FailInterrupted(ctx, a.startedAt); err != nil {
 		common.Logger.Warn("notify: fail interrupted activities", zap.Error(err))
 	}
-	// Notification retention (7 days for finished activities, 30 for personal).
-	go notify.RunSweeper(ctx, a.notify.Repo())
-
-	presenceRepo := presence.NewRepository(app.DB)
-	go func() {
-		ticker := time.NewTicker(time.Minute)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				if err := presence.SweepAbsentToOffline(ctx, presenceRepo, a.presenceHub); err != nil {
-					common.Logger.Warn("presence: sweep absent to offline", zap.Error(err))
-				}
-			}
-		}
-	}()
-
-	// Search index maintainer (internal/searchindex, ADR-032): the last step
-	// of the schema workflow — trigram indexes for every searchable text
-	// column the statistics say is worth one, built CONCURRENTLY right after
-	// boot and re-checked hourly (tables grow, modules activate, dbmanage
-	// switches databases). Off the boot path on purpose: a first build on a
-	// large table can take minutes, and the server must not wait for it.
-	go searchindex.Run(ctx, app.DB, time.Hour)
 
 	// Live exchange rates for the website's currency switcher (ECB daily feed),
 	// refreshed in the background — never fetched on a request path.
 	go a.rates.Run(ctx)
 
-	// Event sweep (modules/event): every 5 minutes, queue the reminder of
-	// bookings entering their tenant's reminder window (events.settings
-	// reminder_hours), expire unclaimed waiting-list offers (their seats pass to
-	// the next in line) and release unpaid payment holds. Same inline-ticker
-	// shape as above.
-	go a.runPOSClosures(ctx)
-	eventSvc := eventmodule.NewService(app.DB, chatter.NewRepository(app.DB), a.cfg.SiteURL)
-	go func() {
-		ticker := time.NewTicker(5 * time.Minute)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				if !a.modules.IsActive("event") {
-					continue
-				}
-				if _, err := eventSvc.SendReminders(ctx); err != nil {
-					common.Logger.Warn("event: send reminders", zap.Error(err))
-				}
-				if err := eventSvc.ExpireOffers(ctx); err != nil {
-					common.Logger.Warn("event: expire waiting-list offers", zap.Error(err))
-				}
-				if err := eventSvc.ExpireHolds(ctx); err != nil {
-					common.Logger.Warn("event: release unpaid holds", zap.Error(err))
-				}
-			}
-		}
-	}()
-
-	// Mail outbox sender (internal/mail): delivers queued email every 30 s.
-	// Without smtp_host, mail stays pending until SMTP is configured.
-	if mail.Configured(a.cfg) {
-		go mail.NewSender(app.DB, mail.NewSMTPTransport(a.cfg)).Run(ctx)
-	} else {
-		common.Logger.Warn("smtp_host not configured — queued mail will not be sent")
+	// Every fixed periodic loop (quote expiry, purges, presence, search index,
+	// POS closures, event sweep, mail…): internal/app/jobs.go.
+	for _, j := range a.backgroundJobs() {
+		jobs.Start(ctx, j)
 	}
 
 	common.Logger.Info("server starting")

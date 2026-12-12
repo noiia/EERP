@@ -2,6 +2,7 @@ package searchindex
 
 import (
 	"context"
+	"core/internal/locks"
 	"errors"
 	"fmt"
 
@@ -11,10 +12,10 @@ import (
 )
 
 // lockKey serializes passes across processes (several core-back replicas,
-// dev seeding during a maintainer tick). Distinct from internal/module's
-// schema lock (7311990001): a long index build must not hold up a boot.
+// dev seeding during a maintainer tick). Distinct from the schema lock
+// (internal/locks): a long index build must not hold up a boot.
 // It is only ever TRIED, never waited on — see EnsureWith.
-const lockKey int64 = 7311990002
+const lockKey = locks.SearchIndex
 
 // Ensure applies DefaultPolicy. See EnsureWith.
 func Ensure(ctx context.Context, db *orm.DB) ([]string, error) {

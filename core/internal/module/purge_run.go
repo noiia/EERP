@@ -2,6 +2,7 @@ package module
 
 import (
 	"context"
+	"core/internal/locks"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,35 +17,14 @@ import (
 	"go.uber.org/zap"
 )
 
-// sweepLockKey serializes sweeper passes across core-back processes
-// (internal/backup holds 7311990003, internal/searchindex 7311990002).
-const sweepLockKey int64 = 7311990004
+// sweepLockKey serializes sweeper passes across core-back processes (keys: internal/locks).
+const sweepLockKey = locks.ModulePurge
 
 // Refusals the sweeper re-checks under the module lock; stored as the purge's error.
 var (
 	errSweepActive    = errors.New("module is active")
 	errSweepDependent = errors.New("an active module depends on it")
 )
-
-// Run executes due purges now, then hourly until ctx is done.
-func (s *PurgeService) Run(ctx context.Context) {
-	pass := func() {
-		if err := s.RunDue(ctx, time.Now()); err != nil {
-			common.Logger.Warn("module purge: sweep", zap.Error(err))
-		}
-	}
-	pass()
-	ticker := time.NewTicker(time.Hour)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			pass()
-		}
-	}
-}
 
 // RunDue executes every pending purge whose purge_at is past. A pass another
 // process is running (session advisory lock held) is skipped. Each purge is its

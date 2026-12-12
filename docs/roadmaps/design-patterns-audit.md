@@ -108,6 +108,15 @@ logic and are simply registered.
 
 **Cost.** Medium. Keep each job's timing; move loops one at a time.
 
+**Status: done** (#121). `internal/jobs` (`Job{Name, Every, RunAtStart, Run}`, `Start`) and
+the list in `internal/app/jobs.go`: quote expiry, module purges, notification retention,
+presence, search index, POS closures, event sweep, mail sender — each with its former timing.
+Departures from the sketch: no `Lock` field — every job that needs one-replica-at-a-time
+already takes its lock inside its pass (`RunDue`, `Ensure`, `SKIP LOCKED` claims), and those
+passes are also called outside the runner (dev seeding calls `Ensure`), so the lock must stay
+there; and the cron scheduler, automated backups and live rates keep their own loops
+(per-cron concurrency, a cancel-and-await on shutdown, a retry interval set by the last result).
+
 ## 4. Advisory lock key registry — adopt within #3
 
 **Problem.** Lock keys are numeric literals spread over `internal/module`, `internal/backup`,
@@ -117,6 +126,9 @@ collision is a silent bug.
 
 **Pattern.** One file of named constants (`core/internal/locks`) with a test that fails on a
 duplicate value. The job runner (#3) takes these constants.
+
+**Status: done** (#121): `internal/locks` (`Schema`, `SearchIndex`, `Backup`, `ModulePurge`);
+the test parses the file, so a new constant can't be missed.
 
 ## 5. Table-driven state machines — defer
 

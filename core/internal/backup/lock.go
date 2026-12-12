@@ -2,14 +2,15 @@ package backup
 
 import (
 	"context"
+	"core/internal/locks"
 	"fmt"
 
 	"github.com/jackc/pgx/v5"
 )
 
 // lockKey serializes backup runs across every core-back process sharing the
-// Postgres server (schema lock 7311990001, search index 7311990002).
-const lockKey int64 = 7311990003
+// Postgres server (keys: internal/locks).
+const lockKey = locks.Backup
 
 // Locker grants the one backup run allowed at a time.
 type Locker interface {
