@@ -343,10 +343,13 @@ func TestApp_AdminAndRecordFeatures(t *testing.T) {
 	}
 
 	// Settings: write back exactly what is there, so the dev workspace is unchanged.
-	for _, path := range []string{"/api/v1/settings/tax", "/api/v1/settings/integrations/osm", "/api/v1/settings/views/crm/fields", "/api/v1/settings/views/crm/graph"} {
+	for _, path := range []string{"/api/v1/settings/tax", "/api/v1/settings/views/crm/fields", "/api/v1/settings/views/crm/graph"} {
 		current := decode(t, f.expect(http.MethodGet, path, nil, http.StatusOK))
 		f.expect(http.MethodPut, path, current, http.StatusNoContent)
 	}
+	// A settings.Def route answers 200 with the stored value (#120).
+	osm := decode(t, f.expect(http.MethodGet, "/api/v1/settings/integrations/osm", nil, http.StatusOK))
+	f.expect(http.MethodPut, "/api/v1/settings/integrations/osm", osm, http.StatusOK)
 	f.expect(http.MethodPut, "/api/v1/settings/tax", map[string]any{"price_mode": "bogus"}, http.StatusBadRequest)
 
 	// Module reload: a re-validation no-op for Go modules, logged as an operation.
@@ -420,7 +423,7 @@ func TestApp_ProductFlow(t *testing.T) {
 	if got := str(f.expect(http.MethodGet, "/api/v1/product/"+p3, nil, http.StatusOK), "reference"); got != "LAMP-2" {
 		t.Errorf("manual reference = %q, want LAMP-2", got)
 	}
-	f.expect(http.MethodPut, "/api/v1/settings/warehouse", map[string]any{}, http.StatusBadRequest)
+	f.expect(http.MethodPut, "/api/v1/settings/warehouse", map[string]any{"auto_reference": "yes"}, http.StatusBadRequest)
 
 	// Taxes: a 20% VAT and a fixed 1.5 levy on the desk.
 	vat := f.create("sale_tax", map[string]any{"name": "Flow VAT 20%", "kind": "percentage", "rate": 0.2})
