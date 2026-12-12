@@ -241,3 +241,51 @@ msgstr "Destinataires"
 
 msgid "Customer:"
 msgstr "Client :"
+
+msgid "Price lists"
+msgstr "Listes de prix"
+
+msgid "Price list"
+msgstr "Liste de prix"
+
+msgid "Valid from"
+msgstr "Valable du"
+
+msgid "Priority"
+msgstr "Priorité"
+
+msgid "Clients"
+msgstr "Clients"
+
+msgid "Prices"
+msgstr "Prix"
+
+msgid "Minimum quantity"
+msgstr "Quantité minimale"
+
+msgid "Discount (%)"
+msgstr "Remise (%)"
+
+msgid "Variant"
+msgstr "Variante"
+
+msgid "Delivery date"
+msgstr "Date de livraison"
+
+msgid "Pricing date"
+msgstr "Date de tarification"
+
+msgid "now"
+msgstr "Maintenant"
+
+msgid "delivery"
+msgstr "Date de livraison"
+
+msgid "discount"
+msgstr "Remise"
+
+msgid "Update prices"
+msgstr "Mettre à jour les prix"
+
+msgid "Active"
+msgstr "Active"

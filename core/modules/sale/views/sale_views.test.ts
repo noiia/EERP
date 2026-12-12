@@ -29,6 +29,9 @@ describe('sale FrontModule', () => {
       '/sale/lines/:id',
       '/sale/taxes',
       '/sale/taxes/:id',
+      '/sale/price_lists',
+      '/sale/price_lists/:id',
+      '/sale/price_lists/items/:id',
     ])
   })
 
@@ -81,7 +84,8 @@ describe('sale FrontModule', () => {
         r.path.startsWith('/sale') &&
         !r.path.startsWith('/sale/quote') &&
         r.path !== '/sale/lines/:id' &&
-        !r.path.startsWith('/sale/taxes'),
+        !r.path.startsWith('/sale/taxes') &&
+        !r.path.startsWith('/sale/price_lists'),
     )
     expect(invoiceRoutes.every((r) => r.permission === 'invoice:invoice:read')).toBe(true)
   })
@@ -309,7 +313,7 @@ describe('sale — self-extended "Order lines" notebook page (registry-level)', 
 describe('sale — quote registers ahead of invoice (dashboard tile ordering)', () => {
   it('quote/list is the first tree route, invoice/list the second', () => {
     const treeRoutes = sale.routes.filter((r) => r.descriptor.viewType === 'tree')
-    expect(treeRoutes.map((r) => r.path)).toEqual(['/sale/quote/list', '/sale/list', '/sale/taxes'])
+    expect(treeRoutes.map((r) => r.path)).toEqual(['/sale/quote/list', '/sale/list', '/sale/taxes', '/sale/price_lists'])
   })
 
   it('wires a tree list and a form over the quote entity, plus the quote_line form', () => {
@@ -381,10 +385,12 @@ describe('sale — self-extended "Quote lines" notebook page (registry-level)', 
     expect(names('quote_parties')).toEqual(['quote_parties_left', 'quote_parties_right'])
     expect(names('quote_parties_left')).toEqual(['customer_address'])
     expect(names('quote_parties_right')).toEqual(['customer_id', 'payment_method', 'recipients'])
-    // The dates stay in the main columns, alone.
+    // The dates (pricing ones included) stay in the main columns, alone.
     expect(names(FORM_COLUMNS_ID).filter((n) => !['customer_name', 'status', 'customer_email'].includes(n))).toEqual([
       'issue_date',
       'due_date',
+      'delivery_date',
+      'pricing_date',
     ])
   })
 
@@ -416,6 +422,8 @@ describe('sale — self-extended "Quote lines" notebook page (registry-level)', 
       'status',
       'issue_date',
       'due_date',
+      'delivery_date',
+      'pricing_date',
     ])
   })
 
@@ -458,6 +466,12 @@ describe('sale — quote workflow (header buttons)', () => {
         label: 'Decline',
         variant: 'secondary',
         states: { visible: { field: 'status', op: 'eq', value: 'sent' } },
+      },
+      {
+        name: 'sale.repriceQuote',
+        label: 'Update prices',
+        variant: 'secondary',
+        states: { visible: { field: 'status', op: 'eq', value: 'draft' } },
       },
     ])
   })
@@ -516,6 +530,7 @@ describe('sale — invoice workflow (header buttons)', () => {
     expect(invoiceForm().headerButtons?.map((b) => [b.name, b.states?.visible])).toEqual([
       ['sale.confirmInvoice', { field: 'status', op: 'eq', value: 'draft' }],
       ['sale.sendInvoice', { field: 'status', op: 'eq', value: 'confirmed' }],
+      ['sale.repriceInvoice', { field: 'status', op: 'eq', value: 'draft' }],
     ])
     for (const [name, action] of [['sale.confirmInvoice', 'confirm'], ['sale.sendInvoice', 'send']]) {
       const runAction = vi.fn(async () => ({}))
@@ -614,5 +629,83 @@ describe('sale — product Taxes (extends the warehouse product form)', () => {
     const columns = normalizeLayout(form).find((n) => n.kind !== 'field' && n.id === '__form_columns')
     const names = columns && columns.kind !== 'field' ? columns.children.map((c) => (c.kind === 'field' ? c.name : c.kind)) : []
     expect(names).toEqual(['reference', 'unit_price', 'taxes', 'uom_id'])
+  })
+})
+
+describe('sale — price lists (#112)', () => {
+  const route = (path: string) => sale.routes.find((r) => r.path === path)!
+  const field = (path: string, name: string) => route(path).descriptor.fields.find((f) => f.name === name)
+
+  it('guards the price list routes and keeps them out of the top bar', () => {
+    for (const path of ['/sale/price_lists', '/sale/price_lists/:id']) {
+      expect(route(path).permission).toBe('price_list:price_list:read')
+    }
+    expect(route('/sale/price_lists/items/:id').permission).toBe('price_list_item:price_list_item:read')
+    expect(route('/sale/price_lists').descriptor.hideFromTopBar).toBe(true)
+  })
+
+  it('registers a Price lists line in the Configuration menu', () => {
+    const configuration = headerMenuRegistry.forModule('sale').find((m) => m.name === 'configuration')
+    expect(configuration?.entries).toContainEqual({
+      kind: 'line',
+      label: 'Price lists',
+      path: '/sale/price_lists',
+      permission: 'price_list:price_list:read',
+    })
+  })
+
+  it('edits clients as contact tags and items as a one2many', () => {
+    expect(field('/sale/price_lists/:id', 'clients')?.relation).toMatchObject({
+      entity: 'contact',
+      kind: 'many2many',
+      via: 'price_list_client',
+      viaFields: { own: 'price_list_id', related: 'contact_id' },
+    })
+    expect(field('/sale/price_lists/:id', 'items')?.relation).toMatchObject({
+      entity: 'price_list_item',
+      kind: 'one2many',
+      inverseField: 'price_list_id',
+    })
+    for (const name of ['date_start', 'date_end', 'priority', 'active']) {
+      expect(field('/sale/price_lists/:id', name)).toBeDefined()
+    }
+  })
+
+  it('an item is a fixed price or a discount, each shown for its kind', () => {
+    const item = '/sale/price_lists/items/:id'
+    expect(field(item, 'kind')?.selection?.options).toEqual(['fixed', 'discount'])
+    expect(field(item, 'price')?.states?.visible).toEqual({ field: 'kind', op: 'eq', value: 'fixed' })
+    expect(field(item, 'discount_percent')?.states?.visible).toEqual({ field: 'kind', op: 'eq', value: 'discount' })
+    expect(field(item, 'variant_id')?.relation?.filterFields).toBeDefined()
+  })
+
+  it.each(['/sale/:id', '/sale/quote/:id'])('%s: delivery date and a now/delivery pricing date', (path) => {
+    expect(field(path, 'delivery_date')).toMatchObject({ type: 'date' })
+    expect(field(path, 'pricing_date')).toMatchObject({
+      type: 'selection',
+      widget: 'radio',
+      default: 'now',
+      selection: { options: ['now', 'delivery'] },
+    })
+  })
+
+  it.each([
+    ['/sale/quote/:id', 'sale.repriceQuote', 'quote_line'],
+    ['/sale/:id', 'sale.repriceInvoice', 'sale_line'],
+  ])('%s: Update prices on a draft runs the reprice step', async (path, name, lines) => {
+    const button = route(path).descriptor.headerButtons?.find((b) => b.name === name)
+    expect(button).toMatchObject({ label: 'Update prices', states: { visible: { field: 'status', op: 'eq', value: 'draft' } } })
+    const runAction = vi.fn(async () => ({}))
+    await headerButtonRegistry.get(name)!.handler({
+      entity: path === '/sale/:id' ? 'invoice' : 'quote', recordId: 'r1', draft: {}, setFieldAndCommit: vi.fn(), relationOps: null, runAction,
+    } as unknown as HeaderButtonContext)
+    expect(runAction).toHaveBeenCalledWith('reprice', { revalidate: [lines] })
+  })
+
+  it.each(['/sale/quote/lines/:id', '/sale/lines/:id'])('%s: the line shows which price list priced it, read-only', (path) => {
+    expect(field(path, 'price_list_id')).toMatchObject({
+      readOnly: true,
+      relation: { entity: 'price_list', kind: 'many2one', labelField: 'name' },
+    })
   })
 })

@@ -216,12 +216,14 @@ and prepares a project review.
 ## Business and project coverage
 
 Generic tools automatically cover models registered on the CRUD surface:
-contacts, CRM, sales, invoices, product catalog, inventory, property management,
+contacts, CRM, sales, invoices, price lists, product catalog, inventory, property management,
 events, website pages and workflows, and all project entities. The operation
 catalog also includes dedicated routes for teams, conversations, team file
 download links (create, list, revoke, download — [ADR-037](adr/ADR-037-teams.md); the
 anonymous public-link route `/api/v1/file-links` is not exposed), notes,
 attachments, images, PDF reports, mail, filters, preferences, settings, users,
+the sale workflow steps (confirm, send, accept, and Update prices:
+`POST /api/v1/{quote|invoice}/:id/reprice`, which re-prices a draft from its price lists),
 roles, module management and automated backups (`/api/v1/backups`: status,
 settings, history, run, cancel and clean-up, [ADR-044](adr/ADR-044-automated-backups.md);
 only `*:*:*` holds `backups:backups:*` by default), module data purges

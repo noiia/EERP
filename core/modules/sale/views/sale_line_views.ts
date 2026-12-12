@@ -1,3 +1,4 @@
+import { linePriceListField } from './price_list_views'
 import { type FrontRoute, type ViewDescriptor } from '@eerp/core-front'
 
 // sale_line — a line item snapshotted from a product.variant, one row per
@@ -62,6 +63,7 @@ const saleLineFields: ViewDescriptor['fields'] = [
     relation: { entity: 'product_uoms', kind: 'many2one', labelField: 'name' },
   },
   { name: 'unit_price', label: 'Unit price (excl. tax)', type: 'number', widget: 'float', readOnly: true },
+  linePriceListField,
   // The line's taxes (module.go's SaleLine.Total doc comment) — junction is
   // sale_line_tax, hand-mounted Create/Delete (handler.go) so tagging/
   // untagging recomputes total below.

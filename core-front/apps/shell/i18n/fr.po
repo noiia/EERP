@@ -3887,3 +3887,12 @@ msgstr "Bon"
 
 msgid "Strong"
 msgstr "Fort"
+
+msgid "Document bar"
+msgstr "Barre du document"
+
+msgid "Show the document bar"
+msgstr "Afficher la barre du document"
+
+msgid "Hide the document bar"
+msgstr "Masquer la barre du document"
