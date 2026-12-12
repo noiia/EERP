@@ -91,6 +91,17 @@ secret encryption, website routing's host check) keep a hand-written handler aro
 the frontend doesn't change. Settle once whether PUT answers `204` or the stored value
 (recommended: the stored value, which lets the UI drop a re-read).
 
+**Status: started** (#120). `internal/settings/def.go`: `Def[T]{Key, Scope, Default, Validate}`,
+`Def.Load`, `Def.Get`/`Put`, `settings.Mount`. Decisions, taken once: a PUT answers **200 with
+the stored value**; a body is decoded onto `Default()`, so an omitted key keeps its default;
+a malformed body or a `Validate` error is a 400 `VALIDATION_ERROR` in the shared envelope; a
+corrupt or invalid stored value reads as the default. Migrated: warehouse, property
+management, events, cron limits (tenant-wide) and the OSM connector (active company; its PUT
+went from 204 to 200). Left: the settings stored as a raw string rather than JSON (tax, units,
+i18n, number/date format, picture size — moving them would change stored data, so they need a
+codec or an eerp-upgrade step first), the per-entity view settings (a key built from a path
+parameter), and those with side effects (auth methods, website routing, payment keys).
+
 ## 3. A background job runner — adopt
 
 **Problem.** About 12 periodic loops are each built by hand: quote expiry, presence sweep,

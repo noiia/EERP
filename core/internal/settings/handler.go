@@ -1317,69 +1317,35 @@ type osmConnector struct {
 // footer/address get.
 const osmConnectorMaxLen = 500
 
-// GetOSMSettings handles GET /api/v1/settings/integrations/osm — the
-// workspace's OpenStreetMap/Nominatim connector config. Absent returns the
-// zero value (enabled: false), not a 404: no connector configured yet is a
-// normal state. Mounted behind the permission middleware, which derives
-// settings:integrations:read from the route.
-func (h *Handler) GetOSMSettings(c *echo.Context) error {
-	identity := auth.MustIdentity(c.Request().Context())
-
-	active, err := h.companies.ResolveActive(c.Request().Context(), identity.TenantID, identity.UserID)
-	if err != nil {
-		return fmt.Errorf("settings: resolve active company: %w", err)
-	}
-
-	raw, ok, err := h.store.Get(c.Request().Context(), identity.TenantID, active.ID, OSMConnectorKey)
-	if err != nil {
-		return fmt.Errorf("settings: get osm connector: %w", err)
-	}
-
-	var resp osmConnector
-	if ok && raw != "" {
-		// An unparsable stored value degrades to the disabled connector rather
-		// than failing the read — same posture as every other settings GET here.
-		_ = json.Unmarshal([]byte(raw), &resp)
-	}
-	return c.JSON(http.StatusOK, resp)
+// osmDef: the active company's OpenStreetMap/Nominatim connector config. Absent
+// reads as the zero value (enabled: false), not a 404: no connector yet is normal.
+var osmDef = Def[osmConnector]{
+	Key:     OSMConnectorKey,
+	Scope:   ActiveCompany,
+	Default: func() osmConnector { return osmConnector{} },
+	Validate: func(o *osmConnector) error {
+		if len(o.BaseURL) > osmConnectorMaxLen {
+			return fmt.Errorf("base_url exceeds %d characters", osmConnectorMaxLen)
+		}
+		if len(o.UserAgent) > osmConnectorMaxLen {
+			return fmt.Errorf("user_agent exceeds %d characters", osmConnectorMaxLen)
+		}
+		if o.Enabled && o.BaseURL == "" {
+			return errors.New("base_url is required to enable the connector")
+		}
+		return nil
+	},
 }
 
-// PutOSMSettings handles PUT /api/v1/settings/integrations/osm. Mounted
-// behind the permission middleware, which derives settings:integrations:write
-// from the route.
-func (h *Handler) PutOSMSettings(c *echo.Context) error {
-	identity := auth.MustIdentity(c.Request().Context())
+func (h *Handler) source() Source { return Source{Store: h.store, Companies: h.companies} }
 
-	var req osmConnector
-	if err := c.Bind(&req); err != nil {
-		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
-	}
-	if len(req.BaseURL) > osmConnectorMaxLen {
-		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR",
-			fmt.Sprintf("base_url exceeds %d characters", osmConnectorMaxLen))
-	}
-	if len(req.UserAgent) > osmConnectorMaxLen {
-		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR",
-			fmt.Sprintf("user_agent exceeds %d characters", osmConnectorMaxLen))
-	}
-	if req.Enabled && req.BaseURL == "" {
-		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "base_url is required to enable the connector.")
-	}
+// GetOSMSettings handles GET /api/v1/settings/integrations/osm
+// (settings:integrations:read, route-derived).
+func (h *Handler) GetOSMSettings(c *echo.Context) error { return osmDef.Get(h.source())(c) }
 
-	active, err := h.companies.ResolveActive(c.Request().Context(), identity.TenantID, identity.UserID)
-	if err != nil {
-		return fmt.Errorf("settings: resolve active company: %w", err)
-	}
-
-	value, err := json.Marshal(req)
-	if err != nil {
-		return fmt.Errorf("settings: marshal osm connector: %w", err)
-	}
-	if err := h.store.Set(c.Request().Context(), identity.TenantID, active.ID, OSMConnectorKey, string(value)); err != nil {
-		return fmt.Errorf("settings: set osm connector: %w", err)
-	}
-	return c.NoContent(http.StatusNoContent)
-}
+// PutOSMSettings handles PUT /api/v1/settings/integrations/osm
+// (settings:integrations:write, route-derived).
+func (h *Handler) PutOSMSettings(c *echo.Context) error { return osmDef.Put(h.source())(c) }
 
 // CloneCompanySettings handles POST /api/v1/company/:id/clone-settings —
 // copies every setting from the company named by :id (the source, normally

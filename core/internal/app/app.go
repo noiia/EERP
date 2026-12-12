@@ -971,8 +971,7 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	}
 	eventH := eventmodule.NewHandler(app.DB, eventmodule.NewService(app.DB, chatter.NewRepository(app.DB), configContent.SiteURL))
 	// Event app settings (reminders): settings:events:read|write, route-derived.
-	settingsGroup.GET("/events", eventH.GetSettings)
-	settingsGroup.PUT("/events", eventH.PutSettings)
+	eventH.MountSettings(settingsGroup)
 	// event_booking writes go through the booking service (seat accounting);
 	// a booking is cancelled, never deleted; a session with confirmed
 	// bookings can't be deleted nor move to another event. seats_taken is
@@ -1194,12 +1193,9 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	srv.Echo().POST("/api/v1/product", handlers["product"].Create, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware(), productRefs.OnCreate)
 	srv.Echo().PUT("/api/v1/product/:id", handlers["product"].Update, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware(), productRefs.OnUpdate)
 	// Warehouse app settings: settings:warehouse:read|write, route-derived.
-	settingsGroup.GET("/warehouse", productRefs.GetSettings)
-	settingsGroup.PUT("/warehouse", productRefs.PutSettings)
+	productRefs.MountSettings(settingsGroup)
 	// Code cron run limits (ADR-046): settings:cron:read|write, route-derived.
-	cronLimits := cron.NewLimitsHandler(settings.NewRepository(app.DB))
-	settingsGroup.GET("/cron", cronLimits.GetLimits)
-	settingsGroup.PUT("/cron", cronLimits.PutLimits)
+	cron.MountLimits(settingsGroup, settings.NewRepository(app.DB))
 
 	// ── sale: sale_line Create/Update/Delete overrides ───────────────────────
 	// Unlike crminheritdemo/warehouse above, THREE verbs are overridden here
@@ -1331,8 +1327,7 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	srv.Echo().GET("/api/v1/property_management_rent_receipt/:id", propertyManagementHandler.GetRentReceipt, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
 	srv.Echo().DELETE("/api/v1/property_management_rent_receipt/:id", propertyManagementHandler.RejectReceiptDelete, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
 	// Property management app settings: settings:propertymanagement:read|write, route-derived.
-	settingsGroup.GET("/propertymanagement", propertyManagementHandler.GetSettings)
-	settingsGroup.PUT("/propertymanagement", propertyManagementHandler.PutSettings)
+	propertyManagementHandler.MountSettings(settingsGroup)
 	srv.Echo().POST("/api/v1/property_management_rent_receipt_line", propertyManagementHandler.CreateRentReceiptLine, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
 
 	// ── propertymanagement: billing_line Create/Update + billing_line_tax
