@@ -6,10 +6,9 @@ import Link from '@mui/material/Link'
 import Stack from '@mui/material/Stack'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
-import { useT, ViewBanner } from '@eerp/core-front'
+import { failedPasswordRules, PasswordRules, usePasswordPolicy, useT, ViewBanner } from '@eerp/core-front'
+import { getPasswordPolicy } from '@/lib/password-policy-actions'
 import { safeNext } from './urls'
-
-const MIN_PASSWORD = 8 // Go's website signup rule (8 to 72 characters)
 
 const withNext = (page: string, next?: string) => (next && safeNext(next, '') ? `${page}?next=${encodeURIComponent(next)}` : page)
 
@@ -20,13 +19,15 @@ export function SiteAuthForm({ mode, next }: { mode: 'login' | 'signup'; next?: 
   const [form, setForm] = useState({ name: '', email: '', password: '' })
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
+  // The site's password rules (#114), shown live on signup.
+  const policy = usePasswordPolicy(mode === 'signup' ? getPasswordPolicy : undefined)
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }))
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault()
     setError(null)
-    if (mode === 'signup' && form.password.length < MIN_PASSWORD) {
-      return setError(t('Password must be at least 8 characters.'))
+    if (mode === 'signup' && failedPasswordRules(policy, form.password).length > 0) {
+      return setError(t('The password does not meet the rules below.'))
     }
     setPending(true)
     const body = mode === 'login'
@@ -44,6 +45,7 @@ export function SiteAuthForm({ mode, next }: { mode: 'login' | 'signup'; next?: 
       return setError(
         status === 401 ? t('Invalid email or password.')
           : status === 409 ? t('This email cannot be used.')
+            : status === 422 ? t('The password does not meet the rules below.')
             : status === 429 ? t('Too many attempts. Please try again later.')
               : status === 400 ? t('Please check the form.')
                 : t('Something went wrong. Please try again.'),
@@ -69,11 +71,11 @@ export function SiteAuthForm({ mode, next }: { mode: 'login' | 'signup'; next?: 
         label={t('Password')}
         type="password"
         autoComplete={login ? 'current-password' : 'new-password'}
-        helperText={login ? undefined : t('At least 8 characters.')}
         value={form.password}
         onChange={set('password')}
         required
       />
+      {!login && form.password !== '' && <PasswordRules policy={policy} password={form.password} />}
       <Button type="submit" variant="contained" disabled={pending}>{login ? t('Log in') : t('Sign up')}</Button>
       {/* Switching between login and signup keeps where the visitor was headed. */}
       {login

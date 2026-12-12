@@ -1,6 +1,7 @@
 package middleware_test
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -9,6 +10,7 @@ import (
 	"core/internal/auth"
 	authmw "core/internal/middleware"
 	"core/internal/types"
+	"core/orm/model"
 
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
@@ -360,5 +362,28 @@ func TestJWTMiddleware_MCPAudience(t *testing.T) {
 	e.ServeHTTP(httptest.NewRecorder(), req)
 	if seen.GrantID != grant || seen.UserID != user.ID {
 		t.Errorf("identity %+v, want the grant and user", seen)
+	}
+}
+
+type revokeAll struct{}
+
+func (revokeAll) Revoked(context.Context, uuid.UUID, time.Time) (bool, error) { return true, nil }
+
+// A token issued before its user's sessions were revoked is refused.
+func TestJWTMiddleware_RevokedSession_Returns401(t *testing.T) {
+	e := testEcho()
+	svc := newSvc().WithRevocations(revokeAll{})
+	reached := false
+	e.GET("/test", recordingHandler(&reached), authmw.JWTMiddleware(svc))
+	raw, err := svc.IssueAccess(auth.Users{BaseModel: model.BaseModel{ID: uuid.New()}}, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/test", nil)
+	req.Header.Set("Authorization", "Bearer "+raw)
+	rec := httptest.NewRecorder()
+	e.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized || reached {
+		t.Errorf("status = %d reached = %v, want 401 unreached", rec.Code, reached)
 	}
 }

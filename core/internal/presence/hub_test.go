@@ -81,3 +81,41 @@ func TestHub_CloseAll(t *testing.T) {
 	}
 	h.CloseAll() // nothing left: a no-op
 }
+
+// CloseUser drops only that user's sockets in that tenant.
+func TestHub_CloseUser(t *testing.T) {
+	h := NewHub()
+	serverConns := make(chan *websocket.Conn, 3)
+	upgrader := websocket.Upgrader{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		serverConns <- conn
+	}))
+	defer srv.Close()
+	url := "ws" + strings.TrimPrefix(srv.URL, "http")
+	tenant, other, alice, bob := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	owners := [][2]uuid.UUID{{tenant, alice}, {tenant, bob}, {other, alice}}
+	var peers []*websocket.Conn
+	for _, o := range owners {
+		peer, _, err := websocket.DefaultDialer.Dial(url, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = peer.Close() }()
+		peers = append(peers, peer)
+		h.register(&client{conn: <-serverConns, tenantID: o[0], userID: o[1], send: make(chan []byte, 1)})
+	}
+	h.CloseUser(tenant, alice)
+	for i, wantClosed := range []bool{true, false, false} {
+		_ = peers[i].SetReadDeadline(time.Now().Add(300 * time.Millisecond))
+		_, _, err := peers[i].ReadMessage()
+		closed := err != nil && !strings.Contains(err.Error(), "timeout")
+		if closed != wantClosed {
+			t.Errorf("peer %d closed = %v (%v), want %v", i, closed, err, wantClosed)
+		}
+	}
+}

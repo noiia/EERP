@@ -1,5 +1,6 @@
 'use server'
 import { ApiError, apiRequest } from '@eerp/core-front/server'
+import type { PasswordPolicy } from '@eerp/core-front'
 
 // Server Actions for Settings -> Authentication (LDAP / OIDC sign-in). Secrets are
 // write-only: the GET never returns them, only has_* flags. Mutations return a
@@ -119,5 +120,28 @@ export async function listRoles(): Promise<{ id: string; name: string }[]> {
     return Array.isArray(roles) ? roles : (roles.data ?? [])
   } catch {
     return []
+  }
+}
+
+/** The workspace password policy (#114), for Settings → Authentication. */
+export async function getPasswordPolicySettings(): Promise<
+  { ok: true; policy: PasswordPolicy } | { ok: false; message: string }
+> {
+  try {
+    return {
+      ok: true,
+      policy: await apiRequest<PasswordPolicy>('GET', '/settings/auth/password_policy'),
+    }
+  } catch (e) {
+    return { ok: false, message: e instanceof ApiError ? e.message : '' }
+  }
+}
+
+export async function savePasswordPolicy(p: PasswordPolicy): Promise<SaveResult> {
+  try {
+    await apiRequest('PUT', '/settings/auth/password_policy', p)
+    return { ok: true }
+  } catch (e) {
+    return { ok: false, message: e instanceof ApiError ? e.message : '' }
   }
 }

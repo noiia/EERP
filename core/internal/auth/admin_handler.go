@@ -47,8 +47,39 @@ type adminRoleStore interface {
 
 // AdminHandler carries the tenant-scoped stores; see the package comment above.
 type AdminHandler struct {
-	users adminUserStore
-	roles adminRoleStore
+	users    adminUserStore
+	roles    adminRoleStore
+	policies *PasswordPolicyStore // nil = the default policy
+	revoke   func(ctx context.Context, tenant, user uuid.UUID) error
+}
+
+// WithPasswordPolicy makes user writes follow each tenant's stored policy.
+// WithSessionRevoker sets what ends a user's sessions when an admin sets
+// another user's password.
+func (h *AdminHandler) WithSessionRevoker(f func(ctx context.Context, tenant, user uuid.UUID) error) *AdminHandler {
+	h.revoke = f
+	return h
+}
+
+func (h *AdminHandler) WithPasswordPolicy(s *PasswordPolicyStore) *AdminHandler {
+	h.policies = s
+	return h
+}
+
+// refusePassword answers the 422 when a non-blank password breaks the
+// caller's workspace policy; handled reports whether it wrote a response.
+func (h *AdminHandler) refusePassword(c *echo.Context, tenant uuid.UUID, password string) (handled bool, err error) {
+	if password == "" {
+		return false, nil
+	}
+	p, err := h.policies.policyFor(c.Request().Context(), tenant)
+	if err != nil {
+		return true, err
+	}
+	if failed := p.Check(password); len(failed) > 0 {
+		return true, PasswordError(c, p, failed)
+	}
+	return false, nil
 }
 
 // NewAdminHandler constructs an AdminHandler from its dependencies (interfaces, so tests can pass fakes).
@@ -281,9 +312,6 @@ func validateUserWrite(profile UserProfile) string {
 	if !validEmail(profile.Email) {
 		return "email must be a valid address."
 	}
-	if profile.Password != "" && len(profile.Password) < 8 {
-		return "password must be at least 8 characters."
-	}
 	return ""
 }
 
@@ -300,6 +328,9 @@ func (h *AdminHandler) CreateUser(c *echo.Context) error {
 	profile := req.toProfile()
 	if msg := validateUserWrite(profile); msg != "" {
 		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", msg)
+	}
+	if handled, err := h.refusePassword(c, identity.TenantID, profile.Password); handled {
+		return err
 	}
 
 	created, err := h.users.CreateUser(c.Request().Context(), identity.TenantID, profile)
@@ -348,6 +379,9 @@ func (h *AdminHandler) UpdateUser(c *echo.Context) error {
 	if msg := validateUserWrite(profile); msg != "" {
 		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", msg)
 	}
+	if handled, err := h.refusePassword(c, identity.TenantID, profile.Password); handled {
+		return err
+	}
 
 	updated, err := h.users.UpdateProfile(c.Request().Context(), identity.TenantID, id, profile)
 	if err != nil {
@@ -358,6 +392,12 @@ func (h *AdminHandler) UpdateUser(c *echo.Context) error {
 			return httperr.Write(c, http.StatusConflict, "CONFLICT", "A user with that email already exists.")
 		}
 		return fmt.Errorf("admin: update user: %w", err)
+	}
+	// Someone else's password changed: their open sessions must sign in again.
+	if profile.Password != "" && id != identity.UserID && h.revoke != nil {
+		if err := h.revoke(c.Request().Context(), identity.TenantID, id); err != nil {
+			return fmt.Errorf("admin: revoke sessions: %w", err)
+		}
 	}
 	return c.JSON(http.StatusOK, toUserResponse(updated))
 }

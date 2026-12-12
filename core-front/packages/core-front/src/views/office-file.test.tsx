@@ -200,11 +200,84 @@ describe('Euro-Office integration', () => {
 
 describe('OfficeDialog header actions', () => {
   it('renders the host actions in the viewer header', () => {
-    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})))
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise(() => {})),
+    )
     render(
-      <OfficeFileLink name="Plan.docx" url="/download" source={source} headerActions={<button>Share it</button>} />,
+      <OfficeFileLink
+        name="Plan.docx"
+        url="/download"
+        source={source}
+        headerActions={<button>Share it</button>}
+      />,
     )
     fireEvent.click(screen.getByRole('link', { name: 'Plan.docx' }))
     expect(screen.getByRole('button', { name: 'Share it' })).toBeInTheDocument()
+  })
+})
+
+describe('OfficeDialog auto-hiding bar', () => {
+  const bar = () => screen.getByRole('region', { name: 'Document bar' })
+
+  it('stays shown while the document opens, then hides; the top edge and focus reveal it', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const { calls } = await session(false)
+      expect(bar()).toHaveAttribute('data-shown', 'true')
+      act(() => (calls[0]!.events as Events).onDocumentReady())
+      act(() => vi.advanceTimersByTime(1500))
+      expect(bar()).toHaveAttribute('data-shown', 'false')
+
+      // Leaving through the top edge (to the browser's tabs) hides it too.
+      fireEvent.mouseEnter(screen.getByTestId('office-reveal-strip'))
+      expect(bar()).toHaveAttribute('data-shown', 'true')
+      fireEvent.mouseLeave(screen.getByTestId('office-reveal-strip'))
+      act(() => vi.advanceTimersByTime(600))
+      expect(bar()).toHaveAttribute('data-shown', 'false')
+
+      fireEvent.mouseEnter(screen.getByTestId('office-reveal-strip'))
+      expect(bar()).toHaveAttribute('data-shown', 'true')
+      fireEvent.mouseLeave(bar())
+      act(() => vi.advanceTimersByTime(600))
+      expect(bar()).toHaveAttribute('data-shown', 'false')
+
+      act(() => screen.getByRole('button', { name: 'Close' }).focus())
+      expect(bar()).toHaveAttribute('data-shown', 'true')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('toggles from the touch pull tab', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const { calls } = await session(false)
+      act(() => (calls[0]!.events as Events).onDocumentReady())
+      act(() => vi.advanceTimersByTime(1500))
+      // jsdom matches `(hover: hover)`, which hides the touch-only tab: query it by label.
+      const tab = screen.getByLabelText('Show the document bar')
+      expect(tab).toHaveAttribute('aria-expanded', 'false')
+      // A downward drag at the top of a phone must not become pull-to-refresh.
+      expect(tab).toHaveStyle({ touchAction: 'none' })
+      fireEvent.click(tab)
+      expect(bar()).toHaveAttribute('data-shown', 'true')
+      fireEvent.click(screen.getByLabelText('Hide the document bar'))
+      expect(bar()).toHaveAttribute('data-shown', 'false')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('stays pinned, in the layout, while an error is shown', async () => {
+    const { calls } = await session(false)
+    act(() => {
+      const events = calls[0]!.events as Events & { onError(): void }
+      events.onDocumentReady()
+      events.onError()
+    })
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expect(bar()).toHaveAttribute('data-shown', 'true')
+    expect(bar()).toHaveAttribute('data-pinned', 'true')
   })
 })
