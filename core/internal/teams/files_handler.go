@@ -3,6 +3,7 @@ package teams
 import (
 	"archive/zip"
 	"context"
+	"core/internal/httperr"
 	"errors"
 	"fmt"
 	"io"
@@ -56,11 +57,11 @@ func (h *Handler) toFileJSON(f File, users map[uuid.UUID]auth.Users, shared int)
 
 // nameTaken answers 409: the target folder already holds a folder (or file) of that name.
 func nameTaken(c *echo.Context, kind string) error {
-	return errorJSON(c, http.StatusConflict, "NAME_TAKEN", "A "+kind+" with this name already exists in this folder.")
+	return httperr.Write(c, http.StatusConflict, "NAME_TAKEN", "A "+kind+" with this name already exists in this folder.")
 }
 
 func invalid(c *echo.Context, msg string) error {
-	return errorJSON(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", msg)
+	return httperr.Write(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", msg)
 }
 
 // targetFolder resolves a folder id from a request body: "" is the root (nil).
@@ -285,7 +286,7 @@ func (h *Handler) CreateFolder(c *echo.Context) error {
 		ParentID string `json:"parent_id"`
 	}
 	if err := c.Bind(&b); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	ctx := c.Request().Context()
 	id := auth.MustIdentity(ctx)
@@ -329,7 +330,7 @@ func (h *Handler) UpdateFolder(c *echo.Context) error {
 		ParentID *string `json:"parent_id"`
 	}
 	if err := c.Bind(&b); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	if b.Name != nil {
 		f.Name = *b.Name
@@ -382,7 +383,7 @@ func (h *Handler) hiddenBelow(c *echo.Context, folder uuid.UUID, role string) (b
 	if err != nil || !hidden {
 		return false, err
 	}
-	return true, errorJSON(c, http.StatusConflict, "CONFLICT", "This folder contains folders you can't see.")
+	return true, httperr.Write(c, http.StatusConflict, "CONFLICT", "This folder contains folders you can't see.")
 }
 
 // DeleteFolder serves DELETE /:id/folders/:folder: the whole subtree, then its objects.
@@ -505,7 +506,7 @@ func (h *Handler) UploadFile(c *echo.Context) error {
 	id := auth.MustIdentity(ctx)
 	fh, err := c.FormFile("file")
 	if err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "A multipart file field is required.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "A multipart file field is required.")
 	}
 	if _, err := validName(fh.Filename); err != nil {
 		return badName(c)
@@ -578,7 +579,7 @@ func (h *Handler) UpdateFile(c *echo.Context) error {
 		FolderID *string `json:"folder_id"`
 	}
 	if err := c.Bind(&b); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	ctx := c.Request().Context()
 	id := auth.MustIdentity(ctx)
@@ -747,7 +748,7 @@ func (h *Handler) PutShares(c *echo.Context) error {
 		UserIDs []uuid.UUID `json:"user_ids"`
 	}
 	if err := c.Bind(&b); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	ctx := c.Request().Context()
 	users, err := h.userMap(ctx, f.TenantID)

@@ -1,6 +1,7 @@
 package warehouse
 
 import (
+	"core/internal/httperr"
 	"errors"
 	"net/http"
 	"reflect"
@@ -41,7 +42,7 @@ func (h *Handler) Create(c *echo.Context) error {
 
 	var body ProductVariant
 	if err := c.Bind(&body); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	body.TenantID = identity.TenantID
 
@@ -50,15 +51,15 @@ func (h *Handler) Create(c *echo.Context) error {
 		orm.Cond("id = $1 AND tenant_id = $2", body.ProductID, identity.TenantID))
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return errorJSON(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "product_id must reference an existing product.")
+			return httperr.Write(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "product_id must reference an existing product.")
 		}
-		return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not look up the product.")
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not look up the product.")
 	}
 	body.Name = defaultVariantName(body.Name, product.Name)
 
 	created, err := h.variants.Create(c.Request().Context(), body)
 	if err != nil {
-		return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not create the variant.")
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not create the variant.")
 	}
 	return c.JSON(http.StatusCreated, toColumnMap(h.variants, created))
 }
@@ -83,14 +84,4 @@ func toColumnMap[T any](repo *orm.Repository[T], entity T) map[string]any {
 		out[f.Column] = f.FieldValue(v).Interface()
 	}
 	return out
-}
-
-func errorJSON(c *echo.Context, status int, code, msg string) error {
-	return c.JSON(status, map[string]any{
-		"error": map[string]any{
-			"code":       code,
-			"message":    msg,
-			"request_id": c.Response().Header().Get(echo.HeaderXRequestID),
-		},
-	})
 }

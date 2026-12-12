@@ -3,6 +3,7 @@ package dbmanage
 import (
 	"archive/zip"
 	"context"
+	"core/internal/httperr"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -33,12 +34,12 @@ func (m *Manager) Restore(c *echo.Context) error {
 
 	name := c.FormValue("name")
 	if err := validateName(name); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 	}
 
 	fileHeader, err := c.FormFile("file")
 	if err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "A `file` part (the .zip) is required.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "A `file` part (the .zip) is required.")
 	}
 
 	tmpDir, err := os.MkdirTemp("", "dbmanage-restore-*")
@@ -54,13 +55,13 @@ func (m *Manager) Restore(c *echo.Context) error {
 
 	zr, err := zip.OpenReader(zipPath)
 	if err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Uploaded file is not a valid zip.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Uploaded file is not a valid zip.")
 	}
 	defer func() { _ = zr.Close() }()
 
 	dumpPath := filepath.Join(tmpDir, "dump.dump")
 	if err := extractZipEntry(&zr.Reader, "dump.dump", dumpPath); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Zip has no dump.dump entry.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Zip has no dump.dump entry.")
 	}
 
 	if err := CreateDatabase(ctx, m.conn, name); err != nil {
@@ -93,7 +94,7 @@ func (m *Manager) Restore(c *echo.Context) error {
 		return fmt.Errorf("dbmanage: parse manifest.json: %w", err)
 	}
 	if m.objects == nil && len(manifest) > 0 {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR",
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR",
 			"This zip carries S3 content but this instance has no s3_* object store configured to restore it into.")
 	}
 

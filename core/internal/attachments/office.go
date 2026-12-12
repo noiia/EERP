@@ -2,6 +2,7 @@ package attachments
 
 import (
 	"context"
+	"core/internal/httperr"
 	"errors"
 
 	"core/internal/auth"
@@ -23,11 +24,11 @@ func (h *Handler) OfficeSource(canRead func(context.Context, []string, string) (
 			return office.Document{}, false, err
 		}
 		if !allowed {
-			return office.Document{}, false, errorJSON(c, 403, "FORBIDDEN", "Your role does not allow this.")
+			return office.Document{}, false, httperr.Write(c, 403, "FORBIDDEN", "Your role does not allow this.")
 		}
 		a, err := h.store.FindInTenant(ctx, identity.TenantID, id)
 		if errors.Is(err, orm.ErrNotFound) {
-			return office.Document{}, false, errorJSON(c, 404, "NOT_FOUND", "No such attachment.")
+			return office.Document{}, false, httperr.Write(c, 404, "NOT_FOUND", "No such attachment.")
 		}
 		if err != nil {
 			return office.Document{}, false, err
@@ -36,7 +37,7 @@ func (h *Handler) OfficeSource(canRead func(context.Context, []string, string) (
 			if err != nil {
 				return office.Document{}, false, err
 			}
-			return office.Document{}, false, errorJSON(c, 404, "NOT_FOUND", "No such attachment.")
+			return office.Document{}, false, httperr.Write(c, 404, "NOT_FOUND", "No such attachment.")
 		}
 		return office.Document{ID: a.ID, Name: a.Filename, Mime: a.Mime, ObjectKey: a.ObjectKey, Size: a.Size}, true, nil
 	}}

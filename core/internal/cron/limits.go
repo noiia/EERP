@@ -2,6 +2,7 @@ package cron
 
 import (
 	"context"
+	"core/internal/httperr"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -84,10 +85,10 @@ func (h *LimitsHandler) PutLimits(c *echo.Context) error {
 	ctx := c.Request().Context()
 	var l Limits
 	if err := json.NewDecoder(c.Request().Body).Decode(&l); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	if err := l.Validate(); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 	}
 	raw, _ := json.Marshal(l)
 	if err := h.store.Set(ctx, auth.MustIdentity(ctx).TenantID, uuid.Nil, LimitsKey, string(raw)); err != nil {

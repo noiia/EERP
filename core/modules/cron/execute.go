@@ -2,6 +2,7 @@ package cron
 
 import (
 	"context"
+	"core/internal/httperr"
 	"errors"
 	"net/http"
 	"time"
@@ -26,11 +27,11 @@ func (h *Handler) find(c *echo.Context) (row cron.Cron, ok bool, err error) {
 	ctx := c.Request().Context()
 	id, perr := echo.PathParam[uuid.UUID](c, "id")
 	if perr != nil {
-		return row, false, errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "invalid id format")
+		return row, false, httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "invalid id format")
 	}
 	row, ferr := h.repo.FindOne(ctx, orm.Cond("id = $1", id), orm.Cond("tenant_id = $1", auth.MustIdentity(ctx).TenantID))
 	if ferr != nil {
-		return row, false, errorJSON(c, http.StatusNotFound, "NOT_FOUND", "Cron not found.")
+		return row, false, httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "Cron not found.")
 	}
 	return row, true, nil
 }
@@ -45,14 +46,14 @@ func (h *Handler) Execute(c *echo.Context) error {
 		return err
 	}
 	if row.Kind == cron.KindCode && !h.canWriteCode(c) {
-		return errorJSON(c, http.StatusForbidden, "FORBIDDEN", "Running cron code needs the "+CodePermission+" permission.")
+		return httperr.Write(c, http.StatusForbidden, "FORBIDDEN", "Running cron code needs the "+CodePermission+" permission.")
 	}
 	if h.runner == nil {
-		return errorJSON(c, http.StatusServiceUnavailable, "SCHEDULER_UNAVAILABLE", "Crons can't be run on this server.")
+		return httperr.Write(c, http.StatusServiceUnavailable, "SCHEDULER_UNAVAILABLE", "Crons can't be run on this server.")
 	}
 	hist, rerr := h.runner.RunNow(c.Request().Context(), row)
 	if errors.Is(rerr, cron.ErrRunning) {
-		return errorJSON(c, http.StatusConflict, "RUN_RUNNING", "This cron is already running.")
+		return httperr.Write(c, http.StatusConflict, "RUN_RUNNING", "This cron is already running.")
 	}
 	if rerr != nil {
 		return rerr

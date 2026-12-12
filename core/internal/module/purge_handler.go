@@ -2,6 +2,7 @@ package module
 
 import (
 	"context"
+	"core/internal/httperr"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -60,7 +61,7 @@ func (h *PurgeHandler) fail(c *echo.Context, err error) error {
 		{ErrInvalidDelay, http.StatusBadRequest, "VALIDATION_ERROR"},
 	} {
 		if errors.Is(err, m.err) {
-			return errorJSON(c, m.status, m.code, m.err.Error())
+			return httperr.Write(c, m.status, m.code, m.err.Error())
 		}
 	}
 	return fmt.Errorf("module purges: %w", err)
@@ -81,7 +82,7 @@ func (h *PurgeHandler) Schedule(c *echo.Context) error {
 		Module string `json:"module"`
 	}
 	if err := json.NewDecoder(c.Request().Body).Decode(&body); err != nil || body.Module == "" {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", `"module" is required.`)
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", `"module" is required.`)
 	}
 	ctx := c.Request().Context()
 	tenant, user := h.who(ctx)
@@ -96,7 +97,7 @@ func (h *PurgeHandler) Schedule(c *echo.Context) error {
 func (h *PurgeHandler) Rollback(c *echo.Context) error {
 	id, err := uuid.Parse(c.Param("id"))
 	if err != nil {
-		return errorJSON(c, http.StatusNotFound, "NOT_FOUND", ErrPurgeNotFound.Error())
+		return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", ErrPurgeNotFound.Error())
 	}
 	p, err := h.svc.Rollback(c.Request().Context(), id)
 	if err != nil {
@@ -120,7 +121,7 @@ func (h *PurgeHandler) PutSettings(c *echo.Context) error {
 		Days int `json:"delay_days"`
 	}
 	if err := json.NewDecoder(c.Request().Body).Decode(&body); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	if err := h.svc.SetDelayDays(c.Request().Context(), body.Days); err != nil {
 		return h.fail(c, err)

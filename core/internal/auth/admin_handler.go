@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"core/internal/httperr"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -150,7 +151,7 @@ func (h *AdminHandler) ListUsers(c *echo.Context) error {
 	}
 	data, err = filterUsers(data, c.QueryParams())
 	if err != nil {
-		return adminErrorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 	}
 	return c.JSON(http.StatusOK, listEnvelope{Data: data, Total: len(data)})
 }
@@ -294,17 +295,17 @@ func (h *AdminHandler) CreateUser(c *echo.Context) error {
 
 	var req userWriteRequest
 	if err := c.Bind(&req); err != nil {
-		return adminErrorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	profile := req.toProfile()
 	if msg := validateUserWrite(profile); msg != "" {
-		return adminErrorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", msg)
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", msg)
 	}
 
 	created, err := h.users.CreateUser(c.Request().Context(), identity.TenantID, profile)
 	if err != nil {
 		if errors.Is(err, ErrEmailTaken) {
-			return adminErrorJSON(c, http.StatusConflict, "CONFLICT", "A user with that email already exists.")
+			return httperr.Write(c, http.StatusConflict, "CONFLICT", "A user with that email already exists.")
 		}
 		return fmt.Errorf("admin: create user: %w", err)
 	}
@@ -317,12 +318,12 @@ func (h *AdminHandler) GetUser(c *echo.Context) error {
 
 	id, err := echo.PathParam[uuid.UUID](c, "id")
 	if err != nil {
-		return adminErrorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid user id.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid user id.")
 	}
 	u, err := h.users.FindInTenant(c.Request().Context(), identity.TenantID, id)
 	if err != nil {
 		if errors.Is(err, orm.ErrNotFound) {
-			return adminErrorJSON(c, http.StatusNotFound, "NOT_FOUND", "User not found.")
+			return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "User not found.")
 		}
 		return fmt.Errorf("admin: get user: %w", err)
 	}
@@ -337,24 +338,24 @@ func (h *AdminHandler) UpdateUser(c *echo.Context) error {
 
 	id, err := echo.PathParam[uuid.UUID](c, "id")
 	if err != nil {
-		return adminErrorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid user id.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid user id.")
 	}
 	var req userWriteRequest
 	if err := c.Bind(&req); err != nil {
-		return adminErrorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	profile := req.toProfile()
 	if msg := validateUserWrite(profile); msg != "" {
-		return adminErrorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", msg)
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", msg)
 	}
 
 	updated, err := h.users.UpdateProfile(c.Request().Context(), identity.TenantID, id, profile)
 	if err != nil {
 		if errors.Is(err, orm.ErrNotFound) {
-			return adminErrorJSON(c, http.StatusNotFound, "NOT_FOUND", "User not found.")
+			return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "User not found.")
 		}
 		if errors.Is(err, ErrEmailTaken) {
-			return adminErrorJSON(c, http.StatusConflict, "CONFLICT", "A user with that email already exists.")
+			return httperr.Write(c, http.StatusConflict, "CONFLICT", "A user with that email already exists.")
 		}
 		return fmt.Errorf("admin: update user: %w", err)
 	}
@@ -388,18 +389,18 @@ func (h *AdminHandler) CreateRole(c *echo.Context) error {
 		TechnicalName string `json:"technical_name"`
 	}
 	if err := c.Bind(&req); err != nil {
-		return adminErrorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	name := strings.TrimSpace(req.Name)
 	technicalName := strings.TrimSpace(req.TechnicalName)
 	if msg := validateRole(name, req.Description, technicalName); msg != "" {
-		return adminErrorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", msg)
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", msg)
 	}
 
 	created, err := h.roles.CreateRole(c.Request().Context(), identity.TenantID, name, strings.TrimSpace(req.Description), nilIfEmpty(technicalName))
 	if err != nil {
 		if errors.Is(err, ErrDuplicateTechnicalName) {
-			return adminErrorJSON(c, http.StatusConflict, "CONFLICT", "A role with that technical name already exists.")
+			return httperr.Write(c, http.StatusConflict, "CONFLICT", "A role with that technical name already exists.")
 		}
 		return fmt.Errorf("admin: create role: %w", err)
 	}
@@ -412,12 +413,12 @@ func (h *AdminHandler) GetRole(c *echo.Context) error {
 
 	id, err := echo.PathParam[uuid.UUID](c, "id")
 	if err != nil {
-		return adminErrorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid role id.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid role id.")
 	}
 	role, err := h.roles.FindInTenant(c.Request().Context(), identity.TenantID, id)
 	if err != nil {
 		if errors.Is(err, orm.ErrNotFound) {
-			return adminErrorJSON(c, http.StatusNotFound, "NOT_FOUND", "Role not found.")
+			return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "Role not found.")
 		}
 		return fmt.Errorf("admin: get role: %w", err)
 	}
@@ -432,7 +433,7 @@ func (h *AdminHandler) UpdateRole(c *echo.Context) error {
 
 	id, err := echo.PathParam[uuid.UUID](c, "id")
 	if err != nil {
-		return adminErrorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid role id.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid role id.")
 	}
 	var req struct {
 		Name          string `json:"name"`
@@ -440,21 +441,21 @@ func (h *AdminHandler) UpdateRole(c *echo.Context) error {
 		TechnicalName string `json:"technical_name"`
 	}
 	if err := c.Bind(&req); err != nil {
-		return adminErrorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	name := strings.TrimSpace(req.Name)
 	technicalName := strings.TrimSpace(req.TechnicalName)
 	if msg := validateRole(name, req.Description, technicalName); msg != "" {
-		return adminErrorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", msg)
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", msg)
 	}
 
 	updated, err := h.roles.UpdateRole(c.Request().Context(), identity.TenantID, id, name, strings.TrimSpace(req.Description), nilIfEmpty(technicalName))
 	if err != nil {
 		if errors.Is(err, orm.ErrNotFound) {
-			return adminErrorJSON(c, http.StatusNotFound, "NOT_FOUND", "Role not found.")
+			return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "Role not found.")
 		}
 		if errors.Is(err, ErrDuplicateTechnicalName) {
-			return adminErrorJSON(c, http.StatusConflict, "CONFLICT", "A role with that technical name already exists.")
+			return httperr.Write(c, http.StatusConflict, "CONFLICT", "A role with that technical name already exists.")
 		}
 		return fmt.Errorf("admin: update role: %w", err)
 	}
@@ -493,14 +494,4 @@ func nilIfEmpty(s string) *string {
 		return nil
 	}
 	return &s
-}
-
-func adminErrorJSON(c *echo.Context, status int, code, msg string) error {
-	return c.JSON(status, map[string]any{
-		"error": map[string]any{
-			"code":       code,
-			"message":    msg,
-			"request_id": c.Response().Header().Get(echo.HeaderXRequestID),
-		},
-	})
 }

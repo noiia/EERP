@@ -3,6 +3,7 @@ package warehouse
 import (
 	"bytes"
 	"context"
+	"core/internal/httperr"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -127,7 +128,7 @@ func (h *ProductHandler) OnCreate(next echo.HandlerFunc) echo.HandlerFunc {
 		identity := auth.MustIdentity(ctx)
 		body, err := readBody(c)
 		if err != nil {
-			return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+			return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 		}
 		// Optional text the form may not send: never "required".
 		for _, col := range []string{"description", "reference"} {
@@ -172,7 +173,7 @@ func (h *ProductHandler) OnUpdate(next echo.HandlerFunc) echo.HandlerFunc {
 		}
 		body, err := readBody(c)
 		if err != nil {
-			return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+			return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 		}
 		var ref string
 		err = h.db.QueryRow(ctx, `SELECT reference FROM product WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`,
@@ -214,7 +215,7 @@ func (h *ProductHandler) PutSettings(c *echo.Context) error {
 	identity := auth.MustIdentity(ctx)
 	var in settingsFile
 	if err := json.NewDecoder(c.Request().Body).Decode(&in); err != nil || in.AutoReference == nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "auto_reference (true or false) is required.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "auto_reference (true or false) is required.")
 	}
 	raw, _ := json.Marshal(in)
 	if err := h.settingsStore.Set(ctx, identity.TenantID, uuid.Nil, SettingsKey, string(raw)); err != nil {

@@ -2,6 +2,7 @@ package teams
 
 import (
 	"context"
+	"core/internal/httperr"
 	"errors"
 	"net/http"
 
@@ -42,22 +43,12 @@ func NewHandler(repo *Repository, users UserLister, hub Pusher, notifier Notifie
 	return &Handler{repo: repo, users: users, hub: hub, notifier: notifier, objects: objects}
 }
 
-func errorJSON(c *echo.Context, status int, code, msg string) error {
-	return c.JSON(status, map[string]any{
-		"error": map[string]any{
-			"code":       code,
-			"message":    msg,
-			"request_id": c.Response().Header().Get(echo.HeaderXRequestID),
-		},
-	})
-}
-
 // ActiveGate 404s every Teams route while the module is deactivated.
 func ActiveGate(isActive func(string) bool) echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c *echo.Context) error {
 			if !isActive("teams") {
-				return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "Teams is not active.")
+				return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "Teams is not active.")
 			}
 			return next(c)
 		}
@@ -70,13 +61,13 @@ func (h *Handler) requireRole(c *echo.Context, team uuid.UUID, ok func(string) b
 	id := auth.MustIdentity(c.Request().Context())
 	role, err := h.repo.RoleOf(c.Request().Context(), id.TenantID, team, id.UserID)
 	if errors.Is(err, orm.ErrNotFound) {
-		return "", errorJSON(c, http.StatusNotFound, "NOT_FOUND", "No such team.")
+		return "", httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "No such team.")
 	}
 	if err != nil {
 		return "", err
 	}
 	if !ok(role) {
-		return "", errorJSON(c, http.StatusForbidden, "FORBIDDEN", "Your role does not allow this.")
+		return "", httperr.Write(c, http.StatusForbidden, "FORBIDDEN", "Your role does not allow this.")
 	}
 	return role, nil
 }
@@ -86,7 +77,7 @@ func (h *Handler) requireRole(c *echo.Context, team uuid.UUID, ok func(string) b
 func (h *Handler) access(c *echo.Context, ok func(string) bool) (team uuid.UUID, role string, err error) {
 	team, err = echo.PathParam[uuid.UUID](c, "id")
 	if err != nil {
-		return team, "", errorJSON(c, http.StatusNotFound, "NOT_FOUND", "No such team.")
+		return team, "", httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "No such team.")
 	}
 	role, err = h.requireRole(c, team, ok)
 	return team, role, err

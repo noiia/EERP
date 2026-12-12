@@ -2,6 +2,7 @@ package sale
 
 import (
 	"context"
+	"core/internal/httperr"
 	"errors"
 	"fmt"
 	"net/http"
@@ -63,29 +64,29 @@ func (h *QuoteHandler) Create(c *echo.Context) error {
 
 	var body QuoteLine
 	if err := c.Bind(&body); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	body.TenantID = identity.TenantID
 	quote, err := findOwned(ctx, h.quotes, body.QuoteID, identity.TenantID)
 	if err != nil {
-		return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "Quote not found.")
+		return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "Quote not found.")
 	}
 
 	productID, err := h.snapshotFromVariant(ctx, identity.TenantID, &body)
 	if err != nil {
-		return errorJSON(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", err.Error())
+		return httperr.Write(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", err.Error())
 	}
 	doc := docPricingOf(quote.CustomerID, quote.PricingDate, quote.DeliveryDate, time.Now())
 	if err := priceLine(ctx, h.pricing, identity.TenantID, doc, productID, body.VariantID, body.Quantity, &body.UnitPrice, &body.PriceListID); err != nil {
-		return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not read the price lists.")
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not read the price lists.")
 	}
 
 	created, err := h.lines.Create(ctx, body)
 	if err != nil {
-		return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not create the line.")
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not create the line.")
 	}
 	if err := h.recomputeTotals(ctx, identity.TenantID, created.QuoteID); err != nil {
-		return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not update quote totals.")
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not update quote totals.")
 	}
 
 	return c.JSON(http.StatusCreated, toColumnMap(h.lines, created))
@@ -98,17 +99,17 @@ func (h *QuoteHandler) Update(c *echo.Context) error {
 
 	id, err := echo.PathParam[uuid.UUID](c, "id")
 	if err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "invalid id format")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "invalid id format")
 	}
 
 	existing, err := findOwned(ctx, h.lines, id, identity.TenantID)
 	if err != nil {
-		return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "Line not found.")
+		return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "Line not found.")
 	}
 
 	var body QuoteLine
 	if err := c.Bind(&body); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 
 	// Partial-update semantics, same as sale_line: a zero-value in the body
@@ -124,18 +125,18 @@ func (h *QuoteHandler) Update(c *echo.Context) error {
 
 	productID, err := h.snapshotFromVariant(ctx, identity.TenantID, &merged)
 	if err != nil {
-		return errorJSON(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", err.Error())
+		return httperr.Write(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", err.Error())
 	}
 	quote, err := findOwned(ctx, h.quotes, existing.QuoteID, identity.TenantID)
 	if err != nil {
-		return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "Quote not found.")
+		return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "Quote not found.")
 	}
 	// Same rule as Handler.Update: re-priced on a variant change, or a
 	// quantity change on a draft; otherwise the line keeps its price.
 	if merged.VariantID != existing.VariantID || (merged.Quantity != existing.Quantity && quote.Status == "draft") {
 		doc := docPricingOf(quote.CustomerID, quote.PricingDate, quote.DeliveryDate, time.Now())
 		if err := priceLine(ctx, h.pricing, identity.TenantID, doc, productID, merged.VariantID, merged.Quantity, &merged.UnitPrice, &merged.PriceListID); err != nil {
-			return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not read the price lists.")
+			return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not read the price lists.")
 		}
 	} else {
 		merged.UnitPrice, merged.PriceListID = existing.UnitPrice, existing.PriceListID
@@ -143,10 +144,10 @@ func (h *QuoteHandler) Update(c *echo.Context) error {
 
 	updated, err := h.lines.Update(ctx, merged, id)
 	if err != nil {
-		return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not update the line.")
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not update the line.")
 	}
 	if err := h.recomputeTotals(ctx, identity.TenantID, updated.QuoteID); err != nil {
-		return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not update quote totals.")
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not update quote totals.")
 	}
 
 	return c.JSON(http.StatusOK, toColumnMap(h.lines, updated))
@@ -159,19 +160,19 @@ func (h *QuoteHandler) Delete(c *echo.Context) error {
 
 	id, err := echo.PathParam[uuid.UUID](c, "id")
 	if err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "invalid id format")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "invalid id format")
 	}
 
 	existing, err := findOwned(ctx, h.lines, id, identity.TenantID)
 	if err != nil {
-		return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "Line not found.")
+		return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "Line not found.")
 	}
 
 	if _, err := h.lines.Delete(ctx, id); err != nil {
-		return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not delete the line.")
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not delete the line.")
 	}
 	if err := h.recomputeTotals(ctx, identity.TenantID, existing.QuoteID); err != nil {
-		return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not update quote totals.")
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not update quote totals.")
 	}
 
 	return c.NoContent(http.StatusNoContent)

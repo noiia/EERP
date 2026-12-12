@@ -3,6 +3,7 @@ package teams
 import (
 	"bytes"
 	"context"
+	"core/internal/httperr"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -59,7 +60,7 @@ func todoLink(l TodoList) string {
 }
 
 func todoNotFound(c *echo.Context) error {
-	return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "No such to-do list.")
+	return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "No such to-do list.")
 }
 
 // todoError maps the repository's errors to answers; ok=false means "not ours, return err".
@@ -70,9 +71,9 @@ func todoError(c *echo.Context, err error) error {
 	case errors.Is(err, ErrInvalidName):
 		return badName(c)
 	case errors.Is(err, ErrInvalidText):
-		return errorJSON(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "Text must be 1-2000 characters.")
+		return httperr.Write(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "Text must be 1-2000 characters.")
 	case errors.Is(err, ErrTooMany):
-		return errorJSON(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "Too many to-do lists or items: 200 lists and 1000 items at most.")
+		return httperr.Write(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "Too many to-do lists or items: 200 lists and 1000 items at most.")
 	}
 	return err
 }
@@ -112,7 +113,7 @@ func (h *Handler) listParam(c *echo.Context, ok func(string) bool) (TodoList, st
 		return l, "", err
 	}
 	if !ok(role) {
-		return l, "", errorJSON(c, http.StatusForbidden, "FORBIDDEN", "Your role does not allow this.")
+		return l, "", httperr.Write(c, http.StatusForbidden, "FORBIDDEN", "Your role does not allow this.")
 	}
 	return l, role, nil
 }
@@ -133,7 +134,7 @@ func (h *Handler) itemParam(c *echo.Context) (TodoItem, TodoList, error) {
 		return it, l, err
 	}
 	if !CanWrite(role) {
-		return it, l, errorJSON(c, http.StatusForbidden, "FORBIDDEN", "Your role does not allow this.")
+		return it, l, httperr.Write(c, http.StatusForbidden, "FORBIDDEN", "Your role does not allow this.")
 	}
 	return it, l, nil
 }
@@ -171,7 +172,7 @@ type idsBody struct {
 }
 
 func malformed(c *echo.Context) error {
-	return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+	return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 }
 
 // ── Lists ─────────────────────────────────────────────────────────────────────
@@ -243,7 +244,7 @@ func (h *Handler) UpdateTodoList(c *echo.Context) error {
 		return err
 	}
 	if !canEditList(l, role, me.UserID) {
-		return errorJSON(c, http.StatusForbidden, "FORBIDDEN", "Only the list's creator or a team owner can rename it.")
+		return httperr.Write(c, http.StatusForbidden, "FORBIDDEN", "Only the list's creator or a team owner can rename it.")
 	}
 	var b nameBody
 	if err := c.Bind(&b); err != nil {
@@ -266,7 +267,7 @@ func (h *Handler) DeleteTodoList(c *echo.Context) error {
 		return err
 	}
 	if !canEditList(l, role, me.UserID) {
-		return errorJSON(c, http.StatusForbidden, "FORBIDDEN", "Only the list's creator or a team owner can delete it.")
+		return httperr.Write(c, http.StatusForbidden, "FORBIDDEN", "Only the list's creator or a team owner can delete it.")
 	}
 	if err := h.repo.DeleteTodoList(ctx, me.TenantID, l.ID); err != nil {
 		return todoError(c, err)
@@ -391,7 +392,7 @@ func (h *Handler) validAssignee(ctx context.Context, tenant uuid.UUID, l TodoLis
 }
 
 func badAssignee(c *echo.Context) error {
-	return errorJSON(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "The assignee must be an owner or member of the team (personal lists take none).")
+	return httperr.Write(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "The assignee must be an owner or member of the team (personal lists take none).")
 }
 
 func readBody(c *echo.Context) ([]byte, error) {
@@ -416,7 +417,7 @@ func (h *Handler) CreateTodoItem(c *echo.Context) error {
 	}
 	b, ok := parseItemBody(raw)
 	if !ok || b.Text == nil {
-		return errorJSON(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "Text must be 1-2000 characters.")
+		return httperr.Write(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "Text must be 1-2000 characters.")
 	}
 	if ok, err := h.validAssignee(ctx, me.TenantID, l, b.Assignee.ID); err != nil {
 		return err

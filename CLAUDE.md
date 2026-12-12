@@ -323,6 +323,7 @@ set, since setting it names real intent (see `internal/reports/` above and
 - `internal/` for business logic; `cmd/` for entry points only
 - Interfaces defined at the call site, not the implementation
 - Table-driven tests with subtests (`t.Run`)
+- Handler errors answer through `core/internal/httperr` (`Write(c, status, code, msg)`, `WriteFields(…, fields)` for a validation failure naming fields): the one `{"error": {code, message, request_id}}` envelope — never a package-local `errorJSON` copy
 - `depguard` blocks direct use of `fmt` and `log` packages (use `go.uber.org/zap` via `common.Logger`)
 
 **Database upgrade tool** ([`tools/eerp-upgrade`](tools/eerp-upgrade/README.md)): it upgrades an old extract zip with today's boot migration, then verifies the schema against a fresh database. It is the supported path from any release ≥ v0.108.0 to the current one, so **every change MUST keep it working, and the tool MUST evolve with the software in that same change** — a release it can no longer reach is a release-blocking regression, never a follow-up:
