@@ -130,6 +130,19 @@ func Mount(g *echo.Group, h *Handler, upload echo.MiddlewareFunc) {
 	g.PUT("/messages/:message/checks", h.SetCheck)
 	g.DELETE("/messages/:message", h.DeleteMessage)
 	g.GET("/attachments/:id", h.GetAttachment)
+	g.GET("/todo_lists", h.ListPersonalTodoLists)
+	g.POST("/todo_lists", h.CreatePersonalTodoList)
+	g.PUT("/todo_lists/order", h.OrderPersonalTodoLists)
+	g.PUT("/todo_lists/:list", h.UpdateTodoList)
+	g.DELETE("/todo_lists/:list", h.DeleteTodoList)
+	g.GET("/todo_lists/:list/items", h.ListTodoItems)
+	g.POST("/todo_lists/:list/items", h.CreateTodoItem)
+	g.PUT("/todo_lists/:list/items/order", h.OrderTodoItems)
+	g.PUT("/todo_items/:item", h.UpdateTodoItem)
+	g.DELETE("/todo_items/:item", h.DeleteTodoItem)
+	g.GET("/:id/todo_lists", h.ListTeamTodoLists)
+	g.POST("/:id/todo_lists", h.CreateTeamTodoList)
+	g.PUT("/:id/todo_lists/order", h.OrderTeamTodoLists)
 	if h.objects == nil {
 		return
 	}

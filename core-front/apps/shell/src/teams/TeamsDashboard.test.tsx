@@ -5,18 +5,32 @@ const push = vi.fn()
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }))
 const listTeams = vi.fn()
 const createTeam = vi.fn()
-vi.mock('./client', () => ({ listTeams: () => listTeams(), createTeam: (...a: unknown[]) => createTeam(...a) }))
+vi.mock('./client', () => ({
+  listTeams: () => listTeams(),
+  createTeam: (...a: unknown[]) => createTeam(...a),
+}))
 
 import { TeamsDashboard } from './TeamsDashboard'
 
-const team = (over: object) => ({ id: 't1', name: 'Sales', description: '', role: 'owner', member_count: 3, unread: 0, ...over })
+const team = (over: object) => ({
+  id: 't1',
+  name: 'Sales',
+  description: '',
+  role: 'owner',
+  member_count: 3,
+  unread: 0,
+  ...over,
+})
 
 describe('TeamsDashboard', () => {
   beforeEach(() => {
     push.mockReset()
     createTeam.mockReset()
     listTeams.mockReset()
-    listTeams.mockResolvedValue([team({ unread: 4 }), team({ id: 't2', name: 'Ops', member_count: 1 })])
+    listTeams.mockResolvedValue([
+      team({ unread: 4 }),
+      team({ id: 't2', name: 'Ops', member_count: 1 }),
+    ])
   })
 
   it('renders a tile per team with member count and unread badge only when > 0', async () => {
@@ -32,7 +46,20 @@ describe('TeamsDashboard', () => {
 
   it('links the Direct messages tile to /teams/direct', async () => {
     render(<TeamsDashboard />)
-    expect(await screen.findByRole('link', { name: /direct messages/i })).toHaveAttribute('href', '/app/teams/direct')
+    expect(await screen.findByRole('link', { name: /direct messages/i })).toHaveAttribute(
+      'href',
+      '/app/teams/direct',
+    )
+  })
+
+  it('puts the To do lists tile first, before Direct messages', async () => {
+    render(<TeamsDashboard />)
+    const todo = await screen.findByRole('link', { name: /to do lists/i })
+    expect(todo).toHaveAttribute('href', '/app/teams/todo')
+    const links = screen.getAllByRole('link')
+    expect(links.indexOf(todo)).toBeLessThan(
+      links.indexOf(screen.getByRole('link', { name: /direct messages/i })),
+    )
   })
 
   it('creates a team and navigates to it; empty name disables submit', async () => {
