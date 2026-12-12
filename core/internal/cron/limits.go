@@ -2,12 +2,9 @@ package cron
 
 import (
 	"context"
-	"core/internal/httperr"
-	"encoding/json"
 	"fmt"
-	"net/http"
 
-	"core/internal/auth"
+	"core/internal/settings"
 
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
@@ -52,47 +49,16 @@ type SettingsStore interface {
 	Set(ctx context.Context, tenantID, companyID uuid.UUID, key, value string) error
 }
 
+// LimitsDef is the setting's definition: tenant-wide, DefaultLimits, Validate's ceilings.
+var LimitsDef = settings.Def[Limits]{Key: LimitsKey, Default: DefaultLimits, Validate: func(l *Limits) error { return l.Validate() }}
+
 // LoadLimits reads a tenant's limits; absent or unreadable reads as the
 // defaults rather than failing a run.
 func LoadLimits(ctx context.Context, store SettingsStore, tenant uuid.UUID) (Limits, error) {
-	raw, ok, err := store.Get(ctx, tenant, uuid.Nil, LimitsKey)
-	if err != nil || !ok || raw == "" {
-		return DefaultLimits(), err
-	}
-	var l Limits
-	if json.Unmarshal([]byte(raw), &l) != nil || l.Validate() != nil {
-		return DefaultLimits(), nil
-	}
-	return l, nil
+	return LimitsDef.Load(ctx, settings.Source{Store: store}, tenant, uuid.Nil)
 }
 
-// LimitsHandler serves GET|PUT /api/v1/settings/cron
-// (settings:cron:read|write, route-derived).
-type LimitsHandler struct{ store SettingsStore }
-
-func NewLimitsHandler(store SettingsStore) *LimitsHandler { return &LimitsHandler{store: store} }
-
-func (h *LimitsHandler) GetLimits(c *echo.Context) error {
-	ctx := c.Request().Context()
-	l, err := LoadLimits(ctx, h.store, auth.MustIdentity(ctx).TenantID)
-	if err != nil {
-		return err
-	}
-	return c.JSON(http.StatusOK, l)
-}
-
-func (h *LimitsHandler) PutLimits(c *echo.Context) error {
-	ctx := c.Request().Context()
-	var l Limits
-	if err := json.NewDecoder(c.Request().Body).Decode(&l); err != nil {
-		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
-	}
-	if err := l.Validate(); err != nil {
-		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
-	}
-	raw, _ := json.Marshal(l)
-	if err := h.store.Set(ctx, auth.MustIdentity(ctx).TenantID, uuid.Nil, LimitsKey, string(raw)); err != nil {
-		return err
-	}
-	return c.JSON(http.StatusOK, l)
+// MountLimits serves GET|PUT /settings/cron (settings:cron:read|write, route-derived).
+func MountLimits(g *echo.Group, store SettingsStore) {
+	settings.Mount(g, "/cron", LimitsDef, settings.Source{Store: store})
 }

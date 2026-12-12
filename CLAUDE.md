@@ -324,6 +324,7 @@ set, since setting it names real intent (see `internal/reports/` above and
 - `internal/` for business logic; `cmd/` for entry points only
 - Interfaces defined at the call site, not the implementation
 - Table-driven tests with subtests (`t.Run`)
+- A plain JSON setting (one `app_settings` key, a default, a validation) is a `settings.Def[T]` mounted with `settings.Mount` (`internal/settings/def.go`), never a hand-written GET/PUT pair: same scope handling, PUT answers 200 with the stored value, an omitted key keeps its default, a corrupt stored value reads as the default; read it elsewhere with `Def.Load`
 - Handler errors answer through `core/internal/httperr` (`Write(c, status, code, msg)`, `WriteFields(…, fields)` for a validation failure naming fields): the one `{"error": {code, message, request_id}}` envelope — never a package-local `errorJSON` copy
 - `depguard` blocks direct use of `fmt` and `log` packages (use `go.uber.org/zap` via `common.Logger`)
 

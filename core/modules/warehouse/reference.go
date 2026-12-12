@@ -41,27 +41,12 @@ type Settings struct {
 	AutoReference bool `json:"auto_reference"`
 }
 
-// settingsFile is the stored shape: a pointer, so "never saved" reads as
-// the default (true) rather than false.
-type settingsFile struct {
-	AutoReference *bool `json:"auto_reference"`
-}
+// SettingsDef is the setting's definition: tenant-wide, auto references on by default.
+var SettingsDef = settings.Def[Settings]{Key: SettingsKey, Default: func() Settings { return Settings{AutoReference: true} }}
 
 // LoadSettings reads the tenant's settings; absent parts take their default.
 func LoadSettings(ctx context.Context, store *settings.Repository, tenant uuid.UUID) (Settings, error) {
-	s := Settings{AutoReference: true}
-	raw, ok, err := store.Get(ctx, tenant, uuid.Nil, SettingsKey)
-	if err != nil || !ok || raw == "" {
-		return s, err
-	}
-	var f settingsFile
-	if err := json.Unmarshal([]byte(raw), &f); err != nil {
-		return s, nil // unreadable: keep the defaults rather than fail a write
-	}
-	if f.AutoReference != nil {
-		s.AutoReference = *f.AutoReference
-	}
-	return s, nil
+	return SettingsDef.Load(ctx, settings.Source{Store: store}, tenant, uuid.Nil)
 }
 
 const (
@@ -196,30 +181,9 @@ func (h *ProductHandler) OnUpdate(next echo.HandlerFunc) echo.HandlerFunc {
 	}
 }
 
-// GetSettings handles GET /api/v1/settings/warehouse (settings:warehouse:read,
-// route-derived) — also the product form's context (formContext), which
-// makes the reference read-only in auto mode.
-func (h *ProductHandler) GetSettings(c *echo.Context) error {
-	ctx := c.Request().Context()
-	identity := auth.MustIdentity(ctx)
-	s, err := LoadSettings(ctx, h.settingsStore, identity.TenantID)
-	if err != nil {
-		return err
-	}
-	return c.JSON(http.StatusOK, s)
-}
-
-// PutSettings handles PUT /api/v1/settings/warehouse (settings:warehouse:write).
-func (h *ProductHandler) PutSettings(c *echo.Context) error {
-	ctx := c.Request().Context()
-	identity := auth.MustIdentity(ctx)
-	var in settingsFile
-	if err := json.NewDecoder(c.Request().Body).Decode(&in); err != nil || in.AutoReference == nil {
-		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "auto_reference (true or false) is required.")
-	}
-	raw, _ := json.Marshal(in)
-	if err := h.settingsStore.Set(ctx, identity.TenantID, uuid.Nil, SettingsKey, string(raw)); err != nil {
-		return err
-	}
-	return c.JSON(http.StatusOK, Settings{AutoReference: *in.AutoReference})
+// MountSettings serves GET|PUT /settings/warehouse (settings:warehouse:*, route-derived);
+// the GET is also the product form's context (formContext), which makes the
+// reference read-only in auto mode.
+func (h *ProductHandler) MountSettings(g *echo.Group) {
+	settings.Mount(g, "/warehouse", SettingsDef, settings.Source{Store: h.settingsStore})
 }

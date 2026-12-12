@@ -1499,14 +1499,14 @@ func TestPutOSMSettings(t *testing.T) {
 		{
 			name:       "saves an enabled connector",
 			body:       `{"enabled":true,"base_url":"https://nominatim.openstreetmap.org","user_agent":"eerp/1.0"}`,
-			wantStatus: http.StatusNoContent,
+			wantStatus: http.StatusOK, // the stored value comes back (Def, #120)
 			wantSet:    true,
 			wantValue:  `{"enabled":true,"base_url":"https://nominatim.openstreetmap.org","user_agent":"eerp/1.0"}`,
 		},
 		{
 			name:       "saves a disabled connector with no base_url",
 			body:       `{"enabled":false,"base_url":"","user_agent":""}`,
-			wantStatus: http.StatusNoContent,
+			wantStatus: http.StatusOK, // the stored value comes back (Def, #120)
 			wantSet:    true,
 			wantValue:  `{"enabled":false,"base_url":"","user_agent":""}`,
 		},
