@@ -2,6 +2,7 @@ package module
 
 import (
 	"context"
+	"core/internal/locks"
 	"errors"
 	"fmt"
 
@@ -235,7 +236,7 @@ func ensureIndexes(ctx context.Context, db orm.Executor, table string, fields []
 // with a duplicate key), and several processes can migrate one database at
 // once: backend replicas booting together, or `go test ./...` running
 // package test binaries in parallel.
-const schemaLockKey int64 = 7311990001
+const schemaLockKey = locks.Schema
 
 // withSchemaLock runs fn while holding the schema advisory lock. The lock is
 // session-scoped, so it lives on one dedicated pooled connection; fn's own

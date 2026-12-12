@@ -5,15 +5,13 @@ import (
 	"fmt"
 	"time"
 
-	"core/internal/common"
 	"core/orm"
 
 	"github.com/google/uuid"
-	"go.uber.org/zap"
 )
 
 const (
-	tickInterval = 30 * time.Second
+	TickInterval = 30 * time.Second
 	batchSize    = 20
 	maxAttempts  = 5
 )
@@ -24,22 +22,6 @@ type Sender struct {
 }
 
 func NewSender(db *orm.DB, t Transport) *Sender { return &Sender{db: db, transport: t} }
-
-// Run ticks until ctx is canceled — start it in its own goroutine.
-func (s *Sender) Run(ctx context.Context) {
-	ticker := time.NewTicker(tickInterval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			if _, _, err := s.Tick(ctx, uuid.Nil); err != nil {
-				common.Logger.Warn("mail: tick", zap.Error(err))
-			}
-		}
-	}
-}
 
 // Tick claims up to batchSize due rows (tenant uuid.Nil = all tenants), sends
 // each and records the outcome — all inside one transaction, so the row locks
