@@ -1,3 +1,4 @@
+import { orderPricingFields } from './price_list_views'
 import {
   exportReportPDF,
   FORM_COLUMNS_ID,
@@ -112,9 +113,26 @@ registerHeaderButtonAction({
   },
 })
 
+// Update prices re-prices the draft's lines from today's price lists (lines
+// copied from an accepted quote keep their quoted prices).
+registerHeaderButtonAction({
+  entity: 'invoice',
+  name: 'sale.repriceInvoice',
+  handler: async (ctx) => {
+    if (!ctx.runAction) throw new Error('record actions are not available here')
+    await ctx.runAction('reprice', { revalidate: ['sale_line'] })
+  },
+})
+
 const invoiceHeaderButtons: HeaderButtonDescriptor[] = [
   { name: 'sale.confirmInvoice', label: 'Confirm', states: { visible: { field: 'status', op: 'eq', value: 'draft' } } },
   { name: 'sale.sendInvoice', label: 'Send', states: { visible: { field: 'status', op: 'eq', value: 'confirmed' } } },
+  {
+    name: 'sale.repriceInvoice',
+    label: 'Update prices',
+    variant: 'secondary',
+    states: { visible: { field: 'status', op: 'eq', value: 'draft' } },
+  },
 ]
 
 export const fields: ViewDescriptor['fields'] = [
@@ -171,6 +189,7 @@ const formFields: ViewDescriptor['fields'] = [
   // declared so it rides the draft, but not shown.
   { name: 'customer_email', label: 'Customer email', type: 'text', invisible: true },
   { name: 'customer_address', label: 'Billing address', type: 'address', widget: 'form' },
+  ...orderPricingFields,
   // No currency field: currency is now the ISSUING COMPANY's own property
   // (internal/company.Company.Currency, Settings -> Company), not duplicated
   // per document.

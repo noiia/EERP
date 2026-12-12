@@ -144,3 +144,66 @@ msgstr ""
 
 msgid "Taxes"
 msgstr ""
+
+msgid "Price lists"
+msgstr ""
+
+msgid "Price list"
+msgstr ""
+
+msgid "Valid from"
+msgstr ""
+
+msgid "Valid until"
+msgstr ""
+
+msgid "Priority"
+msgstr ""
+
+msgid "Clients"
+msgstr ""
+
+msgid "Prices"
+msgstr ""
+
+msgid "Minimum quantity"
+msgstr ""
+
+msgid "Type"
+msgstr ""
+
+msgid "Discount (%)"
+msgstr ""
+
+msgid "Variant"
+msgstr ""
+
+msgid "Product"
+msgstr ""
+
+msgid "Delivery date"
+msgstr ""
+
+msgid "Pricing date"
+msgstr ""
+
+msgid "now"
+msgstr ""
+
+msgid "delivery"
+msgstr ""
+
+msgid "fixed"
+msgstr ""
+
+msgid "discount"
+msgstr ""
+
+msgid "Update prices"
+msgstr ""
+
+msgid "Active"
+msgstr ""
+
+msgid "Name"
+msgstr ""
