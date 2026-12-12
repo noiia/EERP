@@ -20,11 +20,15 @@ type stubNotifier struct {
 	mu   sync.Mutex
 	sent []notify.Message
 	to   []uuid.UUID
+	only uuid.UUID // when set, other tenants' notifications are dropped (sweeps span every tenant)
 }
 
-func (s *stubNotifier) Personal(_ context.Context, _, user uuid.UUID, m notify.Message) (notify.Notification, error) {
+func (s *stubNotifier) Personal(_ context.Context, tenant, user uuid.UUID, m notify.Message) (notify.Notification, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.only != uuid.Nil && tenant != s.only {
+		return notify.Notification{}, nil
+	}
 	s.sent, s.to = append(s.sent, m), append(s.to, user)
 	return notify.Notification{}, nil
 }

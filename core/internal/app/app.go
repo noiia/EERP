@@ -95,6 +95,7 @@ type App struct {
 	purges        *module.PurgeService // data purges of inactive modules
 	cronRunner    *cron.Runner         // runs code crons' WASM (ADR-046)
 	cronScheduler *cron.Scheduler
+	teams         *teams.Handler // to-do reminders (Run)
 }
 
 // Build validates cfg (relative paths already resolved — types.Config.ResolvePaths),
@@ -761,6 +762,7 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 		}
 	}
 	teamsHandler := teams.NewHandler(teams.NewRepository(app.DB), userRepo, presenceHub, notifySvc, teamsObjects)
+	a.teams = teamsHandler
 	teamsGroup := srv.Echo().Group("/api/v1/teams", jwtMw, teams.ActiveGate(moduleRuntime.IsActive))
 	teams.Mount(teamsGroup, teamsHandler, uploadLimit)
 	// Keyed by user: colleagues behind one office NAT don't share a bucket.
@@ -1491,6 +1493,24 @@ func (a *App) Run(ctx context.Context) error {
 				}
 				if err := eventSvc.ExpireHolds(ctx); err != nil {
 					common.Logger.Warn("event: release unpaid holds", zap.Error(err))
+				}
+			}
+		}
+	}()
+	// Teams to-do reminders: open items due within 24 h, once each (internal/teams).
+	go func() {
+		ticker := time.NewTicker(5 * time.Minute)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if !a.modules.IsActive("teams") {
+					continue
+				}
+				if _, err := a.teams.SendTodoReminders(ctx, time.Now()); err != nil {
+					common.Logger.Warn("teams: to-do reminders", zap.Error(err))
 				}
 			}
 		}
