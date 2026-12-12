@@ -3833,3 +3833,12 @@ msgstr "Descendre"
 
 msgid "The order could not be saved."
 msgstr "L’ordre n’a pas pu être enregistré."
+
+msgid "Document bar"
+msgstr "Barre du document"
+
+msgid "Show the document bar"
+msgstr "Afficher la barre du document"
+
+msgid "Hide the document bar"
+msgstr "Masquer la barre du document"
