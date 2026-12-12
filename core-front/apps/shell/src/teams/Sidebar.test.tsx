@@ -106,6 +106,20 @@ describe('Sidebar', () => {
     expect(screen.queryByRole('button', { name: /manage members/i })).toBeNull()
   })
 
+  it('marks the conversation with yourself (notes to self)', () => {
+    const me = { id: 'u1', display_name: 'Alice', email: 'a@x' }
+    render(
+      <Sidebar
+        {...props('member')}
+        directs={[{ id: 'd0', other_user: me, unread: 0, last_message_at: null, self: true }]}
+      />,
+    )
+    expect(screen.getByRole('link', { name: /Alice \(you\)/ })).toHaveAttribute(
+      'href',
+      '/app/teams/direct/d0',
+    )
+  })
+
   it('shows the unread badge of a channel', () => {
     render(<Sidebar {...props('member')} />)
     expect(screen.getByRole('link', { name: /random/ })).toHaveTextContent('5')

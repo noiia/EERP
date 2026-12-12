@@ -51,6 +51,8 @@ export interface DirectChat {
   unread: number
   last_message_at: string | null
   muted?: boolean
+  /** The caller's conversation with themselves (notes to self): other_user is the caller; listed first. */
+  self?: boolean
 }
 /** kind "file" is a team file (/files/:id/download); deleted = gone or in a folder the viewer can't see. */
 export interface Attachment {

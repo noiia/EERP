@@ -9,6 +9,7 @@ import (
 	"mime"
 	"mime/multipart"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -870,6 +871,8 @@ type directJSON struct {
 	Unread        int           `json:"unread"`
 	LastMessageAt *time.Time    `json:"last_message_at"`
 	Muted         bool          `json:"muted"`
+	// Self marks the caller's conversation with themselves (notes to self), listed first.
+	Self bool `json:"self"`
 }
 
 func (h *Handler) directEntries(ctx context.Context, id auth.Identity) ([]directJSON, error) {
@@ -898,8 +901,10 @@ func (h *Handler) directEntries(ctx context.Context, id auth.Identity) ([]direct
 			}
 		}
 		u := users[other]
-		out[i] = directJSON{d.Channel.ID, directoryJSON{other, displayName(u), u.Email, hasAvatar(u)}, unread[d.Channel.ID], d.LastMessageAt, d.Muted}
+		out[i] = directJSON{d.Channel.ID, directoryJSON{other, displayName(u), u.Email, hasAvatar(u)}, unread[d.Channel.ID], d.LastMessageAt, d.Muted,
+			d.Channel.DirectKey == id.UserID.String()}
 	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Self && !out[j].Self })
 	return out, nil
 }
 
@@ -921,9 +926,6 @@ func (h *Handler) OpenDirect(c *echo.Context) error {
 	}
 	if err := c.Bind(&b); err != nil {
 		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
-	}
-	if b.UserID == id.UserID {
-		return httperr.Write(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "You can't start a conversation with yourself.")
 	}
 	users, err := h.userMap(ctx, id.TenantID)
 	if err != nil {

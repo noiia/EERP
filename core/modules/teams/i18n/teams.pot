@@ -536,3 +536,6 @@ msgstr ""
 
 msgid "This list no longer exists."
 msgstr ""
+
+msgid "(you)"
+msgstr ""

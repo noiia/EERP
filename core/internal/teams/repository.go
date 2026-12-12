@@ -451,7 +451,11 @@ func (r *Repository) GetOrCreateDirect(ctx context.Context, tenant, a, b uuid.UU
 		if ch, err = r.channels.WithTx(tx).Create(ctx, Channel{TenantID: tenant, Kind: KindDirect, DirectKey: key}); err != nil {
 			return err
 		}
-		for _, u := range []uuid.UUID{a, b} {
+		users := []uuid.UUID{a, b}
+		if a == b {
+			users = users[:1] // a conversation with yourself has one participant
+		}
+		for _, u := range users {
 			if _, err := r.cursors.WithTx(tx).Create(ctx, ChannelMember{TenantID: tenant, ChannelID: ch.ID, UserID: u}); err != nil {
 				return err
 			}

@@ -142,6 +142,16 @@ for them. A new message un-hides it for both, so a deleted conversation comes ba
 reply, starting at that message. A full delete for both was rejected: either participant could
 erase the other's history.
 
+### Conversation with yourself (#117)
+
+A place for notes and files to self, without a fake second account: `POST /direct` with your own
+user id opens it. Its `direct_key` is your id alone (a pair's is the two sorted ids), so the same
+live unique `(tenant_id, direct_key)` index that keeps one conversation per pair keeps one per user
+too — concurrent opens, and opens after a per-user delete, land on the same row. It has one
+participant (one `chat_channel_member` row), so its audience, notifications (none: the only reader is
+the author) and unread counts (own messages never count) follow from the existing rules. The direct
+list puts it first and marks it `self: true`; the sidebar reads "<your name> (you)".
+
 ### Unique names per folder, folder menu (2026-11-18)
 
 Creating a folder sometimes made two: the dialog's Save stayed clickable while the request ran, and
