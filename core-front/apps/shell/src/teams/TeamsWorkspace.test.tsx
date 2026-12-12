@@ -112,6 +112,11 @@ describe('TeamsWorkspace', () => {
     )
   })
 
+  it('says so when the to-do list no longer exists, instead of loading forever', async () => {
+    render(<TeamsWorkspace view={{ kind: 'todo', id: 'gone' }} />)
+    expect(await screen.findByText(/this list no longer exists/i)).toBeInTheDocument()
+  })
+
   it('opens a personal to-do list', async () => {
     render(<TeamsWorkspace view={{ kind: 'todo', id: 'l2' }} />)
     expect(await screen.findByRole('heading', { name: 'Groceries' })).toBeInTheDocument()

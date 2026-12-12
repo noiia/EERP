@@ -216,8 +216,10 @@ func (r *Repository) CreateTodoItem(ctx context.Context, it TodoItem) (TodoItem,
 }
 
 // UpdateTodoItem applies p to a live item under a row lock and returns it before and after.
-// A tick records who and when; a new due time resets the reminder, or marks it sent when it
-// is already inside the reminder window (no reminder right after typing it).
+// A tick records who and when. A new assignee resets the reminder (they get it); a new due time
+// resets it too, or marks it sent when it is already inside the reminder window and someone
+// would be reminded (no reminder right after typing it) — an item with no one to remind stays
+// unmarked, so assigning it later still reminds.
 func (r *Repository) UpdateTodoItem(ctx context.Context, tenant, id uuid.UUID, p TodoPatch, actor uuid.UUID, now time.Time) (before, after TodoItem, err error) {
 	if p.Text != nil {
 		t, err := cleanText(*p.Text)
@@ -244,15 +246,30 @@ func (r *Repository) UpdateTodoItem(ctx context.Context, tenant, id uuid.UUID, p
 				q = q.Set("checked", false).Set("checked_at", nil).Set("checked_by", nil)
 			}
 		}
+		assignee, newAssignee := cur.AssigneeID, false
 		if p.SetAssignee {
 			q = q.Set("assignee_id", p.AssigneeID)
+			newAssignee = !sameID(cur.AssigneeID, p.AssigneeID)
+			assignee = p.AssigneeID
 		}
 		if p.SetDue {
+			q = q.Set("due_at", p.DueAt)
+		}
+		switch {
+		case newAssignee:
+			q = q.Set("reminder_sent_at", nil)
+		case p.SetDue:
 			var sent *time.Time
 			if p.DueAt != nil && p.DueAt.Sub(now) <= todoRemindWithin {
-				sent = &now
+				var personal bool
+				if err := tx.QueryRow(ctx, `SELECT team_id IS NULL FROM todo_list WHERE id = $1`, cur.ListID).Scan(&personal); err != nil {
+					return err
+				}
+				if personal || assignee != nil {
+					sent = &now
+				}
 			}
-			q = q.Set("due_at", p.DueAt).Set("reminder_sent_at", sent)
+			q = q.Set("reminder_sent_at", sent)
 		}
 		if _, err := q.Where(orm.Cond("id = $1", id)).Exec(ctx, tx); err != nil {
 			return err
@@ -290,4 +307,8 @@ func (r *Repository) OrderTodoItems(ctx context.Context, tenant, list uuid.UUID,
 		}
 		return nil
 	})
+}
+
+func sameID(a, b *uuid.UUID) bool {
+	return (a == nil && b == nil) || (a != nil && b != nil && *a == *b)
 }

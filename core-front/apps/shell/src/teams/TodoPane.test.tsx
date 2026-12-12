@@ -13,13 +13,22 @@ const api = vi.hoisted(() => ({
   deleteTodoList: vi.fn(),
 }))
 vi.mock('./client', () => api)
-const frames = vi.hoisted(() => ({ fn: null as null | ((f: Record<string, unknown>) => void) }))
+const frames = vi.hoisted(() => ({
+  fn: null as null | ((f: Record<string, unknown>) => void),
+  reconnect: null as null | (() => void),
+}))
 vi.mock('@eerp/core-front', async (orig) => ({
   ...(await orig<object>()),
   onChatFrame: (fn: (f: Record<string, unknown>) => void) => {
     frames.fn = fn
     return () => {
       frames.fn = null
+    }
+  },
+  onLiveReconnect: (fn: () => void) => {
+    frames.reconnect = fn
+    return () => {
+      frames.reconnect = null
     }
   },
 }))
@@ -138,6 +147,36 @@ describe('TodoPane', () => {
     expect(screen.queryByText('Elsewhere')).toBeNull()
     act(() => frames.fn?.({ type: 'todo_item', action: 'deleted', list_id: 'l1', item: item({}) }))
     await waitFor(() => expect(screen.queryByText('Write')).toBeNull())
+  })
+
+  it('re-reads its items when the live socket reconnects (frames are not replayed)', async () => {
+    renderPane()
+    await screen.findByText('Write')
+    api.listTodoItems.mockResolvedValue([item({ id: 'i5', text: 'Missed while offline' })])
+    act(() => frames.reconnect?.())
+    expect(await screen.findByText('Missed while offline')).toBeInTheDocument()
+  })
+
+  it('has no Assigned to me filter on a personal list, and ignores a flag set elsewhere', async () => {
+    sessionStorage.setItem('eerp.teams.todo.mine', '1')
+    renderPane('owner', { ...list, team_id: null })
+    expect(await screen.findByText('Write')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /assigned to me/i })).toBeNull()
+  })
+
+  it('saves a due time when the field is left, not on every keystroke', async () => {
+    api.updateTodoItem.mockResolvedValue(item({ due_at: '2030-05-01T09:30:00.000Z' }))
+    renderPane()
+    await screen.findByText('Write')
+    const due = within(screen.getByText('Write').closest('li')!).getByLabelText(/due/i)
+    fireEvent.change(due, { target: { value: '2030-05-01T09:30' } })
+    expect(api.updateTodoItem).not.toHaveBeenCalled()
+    fireEvent.blur(due)
+    await waitFor(() =>
+      expect(api.updateTodoItem).toHaveBeenCalledWith('i1', {
+        due_at: new Date('2030-05-01T09:30').toISOString(),
+      }),
+    )
   })
 
   it('lets only the creator or a team owner rename the list', async () => {

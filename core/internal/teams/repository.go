@@ -227,6 +227,8 @@ func (r *Repository) DeleteTeam(ctx context.Context, tenant, team uuid.UUID) ([]
 			`DELETE FROM team_group WHERE tenant_id=$1 AND team_id=$2`,
 			`DELETE FROM team_file WHERE tenant_id=$1 AND team_id=$2`,
 			`DELETE FROM team_folder WHERE tenant_id=$1 AND team_id=$2`,
+			`DELETE FROM todo_item WHERE list_id IN (SELECT id FROM todo_list WHERE tenant_id=$1 AND team_id=$2)`,
+			`DELETE FROM todo_list WHERE tenant_id=$1 AND team_id=$2`,
 			`DELETE FROM team_member WHERE tenant_id=$1 AND team_id=$2`,
 			`DELETE FROM team WHERE tenant_id=$1 AND id=$2`,
 		} {

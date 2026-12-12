@@ -85,6 +85,10 @@ func TestTodoRepository(t *testing.T) {
 	t.Run("a due time resets the reminder, or marks it sent when already inside the window", func(t *testing.T) {
 		now := time.Now()
 		far, near := now.Add(48*time.Hour), now.Add(2*time.Hour)
+		// Someone to remind: a team item's reminder goes to its assignee.
+		if _, _, err := r.UpdateTodoItem(ctx, tenant, one.ID, teams.TodoPatch{SetAssignee: true, AssigneeID: &owner}, owner, now); err != nil {
+			t.Fatal(err)
+		}
 		_, after, _ := r.UpdateTodoItem(ctx, tenant, one.ID, teams.TodoPatch{SetDue: true, DueAt: &far}, owner, now)
 		if after.DueAt == nil || after.ReminderSentAt != nil {
 			t.Fatalf("far due = %+v", after)

@@ -49,7 +49,7 @@ on items, a per-workspace reminder setting.
 members — guests included — or the personal list's owner): `{type: "todo_list", action, list}`,
 `{type: "todo_item", action, list_id, item}` with `action` `created|updated|deleted`.
 
-**Notifications** (`notify.Personal`, category `teams`, link `/teams?todo=<list id>`):
+**Notifications** (`notify.Personal`, category `teams`, link `/teams/<team>/todo/<list> (team) or /teams/todo/<list> (personal)`):
 - Assignment: when an item's assignee becomes someone other than the caller — "<actor> assigned you: <text>".
 - Reminder: `teams.SendTodoReminders`, every 5 minutes from `App.Run` (like the event reminders), claims
   (`FOR UPDATE SKIP LOCKED`) live, unchecked items whose `due_at` is within the next **24 hours** and not past,

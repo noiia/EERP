@@ -75,14 +75,21 @@ export function TeamsWorkspace({ teamId, view }: { teamId?: string; view: Worksp
       .catch(() => {})
   }, [])
 
+  // Which scopes ('me', or a team id) have had their lists read: a list id missing from a read
+  // scope is gone (or not ours), not still loading.
+  const [todosRead, setTodosRead] = useState<Set<string>>(() => new Set())
+  const markRead = (scope: string) =>
+    setTodosRead((s) => (s.has(scope) ? s : new Set(s).add(scope)))
   const reloadTodos = useCallback(() => {
     listPersonalTodoLists()
       .then(setMyTodos)
       .catch(() => setMyTodos([]))
+      .finally(() => markRead('me'))
     if (teamId)
       listTeamTodoLists(teamId)
         .then(setTeamTodos)
         .catch(() => setTeamTodos([]))
+        .finally(() => markRead(teamId))
     else setTeamTodos([])
   }, [teamId])
 
@@ -244,7 +251,15 @@ export function TeamsWorkspace({ teamId, view }: { teamId?: string; view: Worksp
   } else if (view.kind === 'todo') {
     main = (
       <Typography color="text.secondary" sx={{ p: 3 }}>
-        <T text={view.id ? 'Loading…' : 'Create a list with the + next to To do lists.'} />
+        <T
+          text={
+            !view.id
+              ? 'Create a list with the + next to To do lists.'
+              : todosRead.has(teamId ?? 'me')
+                ? 'This list no longer exists.'
+                : 'Loading…'
+          }
+        />
       </Typography>
     )
   } else {

@@ -63,3 +63,42 @@ func TestSendTodoReminders(t *testing.T) {
 		t.Fatalf("an item with no one to remind must stay unmarked (assigning it later still reminds): %d %v", unmarked, err)
 	}
 }
+
+// The spec: an item with no one to remind stays unmarked, so assigning it later still reminds.
+func TestTodoReminder_AssigningLaterStillReminds(t *testing.T) {
+	f, notes, _ := todoFixture(t)
+	ctx, now := context.Background(), time.Now()
+	notes.only = f.tenant
+	l, _ := f.repo.CreateTodoList(ctx, teams.TodoList{TenantID: f.tenant, TeamID: &f.team, OwnerID: f.owner, Name: "L"})
+	it, _ := f.repo.CreateTodoItem(ctx, teams.TodoItem{TenantID: f.tenant, ListID: l.ID, Text: "soon", CreatedBy: f.owner})
+	due := now.Add(2 * time.Hour)
+	if _, _, err := f.repo.UpdateTodoItem(ctx, f.tenant, it.ID, teams.TodoPatch{SetDue: true, DueAt: &due}, f.owner, now); err != nil {
+		t.Fatal(err)
+	}
+	member := f.member
+	if _, _, err := f.repo.UpdateTodoItem(ctx, f.tenant, it.ID, teams.TodoPatch{SetAssignee: true, AssigneeID: &member}, f.owner, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.h.SendTodoReminders(ctx, now); err != nil {
+		t.Fatal(err)
+	}
+	if len(notes.to) != 1 || notes.to[0] != f.member {
+		t.Fatalf("reminders = %v, want the new assignee", notes.to)
+	}
+}
+
+func TestDeleteTeam_RemovesTodoLists(t *testing.T) {
+	f, _, _ := todoFixture(t)
+	ctx := context.Background()
+	l, _ := f.repo.CreateTodoList(ctx, teams.TodoList{TenantID: f.tenant, TeamID: &f.team, OwnerID: f.owner, Name: "L"})
+	if _, err := f.repo.CreateTodoItem(ctx, teams.TodoItem{TenantID: f.tenant, ListID: l.ID, Text: "x", CreatedBy: f.owner}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.repo.DeleteTeam(ctx, f.tenant, f.team); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := f.app.DB.QueryRow(ctx, `SELECT (SELECT count(*) FROM todo_list WHERE tenant_id=$1) + (SELECT count(*) FROM todo_item WHERE tenant_id=$1)`, f.tenant).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("to-do rows left after deleting the team: %d %v", n, err)
+	}
+}

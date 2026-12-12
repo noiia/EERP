@@ -258,9 +258,9 @@ sequenceDiagram
   absent = unchanged, null = cleared). Writes send `{type: "todo_list"|"todo_item", action, …}`
   frames to the team's members or the personal list's owner. **Reminders**: every 5 minutes
   `SendTodoReminders` notifies, once, the assignee of an open team item (still an owner or member)
-  or the owner of a personal item due within 24 hours; an item whose due time is set inside that
-  window counts as reminded, a changed due time resets it, and an item with no one to remind stays
-  unmarked so assigning it later still reminds. Pitfall: a removed member's items keep their
+  or the owner of a personal item due within 24 hours; a due time set inside that window counts as
+  reminded when someone would be reminded, a changed due time or a new assignee resets it, and an
+  item with no one to remind stays unmarked so assigning it later still reminds. Pitfall: a removed member's items keep their
   assignee but are no longer reminded.
 
 ## Consequences

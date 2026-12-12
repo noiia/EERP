@@ -17,7 +17,7 @@ import Stack from '@mui/material/Stack'
 import TextField from '@mui/material/TextField'
 import ToggleButton from '@mui/material/ToggleButton'
 import Typography from '@mui/material/Typography'
-import { erpPath, onChatFrame, T, useSessionStore, useT } from '@eerp/core-front'
+import { erpPath, onChatFrame, onLiveReconnect, T, useSessionStore, useT } from '@eerp/core-front'
 import {
   createTodoItem,
   deleteTodoItem,
@@ -40,6 +40,47 @@ function toLocalInput(iso: string | null): string {
   const d = new Date(iso)
   const p = (n: number) => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`
+}
+
+// Saved when the field is left (or on Enter): a datetime-local fires a change per typed part,
+// and saving each one would store half-typed dates and reset the reminder every time.
+function DueField({
+  value,
+  disabled,
+  late,
+  onSave,
+}: {
+  value: string | null
+  disabled: boolean
+  late: boolean
+  onSave: (due: string | null) => void
+}) {
+  const t = useT()
+  const [draft, setDraft] = useState(toLocalInput(value))
+  useEffect(() => setDraft(toLocalInput(value)), [value])
+  const commit = () => {
+    if (draft === toLocalInput(value)) return
+    const due = draft ? new Date(draft) : null
+    if (due && Number.isNaN(due.getTime())) return setDraft(toLocalInput(value))
+    onSave(due ? due.toISOString() : null)
+  }
+  return (
+    <TextField
+      type="datetime-local"
+      size="small"
+      label={t('Due')}
+      value={draft}
+      disabled={disabled}
+      error={late}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') commit()
+      }}
+      slotProps={{ inputLabel: { shrink: true } }}
+      sx={{ width: 210 }}
+    />
+  )
 }
 
 const isLate = (it: TodoItem, now: number) =>
@@ -151,6 +192,11 @@ export function TodoPane({
   useEffect(() => {
     listTodoItems(list.id).then(setItems, fail)
   }, [list.id])
+  // Frames sent while the socket was down are not replayed: re-read the items.
+  useEffect(
+    () => onLiveReconnect(() => void listTodoItems(list.id).then(setItems, fail)),
+    [list.id],
+  )
 
   // Live frames from other people's writes (and an echo of ours, applied idempotently).
   useEffect(
@@ -209,8 +255,10 @@ export function TodoPane({
   }
 
   const now = Date.now()
+  // Personal items never have an assignee: the filter is a team list's only.
+  const onlyMine = mine && !!list.team_id
   const visible = reorder.list.filter(
-    (it) => (!hideDone || !it.checked) && (!mine || it.assignee_id === me),
+    (it) => (!hideDone || !it.checked) && (!onlyMine || it.assignee_id === me),
   )
 
   return (
@@ -223,9 +271,11 @@ export function TodoPane({
         >
           {list.name}
         </Typography>
-        <ToggleButton size="small" value="mine" selected={mine} onChange={() => setMine(!mine)}>
-          <T text="Assigned to me" />
-        </ToggleButton>
+        {list.team_id && (
+          <ToggleButton size="small" value="mine" selected={mine} onChange={() => setMine(!mine)}>
+            <T text="Assigned to me" />
+          </ToggleButton>
+        )}
         <ToggleButton
           size="small"
           value="done"
@@ -308,20 +358,11 @@ export function TodoPane({
                   ))}
                 </TextField>
               )}
-              <TextField
-                type="datetime-local"
-                size="small"
-                label={t('Due')}
-                value={toLocalInput(it.due_at)}
+              <DueField
+                value={it.due_at}
                 disabled={!canWrite}
-                error={late}
-                onChange={(e) =>
-                  void patch(it.id, {
-                    due_at: e.target.value ? new Date(e.target.value).toISOString() : null,
-                  })
-                }
-                slotProps={{ inputLabel: { shrink: true } }}
-                sx={{ width: 210 }}
+                late={late}
+                onSave={(due_at) => void patch(it.id, { due_at })}
               />
               {canWrite && (
                 <IconButton
