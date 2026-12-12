@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"core/internal/httperr"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -174,11 +175,11 @@ func (s *PasswordPolicyStore) GetSettings(c *echo.Context) error {
 func (s *PasswordPolicyStore) PutSettings(c *echo.Context) error {
 	var p PasswordPolicy
 	if err := c.Bind(&p); err != nil {
-		return adminErrorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	if err := s.Save(c.Request().Context(), MustIdentity(c.Request().Context()).TenantID, p); err != nil {
 		if errors.Is(err, ErrInvalidPasswordPolicy) {
-			return adminErrorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Minimum length must be between 8 and 72.")
+			return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Minimum length must be between 8 and 72.")
 		}
 		return err
 	}

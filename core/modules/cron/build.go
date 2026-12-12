@@ -1,6 +1,7 @@
 package cron
 
 import (
+	"core/internal/httperr"
 	"errors"
 	"net/http"
 	"sync"
@@ -57,29 +58,29 @@ func (h *Handler) codeCron(c *echo.Context) (row cron.Cron, ok bool, err error) 
 	identity := auth.MustIdentity(ctx)
 	id, perr := echo.PathParam[uuid.UUID](c, "id")
 	if perr != nil {
-		return row, false, errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "invalid id format")
+		return row, false, httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "invalid id format")
 	}
 	row, ferr := h.repo.FindOne(ctx, orm.Cond("id = $1", id), orm.Cond("tenant_id = $1", identity.TenantID))
 	if ferr != nil {
-		return row, false, errorJSON(c, http.StatusNotFound, "NOT_FOUND", "Cron not found.")
+		return row, false, httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "Cron not found.")
 	}
 	if row.Kind != cron.KindCode {
-		return row, false, errorJSON(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "Only a code cron can be linted or built.")
+		return row, false, httperr.Write(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "Only a code cron can be linted or built.")
 	}
 	if !h.canWriteCode(c) {
-		return row, false, errorJSON(c, http.StatusForbidden, "FORBIDDEN", "Building cron code needs the "+CodePermission+" permission.")
+		return row, false, httperr.Write(c, http.StatusForbidden, "FORBIDDEN", "Building cron code needs the "+CodePermission+" permission.")
 	}
 	if h.build.builder == nil {
-		return row, false, errorJSON(c, http.StatusServiceUnavailable, "BUILDER_UNAVAILABLE", "The cron builder is not configured.")
+		return row, false, httperr.Write(c, http.StatusServiceUnavailable, "BUILDER_UNAVAILABLE", "The cron builder is not configured.")
 	}
 	return row, true, nil
 }
 
 func builderError(c *echo.Context, err error) error {
 	if errors.Is(err, cron.ErrBuilderUnavailable) {
-		return errorJSON(c, http.StatusServiceUnavailable, "BUILDER_UNAVAILABLE", "The cron builder could not be reached.")
+		return httperr.Write(c, http.StatusServiceUnavailable, "BUILDER_UNAVAILABLE", "The cron builder could not be reached.")
 	}
-	return errorJSON(c, http.StatusServiceUnavailable, "BUILDER_UNAVAILABLE", err.Error())
+	return httperr.Write(c, http.StatusServiceUnavailable, "BUILDER_UNAVAILABLE", err.Error())
 }
 
 // Lint handles POST /api/v1/cron/:id/lint: checks the stored code, stores
@@ -96,7 +97,7 @@ func (h *Handler) Lint(c *echo.Context) error {
 	}
 	if _, err := h.repo.UpdateQuery().Set("build_output", res.Output).
 		Where(orm.Cond("id = $1", row.ID)).Exec(ctx, h.build.db); err != nil {
-		return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not store the lint output.")
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not store the lint output.")
 	}
 	row.BuildOutput = res.Output
 	return c.JSON(http.StatusOK, map[string]any{"ok": res.OK, "output": res.Output, "record": toColumnMap(h.repo, row)})
@@ -112,7 +113,7 @@ func (h *Handler) Build(c *echo.Context) error {
 		return err
 	}
 	if !h.claim(row.ID.String()) {
-		return errorJSON(c, http.StatusConflict, "BUILD_RUNNING", "This cron is already being built.")
+		return httperr.Write(c, http.StatusConflict, "BUILD_RUNNING", "This cron is already being built.")
 	}
 	defer h.release(row.ID.String())
 
@@ -156,7 +157,7 @@ func (h *Handler) Build(c *echo.Context) error {
 		return err
 	})
 	if err != nil {
-		return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not store the build.")
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not store the build.")
 	}
 	return c.JSON(http.StatusOK, map[string]any{
 		"ok": res.OK && stored.BuildStatus == cron.BuildOK, "output": res.Output, "record": toColumnMap(h.repo, stored),

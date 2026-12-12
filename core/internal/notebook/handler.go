@@ -2,6 +2,7 @@ package notebook
 
 import (
 	"context"
+	"core/internal/httperr"
 	"errors"
 	"fmt"
 	"net/http"
@@ -100,17 +101,17 @@ func (h *Handler) List(c *echo.Context) error {
 
 	table := c.QueryParam("table")
 	if !anchorNamePattern.MatchString(table) {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "table must be a lowercase identifier.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "table must be a lowercase identifier.")
 	}
 	recordID, err := uuid.Parse(c.QueryParam("record"))
 	if err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "record must be a UUID.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "record must be a UUID.")
 	}
 
 	if hide, err := h.hidden(c.Request().Context(), table, recordID); err != nil {
 		return fmt.Errorf("notebook: row scope: %w", err)
 	} else if hide {
-		return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "No such record.")
+		return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "No such record.")
 	}
 
 	pages, err := h.store.ListByAnchor(c.Request().Context(), identity.TenantID, table, recordID)
@@ -138,24 +139,24 @@ func (h *Handler) Create(c *echo.Context) error {
 		Content   string `json:"content"`
 	}
 	if err := c.Bind(&req); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	if !anchorNamePattern.MatchString(req.TableName) {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "table_name must be a lowercase identifier.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "table_name must be a lowercase identifier.")
 	}
 	recordID, err := uuid.Parse(req.RecordID)
 	if err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "record_id must be a UUID.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "record_id must be a UUID.")
 	}
 	title := strings.TrimSpace(req.Title)
 	if msg := validateTitle(title); msg != "" {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", msg)
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", msg)
 	}
 
 	if hide, err := h.hidden(c.Request().Context(), req.TableName, recordID); err != nil {
 		return fmt.Errorf("notebook: row scope: %w", err)
 	} else if hide {
-		return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "No such record.")
+		return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "No such record.")
 	}
 
 	existing, err := h.store.ListByAnchor(c.Request().Context(), identity.TenantID, req.TableName, recordID)
@@ -180,31 +181,31 @@ func (h *Handler) Update(c *echo.Context) error {
 
 	id, err := echo.PathParam[uuid.UUID](c, "id")
 	if err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "id must be a UUID.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "id must be a UUID.")
 	}
 	var req struct {
 		Title   string `json:"title"`
 		Content string `json:"content"`
 	}
 	if err := c.Bind(&req); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	title := strings.TrimSpace(req.Title)
 	if msg := validateTitle(title); msg != "" {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", msg)
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", msg)
 	}
 
 	existing, err := h.store.FindInTenant(c.Request().Context(), identity.TenantID, id)
 	if err != nil {
 		if errors.Is(err, orm.ErrNotFound) {
-			return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "No such page.")
+			return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "No such page.")
 		}
 		return fmt.Errorf("notebook: update: find: %w", err)
 	}
 	if hide, err := h.hidden(c.Request().Context(), existing.TableName, existing.RecordID); err != nil {
 		return fmt.Errorf("notebook: row scope: %w", err)
 	} else if hide {
-		return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "No such page.")
+		return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "No such page.")
 	}
 	existing.Title = title
 	existing.Content = req.Content
@@ -222,25 +223,25 @@ func (h *Handler) Delete(c *echo.Context) error {
 
 	id, err := echo.PathParam[uuid.UUID](c, "id")
 	if err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "id must be a UUID.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "id must be a UUID.")
 	}
 	if h.scope != nil {
 		page, err := h.store.FindInTenant(c.Request().Context(), identity.TenantID, id)
 		if err != nil {
 			if errors.Is(err, orm.ErrNotFound) {
-				return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "No such page.")
+				return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "No such page.")
 			}
 			return fmt.Errorf("notebook: delete: find: %w", err)
 		}
 		if hide, err := h.hidden(c.Request().Context(), page.TableName, page.RecordID); err != nil {
 			return fmt.Errorf("notebook: row scope: %w", err)
 		} else if hide {
-			return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "No such page.")
+			return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "No such page.")
 		}
 	}
 	if err := h.store.Delete(c.Request().Context(), identity.TenantID, id); err != nil {
 		if errors.Is(err, orm.ErrNotFound) {
-			return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "No such page.")
+			return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "No such page.")
 		}
 		return fmt.Errorf("notebook: delete: %w", err)
 	}
@@ -255,14 +256,4 @@ func validateTitle(title string) string {
 		return fmt.Sprintf("title too long (max %d characters).", maxTitleLen)
 	}
 	return ""
-}
-
-func errorJSON(c *echo.Context, status int, code, msg string) error {
-	return c.JSON(status, map[string]any{
-		"error": map[string]any{
-			"code":       code,
-			"message":    msg,
-			"request_id": c.Response().Header().Get(echo.HeaderXRequestID),
-		},
-	})
 }

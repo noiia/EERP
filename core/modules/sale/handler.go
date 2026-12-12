@@ -2,6 +2,7 @@ package sale
 
 import (
 	"context"
+	"core/internal/httperr"
 	"errors"
 	"fmt"
 	"net/http"
@@ -88,44 +89,44 @@ func (h *Handler) Create(c *echo.Context) error {
 
 	var body SaleLine
 	if err := c.Bind(&body); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	body.TenantID = identity.TenantID
 	invoice, err := findOwned(ctx, h.invoices, body.InvoiceID, identity.TenantID)
 	if err != nil {
-		return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "Invoice not found.")
+		return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "Invoice not found.")
 	}
 
 	productID, err := h.snapshotFromVariant(ctx, identity.TenantID, &body)
 	if err != nil {
-		return errorJSON(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", err.Error())
+		return httperr.Write(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", err.Error())
 	}
 	body.PriceLocked = nil // only an accepted quote locks a line's price
 	doc := docPricingOf(invoice.CustomerID, invoice.PricingDate, invoice.DeliveryDate, time.Now())
 	if err := priceLine(ctx, h.pricing, identity.TenantID, doc, productID, body.VariantID, body.Quantity, &body.UnitPrice, &body.PriceListID); err != nil {
-		return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not read the price lists.")
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not read the price lists.")
 	}
 	// The line starts with its product's taxes (product_tax.go), linked
 	// right after the insert — a sale_line_tax row needs the line's id.
 	taxes, err := productTaxes(ctx, h.productTaxes, h.taxes, identity.TenantID, productID)
 	if err != nil {
-		return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not read the product's taxes.")
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not read the product's taxes.")
 	}
 	included, err := h.taxIncluded(ctx, identity)
 	if err != nil {
-		return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not resolve the tax price mode.")
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not resolve the tax price mode.")
 	}
 	body.Subtotal, body.Total = computeLineTotal(body.Quantity*body.UnitPrice, body.TaxRate, taxes, included)
 
 	created, err := h.lines.Create(ctx, body)
 	if err != nil {
-		return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not create the line.")
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not create the line.")
 	}
 	if err := linkLineTaxes(ctx, h.lineTaxes, identity.TenantID, created.ID, taxes); err != nil {
-		return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not link the line's taxes.")
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not link the line's taxes.")
 	}
 	if err := h.recomputeTotals(ctx, identity.TenantID, created.InvoiceID); err != nil {
-		return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not update invoice totals.")
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not update invoice totals.")
 	}
 
 	return c.JSON(http.StatusCreated, toColumnMap(h.lines, created))
@@ -140,17 +141,17 @@ func (h *Handler) Update(c *echo.Context) error {
 
 	id, err := echo.PathParam[uuid.UUID](c, "id")
 	if err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "invalid id format")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "invalid id format")
 	}
 
 	existing, err := findOwned(ctx, h.lines, id, identity.TenantID)
 	if err != nil {
-		return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "Line not found.")
+		return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "Line not found.")
 	}
 
 	var body SaleLine
 	if err := c.Bind(&body); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 
 	// Partial-update semantics: only VariantID/Quantity are caller-editable
@@ -167,11 +168,11 @@ func (h *Handler) Update(c *echo.Context) error {
 
 	productID, err := h.snapshotFromVariant(ctx, identity.TenantID, &merged)
 	if err != nil {
-		return errorJSON(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", err.Error())
+		return httperr.Write(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", err.Error())
 	}
 	invoice, err := findOwned(ctx, h.invoices, existing.InvoiceID, identity.TenantID)
 	if err != nil {
-		return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "Invoice not found.")
+		return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "Invoice not found.")
 	}
 	// A line is re-priced when its variant changes (always: a new product,
 	// which also ends an accepted quote's lock) or its quantity changes on a
@@ -185,7 +186,7 @@ func (h *Handler) Update(c *echo.Context) error {
 	if variantChanged || (merged.Quantity != existing.Quantity && invoice.Status == "draft" && (existing.PriceLocked == nil || !*existing.PriceLocked)) {
 		doc := docPricingOf(invoice.CustomerID, invoice.PricingDate, invoice.DeliveryDate, time.Now())
 		if err := priceLine(ctx, h.pricing, identity.TenantID, doc, productID, merged.VariantID, merged.Quantity, &merged.UnitPrice, &merged.PriceListID); err != nil {
-			return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not read the price lists.")
+			return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not read the price lists.")
 		}
 	} else {
 		merged.UnitPrice, merged.PriceListID = existing.UnitPrice, existing.PriceListID
@@ -195,25 +196,25 @@ func (h *Handler) Update(c *echo.Context) error {
 	// tagged or untagged some since).
 	if merged.VariantID != existing.VariantID {
 		if err := h.relinkProductTaxes(ctx, identity.TenantID, id, productID); err != nil {
-			return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not link the line's taxes.")
+			return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not link the line's taxes.")
 		}
 	}
 	taxes, err := h.linkedTaxes(ctx, identity.TenantID, id)
 	if err != nil {
-		return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not read the line's taxes.")
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not read the line's taxes.")
 	}
 	included, err := h.taxIncluded(ctx, identity)
 	if err != nil {
-		return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not resolve the tax price mode.")
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not resolve the tax price mode.")
 	}
 	merged.Subtotal, merged.Total = computeLineTotal(merged.Quantity*merged.UnitPrice, merged.TaxRate, taxes, included)
 
 	updated, err := h.lines.Update(ctx, merged, id)
 	if err != nil {
-		return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not update the line.")
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not update the line.")
 	}
 	if err := h.recomputeTotals(ctx, identity.TenantID, updated.InvoiceID); err != nil {
-		return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not update invoice totals.")
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not update invoice totals.")
 	}
 
 	return c.JSON(http.StatusOK, toColumnMap(h.lines, updated))
@@ -228,19 +229,19 @@ func (h *Handler) Delete(c *echo.Context) error {
 
 	id, err := echo.PathParam[uuid.UUID](c, "id")
 	if err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "invalid id format")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "invalid id format")
 	}
 
 	existing, err := findOwned(ctx, h.lines, id, identity.TenantID)
 	if err != nil {
-		return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "Line not found.")
+		return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "Line not found.")
 	}
 
 	if _, err := h.lines.Delete(ctx, id); err != nil {
-		return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not delete the line.")
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not delete the line.")
 	}
 	if err := h.recomputeTotals(ctx, identity.TenantID, existing.InvoiceID); err != nil {
-		return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not update invoice totals.")
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not update invoice totals.")
 	}
 
 	return c.NoContent(http.StatusNoContent)
@@ -256,22 +257,22 @@ func (h *Handler) CreateLineTax(c *echo.Context) error {
 
 	var body SaleLineTax
 	if err := c.Bind(&body); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	body.TenantID = identity.TenantID
 	if _, err := findOwned(ctx, h.lines, body.SaleLineID, identity.TenantID); err != nil {
-		return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "Line not found.")
+		return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "Line not found.")
 	}
 	if _, err := findOwned(ctx, h.taxes, body.SaleTaxID, identity.TenantID); err != nil {
-		return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "Tax not found.")
+		return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "Tax not found.")
 	}
 
 	created, err := h.lineTaxes.Create(ctx, body)
 	if err != nil {
-		return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not link the tax.")
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not link the tax.")
 	}
 	if err := h.recomputeLineAndInvoice(ctx, identity, created.SaleLineID); err != nil {
-		return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not update the line's total.")
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not update the line's total.")
 	}
 
 	return c.JSON(http.StatusCreated, toColumnMap(h.lineTaxes, created))
@@ -285,19 +286,19 @@ func (h *Handler) DeleteLineTax(c *echo.Context) error {
 
 	id, err := echo.PathParam[uuid.UUID](c, "id")
 	if err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "invalid id format")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "invalid id format")
 	}
 
 	existing, err := findOwned(ctx, h.lineTaxes, id, identity.TenantID)
 	if err != nil {
-		return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "Tax link not found.")
+		return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "Tax link not found.")
 	}
 
 	if _, err := h.lineTaxes.Delete(ctx, id); err != nil {
-		return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not unlink the tax.")
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not unlink the tax.")
 	}
 	if err := h.recomputeLineAndInvoice(ctx, identity, existing.SaleLineID); err != nil {
-		return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not update the line's total.")
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not update the line's total.")
 	}
 
 	return c.NoContent(http.StatusNoContent)
@@ -567,14 +568,4 @@ func toColumnMap[T any](repo *orm.Repository[T], entity T) map[string]any {
 		out[f.Column] = f.FieldValue(v).Interface()
 	}
 	return out
-}
-
-func errorJSON(c *echo.Context, status int, code, msg string) error {
-	return c.JSON(status, map[string]any{
-		"error": map[string]any{
-			"code":       code,
-			"message":    msg,
-			"request_id": c.Response().Header().Get(echo.HeaderXRequestID),
-		},
-	})
 }

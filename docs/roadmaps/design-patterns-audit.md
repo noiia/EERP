@@ -48,6 +48,16 @@ delete their copy and import it. The envelope's shape stays exactly the same.
 
 **Cost.** Mechanical, behavior-neutral; tests that assert on the body keep passing.
 
+**Status: done** (#119). `core/internal/httperr` holds `Write` and `WriteFields`; no package
+keeps a copy. The three variants were reconciled: `devseed` and `backup` now carry
+`request_id` like everyone else (an added key), and `graphfield` answers the shared codes
+(`VALIDATION_ERROR`, `NOT_FOUND`, `CONFLICT`) instead of HTTP status texts (`"Bad Request"`…),
+which no client read. `mcpoauth`'s `authErrorJSON` stays: it answers the consent page a 200
+with `{ok: false, error, error_description}` on purpose (its doc comment says why), so it is not
+this envelope. Inline envelopes in the JWT/permission middlewares and the ORM's generic handler
+are left as they are: `core/orm` must not import `core/internal`, and the middlewares answer
+before a handler runs.
+
 ## 2. Typed setting definitions + one generic handler — adopt
 
 **Problem.** 33 hand-written `Get…Settings`/`Put…Settings` handlers each decode JSON,

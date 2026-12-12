@@ -2,6 +2,7 @@ package sale
 
 import (
 	"context"
+	"core/internal/httperr"
 	"errors"
 	"net/http"
 	"time"
@@ -110,7 +111,7 @@ func (h *PriceListHandler) ValidateItem(next echo.HandlerFunc) echo.HandlerFunc 
 		if msg, err := h.itemProblem(ctx, identity.TenantID, row); err != nil {
 			return err
 		} else if msg != "" {
-			return errorJSON(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", msg)
+			return httperr.Write(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", msg)
 		}
 		if err := writeBody(c, body); err != nil {
 			return err

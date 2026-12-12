@@ -2,6 +2,7 @@ package module
 
 import (
 	"context"
+	"core/internal/httperr"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -69,7 +70,7 @@ func (h *Handler) Get(c *echo.Context) error {
 	record, err := h.store.Get(c.Request().Context(), c.Param("id"))
 	if err != nil {
 		if errors.Is(err, ErrModuleNotFound) {
-			return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "No such module.")
+			return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "No such module.")
 		}
 		return fmt.Errorf("modules: get: %w", err)
 	}
@@ -85,12 +86,12 @@ func (h *Handler) Get(c *echo.Context) error {
 func (h *Handler) Update(c *echo.Context) error {
 	var changes map[string]any
 	if err := json.NewDecoder(c.Request().Body).Decode(&changes); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 
 	active, verr := validateActiveChange(changes)
 	if verr != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", verr.Message)
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", verr.Message)
 	}
 
 	updated, err := h.runtime.SetActive(c.Request().Context(), c.Param("id"), active)
@@ -98,11 +99,11 @@ func (h *Handler) Update(c *echo.Context) error {
 		var ve *ValidationError
 		switch {
 		case errors.As(err, &ve):
-			return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", ve.Message)
+			return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", ve.Message)
 		case errors.Is(err, ErrModuleNotFound):
-			return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "No such module.")
+			return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "No such module.")
 		case errors.Is(err, ErrPurgePending):
-			return errorJSON(c, http.StatusConflict, "PURGE_PENDING", "A data purge is pending for this module or a module it depends on; cancel it first.")
+			return httperr.Write(c, http.StatusConflict, "PURGE_PENDING", "A data purge is pending for this module or a module it depends on; cancel it first.")
 		default:
 			return fmt.Errorf("modules: update: %w", err)
 		}
@@ -119,7 +120,7 @@ func (h *Handler) Reload(c *echo.Context) error {
 	updated, err := h.runtime.Reload(c.Request().Context(), c.Param("id"))
 	if err != nil {
 		if errors.Is(err, ErrModuleNotFound) {
-			return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "No such module.")
+			return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "No such module.")
 		}
 		return fmt.Errorf("modules: reload: %w", err)
 	}
@@ -160,14 +161,4 @@ func (h *Handler) Logs(c *echo.Context) error {
 		})
 	}
 	return c.JSON(http.StatusOK, logsEnvelope{Data: data, Total: len(data)})
-}
-
-func errorJSON(c *echo.Context, status int, code, msg string) error {
-	return c.JSON(status, map[string]any{
-		"error": map[string]any{
-			"code":       code,
-			"message":    msg,
-			"request_id": c.Response().Header().Get(echo.HeaderXRequestID),
-		},
-	})
 }

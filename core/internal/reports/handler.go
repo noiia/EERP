@@ -3,6 +3,7 @@ package reports
 import (
 	"bytes"
 	"context"
+	"core/internal/httperr"
 	"errors"
 	"fmt"
 	"net/http"
@@ -72,15 +73,15 @@ func (h *Handler) GeneratePDF(c *echo.Context) error {
 	name := c.Param("name")
 	recordID := c.Param("id")
 	if name == "" || recordID == "" {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "name and id are required.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "name and id are required.")
 	}
 
 	pdf, err := h.Render(ctx, identity, name, recordID)
 	if errors.Is(err, ErrForbidden) {
-		return errorJSON(c, http.StatusForbidden, "FORBIDDEN", "Insufficient permissions.")
+		return httperr.Write(c, http.StatusForbidden, "FORBIDDEN", "Insufficient permissions.")
 	}
 	if errors.Is(err, ErrRenderFailed) {
-		return errorJSON(c, http.StatusBadGateway, "RENDER_FAILED", "Could not generate the report.")
+		return httperr.Write(c, http.StatusBadGateway, "RENDER_FAILED", "Could not generate the report.")
 	}
 	if err != nil {
 		return err
@@ -154,26 +155,16 @@ func (h *Handler) DownloadPDF(c *echo.Context) error {
 	key := c.QueryParam("key")
 	tenantPrefix := "reports/" + identity.TenantID.String() + "/"
 	if key == "" || !strings.HasPrefix(key, tenantPrefix) {
-		return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "No such report.")
+		return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "No such report.")
 	}
 
 	body, contentType, err := h.objects.Get(ctx, key)
 	if err != nil {
-		return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "No such report.")
+		return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "No such report.")
 	}
 	defer func() { _ = body.Close() }()
 	if contentType == "" {
 		contentType = "application/pdf"
 	}
 	return c.Stream(http.StatusOK, contentType, body)
-}
-
-func errorJSON(c *echo.Context, status int, code, msg string) error {
-	return c.JSON(status, map[string]any{
-		"error": map[string]any{
-			"code":       code,
-			"message":    msg,
-			"request_id": c.Response().Header().Get(echo.HeaderXRequestID),
-		},
-	})
 }

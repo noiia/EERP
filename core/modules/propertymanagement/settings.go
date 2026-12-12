@@ -2,6 +2,7 @@ package propertymanagement
 
 import (
 	"context"
+	"core/internal/httperr"
 	"encoding/json"
 	"net/http"
 
@@ -82,11 +83,11 @@ func (h *Handler) GetRentReceipt(c *echo.Context) error {
 	}
 	id, err := echo.PathParam[uuid.UUID](c, "id")
 	if err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "invalid id format")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "invalid id format")
 	}
 	receipt, err := findOwned(ctx, h.rentReceipts, id, identity.TenantID)
 	if err != nil {
-		return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "Rent receipt not found.")
+		return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "Rent receipt not found.")
 	}
 	s, err := LoadSettings(ctx, h.settingsStore, identity.TenantID)
 	if err != nil {

@@ -470,3 +470,69 @@ msgstr ""
 
 msgid "This link has expired, been revoked, or does not exist."
 msgstr ""
+
+msgid "To-do lists"
+msgstr ""
+
+msgid "To do lists"
+msgstr ""
+
+msgid "Add team to-do list"
+msgstr ""
+
+msgid "Add personal to-do list"
+msgstr ""
+
+msgid "New team to-do list"
+msgstr ""
+
+msgid "New personal to-do list"
+msgstr ""
+
+msgid "Assigned to me"
+msgstr ""
+
+msgid "Hide done"
+msgstr ""
+
+msgid "List options"
+msgstr ""
+
+msgid "Add an item"
+msgstr ""
+
+msgid "Late"
+msgstr ""
+
+msgid "Assignee"
+msgstr ""
+
+msgid "Nobody"
+msgstr ""
+
+msgid "Due"
+msgstr ""
+
+msgid "Delete item"
+msgstr ""
+
+msgid "No item matches the filters."
+msgstr ""
+
+msgid "This list is empty."
+msgstr ""
+
+msgid "Rename list"
+msgstr ""
+
+msgid "Delete list"
+msgstr ""
+
+msgid "Its items are deleted with it."
+msgstr ""
+
+msgid "Create a list with the + next to To do lists."
+msgstr ""
+
+msgid "This list no longer exists."
+msgstr ""

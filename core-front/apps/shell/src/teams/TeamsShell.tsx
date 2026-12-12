@@ -5,12 +5,17 @@ import type { WorkspaceView } from './Sidebar'
 import { TeamsWorkspace } from './TeamsWorkspace'
 
 /** The workspace a /teams/… URL shows (segments below /teams), or null for the dashboard. */
-export function routeOf(segments: string[], folder?: string): { teamId?: string; view: WorkspaceView } | null {
+export function routeOf(
+  segments: string[],
+  folder?: string,
+): { teamId?: string; view: WorkspaceView } | null {
   const [a, b, c] = segments.filter((s) => !s.startsWith('__'))
   if (a === undefined || a === 'links') return null // the dashboard, or a download link's own page
   if (a === 'shared') return { view: { kind: 'shared' } }
   if (a === 'direct') return { view: { kind: 'direct', id: b } }
+  if (a === 'todo') return { view: { kind: 'todo', id: b } }
   if (b === 'files') return { teamId: a, view: { kind: 'files', id: folder } }
+  if (b === 'todo') return { teamId: a, view: { kind: 'todo', id: c } }
   return { teamId: a, view: { kind: 'channel', id: b === 'channels' ? c : undefined } }
 }
 

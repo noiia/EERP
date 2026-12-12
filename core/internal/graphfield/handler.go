@@ -2,6 +2,7 @@ package graphfield
 
 import (
 	"context"
+	"core/internal/httperr"
 	"errors"
 	"fmt"
 	"net/http"
@@ -87,7 +88,7 @@ func (h *Handler) List(c *echo.Context) error {
 	id := auth.MustIdentity(c.Request().Context())
 	entity := c.QueryParam("entity")
 	if !entityPattern.MatchString(entity) {
-		return errorJSON(c, http.StatusBadRequest, "entity must be a lowercase identifier.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "entity must be a lowercase identifier.")
 	}
 	rows, err := h.store.List(c.Request().Context(), id.TenantID, entity)
 	if err != nil {
@@ -111,16 +112,16 @@ func (h *Handler) Create(c *echo.Context) error {
 		Dated                       bool
 	}
 	if err := c.Bind(&req); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	switch {
 	case !entityPattern.MatchString(req.Entity):
-		return errorJSON(c, http.StatusBadRequest, "entity must be a lowercase identifier.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "entity must be a lowercase identifier.")
 	case !keyPattern.MatchString(req.Key):
-		return errorJSON(c, http.StatusBadRequest, "key must look like calc_<lowercase letters, digits, _>.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "key must look like calc_<lowercase letters, digits, _>.")
 	}
 	if msg := validateBody(req.Label, req.Formula, req.Roles); msg != "" {
-		return errorJSON(c, http.StatusBadRequest, msg)
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", msg)
 	}
 	created, err := h.store.Create(c.Request().Context(), GraphField{
 		TenantID: id.TenantID,
@@ -128,7 +129,7 @@ func (h *Handler) Create(c *echo.Context) error {
 		Roles: strings.Join(req.Roles, ","), Dated: req.Dated,
 	})
 	if errors.Is(err, ErrDuplicateKey) {
-		return errorJSON(c, http.StatusConflict, ErrDuplicateKey.Error())
+		return httperr.Write(c, http.StatusConflict, "CONFLICT", ErrDuplicateKey.Error())
 	}
 	if err != nil {
 		return fmt.Errorf("graph_field: create: %w", err)
@@ -142,7 +143,7 @@ func (h *Handler) Update(c *echo.Context) error {
 	id := auth.MustIdentity(c.Request().Context())
 	fid, err := echo.PathParam[uuid.UUID](c, "id")
 	if err != nil {
-		return errorJSON(c, http.StatusBadRequest, "id must be a UUID.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "id must be a UUID.")
 	}
 	var req struct {
 		Label, Formula string
@@ -150,17 +151,17 @@ func (h *Handler) Update(c *echo.Context) error {
 		Dated          bool
 	}
 	if err := c.Bind(&req); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	if msg := validateBody(req.Label, req.Formula, req.Roles); msg != "" {
-		return errorJSON(c, http.StatusBadRequest, msg)
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", msg)
 	}
 	f, err := h.store.FindInTenant(c.Request().Context(), id.TenantID, fid)
 	if err == nil && !visible(f, id) {
 		err = orm.ErrNotFound
 	}
 	if errors.Is(err, orm.ErrNotFound) {
-		return errorJSON(c, http.StatusNotFound, "No such graph field.")
+		return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "No such graph field.")
 	}
 	if err != nil {
 		return fmt.Errorf("graph_field: update: find: %w", err)
@@ -195,14 +196,14 @@ func (h *Handler) Delete(c *echo.Context) error {
 	id := auth.MustIdentity(c.Request().Context())
 	fid, err := echo.PathParam[uuid.UUID](c, "id")
 	if err != nil {
-		return errorJSON(c, http.StatusBadRequest, "id must be a UUID.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "id must be a UUID.")
 	}
 	f, err := h.store.FindInTenant(c.Request().Context(), id.TenantID, fid)
 	if err == nil && !visible(f, id) {
 		err = orm.ErrNotFound
 	}
 	if errors.Is(err, orm.ErrNotFound) {
-		return errorJSON(c, http.StatusNotFound, "No such graph field.")
+		return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "No such graph field.")
 	}
 	if err != nil {
 		return fmt.Errorf("graph_field: delete: find: %w", err)
@@ -211,10 +212,4 @@ func (h *Handler) Delete(c *echo.Context) error {
 		return err
 	}
 	return c.NoContent(http.StatusNoContent)
-}
-
-func errorJSON(c *echo.Context, status int, msg string) error {
-	return c.JSON(status, map[string]any{"error": map[string]any{
-		"code": http.StatusText(status), "message": msg, "request_id": c.Response().Header().Get(echo.HeaderXRequestID),
-	}})
 }
