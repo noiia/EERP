@@ -76,25 +76,26 @@ func init() { notify.RegisterCategory(notify.Category{Key: "modules", Label: "Mo
 
 // App is the fully wired backend.
 type App struct {
-	cfg           *types.Config
-	configPath    string // dbmanage persists database switches back into it
-	db            *orm.App
-	engine        *wasmtime.Engine
-	linker        *wasmtime.Linker
-	server        *ormserver.Server
-	userRepo      *auth.UserRepository
-	permRepo      *auth.PermissionRepository
-	presenceHub   *presence.Hub
-	modules       *module.Registry
-	notify        *notify.Service
-	startedAt     time.Time       // when Build began: activities created before it are from a previous process
-	cache         *orm.QueryCache // nil when redis_url is unset/unreachable
-	extAuth       *providers.Handler
-	rates         *website.LiveRates   // the site's live exchange rates, refreshed by Run
-	backups       *backup.Service      // nil when backup_dir is unset
-	purges        *module.PurgeService // data purges of inactive modules
-	cronRunner    *cron.Runner         // runs code crons' WASM (ADR-046)
-	cronScheduler *cron.Scheduler
+	cfg            *types.Config
+	configPath     string // dbmanage persists database switches back into it
+	db             *orm.App
+	engine         *wasmtime.Engine
+	linker         *wasmtime.Linker
+	server         *ormserver.Server
+	userRepo       *auth.UserRepository
+	permRepo       *auth.PermissionRepository
+	presenceHub    *presence.Hub
+	modules        *module.Registry
+	notify         *notify.Service
+	startedAt      time.Time       // when Build began: activities created before it are from a previous process
+	cache          *orm.QueryCache // nil when redis_url is unset/unreachable
+	extAuth        *providers.Handler
+	passwordPolicy *auth.PasswordPolicyStore // #114
+	rates          *website.LiveRates        // the site's live exchange rates, refreshed by Run
+	backups        *backup.Service           // nil when backup_dir is unset
+	purges         *module.PurgeService      // data purges of inactive modules
+	cronRunner     *cron.Runner              // runs code crons' WASM (ADR-046)
+	cronScheduler  *cron.Scheduler
 }
 
 // Build validates cfg (relative paths already resolved — types.Config.ResolvePaths),
@@ -304,7 +305,8 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	ctx := context.Background()
 
 	// ── Auth layer ────────────────────────────────────────────────────────────
-	tokenSvc := auth.NewTokenService(configContent)
+	sessionRevocations := auth.NewSessionRevocations(app.DB)
+	tokenSvc := auth.NewTokenService(configContent).WithRevocations(sessionRevocations)
 	refreshStore := auth.NewRefreshStore(app.DB)
 	userRepo := auth.NewUserRepository(app.DB)
 	// A website signup also creates its contact (contact.website = true), in the
@@ -318,6 +320,11 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	// The Project app's row scopes need it to tell project admins (ADR-038).
 	projectmodule.SetPermissions(permRepo)
 	authHandler := auth.NewHandler(userRepo, tokenSvc, refreshStore, permRepo)
+	a.passwordPolicy = auth.NewPasswordPolicyStore(settings.NewRepository(app.DB))
+	authHandler.WithPasswordPolicy(a.passwordPolicy) // copied into the website flavour (ForWebsite)
+	// The seeded admin is exempt: its well-known password is forced to change by
+	// the seed itself in production, and a new password must pass the policy.
+	authHandler.WithWeakPasswordCheck(userRepo.MarkMustChangePassword, auth.IsDevAdmin)
 
 	jwtMw := authmw.JWTMiddleware(tokenSvc)
 	permMw := authmw.PermissionMiddleware(permRepo)
@@ -478,6 +485,14 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	authGroup.POST("/oidc/providers/:id/exchange", a.extAuth.OIDCExchange)
 	settingsGroup.GET("/auth", a.extAuth.GetSettings)
 	settingsGroup.PUT("/auth", a.extAuth.PutSettings)
+	// Password policy (#114): admin settings + the anonymous read the live
+	// rule checklists use (the site tenant's policy, nothing secret).
+	settingsGroup.GET("/auth/password_policy", a.passwordPolicy.GetSettings)
+	settingsGroup.PUT("/auth/password_policy", a.passwordPolicy.PutSettings)
+	// Its own (public) limiter: every password form reads it, and the auth
+	// group's bucket is the one login and refresh spend.
+	srv.Echo().GET("/api/v1/auth/password_policy", a.passwordPolicy.Public(siteTenant),
+		ormserver.AuthRateLimiter(publicRateLimit(configContent)))
 	settingsGroup.POST("/auth/test", a.extAuth.TestSettings)
 	siteStore := settings.NewRepository(app.DB)
 	publisher := website.NewPublisher(siteStore, siteTenant)
@@ -932,7 +947,17 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	// The auth tables are excluded from the generic CRUD surface; these dedicated,
 	// field-whitelisting endpoints are the only HTTP path to them. The permission
 	// middleware derives users:users:* and roles:roles:* from the routes.
-	adminHandler := auth.NewAdminHandler(userRepo, auth.NewRoleRepository(app.DB))
+	adminHandler := auth.NewAdminHandler(userRepo, auth.NewRoleRepository(app.DB)).WithPasswordPolicy(a.passwordPolicy).
+		WithSessionRevoker(func(ctx context.Context, tenant, user uuid.UUID) error {
+			if err := sessionRevocations.Revoke(ctx, user); err != nil {
+				return err
+			}
+			if err := refreshStore.RevokeAll(ctx, user); err != nil {
+				return err
+			}
+			presenceHub.CloseUser(tenant, user)
+			return nil
+		})
 	usersGroup := srv.Echo().Group("/api/v1/users", jwtMw, permMw)
 	usersGroup.GET("", adminHandler.ListUsers)
 	usersGroup.POST("", adminHandler.CreateUser)
