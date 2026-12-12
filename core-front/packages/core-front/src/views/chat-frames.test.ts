@@ -14,4 +14,13 @@ describe('chat frames', () => {
     expect(handleChatFrame({ type: 'chat_message_updated' })).toBe(true)
     expect(fn).toHaveBeenCalledTimes(1)
   })
+
+  it('delivers the to-do list frames too', () => {
+    const fn = vi.fn()
+    const off = onChatFrame(fn)
+    expect(handleChatFrame({ type: 'todo_list' })).toBe(true)
+    expect(handleChatFrame({ type: 'todo_item' })).toBe(true)
+    expect(fn).toHaveBeenCalledTimes(2)
+    off()
+  })
 })

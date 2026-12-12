@@ -3698,3 +3698,87 @@ msgstr ""
 
 msgid "The order could not be saved."
 msgstr ""
+
+#: src/teams/TodoPane.tsx, src/teams/Sidebar.tsx
+msgid "To-do lists"
+msgstr ""
+
+#: src/teams/TodoPane.tsx, src/teams/Sidebar.tsx
+msgid "To do lists"
+msgstr ""
+
+#: src/teams/TodoPane.tsx, src/teams/Sidebar.tsx
+msgid "Add team to-do list"
+msgstr ""
+
+#: src/teams/TodoPane.tsx, src/teams/Sidebar.tsx
+msgid "Add personal to-do list"
+msgstr ""
+
+#: src/teams/TodoPane.tsx, src/teams/Sidebar.tsx
+msgid "New team to-do list"
+msgstr ""
+
+#: src/teams/TodoPane.tsx, src/teams/Sidebar.tsx
+msgid "New personal to-do list"
+msgstr ""
+
+#: src/teams/TodoPane.tsx, src/teams/Sidebar.tsx
+msgid "Assigned to me"
+msgstr ""
+
+#: src/teams/TodoPane.tsx, src/teams/Sidebar.tsx
+msgid "Hide done"
+msgstr ""
+
+#: src/teams/TodoPane.tsx, src/teams/Sidebar.tsx
+msgid "List options"
+msgstr ""
+
+#: src/teams/TodoPane.tsx, src/teams/Sidebar.tsx
+msgid "Add an item"
+msgstr ""
+
+#: src/teams/TodoPane.tsx, src/teams/Sidebar.tsx
+msgid "Late"
+msgstr ""
+
+#: src/teams/TodoPane.tsx, src/teams/Sidebar.tsx
+msgid "Assignee"
+msgstr ""
+
+#: src/teams/TodoPane.tsx, src/teams/Sidebar.tsx
+msgid "Nobody"
+msgstr ""
+
+#: src/teams/TodoPane.tsx, src/teams/Sidebar.tsx
+msgid "Due"
+msgstr ""
+
+#: src/teams/TodoPane.tsx, src/teams/Sidebar.tsx
+msgid "Delete item"
+msgstr ""
+
+#: src/teams/TodoPane.tsx, src/teams/Sidebar.tsx
+msgid "No item matches the filters."
+msgstr ""
+
+#: src/teams/TodoPane.tsx, src/teams/Sidebar.tsx
+msgid "This list is empty."
+msgstr ""
+
+#: src/teams/TodoPane.tsx, src/teams/Sidebar.tsx
+msgid "Rename list"
+msgstr ""
+
+#: src/teams/TodoPane.tsx, src/teams/Sidebar.tsx
+msgid "Delete list"
+msgstr ""
+
+#: src/teams/TodoPane.tsx, src/teams/Sidebar.tsx
+msgid "Its items are deleted with it."
+msgstr ""
+
+#: src/teams/TodoPane.tsx, src/teams/Sidebar.tsx
+msgid "Create a list with the + next to To do lists."
+msgstr ""

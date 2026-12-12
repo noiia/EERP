@@ -308,3 +308,43 @@ export const getAccess = (team: string, channel: string) =>
   call<Access>('GET', `/${team}/channels/${channel}/access`)
 export const setAccess = (team: string, channel: string, a: Access) =>
   call<Access>('PUT', `/${team}/channels/${channel}/access`, a)
+
+// To-do lists (#116): a team's lists (team_id set) or the caller's personal ones.
+export interface TodoList {
+  id: string
+  team_id: string | null
+  owner_id: string
+  name: string
+  position: number
+}
+export interface TodoItem {
+  id: string
+  list_id: string
+  text: string
+  checked: boolean
+  checked_at: string | null
+  checked_by: string | null
+  position: number
+  assignee_id: string | null
+  due_at: string | null
+  created_by: string
+}
+/** An item write: assignee_id / due_at absent = unchanged, null = cleared. */
+export type TodoItemPatch = Partial<Pick<TodoItem, 'text' | 'checked' | 'assignee_id' | 'due_at'>>
+export const listTeamTodoLists = (team: string) => list<TodoList>(`/${team}/todo_lists`)
+export const listPersonalTodoLists = () => list<TodoList>('/todo_lists')
+export const createTodoList = (name: string, team?: string) =>
+  call<TodoList>('POST', team ? `/${team}/todo_lists` : '/todo_lists', { name })
+export const orderTodoLists = (ids: string[], team?: string) =>
+  call<void>('PUT', team ? `/${team}/todo_lists/order` : '/todo_lists/order', { ids })
+export const renameTodoList = (id: string, name: string) =>
+  call<TodoList>('PUT', `/todo_lists/${id}`, { name })
+export const deleteTodoList = (id: string) => call<void>('DELETE', `/todo_lists/${id}`)
+export const listTodoItems = (listId: string) => list<TodoItem>(`/todo_lists/${listId}/items`)
+export const createTodoItem = (listId: string, item: TodoItemPatch & { text: string }) =>
+  call<TodoItem>('POST', `/todo_lists/${listId}/items`, item)
+export const updateTodoItem = (id: string, patch: TodoItemPatch) =>
+  call<TodoItem>('PUT', `/todo_items/${id}`, patch)
+export const deleteTodoItem = (id: string) => call<void>('DELETE', `/todo_items/${id}`)
+export const orderTodoItems = (listId: string, ids: string[]) =>
+  call<void>('PUT', `/todo_lists/${listId}/items/order`, { ids })

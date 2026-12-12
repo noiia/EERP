@@ -1,0 +1,151 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+
+const push = vi.fn()
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push, prefetch: vi.fn() }) }))
+const api = vi.hoisted(() => ({
+  listTodoItems: vi.fn(),
+  createTodoItem: vi.fn(),
+  updateTodoItem: vi.fn(),
+  deleteTodoItem: vi.fn(),
+  orderTodoItems: vi.fn(),
+  renameTodoList: vi.fn(),
+  deleteTodoList: vi.fn(),
+}))
+vi.mock('./client', () => api)
+const frames = vi.hoisted(() => ({ fn: null as null | ((f: Record<string, unknown>) => void) }))
+vi.mock('@eerp/core-front', async (orig) => ({
+  ...(await orig<object>()),
+  onChatFrame: (fn: (f: Record<string, unknown>) => void) => {
+    frames.fn = fn
+    return () => {
+      frames.fn = null
+    }
+  },
+}))
+
+import { useSessionStore } from '@eerp/core-front'
+import { TodoPane } from './TodoPane'
+import type { Member, Role, TodoItem, TodoList } from './client'
+
+const list: TodoList = { id: 'l1', team_id: 't1', owner_id: 'u1', name: 'Sprint', position: 0 }
+const item = (over: Partial<TodoItem>): TodoItem => ({
+  id: 'i1',
+  list_id: 'l1',
+  text: 'Write',
+  checked: false,
+  checked_at: null,
+  checked_by: null,
+  position: 0,
+  assignee_id: null,
+  due_at: null,
+  created_by: 'u1',
+  ...over,
+})
+const members: Member[] = [
+  { user_id: 'u1', display_name: 'Alice', email: 'a@x', role: 'owner' },
+  { user_id: 'u2', display_name: 'Bob', email: 'b@x', role: 'member' },
+  { user_id: 'u3', display_name: 'Gus', email: 'g@x', role: 'guest' },
+]
+const renderPane = (role: Role = 'owner', l: TodoList = list) =>
+  render(<TodoPane list={l} role={role} members={members} onListChanged={vi.fn()} />)
+
+describe('TodoPane', () => {
+  beforeEach(() => {
+    Object.values(api).forEach((f) => f.mockReset())
+    sessionStorage.clear()
+    useSessionStore.setState({ identity: { userId: 'u1' } } as never)
+    api.listTodoItems.mockResolvedValue([
+      item({}),
+      item({ id: 'i2', text: 'Late one', due_at: '2000-01-01T10:00:00Z', assignee_id: 'u2' }),
+      item({ id: 'i3', text: 'Done one', checked: true }),
+    ])
+  })
+
+  it('lists the items and flags an unchecked past-due item as late', async () => {
+    renderPane()
+    expect(await screen.findByText('Write')).toBeInTheDocument()
+    const late = screen.getByText('Late one').closest('li')!
+    expect(within(late).getByText('Late')).toBeInTheDocument()
+    expect(within(screen.getByText('Write').closest('li')!).queryByText('Late')).toBeNull()
+  })
+
+  it('adds an item from the field', async () => {
+    api.createTodoItem.mockResolvedValue(item({ id: 'i9', text: 'New task' }))
+    renderPane()
+    await screen.findByText('Write')
+    fireEvent.change(screen.getByLabelText(/add an item/i), { target: { value: 'New task' } })
+    fireEvent.keyDown(screen.getByLabelText(/add an item/i), { key: 'Enter' })
+    await waitFor(() => expect(api.createTodoItem).toHaveBeenCalledWith('l1', { text: 'New task' }))
+    expect(await screen.findByText('New task')).toBeInTheDocument()
+  })
+
+  it('ticks an item', async () => {
+    api.updateTodoItem.mockResolvedValue(item({ checked: true }))
+    renderPane()
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Write' }))
+    await waitFor(() => expect(api.updateTodoItem).toHaveBeenCalledWith('i1', { checked: true }))
+  })
+
+  it('offers only owners and members as assignees', async () => {
+    renderPane()
+    await screen.findByText('Write')
+    fireEvent.mouseDown(
+      within(screen.getByText('Write').closest('li')!).getByRole('combobox', { name: /assignee/i }),
+    )
+    const options = await screen.findAllByRole('option')
+    expect(options.map((o) => o.textContent)).toEqual(['Nobody', 'Alice', 'Bob'])
+  })
+
+  it('filters on Assigned to me and Hide done', async () => {
+    renderPane()
+    await screen.findByText('Write')
+    fireEvent.click(screen.getByRole('button', { name: /hide done/i }))
+    expect(screen.queryByText('Done one')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /assigned to me/i }))
+    expect(screen.queryByText('Write')).toBeNull()
+    expect(screen.queryByText('Late one')).toBeNull() // assigned to Bob
+  })
+
+  it('is read-only for a guest', async () => {
+    renderPane('guest')
+    await screen.findByText('Write')
+    expect(screen.queryByLabelText(/add an item/i)).toBeNull()
+    expect(screen.getByRole('checkbox', { name: 'Write' })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: /delete item/i })).toBeNull()
+  })
+
+  it('applies live frames for its list only', async () => {
+    renderPane()
+    await screen.findByText('Write')
+    act(() =>
+      frames.fn?.({
+        type: 'todo_item',
+        action: 'created',
+        list_id: 'l1',
+        item: item({ id: 'i7', text: 'From Bob' }),
+      }),
+    )
+    expect(await screen.findByText('From Bob')).toBeInTheDocument()
+    act(() =>
+      frames.fn?.({
+        type: 'todo_item',
+        action: 'created',
+        list_id: 'other',
+        item: item({ id: 'i8', text: 'Elsewhere' }),
+      }),
+    )
+    expect(screen.queryByText('Elsewhere')).toBeNull()
+    act(() => frames.fn?.({ type: 'todo_item', action: 'deleted', list_id: 'l1', item: item({}) }))
+    await waitFor(() => expect(screen.queryByText('Write')).toBeNull())
+  })
+
+  it('lets only the creator or a team owner rename the list', async () => {
+    const { unmount } = renderPane('member', { ...list, owner_id: 'u9' })
+    await screen.findByText('Write')
+    expect(screen.queryByRole('button', { name: /list options/i })).toBeNull()
+    unmount()
+    renderPane('member', { ...list, owner_id: 'u1' })
+    expect(await screen.findByRole('button', { name: /list options/i })).toBeInTheDocument()
+  })
+})

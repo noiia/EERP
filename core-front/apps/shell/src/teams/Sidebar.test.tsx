@@ -3,12 +3,24 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 
 const push = vi.fn()
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push, prefetch: vi.fn() }) }))
-const listFiles = vi.fn<(team: string, folder?: string) => Promise<unknown>>(() => Promise.reject(Object.assign(new Error(''), { status: 404 })))
+const listFiles = vi.fn<(team: string, folder?: string) => Promise<unknown>>(() =>
+  Promise.reject(Object.assign(new Error(''), { status: 404 })),
+)
 const createChannel = vi.fn()
 const openDirect = vi.fn()
 const orderChannels = vi.fn()
 const orderDirect = vi.fn()
-const m = { updateTeam: vi.fn(), deleteTeam: vi.fn(), removeMember: vi.fn(), renameChannel: vi.fn(), deleteChannel: vi.fn(), muteChannel: vi.fn(), deleteDirect: vi.fn() }
+const createTodoList = vi.fn()
+const orderTodoLists = vi.fn()
+const m = {
+  updateTeam: vi.fn(),
+  deleteTeam: vi.fn(),
+  removeMember: vi.fn(),
+  renameChannel: vi.fn(),
+  deleteChannel: vi.fn(),
+  muteChannel: vi.fn(),
+  deleteDirect: vi.fn(),
+}
 vi.mock('./client', () => ({
   updateTeam: (...a: unknown[]) => m.updateTeam(...a),
   deleteTeam: (...a: unknown[]) => m.deleteTeam(...a),
@@ -24,6 +36,8 @@ vi.mock('./client', () => ({
   openDirect: (...a: unknown[]) => openDirect(...a),
   orderChannels: (...a: unknown[]) => orderChannels(...a),
   orderDirect: (...a: unknown[]) => orderDirect(...a),
+  createTodoList: (...a: unknown[]) => createTodoList(...a),
+  orderTodoLists: (...a: unknown[]) => orderTodoLists(...a),
 }))
 
 import { useBreadcrumbStore, useSessionStore } from '@eerp/core-front'
@@ -46,6 +60,43 @@ const props = (role: Role) => ({
 })
 
 describe('Sidebar', () => {
+  it('lists team and personal to-do lists, and creates one for writers only', async () => {
+    const todo = (id: string, name: string, team: string | null) => ({
+      id,
+      team_id: team,
+      owner_id: 'u1',
+      name,
+      position: 0,
+    })
+    const lists = {
+      teamTodos: [todo('l1', 'Sprint', 't1')],
+      myTodos: [todo('l2', 'Groceries', null)],
+    }
+    const { rerender } = render(<Sidebar {...props('guest')} {...lists} />)
+    expect(screen.getByRole('link', { name: 'Sprint' })).toHaveAttribute(
+      'href',
+      '/app/teams/t1/todo/l1',
+    )
+    expect(screen.getByRole('link', { name: 'Groceries' })).toHaveAttribute(
+      'href',
+      '/app/teams/todo/l2',
+    )
+    expect(screen.queryByRole('button', { name: /add team to-do list/i })).toBeNull()
+    rerender(<Sidebar {...props('member')} {...lists} />)
+    createTodoList.mockResolvedValue(todo('l3', 'Release', 't1'))
+    fireEvent.click(screen.getByRole('button', { name: /add team to-do list/i }))
+    fireEvent.change(screen.getByLabelText(/name/i), { target: { value: 'Release' } })
+    fireEvent.click(screen.getByRole('button', { name: /^create$/i }))
+    await waitFor(() => expect(createTodoList).toHaveBeenCalledWith('Release', 't1'))
+    expect(push).toHaveBeenCalledWith('/app/teams/t1/todo/l3')
+    createTodoList.mockResolvedValue(todo('l4', 'Mine', null))
+    fireEvent.click(await screen.findByRole('button', { name: /add personal to-do list/i }))
+    fireEvent.change(screen.getByLabelText(/name/i), { target: { value: 'Mine' } })
+    fireEvent.click(screen.getByRole('button', { name: /^create$/i }))
+    await waitFor(() => expect(createTodoList).toHaveBeenCalledWith('Mine', undefined))
+    expect(push).toHaveBeenCalledWith('/app/teams/todo/l4')
+  })
+
   it('shows the add-channel and manage-members buttons only to owners', () => {
     const { rerender } = render(<Sidebar {...props('owner')} />)
     expect(screen.getByRole('button', { name: /add channel/i })).toBeInTheDocument()
@@ -66,8 +117,23 @@ describe('Sidebar', () => {
     const { container } = render(
       <Sidebar
         {...p}
-        members={[{ user_id: 'u1', display_name: 'Alice', email: 'a@x', role: 'owner' as Role, has_avatar: true }]}
-        directs={[{ id: 'd1', other_user: { id: 'u2', display_name: 'Bob', email: 'b@x', has_avatar: true }, unread: 0, last_message_at: null }]}
+        members={[
+          {
+            user_id: 'u1',
+            display_name: 'Alice',
+            email: 'a@x',
+            role: 'owner' as Role,
+            has_avatar: true,
+          },
+        ]}
+        directs={[
+          {
+            id: 'd1',
+            other_user: { id: 'u2', display_name: 'Bob', email: 'b@x', has_avatar: true },
+            unread: 0,
+            last_message_at: null,
+          },
+        ]}
       />,
     )
     const srcs = Array.from(container.querySelectorAll('img')).map((i) => i.getAttribute('src'))
@@ -77,7 +143,10 @@ describe('Sidebar', () => {
   it('lists members and links Shares', () => {
     render(<Sidebar {...props('member')} />)
     expect(screen.getByText('Alice')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /shares/i })).toHaveAttribute('href', '/app/teams/shared')
+    expect(screen.getByRole('link', { name: /shares/i })).toHaveAttribute(
+      'href',
+      '/app/teams/shared',
+    )
   })
 })
 
@@ -108,13 +177,23 @@ describe('Sidebar actions', () => {
   })
 
   it('lists root folders and expands one lazily', async () => {
-    listFiles.mockImplementation((_t, folder) => Promise.resolve({
-      folders: folder ? [{ id: 'f2', name: 'Drafts', parent_id: 'f1', created_by: 'u1' }] : [{ id: 'f1', name: 'Docs', parent_id: null, created_by: 'u1' }],
-    }))
+    listFiles.mockImplementation((_t, folder) =>
+      Promise.resolve({
+        folders: folder
+          ? [{ id: 'f2', name: 'Drafts', parent_id: 'f1', created_by: 'u1' }]
+          : [{ id: 'f1', name: 'Docs', parent_id: null, created_by: 'u1' }],
+      }),
+    )
     render(<Sidebar {...props('member')} />)
-    expect(await screen.findByRole('link', { name: 'Docs' })).toHaveAttribute('href', '/app/teams/t1/files?folder=f1')
+    expect(await screen.findByRole('link', { name: 'Docs' })).toHaveAttribute(
+      'href',
+      '/app/teams/t1/files?folder=f1',
+    )
     fireEvent.click(screen.getByRole('button', { name: /expand/i }))
-    expect(await screen.findByRole('link', { name: 'Drafts' })).toHaveAttribute('href', '/app/teams/t1/files?folder=f2')
+    expect(await screen.findByRole('link', { name: 'Drafts' })).toHaveAttribute(
+      'href',
+      '/app/teams/t1/files?folder=f2',
+    )
     expect(listFiles).toHaveBeenCalledWith('t1', 'f1')
   })
 
@@ -162,15 +241,27 @@ describe('Sidebar team management', () => {
     const { unmount } = render(<Sidebar {...props('owner')} />)
     expect(screen.getAllByRole('button', { name: /channel options/i })).toHaveLength(2)
     let list = await menu(/team options/i)
-    expect(within(list).getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Rename team', 'Groups', 'Delete team', 'Leave team'])
+    expect(
+      within(list)
+        .getAllByRole('menuitem')
+        .map((i) => i.textContent),
+    ).toEqual(['Rename team', 'Groups', 'Delete team', 'Leave team'])
     unmount()
     render(<Sidebar {...props('member')} />)
     list = await menu(/channel options #general/i)
-    expect(within(list).getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Mute notifications'])
+    expect(
+      within(list)
+        .getAllByRole('menuitem')
+        .map((i) => i.textContent),
+    ).toEqual(['Mute notifications'])
     fireEvent.keyDown(list, { key: 'Escape' })
     await waitFor(() => expect(screen.queryByRole('menu')).toBeNull())
     list = await menu(/team options/i)
-    expect(within(list).getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['Leave team'])
+    expect(
+      within(list)
+        .getAllByRole('menuitem')
+        .map((i) => i.textContent),
+    ).toEqual(['Leave team'])
   })
 
   it('mutes a channel and shows the muted mark', async () => {
@@ -181,18 +272,35 @@ describe('Sidebar team management', () => {
     expect(m.muteChannel).toHaveBeenCalledWith('c2', true)
     await waitFor(() => expect(p.onChanged).toHaveBeenCalled())
     rerender(<Sidebar {...p} channels={[{ ...p.channels[1], muted: true }]} />)
-    expect(within(screen.getByRole('link', { name: /random/ })).getByLabelText('Muted')).toBeInTheDocument()
-    expect(within(await menu(/channel options #random/i)).getByText('Unmute notifications')).toBeInTheDocument()
+    expect(
+      within(screen.getByRole('link', { name: /random/ })).getByLabelText('Muted'),
+    ).toBeInTheDocument()
+    expect(
+      within(await menu(/channel options #random/i)).getByText('Unmute notifications'),
+    ).toBeInTheDocument()
   })
 
   it('mutes and deletes a direct conversation from its menu', async () => {
     m.muteChannel.mockResolvedValue({ muted: true })
     m.deleteDirect.mockResolvedValue(undefined)
-    const p = { ...props('member'), directs: [{ id: 'd1', other_user: { id: 'u2', display_name: 'Bob', email: 'b@x' }, unread: 0, last_message_at: null }], view: { kind: 'direct' as const, id: 'd1' } }
+    const p = {
+      ...props('member'),
+      directs: [
+        {
+          id: 'd1',
+          other_user: { id: 'u2', display_name: 'Bob', email: 'b@x' },
+          unread: 0,
+          last_message_at: null,
+        },
+      ],
+      view: { kind: 'direct' as const, id: 'd1' },
+    }
     render(<Sidebar {...p} />)
     fireEvent.click(within(await menu(/conversation options bob/i)).getByText('Mute notifications'))
     expect(m.muteChannel).toHaveBeenCalledWith('d1', true)
-    fireEvent.click(within(await menu(/conversation options bob/i)).getByText('Delete conversation'))
+    fireEvent.click(
+      within(await menu(/conversation options bob/i)).getByText('Delete conversation'),
+    )
     const dialog = await screen.findByRole('dialog', { name: 'Delete conversation' })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }))
     await waitFor(() => expect(m.deleteDirect).toHaveBeenCalledWith('d1'))
@@ -210,13 +318,20 @@ describe('Sidebar team management', () => {
     expect(p.onChanged).toHaveBeenCalled()
   })
 
-  it('shows Go\'s refusal when the last owner tries to leave', async () => {
-    m.removeMember.mockRejectedValue(Object.assign(new Error('A team needs at least one owner.'), { status: 409, code: 'LAST_OWNER' }))
+  it("shows Go's refusal when the last owner tries to leave", async () => {
+    m.removeMember.mockRejectedValue(
+      Object.assign(new Error('A team needs at least one owner.'), {
+        status: 409,
+        code: 'LAST_OWNER',
+      }),
+    )
     render(<Sidebar {...props('owner')} />)
     fireEvent.click(within(await menu(/team options/i)).getByText('Leave team'))
     const dialog = await screen.findByRole('dialog', { name: 'Leave team' })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }))
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('A team needs at least one owner.')
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'A team needs at least one owner.',
+    )
     expect(m.removeMember).toHaveBeenCalledWith('t1', 'me')
     expect(push).not.toHaveBeenCalled()
   })
@@ -224,7 +339,9 @@ describe('Sidebar team management', () => {
   it('leaves the team and goes back to the dashboard', async () => {
     render(<Sidebar {...props('member')} />)
     fireEvent.click(within(await menu(/team options/i)).getByText('Leave team'))
-    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Confirm' }))
+    fireEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Confirm' }),
+    )
     await waitFor(() => expect(push).toHaveBeenCalledWith('/app/teams'))
   })
 
@@ -232,13 +349,22 @@ describe('Sidebar team management', () => {
     render(<Sidebar {...props('owner')} />)
     fireEvent.click(within(await menu(/team options/i)).getByText('Delete team'))
     expect(m.deleteTeam).not.toHaveBeenCalled()
-    fireEvent.click(within(await screen.findByRole('dialog', { name: 'Delete team' })).getByRole('button', { name: 'Confirm' }))
+    fireEvent.click(
+      within(await screen.findByRole('dialog', { name: 'Delete team' })).getByRole('button', {
+        name: 'Confirm',
+      }),
+    )
     await waitFor(() => expect(push).toHaveBeenCalledWith('/app/teams'))
     expect(m.deleteTeam).toHaveBeenCalledWith('t1')
   })
 
   it('renames a channel and shows the last-channel refusal on delete', async () => {
-    m.deleteChannel.mockRejectedValue(Object.assign(new Error('A team needs at least one channel.'), { status: 409, code: 'LAST_CHANNEL' }))
+    m.deleteChannel.mockRejectedValue(
+      Object.assign(new Error('A team needs at least one channel.'), {
+        status: 409,
+        code: 'LAST_CHANNEL',
+      }),
+    )
     const p = props('owner')
     render(<Sidebar {...p} />)
     fireEvent.click(within(await menu(/channel options #random/i)).getByText('Rename channel'))
@@ -250,37 +376,69 @@ describe('Sidebar team management', () => {
     fireEvent.click(within(await menu(/channel options #general/i)).getByText('Delete channel'))
     dialog = await screen.findByRole('dialog', { name: 'Delete channel' })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }))
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('A team needs at least one channel.')
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'A team needs at least one channel.',
+    )
   })
 
   it('leaves the deleted open channel for the team page', async () => {
     render(<Sidebar {...props('owner')} />)
     fireEvent.click(within(await menu(/channel options #general/i)).getByText('Delete channel'))
-    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Confirm' }))
+    fireEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Confirm' }),
+    )
     await waitFor(() => expect(push).toHaveBeenCalledWith('/app/teams/t1'))
     expect(m.deleteChannel).toHaveBeenCalledWith('t1', 'c1')
   })
 
   it('names a disabled member and reloads the folder tree when the files pane changes folders', async () => {
-    listFiles.mockResolvedValue({ folders: [{ id: 'f1', name: 'Docs', parent_id: null, created_by: 'u1' }] })
-    const p = { ...props('member'), members: [{ user_id: 'u9', display_name: '', email: '', role: 'member' as Role }] }
+    listFiles.mockResolvedValue({
+      folders: [{ id: 'f1', name: 'Docs', parent_id: null, created_by: 'u1' }],
+    })
+    const p = {
+      ...props('member'),
+      members: [{ user_id: 'u9', display_name: '', email: '', role: 'member' as Role }],
+    }
     const { rerender } = render(<Sidebar {...p} />)
     expect(screen.getByText('Disabled user')).toBeInTheDocument()
     await screen.findByRole('link', { name: 'Docs' })
     const before = listFiles.mock.calls.length
-    listFiles.mockResolvedValue({ folders: [{ id: 'f1', name: 'Docs', parent_id: null, created_by: 'u1' }, { id: 'f3', name: 'Plans', parent_id: null, created_by: 'u1' }] })
+    listFiles.mockResolvedValue({
+      folders: [
+        { id: 'f1', name: 'Docs', parent_id: null, created_by: 'u1' },
+        { id: 'f3', name: 'Plans', parent_id: null, created_by: 'u1' },
+      ],
+    })
     rerender(<Sidebar {...p} foldersRev={1} />)
     expect(await screen.findByRole('link', { name: 'Plans' })).toBeInTheDocument()
     expect(listFiles.mock.calls.length).toBe(before + 1)
   })
 
   describe('order and breadcrumb', () => {
-    const names = () => screen.getAllByRole('link').map((l) => l.textContent).filter((x) => /# /.test(x ?? '')).map((x) => x!.replace(/\d+$/, ''))
+    const names = () =>
+      screen
+        .getAllByRole('link')
+        .map((l) => l.textContent)
+        .filter((x) => /# /.test(x ?? ''))
+        .map((x) => x!.replace(/\d+$/, ''))
     const directs = [
-      { id: 'd1', other_user: { id: 'u2', display_name: 'Bob', email: 'b@x' }, unread: 0, last_message_at: null },
-      { id: 'd2', other_user: { id: 'u3', display_name: 'Cy', email: 'c@x' }, unread: 0, last_message_at: null },
+      {
+        id: 'd1',
+        other_user: { id: 'u2', display_name: 'Bob', email: 'b@x' },
+        unread: 0,
+        last_message_at: null,
+      },
+      {
+        id: 'd2',
+        other_user: { id: 'u3', display_name: 'Cy', email: 'c@x' },
+        unread: 0,
+        last_message_at: null,
+      },
     ]
-    beforeEach(() => { orderChannels.mockReset().mockResolvedValue(undefined); orderDirect.mockReset().mockResolvedValue(undefined) })
+    beforeEach(() => {
+      orderChannels.mockReset().mockResolvedValue(undefined)
+      orderDirect.mockReset().mockResolvedValue(undefined)
+    })
 
     it('resets the breadcrumb trail when a channel is clicked', () => {
       const reset = vi.spyOn(useBreadcrumbStore.getState(), 'reset')
@@ -311,7 +469,10 @@ describe('Sidebar team management', () => {
 
     it('moves the focused channel with Alt+ArrowUp', () => {
       render(<Sidebar {...props('member')} />)
-      fireEvent.keyDown(screen.getByRole('link', { name: /random/ }), { key: 'ArrowUp', altKey: true })
+      fireEvent.keyDown(screen.getByRole('link', { name: /random/ }), {
+        key: 'ArrowUp',
+        altKey: true,
+      })
       expect(names()).toEqual(['# random', '# general'])
       expect(orderChannels).toHaveBeenCalledWith('t1', ['c2', 'c1'])
     })
@@ -327,8 +488,12 @@ describe('Sidebar team management', () => {
     const p = props('member')
     p.channels = [{ ...p.channels[0], private: true } as Channel, p.channels[1]]
     render(<Sidebar {...p} />)
-    expect(within(screen.getByRole('link', { name: /general/ })).getByLabelText('Private')).toBeInTheDocument()
-    expect(within(screen.getByRole('link', { name: /random/ })).queryByLabelText('Private')).toBeNull()
+    expect(
+      within(screen.getByRole('link', { name: /general/ })).getByLabelText('Private'),
+    ).toBeInTheDocument()
+    expect(
+      within(screen.getByRole('link', { name: /random/ })).queryByLabelText('Private'),
+    ).toBeNull()
   })
 
   it('offers Manage access and Groups to owners only', () => {
