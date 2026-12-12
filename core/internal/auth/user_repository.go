@@ -178,3 +178,14 @@ func (r *UserRepository) FindGroups(ctx context.Context, userID uuid.UUID) ([]st
 	}
 	return groups, nil
 }
+
+// MarkMustChangePassword forces a credential change at the user's next request
+// (a sign-in password found weaker than the policy).
+func (r *UserRepository) MarkMustChangePassword(ctx context.Context, userID uuid.UUID) error {
+	_, err := r.users.UpdateQuery().Set("must_change_password", true).Set("updated_at", time.Now()).
+		Where(orm.Cond("id = $1", userID)).Exec(ctx, r.db)
+	if err != nil {
+		return fmt.Errorf("users: mark must change password: %w", err)
+	}
+	return nil
+}

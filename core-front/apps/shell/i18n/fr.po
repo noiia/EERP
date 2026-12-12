@@ -3833,3 +3833,66 @@ msgstr "Descendre"
 
 msgid "The order could not be saved."
 msgstr "L’ordre n’a pas pu être enregistré."
+
+msgid "Password rules"
+msgstr "Règles du mot de passe"
+
+msgid "At least {n} characters"
+msgstr "Au moins {n} caractères"
+
+msgid "At most 72 bytes"
+msgstr "Au plus 72 octets"
+
+msgid "An uppercase letter"
+msgstr "Une lettre majuscule"
+
+msgid "A lowercase letter"
+msgstr "Une lettre minuscule"
+
+msgid "A digit"
+msgstr "Un chiffre"
+
+msgid "A special character"
+msgstr "Un caractère spécial"
+
+msgid "The password does not meet the rules below."
+msgstr "Le mot de passe ne respecte pas les règles ci-dessous."
+
+msgid "Password policy"
+msgstr "Politique de mot de passe"
+
+msgid "Minimum length"
+msgstr "Longueur minimale"
+
+msgid "Save password policy"
+msgstr "Enregistrer la politique de mot de passe"
+
+msgid "Applies when a password is set (new accounts, password changes); existing passwords keep working."
+msgstr "S’applique quand un mot de passe est défini (nouveaux comptes, changements de mot de passe) ; les mots de passe existants restent valides."
+
+msgid "Could not load the password policy."
+msgstr "Impossible de charger la politique de mot de passe."
+
+msgid "Password strength"
+msgstr "Robustesse du mot de passe"
+
+msgid "Weak"
+msgstr "Faible"
+
+msgid "Fair"
+msgstr "Moyen"
+
+msgid "Good"
+msgstr "Bon"
+
+msgid "Strong"
+msgstr "Fort"
+
+msgid "Document bar"
+msgstr "Barre du document"
+
+msgid "Show the document bar"
+msgstr "Afficher la barre du document"
+
+msgid "Hide the document bar"
+msgstr "Masquer la barre du document"

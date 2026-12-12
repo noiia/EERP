@@ -12,7 +12,13 @@ import IconButton from '@mui/material/IconButton'
 import Link from '@mui/material/Link'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
-import { faArrowDown, faFileLines, faXmark } from '@fortawesome/free-solid-svg-icons'
+import {
+  faArrowDown,
+  faChevronDown,
+  faChevronUp,
+  faFileLines,
+  faXmark,
+} from '@fortawesome/free-solid-svg-icons'
 import { FontAwesomeIcon } from './icons'
 import { BannerScope, BannerSlot, ViewBanner } from './banner'
 import { useT } from '../i18n/translate'
@@ -22,6 +28,7 @@ import { lazyComponent } from './lazy-component'
 import type { DiagramPickerProps } from './office-diagrams/picker'
 import { useDiagramBridge } from './office-diagrams/bridge'
 import { useSessionStore } from './session-store'
+import { useAutoHideHeader } from './office-header'
 
 const DiagramPicker = lazyComponent<DiagramPickerProps>(() =>
   import('./office-diagrams/picker').then((m) => m.DiagramPicker),
@@ -274,6 +281,10 @@ export function OfficeDialog({
     return () => window.removeEventListener('beforeunload', warn)
   }, [dirty])
 
+  // Opening or failing: the bar stays, in the layout, above the error banners.
+  const pinned = loading || !!error
+  const bar = useAutoHideHeader(pinned)
+
   return (
     <Dialog
       open
@@ -282,82 +293,164 @@ export function OfficeDialog({
       aria-labelledby={`${hostId}-title`}
     >
       <BannerScope>
-        <Stack
-          direction="row"
+        <Box
           sx={{
-            height: 64,
-            px: 2,
-            gap: 1.5,
-            alignItems: 'center',
-            borderBottom: 1,
-            borderColor: 'divider',
+            position: 'relative',
+            flex: 1,
+            minHeight: 0,
+            display: 'flex',
+            flexDirection: 'column',
           }}
         >
-          <Box
-            sx={{ bgcolor: 'action.selected', color: 'primary.main', p: 1.2, borderRadius: 1.5 }}
-          >
-            <FontAwesomeIcon icon={faFileLines} />
-          </Box>
-          <Box sx={{ flex: 1, minWidth: 0 }}>
-            <Typography id={`${hostId}-title`} sx={{ fontWeight: 600 }} noWrap>
-              {name}
-            </Typography>
-            <Typography variant="caption" color="text.secondary">
-              Euro-Office · {t(editable ? 'Editing' : 'Read only')}
-            </Typography>
-          </Box>
-          {headerActions}
-          <Button
-            component="a"
-            href={url}
-            onClick={download}
-            aria-busy={preparing}
-            startIcon={
-              preparing ? <CircularProgress size={14} /> : <FontAwesomeIcon icon={faArrowDown} />
-            }
-            sx={{ display: { xs: 'none', sm: 'inline-flex' } }}
-          >
-            {t('Download')}
-          </Button>
-          <IconButton aria-label={t('Close')} onClick={() => requestClose.current()}>
-            <FontAwesomeIcon icon={faXmark} />
-          </IconButton>
-        </Stack>
-        <BannerSlot />
-        <ViewBanner open={!!error} status="error">
-          {error}{' '}
-          <Button
-            size="small"
-            onClick={() => (dirty ? setConfirmAction('retry') : setRevision((v) => v + 1))}
-          >
-            {t('Retry')}
-          </Button>{' '}
-          <Button size="small" component="a" href={url}>
-            {t('Download')}
-          </Button>
-        </ViewBanner>
-        <Box
-          ref={host}
-          sx={{ flex: 1, minHeight: 0, position: 'relative', bgcolor: 'background.default' }}
-        >
-          {loading && (
-            <Stack
-              role="status"
-              aria-label={t('Opening document')}
-              sx={{
-                position: 'absolute',
-                inset: 0,
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 2,
-              }}
-            >
-              <CircularProgress />
-              <Typography>{t('Opening document')}</Typography>
-            </Stack>
+          {!pinned && (
+            <>
+              {/* The document is an iframe: pointer events over it never reach us, so the
+                top edge is our own strip. */}
+              <Box
+                data-testid="office-reveal-strip"
+                aria-hidden
+                onMouseEnter={bar.reveal}
+                onMouseLeave={bar.scheduleHide}
+                sx={{
+                  position: 'absolute',
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  height: 8,
+                  zIndex: 1,
+                  // Touch screens use the pull tab: a tap here would only pin the bar open.
+                  '@media (hover: none)': { display: 'none' },
+                }}
+              />
+              <IconButton
+                size="small"
+                aria-label={t(bar.shown ? 'Hide the document bar' : 'Show the document bar')}
+                aria-expanded={bar.shown}
+                onClick={bar.toggle}
+                onTouchMove={(e) => {
+                  const touch = e.touches[0]
+                  if (touch && touch.clientY > 40 && !bar.shown) bar.toggle()
+                }}
+                sx={{
+                  position: 'absolute',
+                  top: bar.shown ? 64 : 0,
+                  left: '50%',
+                  transform: 'translateX(-50%)',
+                  zIndex: 3,
+                  px: 2,
+                  borderRadius: '0 0 12px 12px',
+                  bgcolor: 'background.paper',
+                  boxShadow: 2,
+                  transition: 'top 200ms ease',
+                  // A drag at the very top is pull-to-refresh, which would reload the page.
+                  touchAction: 'none',
+                  '@media (hover: hover)': { display: 'none' },
+                  '@media (prefers-reduced-motion: reduce)': { transition: 'none' },
+                }}
+              >
+                <FontAwesomeIcon icon={bar.shown ? faChevronUp : faChevronDown} size="xs" />
+              </IconButton>
+            </>
           )}
-          <Box sx={{ height: '100%', visibility: loading ? 'hidden' : 'visible' }}>
-            <div id={hostId} style={{ height: '100%' }} />
+          <Stack
+            direction="row"
+            role="region"
+            aria-label={t('Document bar')}
+            data-shown={String(bar.shown)}
+            data-pinned={String(pinned)}
+            onMouseEnter={bar.reveal}
+            onMouseLeave={bar.scheduleHide}
+            {...bar.focusProps}
+            sx={{
+              height: 64,
+              flexShrink: 0,
+              px: 2,
+              gap: 1.5,
+              alignItems: 'center',
+              borderBottom: 1,
+              borderColor: 'divider',
+              bgcolor: 'background.paper',
+              ...(pinned
+                ? {}
+                : {
+                    position: 'absolute',
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    zIndex: 2,
+                    boxShadow: bar.shown ? 4 : 0,
+                    transform: bar.shown ? 'none' : 'translateY(-100%)',
+                    transition: 'transform 200ms ease, box-shadow 200ms ease',
+                    '@media (prefers-reduced-motion: reduce)': { transition: 'none' },
+                  }),
+            }}
+          >
+            <Box
+              sx={{ bgcolor: 'action.selected', color: 'primary.main', p: 1.2, borderRadius: 1.5 }}
+            >
+              <FontAwesomeIcon icon={faFileLines} />
+            </Box>
+            <Box sx={{ flex: 1, minWidth: 0 }}>
+              <Typography id={`${hostId}-title`} sx={{ fontWeight: 600 }} noWrap>
+                {name}
+              </Typography>
+              <Typography variant="caption" color="text.secondary">
+                Euro-Office · {t(editable ? 'Editing' : 'Read only')}
+              </Typography>
+            </Box>
+            {headerActions}
+            <Button
+              component="a"
+              href={url}
+              onClick={download}
+              aria-busy={preparing}
+              startIcon={
+                preparing ? <CircularProgress size={14} /> : <FontAwesomeIcon icon={faArrowDown} />
+              }
+              sx={{ display: { xs: 'none', sm: 'inline-flex' } }}
+            >
+              {t('Download')}
+            </Button>
+            <IconButton aria-label={t('Close')} onClick={() => requestClose.current()}>
+              <FontAwesomeIcon icon={faXmark} />
+            </IconButton>
+          </Stack>
+          <BannerSlot />
+          <ViewBanner open={!!error} status="error">
+            {error}{' '}
+            <Button
+              size="small"
+              onClick={() => (dirty ? setConfirmAction('retry') : setRevision((v) => v + 1))}
+            >
+              {t('Retry')}
+            </Button>{' '}
+            <Button size="small" component="a" href={url}>
+              {t('Download')}
+            </Button>
+          </ViewBanner>
+          <Box
+            ref={host}
+            sx={{ flex: 1, minHeight: 0, position: 'relative', bgcolor: 'background.default' }}
+          >
+            {loading && (
+              <Stack
+                role="status"
+                aria-label={t('Opening document')}
+                sx={{
+                  position: 'absolute',
+                  inset: 0,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 2,
+                }}
+              >
+                <CircularProgress />
+                <Typography>{t('Opening document')}</Typography>
+              </Stack>
+            )}
+            <Box sx={{ height: '100%', visibility: loading ? 'hidden' : 'visible' }}>
+              <div id={hostId} style={{ height: '100%' }} />
+            </Box>
           </Box>
         </Box>
         {diagrams.request && pickerReady === diagrams.request.id && (

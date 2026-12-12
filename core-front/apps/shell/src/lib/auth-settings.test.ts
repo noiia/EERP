@@ -17,7 +17,11 @@ beforeEach(() => {
 
 describe('auth-settings actions', () => {
   it('getAuthSettings fills absent lists so the form never reads undefined', async () => {
-    apiRequestMock.mockResolvedValue({ default: 'ldap', erp_url: 'https://erp', callback_url: 'cb' })
+    apiRequestMock.mockResolvedValue({
+      default: 'ldap',
+      erp_url: 'https://erp',
+      callback_url: 'cb',
+    })
     await expect(getAuthSettings()).resolves.toEqual({
       ok: true,
       settings: {
@@ -40,8 +44,15 @@ describe('auth-settings actions', () => {
     await expect(getAuthSettings()).resolves.toEqual({ ok: false, message: '' })
   })
 
-  it('saveAuthSettings PUTs the config and returns Go\'s message on a rejection', async () => {
-    const input = { default: 'local', enabled: [], ldap: null, oidc: [], role_mapping: [], erp_url: '' }
+  it("saveAuthSettings PUTs the config and returns Go's message on a rejection", async () => {
+    const input = {
+      default: 'local',
+      enabled: [],
+      ldap: null,
+      oidc: [],
+      role_mapping: [],
+      erp_url: '',
+    }
     apiRequestMock.mockResolvedValue(undefined)
     await expect(saveAuthSettings(input)).resolves.toEqual({ ok: true })
     expect(apiRequestMock).toHaveBeenCalledWith('PUT', '/settings/auth', input)
@@ -50,7 +61,7 @@ describe('auth-settings actions', () => {
     await expect(saveAuthSettings(input)).resolves.toEqual({ ok: false, message: 'nope' })
   })
 
-  it('testAuthMethod relays Go\'s verdict, or the error message', async () => {
+  it("testAuthMethod relays Go's verdict, or the error message", async () => {
     apiRequestMock.mockResolvedValue({ ok: true, message: 'bound' })
     await expect(testAuthMethod('ldap')).resolves.toEqual({ ok: true, message: 'bound' })
     expect(apiRequestMock).toHaveBeenCalledWith('POST', '/settings/auth/test', { method: 'ldap' })
@@ -69,5 +80,29 @@ describe('auth-settings actions', () => {
     await expect(listRoles()).resolves.toEqual([])
     apiRequestMock.mockImplementation(goError)
     await expect(listRoles()).resolves.toEqual([])
+  })
+})
+
+describe('password policy actions', () => {
+  it('reads and saves the policy, reporting Go errors', async () => {
+    const { getPasswordPolicySettings, savePasswordPolicy } = await import('./auth-settings')
+    const policy = {
+      min_length: 10,
+      require_upper: true,
+      require_lower: true,
+      require_digit: false,
+      require_special: true,
+    }
+    apiRequestMock.mockResolvedValue(policy)
+    await expect(getPasswordPolicySettings()).resolves.toEqual({ ok: true, policy })
+    expect(apiRequestMock).toHaveBeenCalledWith('GET', '/settings/auth/password_policy')
+
+    apiRequestMock.mockResolvedValue(policy)
+    await expect(savePasswordPolicy(policy)).resolves.toEqual({ ok: true })
+    expect(apiRequestMock).toHaveBeenLastCalledWith('PUT', '/settings/auth/password_policy', policy)
+
+    apiRequestMock.mockImplementation(goError)
+    await expect(getPasswordPolicySettings()).resolves.toEqual({ ok: false, message: 'nope' })
+    await expect(savePasswordPolicy(policy)).resolves.toEqual({ ok: false, message: 'nope' })
   })
 })

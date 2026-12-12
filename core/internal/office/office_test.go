@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"core/internal/auth"
 	"core/internal/types"
@@ -196,6 +197,13 @@ func TestContentScopeAndRevocation(t *testing.T) {
 	if w := f.request("GET", target, ""); w.Code != 404 {
 		t.Fatal(w.Code)
 	}
+	// An admin changed the user's password after the link was signed.
+	later := time.Now().Add(time.Second)
+	f.users.user.SessionsRevokedAt = &later
+	if w := f.request("GET", target, ""); w.Code != 401 {
+		t.Fatalf("revoked sessions: %d", w.Code)
+	}
+	f.users.user.SessionsRevokedAt = nil
 	f.visible = true
 	f.users.removed = true
 	if w := f.request("GET", target, ""); w.Code != 401 {

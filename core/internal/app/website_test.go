@@ -127,7 +127,7 @@ func TestWebsiteAccounts(t *testing.T) {
 	})
 
 	code, body := anon.do(http.MethodPost, "/api/v1/website/auth/signup",
-		map[string]string{"email": email, "password": "correct horse", "name": "Vi"})
+		map[string]string{"email": email, "password": "Correct horse 9", "name": "Vi"})
 	if code != http.StatusOK {
 		t.Fatalf("signup: %d %s", code, body)
 	}
@@ -143,15 +143,15 @@ func TestWebsiteAccounts(t *testing.T) {
 	}{
 		// Review Focus #1: same address, different case.
 		{"duplicate email (case-insensitive) is 409", anon, http.MethodPost, "/api/v1/website/auth/signup",
-			map[string]string{"email": strings.ToUpper(email), "password": "correct horse", "name": "X"}, http.StatusConflict},
-		{"short password is 400", anon, http.MethodPost, "/api/v1/website/auth/signup",
-			map[string]string{"email": "a" + email, "password": "short", "name": "X"}, http.StatusBadRequest},
+			map[string]string{"email": strings.ToUpper(email), "password": "Correct horse 9", "name": "X"}, http.StatusConflict},
+		{"weak password is 422", anon, http.MethodPost, "/api/v1/website/auth/signup",
+			map[string]string{"email": "a" + email, "password": "short", "name": "X"}, http.StatusUnprocessableEntity},
 		{"bad email is 400", anon, http.MethodPost, "/api/v1/website/auth/signup",
-			map[string]string{"email": "nope", "password": "correct horse", "name": "X"}, http.StatusBadRequest},
+			map[string]string{"email": "nope", "password": "Correct horse 9", "name": "X"}, http.StatusBadRequest},
 		{"website login works", anon, http.MethodPost, "/api/v1/website/auth/login",
-			map[string]string{"email": email, "password": "correct horse"}, http.StatusOK},
+			map[string]string{"email": email, "password": "Correct horse 9"}, http.StatusOK},
 		{"erp login refuses a website user", anon, http.MethodPost, "/api/v1/auth/login",
-			map[string]string{"email": email, "password": "correct horse"}, http.StatusUnauthorized},
+			map[string]string{"email": email, "password": "Correct horse 9"}, http.StatusUnauthorized},
 		{"website login refuses the erp admin", anon, http.MethodPost, "/api/v1/website/auth/login",
 			map[string]string{"email": auth.DevAdminEmail, "password": auth.DevAdminPassword}, http.StatusUnauthorized},
 		// Review Focus #4: every ERP group refuses the website token.
@@ -206,7 +206,7 @@ func TestWebsiteProfileAndAdmin(t *testing.T) {
 		_, _ = c.a.db.DB.Exec(ctx, `DELETE FROM users WHERE email = $1`, email)
 	})
 	_, body := anon.do(http.MethodPost, "/api/v1/website/auth/signup",
-		map[string]string{"email": email, "password": "correct horse", "name": "Vi"})
+		map[string]string{"email": email, "password": "Correct horse 9", "name": "Vi"})
 	site := &client{t: t, h: c.h, token: decode(t, body)["access_token"].(string)}
 
 	if code, body := site.do(http.MethodPut, "/api/v1/website/me", map[string]string{"name": "Vivi", "phone": "0102"}); code != http.StatusNoContent {
@@ -269,7 +269,7 @@ func TestWebsiteProfileAndAdmin(t *testing.T) {
 		t.Errorf("profile edit on disabled = %d, want 404", code)
 	}
 	if code, _ := anon.do(http.MethodPost, "/api/v1/website/auth/login",
-		map[string]string{"email": email, "password": "correct horse"}); code != http.StatusUnauthorized {
+		map[string]string{"email": email, "password": "Correct horse 9"}); code != http.StatusUnauthorized {
 		t.Errorf("disabled visitor login = %d, want 401", code)
 	}
 	if code, _ := site.do(http.MethodGet, "/api/v1/website_admin/users", nil); code != http.StatusForbidden {
@@ -280,7 +280,7 @@ func TestWebsiteProfileAndAdmin(t *testing.T) {
 		t.Fatalf("re-enable: %d %s", code, body)
 	}
 	if code, _ := anon.do(http.MethodPost, "/api/v1/website/auth/login",
-		map[string]string{"email": email, "password": "correct horse"}); code != http.StatusOK {
+		map[string]string{"email": email, "password": "Correct horse 9"}); code != http.StatusOK {
 		t.Errorf("re-enabled visitor login = %d, want 200", code)
 	}
 	for _, tc := range []struct {
@@ -304,7 +304,7 @@ func TestWebsiteProfileAndAdmin(t *testing.T) {
 
 	// Re-registering the freed address, then re-enabling the old account: 409.
 	if code, body := anon.do(http.MethodPost, "/api/v1/website/auth/signup",
-		map[string]string{"email": email, "password": "correct horse", "name": "New"}); code != http.StatusCreated && code != http.StatusOK {
+		map[string]string{"email": email, "password": "Correct horse 9", "name": "New"}); code != http.StatusCreated && code != http.StatusOK {
 		t.Fatalf("re-signup: %d %s", code, body)
 	}
 	if code, _ := c.do(http.MethodPut, "/api/v1/website_admin/users/"+id, map[string]any{"disabled": false}); code != http.StatusConflict {
@@ -650,7 +650,7 @@ func TestBookingFlow(t *testing.T) {
 
 	t.Run("website user: my bookings", func(t *testing.T) {
 		code, body := anon.do(http.MethodPost, "/api/v1/website/auth/signup",
-			map[string]string{"email": prefix + "-u@test.io", "password": "correct horse", "name": "U"})
+			map[string]string{"email": prefix + "-u@test.io", "password": "Correct horse 9", "name": "U"})
 		if code != http.StatusOK {
 			t.Fatalf("signup: %d %s", code, body)
 		}
@@ -946,7 +946,7 @@ func TestVerifyAttachesHistoryOnlyAfterVerification(t *testing.T) {
 
 	signup := func(addr string) *client {
 		t.Helper()
-		code, body := anon.do(http.MethodPost, "/api/v1/website/auth/signup", map[string]string{"email": addr, "password": "correct horse", "name": "V"})
+		code, body := anon.do(http.MethodPost, "/api/v1/website/auth/signup", map[string]string{"email": addr, "password": "Correct horse 9", "name": "V"})
 		if code != http.StatusOK && code != http.StatusCreated {
 			t.Fatalf("signup %s: %d %s", addr, code, body)
 		}
@@ -1321,7 +1321,7 @@ func TestWebsiteForms(t *testing.T) {
 	t.Run("signed-in visitor updates their own website contact, never users", func(t *testing.T) {
 		email := prefix + "-acct@test.io"
 		code, body := anon.do(http.MethodPost, "/api/v1/website/auth/signup",
-			map[string]string{"email": email, "password": "correct horse", "name": "Ada", "phone": "0100"})
+			map[string]string{"email": email, "password": "Correct horse 9", "name": "Ada", "phone": "0100"})
 		if code != http.StatusOK {
 			t.Fatalf("signup: %d %s", code, body)
 		}
@@ -1373,7 +1373,7 @@ func TestWebsiteForms(t *testing.T) {
 		signup := func(tag string) (*client, string) {
 			email := prefix + "-" + tag + "@test.io"
 			code, body := anon.do(http.MethodPost, "/api/v1/website/auth/signup",
-				map[string]string{"email": email, "password": "correct horse", "name": "Stale"})
+				map[string]string{"email": email, "password": "Correct horse 9", "name": "Stale"})
 			if code != http.StatusOK {
 				t.Fatalf("signup: %d %s", code, body)
 			}

@@ -283,6 +283,22 @@ func TestAuthorizationCodeFlow(t *testing.T) {
 		}
 	})
 
+	t.Run("an admin password change ends the grant (sessions revoked)", func(t *testing.T) {
+		code, out := f.exchange(f.cimd, f.codeFor(f.cimd), testVerifier, testRedirect)
+		if code != 200 || !f.live(out) {
+			t.Fatalf("exchange: %d %v", code, out)
+		}
+		if _, err := f.db.Exec(context.Background(), `UPDATE users SET sessions_revoked_at = now() + interval '1 second' WHERE id = $1`, f.alice); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			_, _ = f.db.Exec(context.Background(), `UPDATE users SET sessions_revoked_at = NULL WHERE id = $1`, f.alice)
+		})
+		if f.live(out) {
+			t.Error("a grant from before the revocation is still live")
+		}
+	})
+
 	t.Run("an expired code is refused", func(t *testing.T) {
 		c := f.codeFor(f.cimd)
 		if _, err := f.db.Exec(context.Background(), `UPDATE oauth_code SET expires_at = now() - interval '1 minute' WHERE code_hash = $1`, HashToken(c)); err != nil {
