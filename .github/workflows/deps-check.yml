@@ -1,0 +1,93 @@
+# Dependency check (#107): separate from test-check.yml and never a gate for an image
+# build. Keep it out of the branch protection's required checks.
+#   - outdated: lists every dependency with a newer version (Go: same major; a new major
+#     is a new module path, see docs/roadmaps/dependency-review.md). Report only.
+#   - security: known vulnerabilities. Fails (red, still non-blocking) when Go code
+#     reaches a known vulnerability (govulncheck) or a JS package has a critical
+#     advisory (pnpm audit): those are the upgrades that can't wait.
+name: Dependency check
+
+on:
+  schedule:
+    - cron: '0 6 * * 1' # Mondays 06:00 UTC
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '**/go.mod'
+      - '**/go.sum'
+      - 'core-front/**/package.json'
+      - 'core-front/pnpm-lock.yaml'
+
+permissions:
+  contents: read
+
+jobs:
+  outdated:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.4.2
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: pnpm
+          cache-dependency-path: core-front/pnpm-lock.yaml
+      - name: Go modules with newer versions
+        run: |
+          {
+            echo '## Go: direct dependencies with a newer version'
+            for m in core tools/pdf-service tools/eerp-upgrade tools/cron-builder tools/eerp-init-module; do
+              out=$(cd "$m" && go list -m -u -f '{{if and (not .Indirect) .Update}}| `{{.Path}}` | {{.Version}} | {{.Update.Version}} |{{end}}' all)
+              [ -z "$out" ] && continue
+              echo; echo "### $m"; echo; echo '| Module | Current | Latest |'; echo '|---|---|---|'; echo "$out"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: JS packages with newer versions
+        working-directory: core-front
+        run: |
+          pnpm install --frozen-lockfile
+          {
+            echo '## JS: packages with a newer version'
+            echo '```'
+            pnpm outdated -r || true # exits non-zero when anything is outdated
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  security:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: core/go.sum
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.4.2
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: pnpm
+          cache-dependency-path: core-front/pnpm-lock.yaml
+      - name: Go vulnerabilities reachable from the code
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          status=0
+          for m in core tools/pdf-service tools/eerp-upgrade tools/cron-builder tools/eerp-init-module; do
+            echo "::group::govulncheck $m"
+            (cd "$m" && "$(go env GOPATH)/bin/govulncheck" ./...) || status=1
+            echo "::endgroup::"
+          done
+          exit $status
+      - name: Critical JS advisories
+        if: ${{ !cancelled() }}
+        working-directory: core-front
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm audit --audit-level critical

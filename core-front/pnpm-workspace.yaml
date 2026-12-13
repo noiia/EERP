@@ -18,3 +18,8 @@ ignoredBuiltDependencies:
   - core-js
   - core-js-pure
   - msw
+# Transitive packages with advisories fixed in the same major (deps-check.yml):
+# cross-spawn via eslint (dev only), dompurify via jspdf (PDF export).
+overrides:
+  cross-spawn: ^7.1.1
+  dompurify: ^3.5.0

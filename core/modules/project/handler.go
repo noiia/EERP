@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"slices"
 	"time"
 
@@ -135,9 +136,8 @@ func (h *Handler) MountExchange(e *echo.Echo, upload echo.MiddlewareFunc, mw ...
 func AssignedToMe(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c *echo.Context) error {
 		if q := c.QueryParams(); q.Get(assigneeParam) == "me" {
-			q.Del(assigneeParam) // QueryParams is the context's cached map
-			r := c.Request()
-			c.SetRequest(r.WithContext(context.WithValue(r.Context(), assignedOnlyKey{}, true)))
+			q.Del(assigneeParam)
+			withoutParams(c, q, assignedOnlyKey{}, true)
 		}
 		return next(c)
 	}
@@ -148,7 +148,7 @@ func AssignedToMe(next echo.HandlerFunc) echo.HandlerFunc {
 // TaskScope applies it. A value that isn't an id is a 400.
 func TaskFilters(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c *echo.Context) error {
-		q := c.QueryParams() // the context's cached map
+		q := c.QueryParams()
 		var links []linkFilter
 		for _, f := range taskLinkFilters {
 			v := q.Get(f.param)
@@ -163,11 +163,22 @@ func TaskFilters(next echo.HandlerFunc) echo.HandlerFunc {
 			links = append(links, linkFilter{f.table, f.column, id})
 		}
 		if len(links) > 0 {
-			r := c.Request()
-			c.SetRequest(r.WithContext(context.WithValue(r.Context(), linkFiltersKey{}, links)))
+			withoutParams(c, q, linkFiltersKey{}, links)
 		}
 		return next(c)
 	}
+}
+
+// withoutParams hands the next handler a request whose query is q (the params a
+// middleware took off) and whose context carries key=val. The query goes into the
+// request URL itself: SetRequest drops the context's cached query map.
+func withoutParams(c *echo.Context, q url.Values, key, val any) {
+	r := c.Request()
+	u := *r.URL
+	u.RawQuery = q.Encode()
+	r = r.WithContext(context.WithValue(r.Context(), key, val))
+	r.URL = &u
+	c.SetRequest(r)
 }
 
 // conflict is a refused delete.
