@@ -15,6 +15,5 @@
             "modules_views.ts"
         ]
     },
-    "is_service": false,
     "auto_install": false
 }

@@ -104,7 +104,7 @@ exactly the lifecycle switch this store exists to make safe and auditable; every
 | --- | --- |
 | Backend routes | `GET /api/v1/modules` (list, generic envelope, excludes the `appstore` module itself — Phase 5) · `GET /api/v1/modules/:id` (resolves `appstore` too) · `PUT /api/v1/modules/:id` (activate/deactivate) · `POST /api/v1/modules/:id/reload` (Phase 5) · `GET /api/v1/modules/:id/logs` (Phase 5) — `:id` = module `name`. Mounted with `jwtMw + permMw`. |
 | Permissions | Derived from the route (flat case): `modules:modules:read` / `modules:modules:write`. |
-| Record shape | `{ id, name, display_name, description, version, author, type, icon, active, app_mode, depends, priority, is_service, module_dir }` — read straight from each `module.json` (raw map) plus `module_dir` (Phase 5 — the directory the file was found in, annotated on `List`/`Get` only, never persisted back by `Patch`). Every field renders read-only in the form (decision 6); `active`'s value is included for display like the rest. |
+| Record shape | `{ id, name, display_name, description, version, author, type, icon, active, app_mode, depends, priority, module_dir }` — read straight from each `module.json` (raw map) plus `module_dir` (Phase 5 — the directory the file was found in, annotated on `List`/`Get` only, never persisted back by `Patch`). Every field renders read-only in the form (decision 6); `active`'s value is included for display like the rest. |
 | Writable field | **`active` only** (boolean), via `PUT`. The body accepts exactly `{ "active": bool }`; any other key is rejected with `VALIDATION_ERROR` — whitelist, fail closed. `app_mode` is no longer writable through this API at all (decision 6). Reload (Phase 5) is a separate action, not a field. |
 | Activate/Deactivate control | A `Button` rendered by the HOST page beside the form (never inside `LayoutForm`), labeled "Activate" when `active` is currently false, "Deactivate" when true; gated on `modules:modules:write` (hidden without it, `CreateBar`'s posture); disabled mid-flight; on the appstore module's OWN record, `active` is currently `true` and this button is disabled with a hint (mirrors the backend's self-protection). Its own Server Action calls `PUT /api/v1/modules/:id { active: !current }` directly — it does not go through the record's form store/commit at all. |
 | Reload control (Phase 5) | A `Button` beside Activate/Deactivate, hidden entirely for `type: "go"` modules (their code is compiled into the backend binary — no binary to hot-swap, see `ADR-009` Decision 4) and without `modules:modules:write`. Calls `POST /api/v1/modules/:id/reload`. |
@@ -351,7 +351,7 @@ an arbitrary array-of-records value against declared columns, including the empt
 Create core/modules/appstore/:
 - module.json: { active: true, type: "go", name: "appstore", display_name: "App Store",
   icon: "🧩", app_mode: true, version: "0.0.1", description: "Install and manage the
-  workspace's applications", static_files: { views: ["AppStoreViews.ts"] }, is_service: false }
+  workspace's applications", static_files: { views: ["AppStoreViews.ts"] } }
 - module.go: a no-op RegisterGoModule (Register() returns nil) so the backend loader is
   satisfied — the module ships no models; verify LoadModules accepts it (if a views-only
   module needs loader support, fix that in internal/module, don't fake a model).

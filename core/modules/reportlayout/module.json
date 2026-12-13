@@ -8,6 +8,5 @@
     "description": "Named PDF report page formats (size, padding, colors, footer/address overrides)",
     "app_mode": false,
     "depends": [],
-    "is_service": true,
     "auto_install": true
 }

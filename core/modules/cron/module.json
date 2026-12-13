@@ -13,6 +13,5 @@
             "cron_views.ts"
         ]
     },
-    "is_service": true,
     "auto_install": true
 }
