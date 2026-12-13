@@ -15,7 +15,6 @@
             "project_views.ts"
         ]
     },
-    "is_service": false,
     "auto_install": false,
     "app_mode": true,
     "menu_icon": "list-check",
