@@ -105,3 +105,28 @@ func TestDef_Handlers(t *testing.T) {
 }
 
 func ptr(s string) *string { return &s }
+
+// A raw-string codec keeps a pre-Def row's format: stored bare, read back bare.
+func TestDef_Codec(t *testing.T) {
+	ctx := context.Background()
+	co := company.Company{ID: uuid.New()}
+	store := &stubStore{values: map[string]string{TaxPriceModeKey: TaxPriceModeIncluded}}
+	src := Source{Store: store, Companies: &stubCompanies{active: co}}
+	if got, err := taxDef.Load(ctx, src, uuid.New(), uuid.New()); err != nil || got.PriceMode != TaxPriceModeIncluded {
+		t.Fatalf("load bare: %+v %v", got, err)
+	}
+	store.values[TaxPriceModeKey] = "bogus"
+	if got, _ := taxDef.Load(ctx, src, uuid.New(), uuid.New()); got.PriceMode != TaxPriceModeExcluded {
+		t.Fatalf("unknown stored value must read as the default, got %+v", got)
+	}
+	id := auth.Identity{TenantID: uuid.New(), UserID: uuid.New()}
+	rec := serve(t, unitDef.Put(src), "PUT", "/", `{"system":"imperial"}`, id)
+	if rec.Code != 200 || store.gotValue != UnitSystemImperial {
+		t.Fatalf("put: %d stored %q", rec.Code, store.gotValue)
+	}
+	failing := Def[demo]{Key: "x", Default: demoDef.Default,
+		Encode: func(demo) string { return "" }, Decode: func(string) (demo, error) { return demo{}, errors.New("bad") }}
+	if got, _ := failing.Load(ctx, Source{Store: &stubStore{values: map[string]string{"x": "y"}}}, uuid.New(), uuid.New()); got != (demo{24, true}) {
+		t.Fatalf("decode error must read as the default, got %+v", got)
+	}
+}

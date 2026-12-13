@@ -95,11 +95,13 @@ the frontend doesn't change. Settle once whether PUT answers `204` or the stored
 `Def.Load`, `Def.Get`/`Put`, `settings.Mount`. Decisions, taken once: a PUT answers **200 with
 the stored value**; a body is decoded onto `Default()`, so an omitted key keeps its default;
 a malformed body or a `Validate` error is a 400 `VALIDATION_ERROR` in the shared envelope; a
-corrupt or invalid stored value reads as the default. Migrated: warehouse, property
-management, events, cron limits (tenant-wide) and the OSM connector (active company; its PUT
-went from 204 to 200). Left: the settings stored as a raw string rather than JSON (tax, units,
-i18n, number/date format, picture size — moving them would change stored data, so they need a
-codec or an eerp-upgrade step first), the per-entity view settings (a key built from a path
+corrupt or invalid stored value reads as the default. A setting stored as a bare string
+before `Def` existed sets `Encode`/`Decode`, so its rows keep their format and need no
+eerp-upgrade step. Migrated: warehouse, property management, events, cron limits
+(tenant-wide), and per active company the OSM connector, the reports letterhead, the
+username format (`accounts`), tax pricing and units (each PUT went from 204 to 200). Left:
+i18n, number/date format and picture size (their stored value or route shape differs from
+their body), the per-entity view settings (a key built from a path
 parameter), and those with side effects (auth methods, website routing, payment keys).
 
 ## 3. A background job runner — adopt
