@@ -133,4 +133,7 @@ back; a purge still in the future stays pending. A database from before this fea
   one by one (activating the deepest one brings its whole chain back).
 - A boot from `module.json` files can still leave a module active over an inactive dependency
   (files edited by hand): the cascades apply only to changes made through the App Store or the
-  API. Purges re-check active dependents for that reason.
+  API. Purges re-check active dependents for that reason. The boot's dependency check only
+  requires each dependency's module to exist, never to be active: an EERP-written
+  `active: false` (shared by every database dbmanage serves) must not stop a restore, create
+  or switch from provisioning.
