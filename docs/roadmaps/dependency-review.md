@@ -7,6 +7,23 @@ through this review because they need code changes and a decision. No Dependabot
 Renovate yet: their pull requests carry no CLA section, so the CLA check would fail them
 until it exempts bot authors.
 
+## Continuous check
+
+`.github/workflows/deps-check.yml` runs every Monday, on demand, and on pull requests that
+touch a `go.mod`, `go.sum`, `package.json` or the lockfile. It runs beside the test
+workflow, never gates an image build, and must stay out of the required checks.
+
+- **outdated** writes every dependency with a newer version to the run summary (Go:
+  direct dependencies, same major; JS: `pnpm outdated -r`). It never fails.
+- **security** fails when Go code reaches a known vulnerability (`govulncheck`, which
+  only reports what the code actually calls) or a JS package has a critical advisory
+  (`pnpm audit --audit-level critical`). A red run means an upgrade that can't wait for
+  the next review.
+
+A vulnerable transitive JS package whose fix stays in the same major is pinned in
+`core-front/pnpm-workspace.yaml`'s `overrides` (today `cross-spawn` via eslint and
+`dompurify` via jspdf). Drop an entry once its parent ships the fixed version.
+
 ## How to refresh it
 
 ```bash
@@ -32,6 +49,9 @@ Every other direct dependency is on its latest major. Same-major updates availab
 (echo v5.5.0, x/crypto, x/net, chromedp/cdproto) were taken with it.
 
 ## Pitfalls
+
+- `minimatch` (via eslint) has two moderate advisories whose fix is a new major. They stay
+  until eslint moves; the security job's critical threshold doesn't fail on them.
 
 - A major bump of anything Postgres-facing (pgx) or of the boot sequence must also pass
   `make test-upgrade` (see `tools/eerp-upgrade/README.md`).
