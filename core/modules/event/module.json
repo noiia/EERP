@@ -16,7 +16,6 @@
             "EventViews.ts"
         ]
     },
-    "is_service": false,
     "auto_install": false,
     "app_mode": true,
     "menu_icon": "calendar-days",

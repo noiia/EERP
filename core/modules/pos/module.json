@@ -11,7 +11,6 @@
     "description": "Point of Sale: tamper-evident tickets, sessions and cash register closures",
     "display_name": "Point of Sale",
     "id": "pos",
-    "is_service": false,
     "menu_color": "#d9534f",
     "menu_icon": "shopping-cart",
     "name": "pos",

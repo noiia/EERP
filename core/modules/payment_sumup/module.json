@@ -8,7 +8,6 @@
     "description": "Card payments on SumUp Solo terminals (Point of Sale)",
     "depends": [],
     "static_files": {},
-    "is_service": false,
     "auto_install": false,
     "app_mode": false
 }
