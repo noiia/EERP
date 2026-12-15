@@ -1229,7 +1229,7 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	srv.Echo().POST("/api/v1/stock_move_line", handlers["stock_move_line"].Create, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware(), stockGuard.OnLineWrite)
 	srv.Echo().PUT("/api/v1/stock_move_line/:id", handlers["stock_move_line"].Update, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware(), stockGuard.OnLineWrite)
 	srv.Echo().DELETE("/api/v1/stock_move_line/:id", handlers["stock_move_line"].Delete, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware(), stockGuard.OnLineWrite)
-	srv.Echo().POST("/api/v1/stock_move_line/:id/restore", handlers["stock_move_line"].Restore, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware(), stockGuard.OnLineWrite)
+	srv.Echo().POST("/api/v1/stock_move_line/:id/restore", handlers["stock_move_line"].Restore, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware(), stockGuard.OnLineRestore)
 	// Quants and costs change only through validated movements.
 	for _, t := range []string{"stock_quant", "stock_cost"} {
 		srv.Echo().POST("/api/v1/"+t, warehouse.RefuseWrite, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())

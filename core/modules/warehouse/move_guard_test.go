@@ -272,3 +272,26 @@ func TestLocation_CompanyImmutable(t *testing.T) {
 		t.Errorf("PUT kept company_id %v", got["company_id"])
 	}
 }
+
+func TestMoveGuard_LineRestore(t *testing.T) {
+	g, me, wa, _, exec := moveSetup(t)
+	prod := mkProduct(exec, me, ProductStocked)
+	h := g.OnLineRestore(okNext(200))
+	deletedLine := func(status string) uuid.UUID {
+		move, line := mkMove(exec, me, status, wa), uuid.New()
+		exec(`INSERT INTO stock_move_line (id, tenant_id, move_id, product_id, asked_qty, deleted_at) VALUES ($1,$2,$3,$4,1,now())`, line, me.TenantID, move, prod)
+		return line
+	}
+	planned := mkMove(exec, me, MovePlanned, wa)
+	// The body is ignored: a client can't point the check at another move.
+	rec := serveAt(t, h, http.MethodPost, deletedLine(MoveDone), fmt.Sprintf(`{"move_id":%q,"product_id":%q}`, planned, prod), me)
+	if _, fields := errFields(t, rec); rec.Code != http.StatusUnprocessableEntity || !slices.Equal(fields, []string{"move_id"}) {
+		t.Errorf("restore on a done move: %d %s", rec.Code, rec.Body)
+	}
+	if rec := serveAt(t, h, http.MethodPost, deletedLine(MovePlanned), ``, me); rec.Code != http.StatusOK {
+		t.Errorf("restore on a planned move: %d %s", rec.Code, rec.Body)
+	}
+	if rec := serveAt(t, h, http.MethodPost, uuid.New(), ``, me); rec.Code != http.StatusNotFound {
+		t.Errorf("restore of an unknown line: %d", rec.Code)
+	}
+}

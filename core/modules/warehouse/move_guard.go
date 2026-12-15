@@ -310,15 +310,22 @@ func (g *Guard) OnMoveDelete(next echo.HandlerFunc) echo.HandlerFunc {
 	}
 }
 
-// OnLineWrite wraps POST/PUT/DELETE (and restore) of /api/v1/stock_move_line:
-// the line's move (old and new) must be visible and planned, its product not a service.
-func (g *Guard) OnLineWrite(next echo.HandlerFunc) echo.HandlerFunc {
+// OnLineWrite wraps POST/PUT/DELETE of /api/v1/stock_move_line: the line's
+// move (old and new) must be visible and planned, its product not a service.
+func (g *Guard) OnLineWrite(next echo.HandlerFunc) echo.HandlerFunc { return g.lineGuard(next, false) }
+
+// OnLineRestore wraps POST /api/v1/stock_move_line/:id/restore: the stored
+// line's move must be visible and planned; the body is never read.
+func (g *Guard) OnLineRestore(next echo.HandlerFunc) echo.HandlerFunc { return g.lineGuard(next, true) }
+
+func (g *Guard) lineGuard(next echo.HandlerFunc, restore bool) echo.HandlerFunc {
 	return func(c *echo.Context) error {
 		ctx := c.Request().Context()
 		identity := auth.MustIdentity(ctx)
 		method := c.Request().Method
+		writes := !restore && (method == http.MethodPost || method == http.MethodPut)
 		body := map[string]any{}
-		if method == http.MethodPost || method == http.MethodPut {
+		if writes {
 			var err error
 			if body, err = readBody(c); err != nil {
 				return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
@@ -326,7 +333,7 @@ func (g *Guard) OnLineWrite(next echo.HandlerFunc) echo.HandlerFunc {
 		}
 		var moves []string
 		product, _ := body["product_id"].(string)
-		if method != http.MethodPost {
+		if restore || method != http.MethodPost {
 			lineID, err := echo.PathParam[uuid.UUID](c, "id")
 			if err != nil {
 				return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "Line not found.")
@@ -350,7 +357,7 @@ func (g *Guard) OnLineWrite(next echo.HandlerFunc) echo.HandlerFunc {
 				}
 			}
 		}
-		if v, ok := body["move_id"]; ok || method == http.MethodPost {
+		if v, ok := body["move_id"]; ok || (writes && method == http.MethodPost) {
 			s, _ := v.(string)
 			moves = append(moves, s)
 		}
@@ -370,7 +377,7 @@ func (g *Guard) OnLineWrite(next echo.HandlerFunc) echo.HandlerFunc {
 				return badLine(c, "move_id", "Lines of a done or cancelled movement are read-only.")
 			}
 		}
-		if method == http.MethodPost || method == http.MethodPut {
+		if writes {
 			productID, err := uuid.Parse(product)
 			if err != nil {
 				return badLine(c, "product_id", "Unknown product.")
