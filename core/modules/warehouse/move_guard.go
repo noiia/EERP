@@ -187,6 +187,15 @@ func (g *Guard) checkBody(c *echo.Context, id auth.Identity, body map[string]any
 		return false, err
 	}
 	errs := CheckMove(m, visible)
+	if len(errs) == 0 && m.MoveType == MoveRestocking {
+		ok, err := restockAllowed(c.Request().Context(), g.db, id.TenantID, *m.SourceLocationID, *m.DestinationLocationID)
+		if err != nil {
+			return false, err
+		}
+		if !ok {
+			errs["destination_location_id"] = "neither owned by nor shared with the source's company"
+		}
+	}
 	if len(errs) == 0 {
 		return true, nil
 	}

@@ -379,3 +379,16 @@ func TestValidateMove_RefusesNegativeDone(t *testing.T) {
 		t.Error("a quant was written: the transaction must roll back")
 	}
 }
+
+func TestValidateMove_RefusesCrossCompanyRestocking(t *testing.T) {
+	f := stockSetup(t)
+	f.receive(f.ws, 5, 3)
+	m, _ := f.move(MoveRestocking, &f.ws, &f.wa, testLine{f.p, 2, nil})
+	if _, err := f.validate(m); !errors.Is(err, ErrCrossCompany) {
+		t.Fatalf("err %v, want ErrCrossCompany", err)
+	}
+	f.wantQuant(f.ws, 5, 15)
+	if _, _, _, found := f.quant(f.wa, f.p); found {
+		t.Error("destination quant written")
+	}
+}

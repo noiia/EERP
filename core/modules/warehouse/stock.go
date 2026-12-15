@@ -25,6 +25,10 @@ const nilVariantSQL = `COALESCE(variant_id, '00000000-0000-0000-0000-00000000000
 // ErrNotPlanned: only a planned move is validated or cancelled (HTTP 409 NOT_PLANNED).
 var ErrNotPlanned = errors.New("warehouse: move is not planned")
 
+// ErrCrossCompany: a restocking between two companies' locations, the
+// destination not shared with the source's owner (HTTP 422).
+var ErrCrossCompany = errors.New("warehouse: restocking between companies that don't share the destination")
+
 // QuantKey names one quant: a product (variant) at a location.
 type QuantKey struct {
 	LocationID uuid.UUID  `json:"location_id"`
@@ -133,6 +137,25 @@ func ownerOf(ctx context.Context, tx *orm.Tx, tenant, loc uuid.UUID) (uuid.UUID,
 	return *c, nil
 }
 
+// restockAllowed: the destination has the source's owner, or is shared with
+// it (owner = the location's company, else the tenant's default company).
+// Unknown locations are refused.
+func restockAllowed(ctx context.Context, ex orm.Executor, tenant, src, dst uuid.UUID) (bool, error) {
+	const owner = `COALESCE(%s.company_id, ` + defaultCompanySQL + `)`
+	var ok bool
+	err := ex.QueryRow(ctx, fmt.Sprintf(`SELECT `+owner+` = `+owner+` OR EXISTS (SELECT 1 FROM stock_location_company x
+		WHERE x.location_id = d.id AND x.deleted_at IS NULL AND x.company_id = `+owner+`)
+		FROM stock_location s, stock_location d WHERE s.id = $1 AND d.id = $3 AND s.tenant_id = $2 AND d.tenant_id = $2`, "d", "s", "s"),
+		src, tenant, dst).Scan(&ok)
+	if errors.Is(err, orm.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("warehouse: restocking owners: %w", err)
+	}
+	return ok, nil
+}
+
 // ownedBySQL matches quant q of key ($3 product, $4 variant) at a location
 // owned by company $1 in tenant $2.
 const ownedBySQL = `q.tenant_id = $2 AND q.deleted_at IS NULL AND q.product_id = $3
@@ -147,6 +170,15 @@ func ValidateMove(ctx context.Context, tx *orm.Tx, tenant, moveID uuid.UUID, at 
 	typ, src, dst, err := lockMove(ctx, tx, tenant, moveID)
 	if err != nil {
 		return res, err
+	}
+	if typ == MoveRestocking && src != nil && dst != nil { // defensive: callers may skip the guard
+		ok, err := restockAllowed(ctx, tx, tenant, *src, *dst)
+		if err != nil {
+			return res, err
+		}
+		if !ok {
+			return res, ErrCrossCompany
+		}
 	}
 	lines, err := loadLines(ctx, tx, tenant, moveID)
 	if err != nil {
@@ -330,6 +362,8 @@ func (h *MoveHandler) run(c *echo.Context, fn func(context.Context, *orm.Tx, uui
 	switch {
 	case errors.Is(err, ErrNotPlanned):
 		return httperr.Write(c, http.StatusConflict, "NOT_PLANNED", "Only a planned movement can be validated or cancelled.")
+	case errors.Is(err, ErrCrossCompany):
+		return httperr.WriteFields(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "The destination is neither owned by nor shared with the source's company.", []string{"destination_location_id"})
 	case errors.Is(err, orm.ErrNotFound):
 		return notFound()
 	case err != nil:

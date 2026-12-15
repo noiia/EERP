@@ -335,3 +335,34 @@ func TestMoveGuard_QuantitySigns(t *testing.T) {
 		})
 	}
 }
+
+func TestMoveGuard_RestockingCrossCompany(t *testing.T) {
+	f := stockSetup(t) // WA, WA2 owned by A; WS owned by B, shared with A; active company A
+	g := NewGuard(f.db, company.NewRepository(f.db))
+	h := g.OnMoveCreate(okNext(http.StatusCreated))
+	for _, tt := range []struct {
+		name     string
+		src, dst uuid.UUID
+		want     int
+	}{
+		{"same owner", f.wa, f.wa2, http.StatusCreated},
+		{"destination shared with the source's owner", f.wa, f.ws, http.StatusCreated},
+		{"different owner, destination not shared", f.ws, f.wa, http.StatusUnprocessableEntity},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := serve(t, h, fmt.Sprintf(`{"move_type":"restocking","source_location_id":%q,"destination_location_id":%q}`, tt.src, tt.dst), f.me)
+			if rec.Code != tt.want {
+				t.Fatalf("%d %s, want %d", rec.Code, rec.Body, tt.want)
+			}
+			if _, fields := errFields(t, rec); tt.want == http.StatusUnprocessableEntity && !slices.Equal(fields, []string{"destination_location_id"}) {
+				t.Errorf("fields %v", fields)
+			}
+		})
+	}
+	// PUT checks the merged move too.
+	m, _ := f.move(MoveRestocking, &f.wa, &f.wa2)
+	rec := serveAt(t, g.OnMoveUpdate(okNext(200)), http.MethodPut, m, fmt.Sprintf(`{"source_location_id":%q,"destination_location_id":%q}`, f.ws, f.wa), f.me)
+	if _, fields := errFields(t, rec); rec.Code != http.StatusUnprocessableEntity || !slices.Equal(fields, []string{"destination_location_id"}) {
+		t.Errorf("PUT cross-company: %d %s", rec.Code, rec.Body)
+	}
+}
