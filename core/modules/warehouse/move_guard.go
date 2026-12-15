@@ -339,6 +339,7 @@ func (g *Guard) lineGuard(next echo.HandlerFunc, restore bool) echo.HandlerFunc 
 			if body, err = readBody(c); err != nil {
 				return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 			}
+			delete(body, "pos_ticket_id") // the point of sale's exactly-once key, set by the server only
 			if bad := badQuantities(body); len(bad) > 0 {
 				return httperr.WriteFields(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR",
 					"Quantities must be positive (asked) or not negative (done, packages, unit cost).", bad)
@@ -346,6 +347,8 @@ func (g *Guard) lineGuard(next echo.HandlerFunc, restore bool) echo.HandlerFunc 
 		}
 		var moves []string
 		product, _ := body["product_id"].(string)
+		variant, _ := body["variant_id"].(string)
+		_, variantSent := body["variant_id"]
 		if restore || method != http.MethodPost {
 			lineID, err := echo.PathParam[uuid.UUID](c, "id")
 			if err != nil {
@@ -369,11 +372,15 @@ func (g *Guard) lineGuard(next echo.HandlerFunc, restore bool) echo.HandlerFunc 
 					product = lines[0].ProductID.String()
 				}
 			}
+			if !variantSent && lines[0].VariantID != nil {
+				variant = lines[0].VariantID.String()
+			}
 		}
 		if v, ok := body["move_id"]; ok || (writes && method == http.MethodPost) {
 			s, _ := v.(string)
 			moves = append(moves, s)
 		}
+		var target StockMove // the line's (new) move: the last checked
 		for _, s := range moves {
 			moveID, err := uuid.Parse(s)
 			if err != nil {
@@ -389,14 +396,19 @@ func (g *Guard) lineGuard(next echo.HandlerFunc, restore bool) echo.HandlerFunc 
 			if m.Status != MovePlanned {
 				return badLine(c, "move_id", "Lines of a done or cancelled movement are read-only.")
 			}
+			target = m
 		}
 		if writes {
 			productID, err := uuid.Parse(product)
 			if err != nil {
 				return badLine(c, "product_id", "Unknown product.")
 			}
+			// Available = no live company link, or one for the move's company.
 			var typ string
-			err = g.db.QueryRow(ctx, `SELECT type FROM product WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`, productID, identity.TenantID).Scan(&typ)
+			var available bool
+			err = g.db.QueryRow(ctx, `SELECT p.type, NOT EXISTS (SELECT 1 FROM product_company pc WHERE pc.product_id = p.id AND pc.deleted_at IS NULL)
+				OR EXISTS (SELECT 1 FROM product_company pc WHERE pc.product_id = p.id AND pc.deleted_at IS NULL AND pc.company_id = COALESCE($3, `+defaultCompanySQL+`))
+				FROM product p WHERE p.id = $1 AND p.tenant_id = $2 AND p.deleted_at IS NULL`, productID, identity.TenantID, target.CompanyID).Scan(&typ, &available)
 			if errors.Is(err, orm.ErrNotFound) {
 				return badLine(c, "product_id", "Unknown product.")
 			}
@@ -406,12 +418,42 @@ func (g *Guard) lineGuard(next echo.HandlerFunc, restore bool) echo.HandlerFunc 
 			if typ == ProductService {
 				return badLine(c, "product_id", "A service is never moved.")
 			}
+			if !available {
+				return badLine(c, "product_id", "This product isn't available in the movement's company.")
+			}
+			if variant != "" {
+				ok, err := g.exists(ctx, `SELECT EXISTS (SELECT 1 FROM product_variant WHERE id::text = $1 AND product_id = $2 AND tenant_id = $3 AND deleted_at IS NULL)`, variant, productID, identity.TenantID)
+				if err != nil {
+					return err
+				}
+				if !ok {
+					return badLine(c, "variant_id", "Not a variant of this product.")
+				}
+			}
+			if uom, _ := body["uom_id"].(string); uom != "" {
+				ok, err := g.exists(ctx, `SELECT EXISTS (SELECT 1 FROM product_uoms WHERE id::text = $1 AND tenant_id = $2 AND deleted_at IS NULL)`, uom, identity.TenantID)
+				if err != nil {
+					return err
+				}
+				if !ok {
+					return badLine(c, "uom_id", "Unknown unit.")
+				}
+			}
 			if err := writeBody(c, body); err != nil {
 				return err
 			}
 		}
 		return next(c)
 	}
+}
+
+// exists runs a SELECT EXISTS query.
+func (g *Guard) exists(ctx context.Context, q string, args ...any) (bool, error) {
+	var ok bool
+	if err := g.db.QueryRow(ctx, q, args...).Scan(&ok); err != nil {
+		return false, fmt.Errorf("warehouse: check: %w", err)
+	}
+	return ok, nil
 }
 
 func badLine(c *echo.Context, field, msg string) error {

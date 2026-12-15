@@ -366,3 +366,79 @@ func TestMoveGuard_RestockingCrossCompany(t *testing.T) {
 		t.Errorf("PUT cross-company: %d %s", rec.Code, rec.Body)
 	}
 }
+
+func TestMoveGuard_LineChecks(t *testing.T) {
+	g, me, wa, _, exec := moveSetup(t)
+	var b uuid.UUID
+	if err := g.db.QueryRow(context.Background(), `SELECT id FROM company WHERE tenant_id = $1 AND NOT is_default`, me.TenantID).Scan(&b); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		for _, table := range []string{"product_company", "product_variant", "product_uoms"} {
+			_, _ = g.db.Exec(context.Background(), `DELETE FROM `+table+` WHERE tenant_id = $1`, me.TenantID)
+		}
+	})
+	p1, p2, onlyB, alsoA := mkProduct(exec, me, ProductStocked), mkProduct(exec, me, ProductStocked), mkProduct(exec, me, ProductStocked), mkProduct(exec, me, ProductStocked)
+	exec(`INSERT INTO product_company (tenant_id, product_id, company_id) VALUES ($1,$2,$3),($1,$4,$3),($1,$4,$5)`, me.TenantID, onlyB, b, alsoA, mustCompany(t, g, me))
+	v1, v2, uom := uuid.New(), uuid.New(), uuid.New()
+	exec(`INSERT INTO product_variant (id, tenant_id, product_id, name) VALUES ($1,$2,$3,'V1'),($4,$2,$5,'V2')`, v1, me.TenantID, p1, v2, p2)
+	exec(`INSERT INTO product_uoms (id, tenant_id, name, type, symbol) VALUES ($1,$2,'Box','custom','bx')`, uom, me.TenantID)
+	move := mkMove(exec, me, MovePlanned, wa)
+	line := uuid.New()
+	exec(`INSERT INTO stock_move_line (id, tenant_id, move_id, product_id, variant_id, asked_qty) VALUES ($1,$2,$3,$4,$5,1)`, line, me.TenantID, move, p1, v1)
+	var got map[string]any
+	h := g.OnLineWrite(func(c *echo.Context) error {
+		got, _ = readBody(c)
+		return c.NoContent(http.StatusOK)
+	})
+	post := func(product uuid.UUID, extra string) string {
+		return fmt.Sprintf(`{"move_id":%q,"product_id":%q,"asked_qty":1%s}`, move, product, extra)
+	}
+	for _, tt := range []struct {
+		name, method, body string
+		want               []string // nil = accepted
+	}{
+		{"variant of the product", http.MethodPost, post(p1, fmt.Sprintf(`,"variant_id":%q,"uom_id":%q`, v1, uom)), nil},
+		{"variant of another product", http.MethodPost, post(p1, fmt.Sprintf(`,"variant_id":%q`, v2)), []string{"variant_id"}},
+		{"unknown variant", http.MethodPost, post(p1, fmt.Sprintf(`,"variant_id":%q`, uuid.New())), []string{"variant_id"}},
+		{"unknown unit", http.MethodPost, post(p1, fmt.Sprintf(`,"uom_id":%q`, uuid.New())), []string{"uom_id"}},
+		{"product of another company only", http.MethodPost, post(onlyB, ``), []string{"product_id"}},
+		{"product linked to the move's company too", http.MethodPost, post(alsoA, ``), nil},
+		{"put: product change keeps the stored variant", http.MethodPut, fmt.Sprintf(`{"product_id":%q}`, p2), []string{"variant_id"}},
+		{"put: product and variant change together", http.MethodPut, fmt.Sprintf(`{"product_id":%q,"variant_id":%q}`, p2, v2), nil},
+		{"put: variant cleared", http.MethodPut, fmt.Sprintf(`{"product_id":%q,"variant_id":null}`, p2), nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := serveAt(t, h, tt.method, line, tt.body, me)
+			code, fields := errFields(t, rec)
+			if tt.want == nil {
+				if rec.Code != http.StatusOK {
+					t.Fatalf("%d %s, want accepted", rec.Code, rec.Body)
+				}
+				return
+			}
+			if rec.Code != http.StatusUnprocessableEntity || code != "VALIDATION_ERROR" || !slices.Equal(fields, tt.want) {
+				t.Errorf("%d %s, want 422 %v", rec.Code, rec.Body, tt.want)
+			}
+		})
+	}
+	// pos_ticket_id is the point of sale's key: never client-written.
+	for _, method := range []string{http.MethodPost, http.MethodPut} {
+		got = nil
+		if rec := serveAt(t, h, method, line, post(p1, fmt.Sprintf(`,"pos_ticket_id":%q`, uuid.New())), me); rec.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", method, rec.Code, rec.Body)
+		}
+		if _, ok := got["pos_ticket_id"]; ok {
+			t.Errorf("%s kept pos_ticket_id", method)
+		}
+	}
+}
+
+func mustCompany(t *testing.T, g *Guard, me auth.Identity) uuid.UUID {
+	t.Helper()
+	var a uuid.UUID
+	if err := g.db.QueryRow(context.Background(), `SELECT active_company_id FROM users WHERE id = $1`, me.UserID).Scan(&a); err != nil {
+		t.Fatal(err)
+	}
+	return a
+}
