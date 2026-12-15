@@ -35,7 +35,7 @@ func badKind(c *echo.Context) error {
 }
 
 // OnLocationWrite wraps POST/PUT /api/v1/stock_location: kind is always
-// warehouse and immutable; a create defaults company_id to the active company.
+// warehouse and immutable; company_id is the creator's active company, never changed.
 func (g *Guard) OnLocationWrite(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c *echo.Context) error {
 		ctx := c.Request().Context()
@@ -48,13 +48,13 @@ func (g *Guard) OnLocationWrite(next echo.HandlerFunc) echo.HandlerFunc {
 			if v, ok := body["kind"]; !ok || v == nil || v == "" {
 				body["kind"] = LocationWarehouse
 			}
-			if v, ok := body["company_id"]; !ok || v == nil || v == "" {
-				active, err := g.companies.ResolveActive(ctx, identity.TenantID, identity.UserID)
-				if err != nil {
-					return err
-				}
-				body["company_id"] = active.ID
+			active, err := g.companies.ResolveActive(ctx, identity.TenantID, identity.UserID)
+			if err != nil {
+				return err
 			}
+			body["company_id"] = active.ID // server-owned: always the caller's active company
+		} else {
+			delete(body, "company_id") // immutable: a shared company can't take ownership
 		}
 		if v, ok := body["kind"]; ok && v != LocationWarehouse {
 			return badKind(c)
@@ -219,8 +219,8 @@ func (g *Guard) moveOr404(c *echo.Context, id auth.Identity) (StockMove, bool, e
 	return m, true, nil
 }
 
-// OnMoveCreate wraps POST /api/v1/stock_move: a new move is planned, numbered
-// in its company's sequence (default the active company) and valid.
+// OnMoveCreate wraps POST /api/v1/stock_move: a new move is planned, owned by
+// the caller's active company, numbered in its sequence, and valid.
 func (g *Guard) OnMoveCreate(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c *echo.Context) error {
 		ctx := c.Request().Context()
@@ -240,17 +240,12 @@ func (g *Guard) OnMoveCreate(next echo.HandlerFunc) echo.HandlerFunc {
 		if ok, err := g.checkBody(c, identity, body); !ok {
 			return err
 		}
-		company, _ := body["company_id"].(string)
-		companyID, err := uuid.Parse(company)
+		active, err := g.companies.ResolveActive(ctx, identity.TenantID, identity.UserID)
 		if err != nil {
-			active, err := g.companies.ResolveActive(ctx, identity.TenantID, identity.UserID)
-			if err != nil {
-				return err
-			}
-			companyID = active.ID
-			body["company_id"] = companyID.String()
+			return err
 		}
-		ref, err := nextMoveReference(ctx, g.db, identity.TenantID, companyID, time.Now())
+		body["company_id"] = active.ID.String() // server-owned: always the caller's active company
+		ref, err := nextMoveReference(ctx, g.db, identity.TenantID, active.ID, time.Now())
 		if err != nil {
 			return err
 		}
@@ -263,7 +258,7 @@ func (g *Guard) OnMoveCreate(next echo.HandlerFunc) echo.HandlerFunc {
 }
 
 // OnMoveUpdate wraps PUT /api/v1/stock_move/:id: only a planned move is
-// edited, and the merged result must stay valid.
+// edited, its company never changes, and the merged result must stay valid.
 func (g *Guard) OnMoveUpdate(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c *echo.Context) error {
 		identity := auth.MustIdentity(c.Request().Context())
@@ -274,6 +269,7 @@ func (g *Guard) OnMoveUpdate(next echo.HandlerFunc) echo.HandlerFunc {
 		for _, k := range moveServerOnly {
 			delete(body, k)
 		}
+		delete(body, "company_id") // immutable after create
 		stored, ok, err := g.moveOr404(c, identity)
 		if !ok {
 			return err

@@ -222,3 +222,53 @@ func TestMoveGuard_ServiceLineRefused(t *testing.T) {
 		t.Errorf("service line: %d %s", rec.Code, rec.Body)
 	}
 }
+
+func TestMoveGuard_CompanyForced(t *testing.T) {
+	g, me, wa, _, exec := moveSetup(t)
+	var got map[string]any
+	capture := func(c *echo.Context) error {
+		got, _ = readBody(c)
+		return c.NoContent(http.StatusOK)
+	}
+	var active string
+	if err := g.db.QueryRow(context.Background(), `SELECT active_company_id::text FROM users WHERE id = $1`, me.UserID).Scan(&active); err != nil {
+		t.Fatal(err)
+	}
+	other := uuid.NewString()
+	serve(t, g.OnMoveCreate(capture), fmt.Sprintf(`{"move_type":"reception","destination_location_id":%q,"company_id":%q}`, wa, other), me)
+	if got["company_id"] != active {
+		t.Errorf("POST company_id %v, want the active %s", got["company_id"], active)
+	}
+	planned := mkMove(exec, me, MovePlanned, wa)
+	got = nil
+	if rec := serveAt(t, g.OnMoveUpdate(capture), http.MethodPut, planned, fmt.Sprintf(`{"company_id":%q}`, other), me); rec.Code != http.StatusOK {
+		t.Fatalf("PUT: %d %s", rec.Code, rec.Body)
+	}
+	if _, ok := got["company_id"]; ok {
+		t.Errorf("PUT kept company_id %v", got["company_id"])
+	}
+}
+
+func TestLocation_CompanyImmutable(t *testing.T) {
+	g, me, wa, wb, _ := moveSetup(t)
+	var got map[string]any
+	h := g.OnLocationWrite(func(c *echo.Context) error {
+		got, _ = readBody(c)
+		return c.NoContent(http.StatusOK)
+	})
+	var active string
+	if err := g.db.QueryRow(context.Background(), `SELECT active_company_id::text FROM users WHERE id = $1`, me.UserID).Scan(&active); err != nil {
+		t.Fatal(err)
+	}
+	serve(t, h, fmt.Sprintf(`{"name":"X","company_id":%q}`, uuid.NewString()), me)
+	if got["company_id"] != active {
+		t.Errorf("POST company_id %v, want the active %s", got["company_id"], active)
+	}
+	got = nil
+	if rec := serveAt(t, h, http.MethodPut, wa, fmt.Sprintf(`{"name":"Y","company_id":%q}`, wb), me); rec.Code != http.StatusOK {
+		t.Fatalf("PUT: %d %s", rec.Code, rec.Body)
+	}
+	if _, ok := got["company_id"]; ok {
+		t.Errorf("PUT kept company_id %v", got["company_id"])
+	}
+}
