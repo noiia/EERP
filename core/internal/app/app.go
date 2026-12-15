@@ -1222,6 +1222,14 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	stockGuard := warehouse.NewGuard(app.DB, companyRepo)
 	srv.Echo().POST("/api/v1/stock_location", handlers["stock_location"].Create, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware(), stockGuard.OnLocationWrite)
 	srv.Echo().PUT("/api/v1/stock_location/:id", handlers["stock_location"].Update, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware(), stockGuard.OnLocationWrite)
+	// Movements: numbered + planned on create, location rules, done moves and their lines frozen.
+	srv.Echo().POST("/api/v1/stock_move", handlers["stock_move"].Create, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware(), stockGuard.OnMoveCreate)
+	srv.Echo().PUT("/api/v1/stock_move/:id", handlers["stock_move"].Update, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware(), stockGuard.OnMoveUpdate)
+	srv.Echo().DELETE("/api/v1/stock_move/:id", handlers["stock_move"].Delete, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware(), stockGuard.OnMoveDelete)
+	srv.Echo().POST("/api/v1/stock_move_line", handlers["stock_move_line"].Create, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware(), stockGuard.OnLineWrite)
+	srv.Echo().PUT("/api/v1/stock_move_line/:id", handlers["stock_move_line"].Update, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware(), stockGuard.OnLineWrite)
+	srv.Echo().DELETE("/api/v1/stock_move_line/:id", handlers["stock_move_line"].Delete, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware(), stockGuard.OnLineWrite)
+	srv.Echo().POST("/api/v1/stock_move_line/:id/restore", handlers["stock_move_line"].Restore, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware(), stockGuard.OnLineWrite)
 	// Quants and costs change only through validated movements.
 	for _, t := range []string{"stock_quant", "stock_cost"} {
 		srv.Echo().POST("/api/v1/"+t, warehouse.RefuseWrite, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())

@@ -2,8 +2,13 @@ package warehouse
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"maps"
 	"net/http"
+	"slices"
+	"time"
 
 	"core/internal/auth"
 	"core/internal/company"
@@ -87,4 +92,312 @@ func CreateMarketLocation(ctx context.Context, ex orm.Executor, tenant uuid.UUID
 // which only validated movements may change.
 func RefuseWrite(c *echo.Context) error {
 	return httperr.Write(c, http.StatusMethodNotAllowed, "IMMUTABLE", "Stock changes only through validated movements.")
+}
+
+// nextMoveReference takes the next "MV-<year>-<n>" of the company's yearly
+// move sequence: one atomic upsert, so concurrent creates never share one.
+func nextMoveReference(ctx context.Context, ex orm.Executor, tenant, company uuid.UUID, at time.Time) (string, error) {
+	var n int
+	err := ex.QueryRow(ctx, `INSERT INTO warehouse_sequence (tenant_id, kind, last) VALUES ($1, $2, 1)
+		ON CONFLICT (tenant_id, kind) DO UPDATE SET last = warehouse_sequence.last + 1 RETURNING last`,
+		tenant, fmt.Sprintf("move:%s:%d", company, at.Year())).Scan(&n)
+	if err != nil {
+		return "", fmt.Errorf("warehouse: next move reference: %w", err)
+	}
+	return fmt.Sprintf("MV-%d-%05d", at.Year(), n), nil
+}
+
+// CheckMove applies the location rules of the move's type and the incoterm
+// set; it returns field -> reason, empty when valid.
+func CheckMove(m StockMove, visible func(uuid.UUID) bool) map[string]string {
+	errs := map[string]string{}
+	needs := func(field string, id *uuid.UUID) {
+		if id == nil {
+			errs[field] = "required"
+		} else if !visible(*id) {
+			errs[field] = "not a visible location"
+		}
+	}
+	none := func(field string, id *uuid.UUID) {
+		if id != nil {
+			errs[field] = "must be empty"
+		}
+	}
+	switch m.MoveType {
+	case MoveReception:
+		none("source_location_id", m.SourceLocationID)
+		needs("destination_location_id", m.DestinationLocationID)
+	case MoveDelivery, MoveDiscard:
+		needs("source_location_id", m.SourceLocationID)
+		none("destination_location_id", m.DestinationLocationID)
+	case MoveRestocking:
+		needs("source_location_id", m.SourceLocationID)
+		needs("destination_location_id", m.DestinationLocationID)
+		if m.SourceLocationID != nil && m.DestinationLocationID != nil && *m.SourceLocationID == *m.DestinationLocationID {
+			errs["destination_location_id"] = "must differ from the source"
+		}
+	default:
+		errs["move_type"] = "must be reception, delivery, discard or restocking"
+	}
+	if m.Incoterm != nil && *m.Incoterm != "" && !slices.Contains(Incoterms, *m.Incoterm) {
+		errs["incoterm"] = "not an Incoterm 2020"
+	}
+	return errs
+}
+
+// moveServerOnly are set by the server alone; stripped from every body.
+var moveServerOnly = []string{"status", "reference", "effective_date", "counterpart_move_id"}
+
+var addressText = []string{"address_complement", "address_street", "address_zip_code", "address_city", "address_state", "address_country"}
+
+// visibleLocations reads the ids of the caller's visible locations.
+func (g *Guard) visibleLocations(ctx context.Context, id auth.Identity) (func(uuid.UUID) bool, error) {
+	rows, err := g.db.Query(ctx, visibleLocationsSQL, id.UserID, id.TenantID)
+	if err != nil {
+		return nil, fmt.Errorf("warehouse: visible locations: %w", err)
+	}
+	defer rows.Close()
+	set := map[uuid.UUID]bool{}
+	for rows.Next() {
+		var l uuid.UUID
+		if err := rows.Scan(&l); err != nil {
+			return nil, fmt.Errorf("warehouse: scan location: %w", err)
+		}
+		set[l] = true
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("warehouse: visible locations: %w", err)
+	}
+	return func(l uuid.UUID) bool { return set[l] }, nil
+}
+
+// checkBody validates a move body (the stored move merged with the request
+// on an update); a non-nil result is the already-written 422.
+func (g *Guard) checkBody(c *echo.Context, id auth.Identity, body map[string]any) (bool, error) {
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return false, err
+	}
+	var m StockMove
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return false, httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+	}
+	visible, err := g.visibleLocations(c.Request().Context(), id)
+	if err != nil {
+		return false, err
+	}
+	errs := CheckMove(m, visible)
+	if len(errs) == 0 {
+		return true, nil
+	}
+	fields := slices.Sorted(maps.Keys(errs))
+	return false, httperr.WriteFields(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "Invalid movement: check its type and locations.", fields)
+}
+
+// loadMove reads a move the caller sees, in their tenant; orm.ErrNotFound otherwise.
+func (g *Guard) loadMove(ctx context.Context, id auth.Identity, moveID uuid.UUID) (StockMove, error) {
+	cond, _, err := moveScope(ctx)
+	if err != nil {
+		return StockMove{}, err
+	}
+	return orm.MustRepo[StockMove](g.db).FindOne(ctx, orm.Cond("id = $1 AND tenant_id = $2", moveID, id.TenantID), cond)
+}
+
+// moveOr404 loads the :id move; ok=false means the answer is written (404) or err is set.
+func (g *Guard) moveOr404(c *echo.Context, id auth.Identity) (StockMove, bool, error) {
+	moveID, err := echo.PathParam[uuid.UUID](c, "id")
+	if err != nil {
+		return StockMove{}, false, httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "Movement not found.")
+	}
+	m, err := g.loadMove(c.Request().Context(), id, moveID)
+	if errors.Is(err, orm.ErrNotFound) {
+		return m, false, httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "Movement not found.")
+	}
+	if err != nil {
+		return m, false, err
+	}
+	return m, true, nil
+}
+
+// OnMoveCreate wraps POST /api/v1/stock_move: a new move is planned, numbered
+// in its company's sequence (default the active company) and valid.
+func (g *Guard) OnMoveCreate(next echo.HandlerFunc) echo.HandlerFunc {
+	return func(c *echo.Context) error {
+		ctx := c.Request().Context()
+		identity := auth.MustIdentity(ctx)
+		body, err := readBody(c)
+		if err != nil {
+			return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		}
+		for _, k := range moveServerOnly {
+			delete(body, k)
+		}
+		for _, k := range addressText {
+			if v, ok := body[k]; !ok || v == nil {
+				body[k] = ""
+			}
+		}
+		if ok, err := g.checkBody(c, identity, body); !ok {
+			return err
+		}
+		company, _ := body["company_id"].(string)
+		companyID, err := uuid.Parse(company)
+		if err != nil {
+			active, err := g.companies.ResolveActive(ctx, identity.TenantID, identity.UserID)
+			if err != nil {
+				return err
+			}
+			companyID = active.ID
+			body["company_id"] = companyID.String()
+		}
+		ref, err := nextMoveReference(ctx, g.db, identity.TenantID, companyID, time.Now())
+		if err != nil {
+			return err
+		}
+		body["reference"], body["status"] = ref, MovePlanned
+		if err := writeBody(c, body); err != nil {
+			return err
+		}
+		return next(c)
+	}
+}
+
+// OnMoveUpdate wraps PUT /api/v1/stock_move/:id: only a planned move is
+// edited, and the merged result must stay valid.
+func (g *Guard) OnMoveUpdate(next echo.HandlerFunc) echo.HandlerFunc {
+	return func(c *echo.Context) error {
+		identity := auth.MustIdentity(c.Request().Context())
+		body, err := readBody(c)
+		if err != nil {
+			return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		}
+		for _, k := range moveServerOnly {
+			delete(body, k)
+		}
+		stored, ok, err := g.moveOr404(c, identity)
+		if !ok {
+			return err
+		}
+		if stored.Status != MovePlanned {
+			return httperr.WriteFields(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "Only a planned movement can be edited.", []string{"status"})
+		}
+		raw, err := json.Marshal(stored)
+		if err != nil {
+			return err
+		}
+		var merged map[string]any
+		if err := json.Unmarshal(raw, &merged); err != nil {
+			return err
+		}
+		maps.Copy(merged, body)
+		if ok, err := g.checkBody(c, identity, merged); !ok {
+			return err
+		}
+		if err := writeBody(c, body); err != nil {
+			return err
+		}
+		return next(c)
+	}
+}
+
+// OnMoveDelete wraps DELETE /api/v1/stock_move/:id: a done move is history (409 MOVE_DONE).
+func (g *Guard) OnMoveDelete(next echo.HandlerFunc) echo.HandlerFunc {
+	return func(c *echo.Context) error {
+		stored, ok, err := g.moveOr404(c, auth.MustIdentity(c.Request().Context()))
+		if !ok {
+			return err
+		}
+		if stored.Status == MoveDone {
+			return httperr.Write(c, http.StatusConflict, "MOVE_DONE", "A done movement can't be deleted.")
+		}
+		return next(c)
+	}
+}
+
+// OnLineWrite wraps POST/PUT/DELETE (and restore) of /api/v1/stock_move_line:
+// the line's move (old and new) must be visible and planned, its product not a service.
+func (g *Guard) OnLineWrite(next echo.HandlerFunc) echo.HandlerFunc {
+	return func(c *echo.Context) error {
+		ctx := c.Request().Context()
+		identity := auth.MustIdentity(ctx)
+		method := c.Request().Method
+		body := map[string]any{}
+		if method == http.MethodPost || method == http.MethodPut {
+			var err error
+			if body, err = readBody(c); err != nil {
+				return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+			}
+		}
+		var moves []string
+		product, _ := body["product_id"].(string)
+		if method != http.MethodPost {
+			lineID, err := echo.PathParam[uuid.UUID](c, "id")
+			if err != nil {
+				return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "Line not found.")
+			}
+			cond, _, err := lineScope(ctx)
+			if err != nil {
+				return err
+			}
+			// FindAllWithDeleted: a restore targets a deleted line.
+			lines, err := orm.MustRepo[StockMoveLine](g.db).FindAllWithDeleted(ctx, orm.Cond("id = $1 AND tenant_id = $2", lineID, identity.TenantID), cond)
+			if err != nil {
+				return err
+			}
+			if len(lines) == 0 {
+				return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "Line not found.")
+			}
+			moves = append(moves, lines[0].MoveID.String())
+			if product == "" && method == http.MethodPut {
+				if _, sent := body["product_id"]; !sent {
+					product = lines[0].ProductID.String()
+				}
+			}
+		}
+		if v, ok := body["move_id"]; ok || method == http.MethodPost {
+			s, _ := v.(string)
+			moves = append(moves, s)
+		}
+		for _, s := range moves {
+			moveID, err := uuid.Parse(s)
+			if err != nil {
+				return badLine(c, "move_id", "Unknown movement.")
+			}
+			m, err := g.loadMove(ctx, identity, moveID)
+			if errors.Is(err, orm.ErrNotFound) {
+				return badLine(c, "move_id", "Unknown movement.")
+			}
+			if err != nil {
+				return err
+			}
+			if m.Status != MovePlanned {
+				return badLine(c, "move_id", "Lines of a done or cancelled movement are read-only.")
+			}
+		}
+		if method == http.MethodPost || method == http.MethodPut {
+			productID, err := uuid.Parse(product)
+			if err != nil {
+				return badLine(c, "product_id", "Unknown product.")
+			}
+			var typ string
+			err = g.db.QueryRow(ctx, `SELECT type FROM product WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`, productID, identity.TenantID).Scan(&typ)
+			if errors.Is(err, orm.ErrNotFound) {
+				return badLine(c, "product_id", "Unknown product.")
+			}
+			if err != nil {
+				return err
+			}
+			if typ == ProductService {
+				return badLine(c, "product_id", "A service is never moved.")
+			}
+			if err := writeBody(c, body); err != nil {
+				return err
+			}
+		}
+		return next(c)
+	}
+}
+
+func badLine(c *echo.Context, field, msg string) error {
+	return httperr.WriteFields(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", msg, []string{field})
 }

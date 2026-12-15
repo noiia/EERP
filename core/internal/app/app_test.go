@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"core/internal/auth"
@@ -504,5 +505,38 @@ func TestApp_POSInactive(t *testing.T) {
 	anon := &client{t: t, h: c.h}
 	if code, _ := anon.do(http.MethodPost, "/api/v1/public/pos/card_payments/"+uuid.NewString()+"/notify", map[string]any{}); code != http.StatusNotFound {
 		t.Errorf("public notify while inactive: %d, want 404", code)
+	}
+}
+
+// TestApp_StockRoutes: the warehouse stock overrides are mounted on the real routes.
+func TestApp_StockRoutes(t *testing.T) {
+	c := buildApp(t)
+	ctx := context.Background()
+	id := uuid.NewString()
+	for _, tt := range []struct{ method, path string }{
+		{http.MethodPost, "/api/v1/stock_quant"},
+		{http.MethodPut, "/api/v1/stock_cost/" + id},
+	} {
+		if code, body := c.do(tt.method, tt.path, map[string]any{}); code != http.StatusMethodNotAllowed || !bytes.Contains(body, []byte("IMMUTABLE")) {
+			t.Errorf("%s %s: %d %s, want 405 IMMUTABLE", tt.method, tt.path, code, body)
+		}
+	}
+	if code, body := c.do(http.MethodPost, "/api/v1/stock_location", map[string]any{"name": "Till", "kind": "market"}); code != http.StatusUnprocessableEntity {
+		t.Errorf("market location: %d %s, want 422", code, body)
+	}
+	code, body := c.do(http.MethodPost, "/api/v1/stock_location", map[string]any{"name": "app-test-" + id})
+	if code != http.StatusCreated {
+		t.Fatalf("location: %d %s", code, body)
+	}
+	loc := decode(t, body)["id"]
+	t.Cleanup(func() { _, _ = c.a.db.DB.Exec(ctx, `DELETE FROM stock_location WHERE id::text = $1`, loc) })
+	code, body = c.do(http.MethodPost, "/api/v1/stock_move", map[string]any{"move_type": "reception", "destination_location_id": loc})
+	if code != http.StatusCreated {
+		t.Fatalf("move: %d %s", code, body)
+	}
+	move := decode(t, body)
+	t.Cleanup(func() { _, _ = c.a.db.DB.Exec(ctx, `DELETE FROM stock_move WHERE id::text = $1`, move["id"]) })
+	if ref, _ := move["reference"].(string); !strings.HasPrefix(ref, "MV-") || move["status"] != "planned" {
+		t.Errorf("move %v, want an MV- reference and status planned", move)
 	}
 }

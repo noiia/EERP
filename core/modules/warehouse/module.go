@@ -134,6 +134,12 @@ func (m *warehouseModule) Register() error {
 	if err := orm.Register[StockCost](orm.WithRowScope(costScope)); err != nil {
 		return err
 	}
+	if err := orm.Register[StockMove](orm.WithRowScope(moveScope)); err != nil {
+		return err
+	}
+	if err := orm.Register[StockMoveLine](orm.WithRowScope(lineScope)); err != nil {
+		return err
+	}
 	if err := orm.Register[ProductVariant](orm.WithPublicFields(orm.AllPublicFields)); err != nil {
 		return err
 	}
@@ -285,6 +291,7 @@ func (m *warehouseModule) Migrate(ctx context.Context, db *orm.DB) error {
 	for _, q := range []string{
 		`CREATE UNIQUE INDEX IF NOT EXISTS uq_stock_quant_key ON stock_quant (tenant_id, location_id, product_id, ` + nilVariant + `) WHERE deleted_at IS NULL`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS uq_stock_cost_key ON stock_cost (tenant_id, company_id, product_id, ` + nilVariant + `) WHERE deleted_at IS NULL`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS uq_stock_move_line_pos_ticket ON stock_move_line (pos_ticket_id) WHERE pos_ticket_id IS NOT NULL AND deleted_at IS NULL`,
 	} {
 		if _, err := db.Exec(ctx, q); err != nil {
 			return fmt.Errorf("warehouse: stock index: %w", err)
@@ -296,6 +303,7 @@ func (m *warehouseModule) Migrate(ctx context.Context, db *orm.DB) error {
 		p, s       int
 	}{
 		{"stock_quant", "quantity", 14, 3}, {"stock_quant", "value", 14, 4}, {"stock_cost", "average_cost", 14, 4},
+		{"stock_move", "weight", 14, 3}, {"stock_move_line", "asked_qty", 14, 3}, {"stock_move_line", "done_qty", 14, 3}, {"stock_move_line", "unit_cost", 14, 4},
 	} {
 		var n int
 		if err := db.QueryRow(ctx, `SELECT count(*) FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = $1 AND column_name = $2 AND numeric_precision = $3 AND numeric_scale = $4`,

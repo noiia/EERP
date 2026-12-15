@@ -44,3 +44,15 @@ var quantScope = companyScope("stock_quant.location_id IN (" + visibleLocationsS
 
 // costScope shows the active company's costs and those of the companies owning a visible location.
 var costScope = companyScope("(stock_cost.company_id = " + ActiveCompanySQL + " OR stock_cost.company_id IN (SELECT COALESCE(l.company_id, " + defaultCompanySQL + ") FROM stock_location l WHERE l.id IN (" + visibleLocationsSQL + ")))")
+
+// moveVisibleSQL: the active company's moves and those touching a visible
+// location. Binds $1 = user, $2 = tenant; alias is the stock_move row.
+func moveVisibleSQL(alias string) string {
+	return "(" + alias + ".company_id = " + ActiveCompanySQL + " OR " + alias + ".source_location_id IN (" + visibleLocationsSQL + ") OR " + alias + ".destination_location_id IN (" + visibleLocationsSQL + "))"
+}
+
+// moveScope shows the visible moves; lineScope the lines of those moves.
+var (
+	moveScope = companyScope(moveVisibleSQL("stock_move"))
+	lineScope = companyScope("stock_move_line.move_id IN (SELECT m.id FROM stock_move m WHERE " + moveVisibleSQL("m") + ")")
+)
