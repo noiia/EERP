@@ -96,6 +96,12 @@ pinning**, or Chrome/Edge `--kiosk` on desktop pointing at `/app/pos/till?market
 - A refused sync shows a red *Sync refused* banner on the till and on the device form
   (*Sync refusal*). Sales go on locally, but nothing reaches the server until the chain is
   fixed: contact the publisher, never clear the device.
+- A database deleted and recreated, or restored from an extract older than the till's
+  registration, no longer knows the till's device: every sync answers 404 `DEVICE_UNKNOWN`,
+  the till shows *This device isn't registered in this database* and can't close its session.
+  *Reset this device* (Settings) then goes through, dropping its open session and unsynced
+  events (they can never reach this database), unless it holds a sale or a card payment:
+  that stays an administrator's decision.
 - A till offline for more than a week can deliver tickets into a month already sealed:
   they are kept, flagged *Arrived after its closure*, and administrators are notified.
 - A session whose till is lost or reset stays open and holds its month's closure: close

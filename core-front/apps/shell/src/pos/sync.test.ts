@@ -40,6 +40,12 @@ describe('syncOnce', () => {
     expect((await s.pending()).tickets).toHaveLength(2)
   })
 
+  it('reports a device unknown to the database and keeps the queue', async () => {
+    const api: SyncApi = { sync: () => Promise.reject(new PosApiError('gone', 404, 'DEVICE_UNKNOWN')) }
+    expect(await syncOnce(s, api)).toBe('device_unknown')
+    expect((await s.pending()).tickets).toHaveLength(2)
+  })
+
   it('rethrows anything else', async () => {
     await expect(syncOnce(s, { sync: () => Promise.reject(new PosApiError('boom', 500)) })).rejects.toThrow('boom')
     await expect(syncOnce(s, { sync: () => Promise.reject(new PosApiError('x', 409, 'OTHER')) })).rejects.toThrow('x')
@@ -137,6 +143,7 @@ describe('startSyncLoop', () => {
     expect(await run(new TypeError('x'))).toEqual({ state: 'offline', pending: 4 })
     expect(await run(new PosApiError('bad', 409, 'CHAIN_ERROR'))).toEqual({ state: 'error', pending: 4, chainError: 'bad' })
     expect(await run(new Error('boom'))).toEqual({ state: 'error', pending: 4 })
+    expect(await run(new PosApiError('gone', 404, 'DEVICE_UNKNOWN'))).toEqual({ state: 'error', pending: 4, deviceUnknown: true })
   })
 
   it('keeps the chain error while retrying, and clears it once accepted', async () => {

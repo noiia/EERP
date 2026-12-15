@@ -56,6 +56,12 @@ describe('closeSession', () => {
     await expect(closeSession(s, a, 1000, 'EUR')).rejects.toBeInstanceOf(NeedsConnection)
     expect(a.closeSession).not.toHaveBeenCalled()
   })
+  it('refuses on a device unknown to the database', async () => {
+    const a = api(); a.sync.mockRejectedValue(new PosApiError('gone', 404, 'DEVICE_UNKNOWN'))
+    const e = await closeSession(s, a, 1000, 'EUR').catch((x: unknown) => x)
+    expect(e).toMatchObject({ code: 'DEVICE_UNKNOWN' })
+    expect(a.closeSession).not.toHaveBeenCalled()
+  })
   it('refuses while something is still queued', async () => {
     await s.issueTicket(sale())
     const a = api() // the server answers without taking the ticket

@@ -564,3 +564,12 @@ msgstr ""
 
 msgid "Logo"
 msgstr ""
+
+msgid "This device isn't registered in this database (it was recreated or restored): reset it in Settings"
+msgstr ""
+
+msgid "This device isn't registered in this database: reset it in Settings"
+msgstr ""
+
+msgid "This device's sales can't be sent to this database: contact your administrator"
+msgstr ""

@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, useSessionStore } from '@eerp/core-front'
 import { generateDeviceKey, genesis } from '../chain'
 import { openPosStore, type DeviceState, type PosStore } from '../store'
-import type { Bootstrap } from '../types'
+import { PosApiError, type Bootstrap } from '../types'
 import { Settings } from './Settings'
 
 const listRecords = vi.fn()
@@ -97,6 +97,29 @@ describe('Settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Reset this device' }))
     await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Reset' })) })
     expect(await screen.findByText('Close the session first')).toBeInTheDocument()
+    expect(await store.device()).not.toBeNull()
+  })
+
+  it('resets a device the database no longer knows, open session and all', async () => {
+    const reload = vi.fn()
+    vi.stubGlobal('location', { ...window.location, reload })
+    await store.openSession({ id: 's', market_id: 'm1', opened_at: 'x', opening_float: 0 })
+    client.sync.mockRejectedValue(new PosApiError('gone', 404, 'DEVICE_UNKNOWN'))
+    mount()
+    fireEvent.click(screen.getByRole('button', { name: 'Reset this device' }))
+    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Reset' })) })
+    await waitFor(() => expect(reload).toHaveBeenCalled())
+    expect(await store.device()).toBeNull()
+    vi.unstubAllGlobals()
+  })
+
+  it('never drops sales of a device the database no longer knows', async () => {
+    await store.issueTicket({ session_id: 's', market_id: 'm1', kind: 'sale', cancels_ref: null, issued_at: 'x', lines: [], payments: [], total_ttc: 0, total_tax: 0, change: 0 })
+    client.sync.mockRejectedValue(new PosApiError('gone', 404, 'DEVICE_UNKNOWN'))
+    mount()
+    fireEvent.click(screen.getByRole('button', { name: 'Reset this device' }))
+    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Reset' })) })
+    expect(await screen.findByText("This device's sales can't be sent to this database: contact your administrator")).toBeInTheDocument()
     expect(await store.device()).not.toBeNull()
   })
 

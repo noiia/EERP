@@ -145,6 +145,7 @@ export function Settings({ store, boot, device, online, onBoot, onBack, onLeave,
     try {
       const r = await syncOnce(store, client)
       if (r === 'offline') setNotice(t('Offline: nothing was sent'))
+      else if (r === 'device_unknown') setError({ code: 'DEVICE_UNKNOWN', message: t("This device isn't registered in this database (it was recreated or restored): reset it in Settings") })
       else if (typeof r === 'object') setError({ code: 'CHAIN_ERROR', message: r.chainError })
       else setNotice(t('Everything is sent'))
     } catch (e) { fail(e) }
@@ -157,6 +158,17 @@ export function Settings({ store, boot, device, online, onBoot, onBack, onLeave,
       await store.resetDevice()
       window.location.reload()
     } catch (e) {
+      // A device the database no longer knows can never sync: let it go unless it holds a sale.
+      if ((e instanceof UnsyncedError || e instanceof SessionOpenError) && online && await syncOnce(store, client).catch(() => null) === 'device_unknown') {
+        try {
+          await store.resetDevice({ orphaned: true })
+          window.location.reload()
+        } catch (e2) {
+          if (e2 instanceof UnsyncedError) setError({ code: 'UNSYNCED', message: t("This device's sales can't be sent to this database: contact your administrator") })
+          else fail(e2)
+        }
+        return
+      }
       if (e instanceof UnsyncedError) setError({ code: 'UNSYNCED', message: t('Some sales are not sent yet: sync before resetting this device') })
       else if (e instanceof SessionOpenError) setError({ code: 'SESSION_OPEN', message: t('Close the session first') })
       else fail(e)

@@ -565,3 +565,12 @@ msgstr "Créez un marché pour voir l'aperçu de son ticket."
 
 msgid "Logo"
 msgstr "Logo"
+
+msgid "This device isn't registered in this database (it was recreated or restored): reset it in Settings"
+msgstr "Cet appareil n'est pas enregistré dans cette base de données (elle a été recréée ou restaurée) : réinitialisez-le dans les Réglages"
+
+msgid "This device isn't registered in this database: reset it in Settings"
+msgstr "Cet appareil n'est pas enregistré dans cette base de données : réinitialisez-le dans les Réglages"
+
+msgid "This device's sales can't be sent to this database: contact your administrator"
+msgstr "Les ventes de cet appareil ne peuvent pas être envoyées à cette base de données : contactez votre administrateur"

@@ -1,8 +1,9 @@
 import type { PosStore } from './store'
 import { PosApiError, type SyncApi } from './types'
 
-export type SyncResult = 'synced' | 'offline' | { chainError: string }
-export interface SyncState { state: 'synced' | 'offline' | 'syncing' | 'error'; pending: number; chainError?: string }
+/** `device_unknown`: the database doesn't know this device (recreated or restored after it registered); nothing it holds can sync. */
+export type SyncResult = 'synced' | 'offline' | 'device_unknown' | { chainError: string }
+export interface SyncState { state: 'synced' | 'offline' | 'syncing' | 'error'; pending: number; chainError?: string; deviceUnknown?: boolean }
 
 const CHUNK = 200 // keeps a batch well under the server's 1 MB body limit; a 413 halves it
 const isOffline = (e: unknown) =>
@@ -40,6 +41,7 @@ export async function syncOnce(store: PosStore, api: SyncApi): Promise<SyncResul
   } catch (e) {
     if (isOffline(e)) return 'offline'
     if (e instanceof PosApiError && e.status === 409 && e.code === 'CHAIN_ERROR') return { chainError: e.message }
+    if (e instanceof PosApiError && e.status === 404 && e.code === 'DEVICE_UNKNOWN') return 'device_unknown'
     throw e
   }
 }
@@ -58,7 +60,9 @@ export function startSyncLoop(store: PosStore, api: SyncApi, onState0: (s: SyncS
       const r = await syncOnce(store, api)
       const pending = await count()
       refused = typeof r === 'object' ? r.chainError : r === 'offline' ? refused : undefined
-      onState(typeof r === 'object' ? { state: 'error', pending, chainError: r.chainError } : { state: r, pending, ...(refused ? { chainError: refused } : {}) })
+      onState(typeof r === 'object' ? { state: 'error', pending, chainError: r.chainError }
+        : r === 'device_unknown' ? { state: 'error', pending, deviceUnknown: true }
+          : { state: r, pending, ...(refused ? { chainError: refused } : {}) })
     } catch {
       onState({ state: 'error', pending: await count().catch(() => 0) })
     } finally {

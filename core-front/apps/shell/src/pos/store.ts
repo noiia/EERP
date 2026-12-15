@@ -67,7 +67,10 @@ export interface PosStore {
   sessions(): Promise<LocalSession[]>
   pending(): Promise<{ sessions: SessionDraft[]; events: WireEvent[]; tickets: WireTicket[] }>
   markSynced(lastNumber: number, lastEventSeq: number, sessionIds: string[]): Promise<void>
-  resetDevice(): Promise<void>
+  /** Forgets the device. Refused while anything is unsynced or a session is open, except with `orphaned`
+   *  (the database no longer knows the device, so nothing can ever sync): then only a sale or card payment refuses,
+   *  and unsynced sessions and events are dropped with it. */
+  resetDevice(opts?: { orphaned?: boolean }): Promise<void>
   cardSale(): Promise<CardSale | null>
   saveCardSale(s: CardSale | null): Promise<void>
   printer(): Promise<SavedPrinter | null>
@@ -266,18 +269,20 @@ function makeStore(db: IDBDatabase): PosStore {
       await done(t)
     },
 
-    resetDevice: () => serial(async () => {
+    resetDevice: (opts) => serial(async () => {
       const t = tx(['meta', 'tickets', 'events', 'sessions', 'history'], 'readwrite')
       const [tickets, events, card, sessions] = await Promise.all([
         req(t.objectStore('tickets').count()), req(t.objectStore('events').count()),
         req(t.objectStore('meta').get('cardSale')), req<StoredSession[]>(t.objectStore('sessions').getAll()),
       ])
       const legacy = await req(t.objectStore('meta').get('pendingCard'))
-      const refusal = tickets || events || card || legacy || sessions.some((x) => !x.synced) ? new UnsyncedError()
-        : sessions.some((x) => !x.closed_at) ? new SessionOpenError() : null
+      const refusal = opts?.orphaned ? (tickets || card || legacy ? new UnsyncedError() : null)
+        : tickets || events || card || legacy || sessions.some((x) => !x.synced) ? new UnsyncedError()
+          : sessions.some((x) => !x.closed_at) ? new SessionOpenError() : null
       if (refusal) { t.abort(); await done(t).catch(() => undefined); throw refusal }
       t.objectStore('meta').clear()
       t.objectStore('sessions').clear()
+      t.objectStore('events').clear() // empty unless orphaned
       t.objectStore('history').clear() // all synced; a new device numbers from 1 again
       await done(t)
     }),

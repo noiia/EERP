@@ -57,6 +57,7 @@ export async function closeSession(store: PosStore, api: Pick<PosClient, 'sync' 
   if (!cur) throw new PosRefusal('NO_SESSION', 'No session is open')
   const r = await syncOnce(store, api)
   if (r === 'offline') throw new NeedsConnection()
+  if (r === 'device_unknown') throw new PosRefusal('DEVICE_UNKNOWN', "This device isn't registered in this database: reset it in Settings")
   if (typeof r === 'object') throw new PosRefusal('CHAIN_ERROR', r.chainError)
   const p = await store.pending()
   if (p.tickets.length || p.sessions.length) throw new NotSynced()

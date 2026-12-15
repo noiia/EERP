@@ -265,6 +265,7 @@ export function Till({ marketId, client = posClient, openStore = openPosStore }:
           )}
           {other && unlocked && otherNotice && <Banner status="warning">{otherNotice}</Banner>}
           {/* Sales keep working: the refused records stay on the device until an administrator fixes the chain. */}
+          {sync?.deviceUnknown && <Banner status="error"><T text="This device isn't registered in this database (it was recreated or restored): reset it in Settings" /></Banner>}
           {sync?.chainError && <Banner status="error">{t('Sync refused:')} {sync.chainError} — {t('contact your administrator')}</Banner>}
           <Box sx={{ flex: 1, minHeight: 0 }}>{body}</Box>
           <Dialog open={discarding} onClose={() => setDiscarding(false)}>

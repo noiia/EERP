@@ -352,7 +352,8 @@ func TestSync_Rejects(t *testing.T) {
 func TestSync_OtherTenantDevice404(t *testing.T) {
 	app, tenant := setup(t)
 	tl := newTill(t, app, tenant)
-	if rec := postSync(t, app, uuid.New(), nil, tl.body(t, nil, tl.sale(t, [2]int64{1, 100}))); rec.Code != 404 {
+	// DEVICE_UNKNOWN tells the till its device is gone (database recreated or restored), not a missing route.
+	if rec := postSync(t, app, uuid.New(), nil, tl.body(t, nil, tl.sale(t, [2]int64{1, 100}))); rec.Code != 404 || !strings.Contains(rec.Body.String(), `"DEVICE_UNKNOWN"`) {
 		t.Errorf("%d %s", rec.Code, rec.Body)
 	}
 }

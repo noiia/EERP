@@ -107,6 +107,27 @@ describe('PosStore', () => {
     await expect(s.resetDevice()).rejects.toBeInstanceOf(UnsyncedError)
   })
 
+  it('resetDevice({ orphaned }) drops an open unsynced session and its events, never a sale', async () => {
+    await s.openSession({ id: 'a', market_id: 'm', opened_at: 'x', opening_float: 0 })
+    await s.logEvent('session_open', { session: 'a' })
+    await s.saveCardSale(sale)
+    await expect(s.resetDevice({ orphaned: true })).rejects.toBeInstanceOf(UnsyncedError)
+    await s.saveCardSale(null)
+    await s.issueTicket(draft(1))
+    await expect(s.resetDevice({ orphaned: true })).rejects.toBeInstanceOf(UnsyncedError)
+    expect(await s.device()).not.toBeNull()
+  })
+
+  it('resetDevice({ orphaned }) clears a device with only a session and events', async () => {
+    await s.openSession({ id: 'a', market_id: 'm', opened_at: 'x', opening_float: 0 })
+    await s.logEvent('session_open', { session: 'a' })
+    await s.resetDevice({ orphaned: true })
+    expect(await s.device()).toBeNull()
+    expect(await s.currentSession()).toBeNull()
+    const p = await s.pending()
+    expect(p.sessions.length + p.events.length).toBe(0)
+  })
+
   it('resetDevice refuses while a synced session is still open', async () => {
     await s.openSession({ id: 'a', market_id: 'm', opened_at: 'x', opening_float: 0 })
     await s.markSynced(0, 0, ['a'])

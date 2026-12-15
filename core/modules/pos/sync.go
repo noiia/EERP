@@ -11,6 +11,7 @@ import (
 
 	"core/internal/auth"
 	"core/internal/common"
+	"core/internal/httperr"
 	"core/internal/notify"
 	"core/internal/payment"
 	"core/orm"
@@ -219,6 +220,10 @@ func (e *batchError) Unwrap() error { return e.err }
 // Sync verifies and stores a till's offline batch in one transaction, or
 // refuses it whole. Stored rows are never edited: a resent ticket is a no-op
 // when its hash matches what's stored, a chain error otherwise.
+// errDeviceUnknown: the till's device isn't in this database (another tenant's, or the database was
+// recreated or restored after it registered). Its own code lets the till tell it from a missing route.
+var errDeviceUnknown = errors.New("pos: device unknown")
+
 func (h *Handler) Sync(c *echo.Context) error {
 	var req struct {
 		DeviceID uuid.UUID     `json:"device_id"`
@@ -239,7 +244,7 @@ func (h *Handler) Sync(c *echo.Context) error {
 			FROM pos_device WHERE id=$1 AND tenant_id=$2 AND deleted_at IS NULL FOR UPDATE`, req.DeviceID, id.TenantID).
 			Scan(&dev.ID, &dev.Code, &dev.PublicKey, &dev.LastNumber, &dev.LastHash, &dev.LastEventSeq, &dev.LastEventHash, &dev.GrandTotal); err != nil {
 			if errors.Is(err, orm.ErrNotFound) {
-				return errNotFound
+				return errDeviceUnknown
 			}
 			return err
 		}
@@ -269,6 +274,9 @@ func (h *Handler) Sync(c *echo.Context) error {
 			WHERE id=$1`, dev.ID, dev.LastNumber, dev.LastHash, dev.LastEventSeq, dev.LastEventHash, dev.GrandTotal)
 		return err
 	})
+	if errors.Is(err, errDeviceUnknown) {
+		return httperr.Write(c, http.StatusNotFound, "DEVICE_UNKNOWN", "This device is not registered in this database.")
+	}
 	if errors.Is(err, ErrChain) {
 		detail := err.Error()
 		if l := common.Logger; l != nil {
