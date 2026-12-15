@@ -1230,6 +1230,10 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	srv.Echo().PUT("/api/v1/stock_move_line/:id", handlers["stock_move_line"].Update, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware(), stockGuard.OnLineWrite)
 	srv.Echo().DELETE("/api/v1/stock_move_line/:id", handlers["stock_move_line"].Delete, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware(), stockGuard.OnLineWrite)
 	srv.Echo().POST("/api/v1/stock_move_line/:id/restore", handlers["stock_move_line"].Restore, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware(), stockGuard.OnLineRestore)
+	// Validate (weighted average cost, quants) and cancel a planned movement: stock_move:stock_move:write.
+	stockMoves := warehouse.NewMoveHandler(app.DB)
+	srv.Echo().POST("/api/v1/stock_move/:id/validate", stockMoves.Validate, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
+	srv.Echo().POST("/api/v1/stock_move/:id/cancel", stockMoves.Cancel, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
 	// Quants and costs change only through validated movements.
 	for _, t := range []string{"stock_quant", "stock_cost"} {
 		srv.Echo().POST("/api/v1/"+t, warehouse.RefuseWrite, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())

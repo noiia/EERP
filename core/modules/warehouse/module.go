@@ -287,10 +287,9 @@ func (m *warehouseModule) Migrate(ctx context.Context, db *orm.DB) error {
 		ON stock_location_company (tenant_id, location_id, company_id) WHERE deleted_at IS NULL`); err != nil {
 		return fmt.Errorf("warehouse: create stock_location_company index: %w", err)
 	}
-	const nilVariant = `COALESCE(variant_id, '00000000-0000-0000-0000-000000000000')`
 	for _, q := range []string{
-		`CREATE UNIQUE INDEX IF NOT EXISTS uq_stock_quant_key ON stock_quant (tenant_id, location_id, product_id, ` + nilVariant + `) WHERE deleted_at IS NULL`,
-		`CREATE UNIQUE INDEX IF NOT EXISTS uq_stock_cost_key ON stock_cost (tenant_id, company_id, product_id, ` + nilVariant + `) WHERE deleted_at IS NULL`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS uq_stock_quant_key ON stock_quant (tenant_id, location_id, product_id, ` + nilVariantSQL + `) WHERE deleted_at IS NULL`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS uq_stock_cost_key ON stock_cost (tenant_id, company_id, product_id, ` + nilVariantSQL + `) WHERE deleted_at IS NULL`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS uq_stock_move_line_pos_ticket ON stock_move_line (pos_ticket_id) WHERE pos_ticket_id IS NOT NULL AND deleted_at IS NULL`,
 	} {
 		if _, err := db.Exec(ctx, q); err != nil {

@@ -428,3 +428,52 @@ func TestApp_MCPTodoLists(t *testing.T) {
 		}
 	}
 }
+
+// Stock movements: validate/cancel are MCP operations under the stock_move CRUD
+// root, and a caller with read but not stock_move:stock_move:write is refused by the API.
+func TestApp_MCPStockMoves(t *testing.T) {
+	c := buildAppWith(t, func(cfg *types.Config) { cfg.MCPEnabled, cfg.MCPAllowWrites = true, true })
+	call := func(token, args string) string {
+		req := httptest.NewRequest("POST", "/api/v1/mcp", bytes.NewBufferString(args))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Accept", "application/json, text/event-stream")
+		req.Header.Set("Authorization", "Bearer "+token)
+		rec := httptest.NewRecorder()
+		c.h.ServeHTTP(rec, req)
+		return rec.Body.String()
+	}
+	ops := call(c.token, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"eerp_list_operations","arguments":{"search":"stock_move","limit":200}}}`)
+	for _, op := range []string{"POST /api/v1/stock_move/:id/validate", "POST /api/v1/stock_move/:id/cancel"} {
+		if !strings.Contains(ops, op) {
+			t.Errorf("%s is not an MCP operation: %s", op, ops)
+		}
+	}
+
+	ctx := context.Background()
+	db := c.a.db.DB
+	var permID, roleID uuid.UUID
+	if err := db.QueryRow(ctx, `SELECT id FROM permissions WHERE code = 'stock_move:stock_move:read' AND deleted_at IS NULL LIMIT 1`).Scan(&permID); err != nil {
+		t.Fatal(err)
+	}
+	role := "mcp-stock-" + uuid.NewString()[:8]
+	if err := db.QueryRow(ctx, `INSERT INTO roles (tenant_id, name) VALUES ($1, $2) RETURNING id`, auth.DevTenantID, role).Scan(&roleID); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = db.Exec(ctx, `DELETE FROM role_permissions WHERE role_id = $1`, roleID)
+		_, _ = db.Exec(ctx, `DELETE FROM roles WHERE id = $1`, roleID)
+	})
+	if _, err := db.Exec(ctx, `INSERT INTO role_permissions (role_id, permission_id) VALUES ($1, $2)`, roleID, permID); err != nil {
+		t.Fatal(err)
+	}
+	user := auth.Users{TenantID: auth.DevTenantID}
+	user.ID = uuid.New()
+	token, err := auth.NewTokenService(testdb.Config(t)).IssueAccess(user, []string{role}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := call(token, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"eerp_write_operation","arguments":{"operation":"POST /api/v1/stock_move/:id/validate","path_params":{"id":"`+uuid.NewString()+`"}}}}`)
+	if !strings.Contains(got, `\"status\":403`) && !strings.Contains(got, `"status":403`) {
+		t.Errorf("validate without stock_move:stock_move:write through MCP: %s", got)
+	}
+}
