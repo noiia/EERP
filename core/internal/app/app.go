@@ -1219,9 +1219,16 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	srv.Echo().PUT("/api/v1/product/:id", handlers["product"].Update, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware(), productRefs.OnUpdate)
 	// Warehouse app settings: settings:warehouse:read|write, route-derived.
 	productRefs.MountSettings(settingsGroup)
-	stockGuard := warehouse.NewGuard(app.DB, companyRepo)
+	stockGuard := warehouse.NewGuard(app.DB, companyRepo, permRepo)
 	srv.Echo().POST("/api/v1/stock_location", handlers["stock_location"].Create, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware(), stockGuard.OnLocationWrite)
 	srv.Echo().PUT("/api/v1/stock_location/:id", handlers["stock_location"].Update, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware(), stockGuard.OnLocationWrite)
+	// Only the owning company (or warehouse:locations:admin) edits, deletes or shares a location.
+	srv.Echo().DELETE("/api/v1/stock_location/:id", handlers["stock_location"].Delete, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware(), stockGuard.OnLocationDelete)
+	srv.Echo().POST("/api/v1/stock_location/:id/restore", handlers["stock_location"].Restore, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware(), stockGuard.OnLocationRestore)
+	srv.Echo().POST("/api/v1/stock_location_company", handlers["stock_location_company"].Create, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware(), stockGuard.OnShareWrite)
+	srv.Echo().PUT("/api/v1/stock_location_company/:id", handlers["stock_location_company"].Update, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware(), stockGuard.OnShareWrite)
+	srv.Echo().DELETE("/api/v1/stock_location_company/:id", handlers["stock_location_company"].Delete, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware(), stockGuard.OnShareWrite)
+	srv.Echo().POST("/api/v1/stock_location_company/:id/restore", handlers["stock_location_company"].Restore, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware(), stockGuard.OnShareRestore)
 	// Movements: numbered + planned on create, location rules, done moves and their lines frozen.
 	srv.Echo().POST("/api/v1/stock_move", handlers["stock_move"].Create, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware(), stockGuard.OnMoveCreate)
 	srv.Echo().PUT("/api/v1/stock_move/:id", handlers["stock_move"].Update, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware(), stockGuard.OnMoveUpdate)

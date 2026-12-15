@@ -540,3 +540,107 @@ func TestApp_StockRoutes(t *testing.T) {
 		t.Errorf("move %v, want an MV- reference and status planned", move)
 	}
 }
+
+// TestApp_StockLocationOwnership: a company a location is merely shared with
+// (or not shared with at all) can neither share it onward nor rename, delete
+// or redirect it; the dev admin (*:*:*) can.
+func TestApp_StockLocationOwnership(t *testing.T) {
+	c := buildApp(t)
+	ctx := context.Background()
+	db := c.a.db.DB
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := db.Exec(ctx, sql, args...); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
+	// Company B and a staff user of B holding the location/share rights only.
+	b, user, role, roleID := uuid.New(), uuid.New(), "app-test-stock-"+uuid.NewString(), uuid.New()
+	exec(`INSERT INTO company (id, tenant_id, name) VALUES ($1,$2,'App test B')`, b, auth.DevTenantID)
+	exec(`INSERT INTO users (id, tenant_id, email, active_company_id) VALUES ($1,$2,$3,$4)`, user, auth.DevTenantID, user.String()+"@stock.test", b)
+	exec(`INSERT INTO roles (id, tenant_id, name) VALUES ($1,$2,$3)`, roleID, auth.DevTenantID, role)
+	var perms []uuid.UUID
+	for _, t1 := range []string{"stock_location", "stock_location_company"} {
+		for _, act := range []string{"read", "write", "delete"} {
+			code := t1 + ":" + t1 + ":" + act
+			var id uuid.UUID
+			if err := db.QueryRow(ctx, `SELECT id FROM permissions WHERE code = $1 AND deleted_at IS NULL LIMIT 1`, code).Scan(&id); err != nil {
+				if err := db.QueryRow(ctx, `INSERT INTO permissions (code) VALUES ($1) RETURNING id`, code).Scan(&id); err != nil {
+					t.Fatal(err)
+				}
+				perms = append(perms, id)
+			}
+			exec(`INSERT INTO role_permissions (role_id, permission_id) VALUES ($1, $2)`, roleID, id)
+		}
+	}
+	var wa, wb string
+	t.Cleanup(func() {
+		_, _ = db.Exec(ctx, `DELETE FROM stock_location_company WHERE location_id::text IN ($1, $2)`, wa, wb)
+		_, _ = db.Exec(ctx, `DELETE FROM stock_location WHERE id::text IN ($1, $2)`, wa, wb)
+		_, _ = db.Exec(ctx, `DELETE FROM role_permissions WHERE role_id = $1`, roleID)
+		_, _ = db.Exec(ctx, `DELETE FROM roles WHERE id = $1`, roleID)
+		_, _ = db.Exec(ctx, `DELETE FROM permissions WHERE id = ANY($1)`, perms)
+		_, _ = db.Exec(ctx, `DELETE FROM users WHERE id = $1`, user)
+		_, _ = db.Exec(ctx, `DELETE FROM company WHERE id = $1`, b)
+	})
+	staffUser := auth.Users{TenantID: auth.DevTenantID}
+	staffUser.ID = user
+	token, err := auth.NewTokenService(testdb.Config(t)).IssueAccess(staffUser, []string{role}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	staff := &client{t: t, h: c.h, token: token}
+
+	// WA: the admin's (default company's) warehouse. WB: B's own warehouse.
+	code, body := c.do(http.MethodPost, "/api/v1/stock_location", map[string]any{"name": "app-test-WA"})
+	if code != http.StatusCreated {
+		t.Fatalf("WA: %d %s", code, body)
+	}
+	wa = decode(t, body)["id"].(string)
+	code, body = staff.do(http.MethodPost, "/api/v1/stock_location", map[string]any{"name": "app-test-WB"})
+	if code != http.StatusCreated {
+		t.Fatalf("WB: %d %s", code, body)
+	}
+	wb = decode(t, body)["id"].(string)
+	var defaultCompany string
+	if err := db.QueryRow(ctx, `SELECT id::text FROM company WHERE tenant_id = $1 AND is_default AND deleted_at IS NULL`, auth.DevTenantID).Scan(&defaultCompany); err != nil {
+		t.Fatal(err)
+	}
+
+	// B can't share the default company's warehouse with itself.
+	if code, body := staff.do(http.MethodPost, "/api/v1/stock_location_company", map[string]any{"location_id": wa, "company_id": b}); code != http.StatusUnprocessableEntity {
+		t.Errorf("B shares WA with itself: %d %s, want 422", code, body)
+	}
+	// The admin shares WA with B; B now sees it but doesn't own it.
+	code, body = c.do(http.MethodPost, "/api/v1/stock_location_company", map[string]any{"location_id": wa, "company_id": b})
+	if code != http.StatusCreated {
+		t.Fatalf("admin shares WA: %d %s", code, body)
+	}
+	share := decode(t, body)["id"].(string)
+	for _, tt := range []struct {
+		method, path string
+		body         any
+	}{
+		{http.MethodPut, "/api/v1/stock_location/" + wa, map[string]any{"name": "taken"}},
+		{http.MethodDelete, "/api/v1/stock_location/" + wa, nil},
+		{http.MethodPost, "/api/v1/stock_location_company", map[string]any{"location_id": wa, "company_id": defaultCompany}},
+		{http.MethodPut, "/api/v1/stock_location_company/" + share, map[string]any{"company_id": defaultCompany}},
+		{http.MethodDelete, "/api/v1/stock_location_company/" + share, nil},
+	} {
+		if code, body := staff.do(tt.method, tt.path, tt.body); code != http.StatusForbidden {
+			t.Errorf("B %s %s: %d %s, want 403", tt.method, tt.path, code, body)
+		}
+	}
+	// A share never moves to another location, even for the admin.
+	if code, body := c.do(http.MethodPut, "/api/v1/stock_location_company/"+share, map[string]any{"location_id": wb}); code != http.StatusUnprocessableEntity {
+		t.Errorf("admin moves the share: %d %s, want 422", code, body)
+	}
+	// The admin manages B's warehouse it doesn't own: share it with the default company.
+	if code, body := c.do(http.MethodPost, "/api/v1/stock_location_company", map[string]any{"location_id": wb, "company_id": defaultCompany}); code != http.StatusCreated {
+		t.Errorf("admin shares WB: %d %s, want 201", code, body)
+	}
+	// B owns WB: it renames it.
+	if code, body := staff.do(http.MethodPut, "/api/v1/stock_location/"+wb, map[string]any{"name": "app-test-WB2"}); code != http.StatusOK {
+		t.Errorf("B renames WB: %d %s", code, body)
+	}
+}

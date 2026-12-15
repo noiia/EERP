@@ -23,10 +23,67 @@ import (
 type Guard struct {
 	db        *orm.DB
 	companies *company.Repository
+	perms     *auth.PermissionRepository // nil: nobody is a warehouse admin
 }
 
-func NewGuard(db *orm.DB, companies *company.Repository) *Guard {
-	return &Guard{db: db, companies: companies}
+func NewGuard(db *orm.DB, companies *company.Repository, perms *auth.PermissionRepository) *Guard {
+	return &Guard{db: db, companies: companies, perms: perms}
+}
+
+// adminPermission lets a caller manage every company's locations and shares;
+// only a role holding it (or *:*:*) has it.
+const adminPermission = "warehouse:locations:admin"
+
+func (g *Guard) isAdmin(ctx context.Context) (bool, error) {
+	if g.perms == nil {
+		return false, nil
+	}
+	return g.perms.Has(ctx, auth.MustIdentity(ctx).Roles, adminPermission)
+}
+
+// ownerGate lets through only the company owning location loc (its company,
+// else the tenant's default one) and admins. A location the caller neither
+// owns nor sees through a share answers missing(); a shared one 403.
+func (g *Guard) ownerGate(c *echo.Context, loc uuid.UUID, missing func() error) (kind string, ok bool, err error) {
+	ctx := c.Request().Context()
+	id := auth.MustIdentity(ctx)
+	var owns, shared bool
+	err = g.db.QueryRow(ctx, `SELECT l.kind, COALESCE(COALESCE(l.company_id, `+defaultCompanySQL+`) = `+ActiveCompanySQL+`, false),
+		EXISTS (SELECT 1 FROM stock_location_company s WHERE s.location_id = l.id AND s.deleted_at IS NULL AND s.company_id = `+ActiveCompanySQL+`)
+		FROM stock_location l WHERE l.id = $3 AND l.tenant_id = $2`, id.UserID, id.TenantID, loc).Scan(&kind, &owns, &shared)
+	if errors.Is(err, orm.ErrNotFound) {
+		return "", false, missing()
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("warehouse: location owner: %w", err)
+	}
+	if owns {
+		return kind, true, nil
+	}
+	admin, err := g.isAdmin(ctx)
+	if err != nil {
+		return "", false, err
+	}
+	switch {
+	case admin:
+		return kind, true, nil
+	case !shared:
+		return "", false, missing()
+	}
+	return "", false, httperr.Write(c, http.StatusForbidden, "FORBIDDEN", "Only the company owning this location manages it.")
+}
+
+func locationNotFound(c *echo.Context) func() error {
+	return func() error { return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "Location not found.") }
+}
+
+// locationOr404 runs ownerGate on the :id location.
+func (g *Guard) locationOr404(c *echo.Context) (string, bool, error) {
+	id, err := echo.PathParam[uuid.UUID](c, "id")
+	if err != nil {
+		return "", false, locationNotFound(c)()
+	}
+	return g.ownerGate(c, id, locationNotFound(c))
 }
 
 func badKind(c *echo.Context) error {
@@ -60,17 +117,123 @@ func (g *Guard) OnLocationWrite(next echo.HandlerFunc) echo.HandlerFunc {
 			return badKind(c)
 		}
 		if c.Request().Method == http.MethodPut {
-			if id, err := echo.PathParam[uuid.UUID](c, "id"); err == nil {
-				var kind string
-				err := g.db.QueryRow(ctx, `SELECT kind FROM stock_location WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`,
-					id, identity.TenantID).Scan(&kind)
-				if err == nil && kind != LocationWarehouse {
-					return badKind(c) // a market's kind (and row) is never edited here
-				}
+			kind, ok, err := g.locationOr404(c)
+			if !ok {
+				return err
+			}
+			if kind != LocationWarehouse {
+				return badKind(c) // a market's kind (and row) is never edited here
 			}
 		}
 		if err := writeBody(c, body); err != nil {
 			return err
+		}
+		return next(c)
+	}
+}
+
+// OnLocationDelete wraps DELETE /api/v1/stock_location/:id: the owner only;
+// never a market (its point of sale owns it) nor a location still holding stock.
+func (g *Guard) OnLocationDelete(next echo.HandlerFunc) echo.HandlerFunc {
+	return func(c *echo.Context) error {
+		kind, ok, err := g.locationOr404(c)
+		if !ok {
+			return err
+		}
+		if kind == LocationMarket {
+			return httperr.Write(c, http.StatusConflict, "MARKET_LOCATION", "A point of sale's location can't be deleted.")
+		}
+		id, _ := echo.PathParam[uuid.UUID](c, "id")
+		held, err := g.exists(c.Request().Context(), `SELECT EXISTS (SELECT 1 FROM stock_quant WHERE location_id = $1 AND tenant_id = $2 AND deleted_at IS NULL AND quantity <> 0)`,
+			id, auth.MustIdentity(c.Request().Context()).TenantID)
+		if err != nil {
+			return err
+		}
+		if held {
+			return httperr.Write(c, http.StatusConflict, "LOCATION_NOT_EMPTY", "Move the stock out of this location first.")
+		}
+		return next(c)
+	}
+}
+
+// OnLocationRestore wraps POST /api/v1/stock_location/:id/restore: the owner only.
+func (g *Guard) OnLocationRestore(next echo.HandlerFunc) echo.HandlerFunc {
+	return func(c *echo.Context) error {
+		if _, ok, err := g.locationOr404(c); !ok {
+			return err
+		}
+		return next(c)
+	}
+}
+
+// OnShareWrite wraps POST/PUT/DELETE /api/v1/stock_location_company: only
+// the location's owner (or an admin) shares it, with a live company of the
+// tenant; a share never moves to another location.
+func (g *Guard) OnShareWrite(next echo.HandlerFunc) echo.HandlerFunc {
+	return g.shareGuard(next, false)
+}
+
+// OnShareRestore wraps POST /api/v1/stock_location_company/:id/restore.
+func (g *Guard) OnShareRestore(next echo.HandlerFunc) echo.HandlerFunc {
+	return g.shareGuard(next, true)
+}
+
+func (g *Guard) shareGuard(next echo.HandlerFunc, restore bool) echo.HandlerFunc {
+	return func(c *echo.Context) error {
+		ctx := c.Request().Context()
+		identity := auth.MustIdentity(ctx)
+		method := c.Request().Method
+		writes := !restore && (method == http.MethodPost || method == http.MethodPut)
+		body := map[string]any{}
+		if writes {
+			var err error
+			if body, err = readBody(c); err != nil {
+				return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+			}
+		}
+		notFound := func() error { return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "Share not found.") }
+		missing := notFound
+		var loc uuid.UUID
+		if restore || method != http.MethodPost {
+			id, err := echo.PathParam[uuid.UUID](c, "id")
+			if err != nil {
+				return notFound()
+			}
+			err = g.db.QueryRow(ctx, `SELECT location_id FROM stock_location_company WHERE id = $1 AND tenant_id = $2`, id, identity.TenantID).Scan(&loc)
+			if errors.Is(err, orm.ErrNotFound) {
+				return notFound()
+			}
+			if err != nil {
+				return fmt.Errorf("warehouse: share: %w", err)
+			}
+			if v, sent := body["location_id"]; sent && v != loc.String() {
+				return badLine(c, "location_id", "A share can't move to another location.")
+			}
+		} else {
+			s, _ := body["location_id"].(string)
+			var err error
+			if loc, err = uuid.Parse(s); err != nil {
+				return badLine(c, "location_id", "Unknown location.")
+			}
+			missing = func() error { return badLine(c, "location_id", "Unknown location.") }
+		}
+		if _, ok, err := g.ownerGate(c, loc, missing); !ok {
+			return err
+		}
+		if _, sent := body["company_id"]; sent || method == http.MethodPost && writes {
+			s, _ := body["company_id"].(string)
+			ok, err := g.exists(ctx, `SELECT EXISTS (SELECT 1 FROM company WHERE id::text = $1 AND tenant_id = $2 AND deleted_at IS NULL)`, s, identity.TenantID)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return badLine(c, "company_id", "Unknown company.")
+			}
+		}
+		if writes {
+			if err := writeBody(c, body); err != nil {
+				return err
+			}
 		}
 		return next(c)
 	}

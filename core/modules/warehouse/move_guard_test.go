@@ -69,7 +69,7 @@ func moveSetup(t *testing.T) (g *Guard, me auth.Identity, wa, wb uuid.UUID, exec
 	})
 	wa, wb = uuid.New(), uuid.New()
 	exec(`INSERT INTO stock_location (id, tenant_id, name, kind, company_id, active) VALUES ($1,$2,'WA','warehouse',$3,true),($4,$2,'WB','warehouse',$5,true)`, wa, tenant, a, wb, b)
-	return NewGuard(app.DB, company.NewRepository(app.DB)), auth.Identity{TenantID: tenant, UserID: user}, wa, wb, exec
+	return NewGuard(app.DB, company.NewRepository(app.DB), nil), auth.Identity{TenantID: tenant, UserID: user}, wa, wb, exec
 }
 
 func mkMove(exec func(string, ...any), me auth.Identity, status string, dst uuid.UUID) uuid.UUID {
@@ -179,7 +179,7 @@ func TestMoveGuard_DoneImmutable(t *testing.T) {
 		t.Errorf("PUT invisible: %d", rec.Code)
 	}
 	// A database failure is a 500, never swallowed.
-	broken := NewGuard(testdb.Closed(t).DB, nil)
+	broken := NewGuard(testdb.Closed(t).DB, nil, nil)
 	if rec := serveAt(t, broken.OnMoveDelete(okNext(200)), http.MethodDelete, planned, ``, me); rec.Code != http.StatusInternalServerError {
 		t.Errorf("DELETE on a closed pool: %d", rec.Code)
 	}
@@ -338,7 +338,7 @@ func TestMoveGuard_QuantitySigns(t *testing.T) {
 
 func TestMoveGuard_RestockingCrossCompany(t *testing.T) {
 	f := stockSetup(t) // WA, WA2 owned by A; WS owned by B, shared with A; active company A
-	g := NewGuard(f.db, company.NewRepository(f.db))
+	g := NewGuard(f.db, company.NewRepository(f.db), nil)
 	h := g.OnMoveCreate(okNext(http.StatusCreated))
 	for _, tt := range []struct {
 		name     string
