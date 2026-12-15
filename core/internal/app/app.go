@@ -1219,6 +1219,9 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	srv.Echo().PUT("/api/v1/product/:id", handlers["product"].Update, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware(), productRefs.OnUpdate)
 	// Warehouse app settings: settings:warehouse:read|write, route-derived.
 	productRefs.MountSettings(settingsGroup)
+	stockGuard := warehouse.NewGuard(app.DB, companyRepo)
+	srv.Echo().POST("/api/v1/stock_location", handlers["stock_location"].Create, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware(), stockGuard.OnLocationWrite)
+	srv.Echo().PUT("/api/v1/stock_location/:id", handlers["stock_location"].Update, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware(), stockGuard.OnLocationWrite)
 	// Code cron run limits (ADR-046): settings:cron:read|write, route-derived.
 	cron.MountLimits(settingsGroup, settings.NewRepository(app.DB))
 

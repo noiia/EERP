@@ -122,6 +122,12 @@ func (m *warehouseModule) Register() error {
 	if err := orm.Register[ProductCompany](); err != nil {
 		return err
 	}
+	if err := orm.Register[StockLocation](orm.WithRowScope(LocationScope)); err != nil {
+		return err
+	}
+	if err := orm.Register[StockLocationCompany](orm.WithRowScope(locationShareScope)); err != nil {
+		return err
+	}
 	if err := orm.Register[ProductVariant](orm.WithPublicFields(orm.AllPublicFields)); err != nil {
 		return err
 	}
@@ -264,6 +270,10 @@ func (m *warehouseModule) Migrate(ctx context.Context, db *orm.DB) error {
 	if _, err := db.Exec(ctx, `CREATE UNIQUE INDEX IF NOT EXISTS idx_product_company_unique
 		ON product_company (tenant_id, product_id, company_id) WHERE deleted_at IS NULL`); err != nil {
 		return fmt.Errorf("warehouse: create product_company index: %w", err)
+	}
+	if _, err := db.Exec(ctx, `CREATE UNIQUE INDEX IF NOT EXISTS idx_stock_location_company_unique
+		ON stock_location_company (tenant_id, location_id, company_id) WHERE deleted_at IS NULL`); err != nil {
+		return fmt.Errorf("warehouse: create stock_location_company index: %w", err)
 	}
 	if _, err := db.Exec(ctx, `UPDATE product SET type = 'stocked' WHERE type IS NULL OR type = ''`); err != nil {
 		return fmt.Errorf("warehouse: backfill product type: %w", err)

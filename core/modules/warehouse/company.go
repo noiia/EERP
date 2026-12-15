@@ -26,3 +26,15 @@ func companyScope(sql string) orm.RowScopeFunc {
 // ProductScope shows a product with no company link to everyone, else only to
 // the linked companies.
 var ProductScope = companyScope(`(NOT EXISTS (SELECT 1 FROM product_company pc WHERE pc.product_id = product.id AND pc.deleted_at IS NULL) OR EXISTS (SELECT 1 FROM product_company pc WHERE pc.product_id = product.id AND pc.deleted_at IS NULL AND pc.company_id = ` + ActiveCompanySQL + `))`)
+
+const defaultCompanySQL = `(SELECT c.id FROM company c WHERE c.tenant_id = $2 AND c.is_default AND c.deleted_at IS NULL)`
+
+// visibleLocationsSQL selects the locations the active company owns or is
+// shared with. Binds $1 = user, $2 = tenant.
+const visibleLocationsSQL = `SELECT l.id FROM stock_location l WHERE l.tenant_id = $2 AND l.deleted_at IS NULL AND (COALESCE(l.company_id, ` + defaultCompanySQL + `) = ` + ActiveCompanySQL + ` OR EXISTS (SELECT 1 FROM stock_location_company s WHERE s.location_id = l.id AND s.deleted_at IS NULL AND s.company_id = ` + ActiveCompanySQL + `))`
+
+// LocationScope shows the active company's own and shared locations.
+var LocationScope = companyScope("stock_location.id IN (" + visibleLocationsSQL + ")")
+
+// locationShareScope shows a share row only for a visible location.
+var locationShareScope = companyScope("stock_location_company.location_id IN (" + visibleLocationsSQL + ")")
