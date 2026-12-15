@@ -1,8 +1,8 @@
 import { type FrontRoute, type ViewDescriptor } from '@eerp/core-front'
 
 // stock_location — a place stock lives. Markets are created by the point of
-// sale only (Go refuses another kind on a write), so the form offers the
-// kind for reading but defaults to a warehouse.
+// sale only (Go refuses another kind on a write), so the kind is read-only:
+// a new location is always a warehouse.
 
 const locationFields: ViewDescriptor['fields'] = [
   { name: 'name', label: 'Name', type: 'text', required: true },
@@ -11,6 +11,7 @@ const locationFields: ViewDescriptor['fields'] = [
     label: 'Kind',
     type: 'selection',
     default: 'warehouse',
+    readOnly: true,
     selection: { options: ['warehouse', 'market'] },
   },
   { name: 'active', label: 'Active', type: 'boolean', default: true },

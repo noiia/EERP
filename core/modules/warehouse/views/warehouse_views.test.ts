@@ -72,6 +72,13 @@ describe('warehouse FrontModule', () => {
     ])
   })
 
+  it('location kind is read-only and defaults to warehouse (markets come from the POS)', () => {
+    const form = mod.routes.find((r) => r.path === '/warehouse/locations/:id')!
+    const kind = form.descriptor.fields.find((f) => f.name === 'kind')!
+    expect(kind.readOnly).toBe(true)
+    expect(kind.default).toBe('warehouse')
+  })
+
   it('uom routes target the product_uoms entity, name and type required', () => {
     const uomRoutes = mod.routes.filter((r) => r.path.startsWith('/warehouse/uoms'))
     for (const route of uomRoutes) {
