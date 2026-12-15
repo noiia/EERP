@@ -152,6 +152,7 @@ const moveListView: ViewDescriptor = {
   formPath: '/warehouse/moves/:id',
   createPermission: 'stock_move:stock_move:write',
   permissions: ['stock_move:stock_move:read'],
+  viewModeDefaults: { kanbanStatusField: 'status' },
 }
 
 const moveFormView: ViewDescriptor = {

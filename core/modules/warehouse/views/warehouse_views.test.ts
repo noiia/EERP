@@ -174,6 +174,10 @@ describe('warehouse — stock screens', () => {
     expect(evaluateCondition(f.states!.readOnly!, { status: 'done' })).toBe(true)
   })
 
+  it('the movements list has a kanban by status', () => {
+    expect(route('/warehouse/moves').viewModeDefaults).toEqual({ kanbanStatusField: 'status' })
+  })
+
   it('stock list opens on the graph-capable list', () => {
     expect(route('/warehouse/stock').viewModeDefaults).toEqual({ enableGraphs: true })
   })
