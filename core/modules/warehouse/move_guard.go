@@ -330,6 +330,10 @@ func (g *Guard) lineGuard(next echo.HandlerFunc, restore bool) echo.HandlerFunc 
 			if body, err = readBody(c); err != nil {
 				return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 			}
+			if bad := badQuantities(body); len(bad) > 0 {
+				return httperr.WriteFields(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR",
+					"Quantities must be positive (asked) or not negative (done, packages, unit cost).", bad)
+			}
 		}
 		var moves []string
 		product, _ := body["product_id"].(string)
@@ -403,4 +407,19 @@ func (g *Guard) lineGuard(next echo.HandlerFunc, restore bool) echo.HandlerFunc 
 
 func badLine(c *echo.Context, field, msg string) error {
 	return httperr.WriteFields(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", msg, []string{field})
+}
+
+// badQuantities names the sent fields out of range: asked_qty <= 0, or a
+// negative done_qty, packages or unit_cost. Absent/null fields are not checked.
+func badQuantities(body map[string]any) []string {
+	var bad []string
+	if v, ok := body["asked_qty"].(float64); ok && v <= 0 {
+		bad = append(bad, "asked_qty")
+	}
+	for _, k := range []string{"done_qty", "packages", "unit_cost"} {
+		if v, ok := body[k].(float64); ok && v < 0 {
+			bad = append(bad, k)
+		}
+	}
+	return bad
 }

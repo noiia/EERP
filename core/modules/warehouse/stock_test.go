@@ -367,3 +367,15 @@ func TestMoveHandler_Validate(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateMove_RefusesNegativeDone(t *testing.T) {
+	f := stockSetup(t)
+	m, lines := f.move(MoveReception, nil, &f.wa, testLine{f.p, 2, ptr(1.0)})
+	f.exec(`UPDATE stock_move_line SET done_qty = -1 WHERE id = $1`, lines[0]) // a raw write the guard would refuse
+	if _, err := f.validate(m); err == nil || !strings.Contains(err.Error(), "negative done quantity") {
+		t.Fatalf("validate: %v, want a negative done quantity error", err)
+	}
+	if _, _, _, found := f.quant(f.wa, f.p); found {
+		t.Error("a quant was written: the transaction must roll back")
+	}
+}

@@ -295,3 +295,43 @@ func TestMoveGuard_LineRestore(t *testing.T) {
 		t.Errorf("restore of an unknown line: %d", rec.Code)
 	}
 }
+
+func TestMoveGuard_QuantitySigns(t *testing.T) {
+	g, me, wa, _, exec := moveSetup(t)
+	prod := mkProduct(exec, me, ProductStocked)
+	move := mkMove(exec, me, MovePlanned, wa)
+	line := uuid.New()
+	exec(`INSERT INTO stock_move_line (id, tenant_id, move_id, product_id, asked_qty) VALUES ($1,$2,$3,$4,1)`, line, me.TenantID, move, prod)
+	h := g.OnLineWrite(okNext(200))
+	post := func(extra string) string {
+		return fmt.Sprintf(`{"move_id":%q,"product_id":%q%s}`, move, prod, extra)
+	}
+	for _, tt := range []struct {
+		name, method, body string
+		want               []string // nil = accepted
+	}{
+		{"asked zero", http.MethodPost, post(`,"asked_qty":0`), []string{"asked_qty"}},
+		{"asked negative", http.MethodPost, post(`,"asked_qty":-1`), []string{"asked_qty"}},
+		{"done negative", http.MethodPost, post(`,"asked_qty":1,"done_qty":-1`), []string{"done_qty"}},
+		{"packages negative", http.MethodPost, post(`,"asked_qty":1,"packages":-1`), []string{"packages"}},
+		{"unit cost negative", http.MethodPost, post(`,"asked_qty":1,"unit_cost":-0.5`), []string{"unit_cost"}},
+		{"all at once", http.MethodPost, post(`,"asked_qty":0,"done_qty":-1,"packages":-2,"unit_cost":-3`), []string{"asked_qty", "done_qty", "packages", "unit_cost"}},
+		{"put asked zero", http.MethodPut, `{"asked_qty":0}`, []string{"asked_qty"}},
+		{"zeros allowed", http.MethodPost, post(`,"asked_qty":0.5,"done_qty":0,"packages":0,"unit_cost":0`), nil},
+		{"put null done", http.MethodPut, `{"done_qty":null}`, nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			rec := serveAt(t, h, tt.method, line, tt.body, me)
+			code, fields := errFields(t, rec)
+			if tt.want == nil {
+				if rec.Code != http.StatusOK {
+					t.Fatalf("%d %s, want accepted", rec.Code, rec.Body)
+				}
+				return
+			}
+			if rec.Code != http.StatusUnprocessableEntity || code != "VALIDATION_ERROR" || !slices.Equal(fields, tt.want) {
+				t.Errorf("%d %s %v, want 422 %v", rec.Code, code, fields, tt.want)
+			}
+		})
+	}
+}

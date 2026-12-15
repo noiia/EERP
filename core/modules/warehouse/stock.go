@@ -166,6 +166,9 @@ func ValidateMove(ctx context.Context, tx *orm.Tx, tenant, moveID uuid.UUID, at 
 		if l.typ == ProductService {
 			continue
 		}
+		if l.done < 0 { // never trust stored data: the guard refuses it, a raw write might not
+			return res, fmt.Errorf("warehouse: line %s has a negative done quantity", l.id)
+		}
 		if _, err := tx.Exec(ctx, `UPDATE stock_move_line SET done_qty = $1, updated_at = now() WHERE id = $2`, l.done, l.id); err != nil {
 			return res, fmt.Errorf("warehouse: stamp done_qty: %w", err)
 		}
