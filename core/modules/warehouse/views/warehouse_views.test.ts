@@ -3,7 +3,7 @@ import { evaluateCondition, FORM_HEADER_ID } from '@eerp/core-front'
 import mod from './warehouse_views'
 
 describe('warehouse FrontModule', () => {
-  it('registers the expected routes: one dashboard, three list/form pairs', () => {
+  it('registers the expected routes', () => {
     expect(mod.name).toBe('warehouse')
     expect(mod.routes.map((r) => r.path)).toEqual([
       '/warehouse',
@@ -13,6 +13,12 @@ describe('warehouse FrontModule', () => {
       '/warehouse/variants/:id',
       '/warehouse/uoms/list',
       '/warehouse/uoms/:id',
+      '/warehouse/stock',
+      '/warehouse/locations',
+      '/warehouse/locations/:id',
+      '/warehouse/moves',
+      '/warehouse/moves/:id',
+      '/warehouse/move_lines/:id',
     ])
   })
 
@@ -47,7 +53,7 @@ describe('warehouse FrontModule', () => {
     expect(productField?.required).toBe(true)
   })
 
-  it('exactly three tree (list) views exist, over distinct entities — one dashboard tile each', () => {
+  it('six tree (list) views exist, over distinct entities — one dashboard tile each', () => {
     // The dashboard itself names no tiles: apps/shell/app/[...module]/resolve.ts's
     // dashboardListViews rolls up every 'tree' viewType route this module owns
     // (ModuleRegistry.listViews) into one card each — so this precondition is
@@ -57,8 +63,13 @@ describe('warehouse FrontModule', () => {
       '/warehouse/products/list',
       '/warehouse/variants/list',
       '/warehouse/uoms/list',
+      '/warehouse/stock',
+      '/warehouse/locations',
+      '/warehouse/moves',
     ])
-    expect(treeRoutes.map((r) => r.descriptor.entity)).toEqual(['product', 'product_variant', 'product_uoms'])
+    expect(treeRoutes.map((r) => r.descriptor.entity)).toEqual([
+      'product', 'product_variant', 'product_uoms', 'stock_quant', 'stock_location', 'stock_move',
+    ])
   })
 
   it('uom routes target the product_uoms entity, name and type required', () => {
@@ -100,5 +111,74 @@ describe('warehouse — product form', () => {
     expect(reference.states?.readOnly).toEqual({ field: 'context.auto_reference', op: 'eq', value: true })
     expect(evaluateCondition(reference.states!.readOnly!, { 'context.auto_reference': true })).toBe(true)
     expect(evaluateCondition(reference.states!.readOnly!, { 'context.auto_reference': false })).toBe(false)
+  })
+})
+
+describe('warehouse — stock screens', () => {
+  const route = (p: string) => mod.routes.find((r) => r.path === p)!.descriptor
+  const field = (p: string, n: string) => route(p).fields.find((f) => f.name === n)!
+  type Node = { kind: string; title?: string; children?: Node[]; name?: string }
+  const pages = (p: string) => {
+    const nb = (route(p).layout as Node[]).find((n) => n.kind === 'notebook')!
+    return nb.children!.map((c) => ({ title: c.title, fields: c.children!.map((x) => x.name) }))
+  }
+
+  it('the move form has Validate/Cancel buttons visible while planned, and a status bar', () => {
+    const d = route('/warehouse/moves/:id')
+    expect(d.statusBar).toEqual({ field: 'status' })
+    expect(d.headerButtons).toEqual([
+      expect.objectContaining({ name: 'warehouse.validateMove', states: { visible: { field: 'status', op: 'eq', value: 'planned' } } }),
+      expect.objectContaining({ name: 'warehouse.cancelMove', states: { visible: { field: 'status', op: 'eq', value: 'planned' } } }),
+    ])
+  })
+
+  it('lines come first in a Lines page, then Delivery details', () => {
+    const lines = field('/warehouse/moves/:id', 'lines')
+    expect(lines.relation).toMatchObject({ entity: 'stock_move_line', kind: 'one2many', inverseField: 'move_id', formPath: '/warehouse/move_lines/:id' })
+    expect((lines.widgetOptions as { columns: { key: string }[] }).columns.map((c) => c.key)).toEqual([
+      'product_id', 'variant_id', 'asked_qty', 'done_qty', 'packages', 'uom_id',
+    ])
+    const p = pages('/warehouse/moves/:id')
+    expect(p.map((x) => x.title)).toEqual(['Lines', 'Delivery details'])
+    expect(p[0].fields).toEqual(['lines'])
+    expect(p[1].fields).toEqual([
+      'address', 'carrier', 'tracking_number', 'weight', 'weight_uom_id', 'shipping_date', 'incoterm', 'delivery_note',
+    ])
+  })
+
+  it('delivery fields: address composite, weight unit filter, incoterm codes', () => {
+    const f = (n: string) => field('/warehouse/moves/:id', n)
+    expect(f('address').type).toBe('address')
+    expect(f('weight_uom_id').relation).toMatchObject({ entity: 'product_uoms', kind: 'many2one', filter: { type: 'weight' } })
+    expect(f('incoterm').selection?.options).toEqual(['EXW', 'FCA', 'CPT', 'CIP', 'DAP', 'DPU', 'DDP', 'FAS', 'FOB', 'CFR', 'CIF'])
+    expect(f('move_type').selection?.options).toEqual(['reception', 'delivery', 'discard', 'restocking'])
+    expect(f('status').selection?.options).toEqual(['planned', 'done', 'cancelled'])
+  })
+
+  it('partner is a contact many2one copying its address into the move', () => {
+    const partner = field('/warehouse/moves/:id', 'partner_id')
+    expect(partner.relation).toMatchObject({ entity: 'contact', kind: 'many2one' })
+    expect(partner.widgetOptions).toEqual({
+      fillFields: {
+        address_number: 'address_number', address_complement: 'address_complement', address_street: 'address_street',
+        address_zip_code: 'address_zip_code', address_city: 'address_city', address_state: 'address_state', address_country: 'address_country',
+      },
+    })
+  })
+
+  it('stock list opens on the graph-capable list', () => {
+    expect(route('/warehouse/stock').viewModeDefaults).toEqual({ enableGraphs: true })
+  })
+
+  it('the product form has a read-only Stock page with quants and costs', () => {
+    expect(pages('/warehouse/products/:id').map((x) => x.title)).toEqual(['Stock'])
+    const quants = field('/warehouse/products/:id', 'stock_quants')
+    expect(quants).toMatchObject({ readOnly: true, relation: { entity: 'stock_quant', kind: 'one2many', inverseField: 'product_id' } })
+    expect((quants.widgetOptions as { columns: { key: string }[] }).columns.map((c) => c.key)).toEqual([
+      'location_id', 'variant_id', 'quantity', 'value', 'negative',
+    ])
+    const costs = field('/warehouse/products/:id', 'stock_costs')
+    expect(costs).toMatchObject({ readOnly: true, relation: { entity: 'stock_cost', kind: 'one2many', inverseField: 'product_id' } })
+    expect((costs.widgetOptions as { columns: { key: string }[] }).columns.map((c) => c.key)).toEqual(['variant_id', 'average_cost'])
   })
 })

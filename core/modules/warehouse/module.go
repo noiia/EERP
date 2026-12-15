@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"core/internal/module"
+	"core/internal/settings"
 	"core/orm"
 	"core/orm/model"
 
@@ -116,6 +117,9 @@ type warehouseModule struct{}
 func (m *warehouseModule) Name() string { return "warehouse" }
 
 func (m *warehouseModule) Register() error {
+	if err := settings.RegisterGraphPreset("stock_quant", stockQuantGraphPreset); err != nil {
+		return err
+	}
 	if err := orm.Register[Product](orm.WithPublicFields(orm.AllPublicFields), orm.WithRowScope(ProductScope)); err != nil {
 		return err
 	}
@@ -318,5 +322,8 @@ func (m *warehouseModule) Migrate(ctx context.Context, db *orm.DB) error {
 	if _, err := db.Exec(ctx, `UPDATE product SET type = 'stocked' WHERE type IS NULL OR type = ''`); err != nil {
 		return fmt.Errorf("warehouse: backfill product type: %w", err)
 	}
-	return seedDefaultUoms(ctx, db)
+	if err := seedDefaultUoms(ctx, db); err != nil {
+		return err
+	}
+	return seedGraphPresets(ctx, db)
 }

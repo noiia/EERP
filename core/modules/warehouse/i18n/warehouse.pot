@@ -12,3 +12,159 @@ msgstr ""
 
 msgid "Extra tax rate"
 msgstr ""
+
+msgid "Locations"
+msgstr ""
+
+msgid "Stock"
+msgstr ""
+
+msgid "Movements"
+msgstr ""
+
+msgid "Kind"
+msgstr ""
+
+msgid "Active"
+msgstr ""
+
+msgid "Company"
+msgstr ""
+
+msgid "Location"
+msgstr ""
+
+msgid "Variant"
+msgstr ""
+
+msgid "Quantity"
+msgstr ""
+
+msgid "Value"
+msgstr ""
+
+msgid "Negative"
+msgstr ""
+
+msgid "Movement"
+msgstr ""
+
+msgid "Asked quantity"
+msgstr ""
+
+msgid "Done quantity"
+msgstr ""
+
+msgid "Packages"
+msgstr ""
+
+msgid "Unit of measure"
+msgstr ""
+
+msgid "Unit cost"
+msgstr ""
+
+msgid "Validate"
+msgstr ""
+
+msgid "Cancel"
+msgstr ""
+
+msgid "Planned date"
+msgstr ""
+
+msgid "Effective date"
+msgstr ""
+
+msgid "Source location"
+msgstr ""
+
+msgid "Destination location"
+msgstr ""
+
+msgid "Partner"
+msgstr ""
+
+msgid "Origin"
+msgstr ""
+
+msgid "Lines"
+msgstr ""
+
+msgid "Delivery details"
+msgstr ""
+
+msgid "Delivery address"
+msgstr ""
+
+msgid "Carrier"
+msgstr ""
+
+msgid "Tracking number"
+msgstr ""
+
+msgid "Weight"
+msgstr ""
+
+msgid "Weight unit"
+msgstr ""
+
+msgid "Shipping date"
+msgstr ""
+
+msgid "Incoterm"
+msgstr ""
+
+msgid "Delivery note"
+msgstr ""
+
+msgid "On hand"
+msgstr ""
+
+msgid "Average cost"
+msgstr ""
+
+msgid "reception"
+msgstr ""
+
+msgid "delivery"
+msgstr ""
+
+msgid "discard"
+msgstr ""
+
+msgid "restocking"
+msgstr ""
+
+msgid "planned"
+msgstr ""
+
+msgid "done"
+msgstr ""
+
+msgid "cancelled"
+msgstr ""
+
+msgid "warehouse"
+msgstr ""
+
+msgid "market"
+msgstr ""
+
+msgid "stocked"
+msgstr ""
+
+msgid "consumable"
+msgstr ""
+
+msgid "service"
+msgstr ""
+
+msgid "Total stock value"
+msgstr ""
+
+msgid "Stock value by location"
+msgstr ""
+
+msgid "Quantity by product"
+msgstr ""

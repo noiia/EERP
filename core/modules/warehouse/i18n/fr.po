@@ -79,3 +79,159 @@ msgstr "Image"
 
 msgid "Extra tax rate"
 msgstr "Taux de taxe supplémentaire"
+
+msgid "Locations"
+msgstr "Emplacements"
+
+msgid "Stock"
+msgstr "Stock"
+
+msgid "Movements"
+msgstr "Mouvements"
+
+msgid "Kind"
+msgstr "Nature"
+
+msgid "Active"
+msgstr "Actif"
+
+msgid "Company"
+msgstr "Société"
+
+msgid "Location"
+msgstr "Emplacement"
+
+msgid "Variant"
+msgstr "Variante"
+
+msgid "Quantity"
+msgstr "Quantité"
+
+msgid "Value"
+msgstr "Valeur"
+
+msgid "Negative"
+msgstr "Négatif"
+
+msgid "Movement"
+msgstr "Mouvement"
+
+msgid "Asked quantity"
+msgstr "Quantité demandée"
+
+msgid "Done quantity"
+msgstr "Quantité faite"
+
+msgid "Packages"
+msgstr "Colis"
+
+msgid "Unit of measure"
+msgstr "Unité de mesure"
+
+msgid "Unit cost"
+msgstr "Coût unitaire"
+
+msgid "Validate"
+msgstr "Valider"
+
+msgid "Cancel"
+msgstr "Annuler"
+
+msgid "Planned date"
+msgstr "Date prévue"
+
+msgid "Effective date"
+msgstr "Date effective"
+
+msgid "Source location"
+msgstr "Emplacement source"
+
+msgid "Destination location"
+msgstr "Emplacement de destination"
+
+msgid "Partner"
+msgstr "Partenaire"
+
+msgid "Origin"
+msgstr "Origine"
+
+msgid "Lines"
+msgstr "Lignes"
+
+msgid "Delivery details"
+msgstr "Détails de livraison"
+
+msgid "Delivery address"
+msgstr "Adresse de livraison"
+
+msgid "Carrier"
+msgstr "Transporteur"
+
+msgid "Tracking number"
+msgstr "Numéro de suivi"
+
+msgid "Weight"
+msgstr "Poids"
+
+msgid "Weight unit"
+msgstr "Unité de poids"
+
+msgid "Shipping date"
+msgstr "Date d'expédition"
+
+msgid "Incoterm"
+msgstr "Incoterm"
+
+msgid "Delivery note"
+msgstr "Note de livraison"
+
+msgid "On hand"
+msgstr "En stock"
+
+msgid "Average cost"
+msgstr "Coût moyen"
+
+msgid "reception"
+msgstr "Réception"
+
+msgid "delivery"
+msgstr "Livraison"
+
+msgid "discard"
+msgstr "Rebut"
+
+msgid "restocking"
+msgstr "Réapprovisionnement"
+
+msgid "planned"
+msgstr "Planifié"
+
+msgid "done"
+msgstr "Terminé"
+
+msgid "cancelled"
+msgstr "Annulé"
+
+msgid "warehouse"
+msgstr "Entrepôt"
+
+msgid "market"
+msgstr "Marché"
+
+msgid "stocked"
+msgstr "Stocké"
+
+msgid "consumable"
+msgstr "Consommable"
+
+msgid "service"
+msgstr "Service"
+
+msgid "Total stock value"
+msgstr "Valeur totale du stock"
+
+msgid "Stock value by location"
+msgstr "Valeur du stock par emplacement"
+
+msgid "Quantity by product"
+msgstr "Quantité par produit"

@@ -2,6 +2,10 @@ import type { FrontModule } from '@eerp/core-front'
 import { dashboardRoute, productRoutes } from './product_views'
 import { productVariantRoutes } from './product_variant_views'
 import { productUomsRoutes } from './product_uoms_views'
+import { quantRoutes } from './stock_quant_views'
+import { locationRoutes } from './stock_location_views'
+import { moveRoutes } from './stock_move_views'
+import { moveLineRoutes } from './stock_move_line_views'
 
 // warehouse frontend — DESCRIPTORS ONLY (same discipline as core/modules/crm's
 // crm_views.ts). Three entities, one module: `product` (the catalog entry),
@@ -22,6 +26,11 @@ const warehouse: FrontModule = {
     ...productRoutes,
     ...productVariantRoutes,
     ...productUomsRoutes,
+    // Stock tiles: Stock, Movements, Locations (tree routes roll into dashboard tiles).
+    ...quantRoutes,
+    ...locationRoutes,
+    ...moveRoutes,
+    ...moveLineRoutes,
   ],
 }
 

@@ -1,4 +1,4 @@
-import { FORM_COLUMNS_ID, FORM_HEADER_ID, type FrontRoute, type ViewDescriptor } from '@eerp/core-front'
+import { FORM_COLUMNS_ID, FORM_HEADER_ID, FORM_NOTEBOOK_ID, type FrontRoute, type ViewDescriptor } from '@eerp/core-front'
 
 // product — the catalog entry (see core/modules/warehouse/module.go's doc
 // comments). Field names match the DB column names the handler returns,
@@ -39,6 +39,40 @@ const productFields: ViewDescriptor['fields'] = [
   // Taxes field (product_tax), added to this form by sale_views.ts.
 ]
 
+// Read-only Stock page: the rows are already limited to the active company's
+// visible warehouses by the row scope (no stored per-company on-hand column).
+const stockPageFields: ViewDescriptor['fields'] = [
+  {
+    name: 'stock_quants',
+    label: 'On hand',
+    type: 'relation',
+    readOnly: true,
+    relation: { entity: 'stock_quant', kind: 'one2many', inverseField: 'product_id', labelField: 'location_id' },
+    widgetOptions: {
+      columns: [
+        { key: 'location_id', label: 'Location' },
+        { key: 'variant_id', label: 'Variant' },
+        { key: 'quantity', label: 'Quantity' },
+        { key: 'value', label: 'Value' },
+        { key: 'negative', label: 'Negative' },
+      ],
+    },
+  },
+  {
+    name: 'stock_costs',
+    label: 'Average cost',
+    type: 'relation',
+    readOnly: true,
+    relation: { entity: 'stock_cost', kind: 'one2many', inverseField: 'product_id', labelField: 'variant_id' },
+    widgetOptions: {
+      columns: [
+        { key: 'variant_id', label: 'Variant' },
+        { key: 'average_cost', label: 'Average cost' },
+      ],
+    },
+  },
+]
+
 // Form-only: every ProductVariant referencing this product, embedded
 // read-only (same relation/list pattern as contact's crm_records) — makes
 // "once one is created, the original stays referenced, and the variant
@@ -47,6 +81,7 @@ const productFields: ViewDescriptor['fields'] = [
 const productFormFields: ViewDescriptor['fields'] = [
   { name: 'picture', label: 'Picture', type: 'boolean', widget: 'picture', hideLabel: true },
   ...productFields,
+  ...stockPageFields,
   // The unit the product is sold in (product_uoms): a sale line takes it as
   // its own unit unless it picks another (sale's resolveLineUnit).
   {
@@ -119,6 +154,21 @@ const productFormView: ViewDescriptor = {
       ],
     },
     { kind: 'group', id: 'variants_group', children: [{ kind: 'field', name: 'variants' }] },
+    {
+      kind: 'notebook',
+      id: FORM_NOTEBOOK_ID,
+      children: [
+        {
+          kind: 'page',
+          id: 'product_stock_page',
+          title: 'Stock',
+          children: [
+            { kind: 'field', name: 'stock_quants' },
+            { kind: 'field', name: 'stock_costs' },
+          ],
+        },
+      ],
+    },
   ],
 }
 
