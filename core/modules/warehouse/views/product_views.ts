@@ -8,6 +8,7 @@ export interface Product {
   id: string
   tenant_id: string
   name: string
+  type?: 'stocked' | 'consumable' | 'service'
   reference?: string
   unit_price?: number
   picture?: boolean | null
@@ -24,6 +25,14 @@ const productFields: ViewDescriptor['fields'] = [
     label: 'Reference',
     type: 'text',
     states: { readOnly: { field: 'context.auto_reference', op: 'eq', value: true } },
+  },
+  {
+    name: 'type',
+    label: 'Type',
+    type: 'selection',
+    required: true,
+    default: 'stocked',
+    selection: { options: ['stocked', 'consumable', 'service'] },
   },
   { name: 'unit_price', label: 'Unit price (excl. tax)', type: 'number', widget: 'float' },
   // No single tax rate any more: a product's taxes are the sale module's
@@ -45,6 +54,19 @@ const productFormFields: ViewDescriptor['fields'] = [
     label: 'Unit of measure',
     type: 'relation',
     relation: { entity: 'product_uoms', kind: 'many2one', labelField: 'name' },
+  },
+  {
+    name: 'companies',
+    // The descriptor has no help-text key: the hint rides in the label.
+    label: 'Companies (empty = every company)',
+    type: 'relation',
+    relation: {
+      entity: 'company',
+      kind: 'many2many',
+      via: 'product_company',
+      viaFields: { own: 'product_id', related: 'company_id' },
+      labelField: 'name',
+    },
   },
   {
     name: 'variants',
@@ -91,7 +113,9 @@ const productFormView: ViewDescriptor = {
       children: [
         { kind: 'field', name: 'reference' },
         { kind: 'field', name: 'unit_price' },
+        { kind: 'field', name: 'type' },
         { kind: 'field', name: 'uom_id' },
+        { kind: 'field', name: 'companies' },
       ],
     },
     { kind: 'group', id: 'variants_group', children: [{ kind: 'field', name: 'variants' }] },

@@ -30,6 +30,9 @@ func init() {
 type Product struct {
 	model.BaseModel
 	Name string `db:"name" json:"name"`
+	// Type decides whether stock is tracked: stocked (quantities and cost),
+	// consumable (moved, never counted) or service. Absent on create = stocked.
+	Type string `db:"type" json:"type"`
 	// Description is long-form catalog copy, added for the public website's
 	// product pages (ADR-024); optional, blank by default.
 	Description string `db:"description" json:"description"`
@@ -101,12 +104,22 @@ type ProductUoms struct {
 	Symbol string `db:"symbol" json:"symbol"`
 }
 
+// Product types.
+const (
+	ProductStocked    = "stocked"
+	ProductConsumable = "consumable"
+	ProductService    = "service"
+)
+
 type warehouseModule struct{}
 
 func (m *warehouseModule) Name() string { return "warehouse" }
 
 func (m *warehouseModule) Register() error {
-	if err := orm.Register[Product](orm.WithPublicFields(orm.AllPublicFields)); err != nil {
+	if err := orm.Register[Product](orm.WithPublicFields(orm.AllPublicFields), orm.WithRowScope(ProductScope)); err != nil {
+		return err
+	}
+	if err := orm.Register[ProductCompany](); err != nil {
 		return err
 	}
 	if err := orm.Register[ProductVariant](orm.WithPublicFields(orm.AllPublicFields)); err != nil {
@@ -246,6 +259,14 @@ func (m *warehouseModule) Migrate(ctx context.Context, db *orm.DB) error {
 		PRIMARY KEY (tenant_id, kind)
 	)`); err != nil {
 		return fmt.Errorf("warehouse: create warehouse_sequence: %w", err)
+	}
+	// product_company: one live link per (product, company).
+	if _, err := db.Exec(ctx, `CREATE UNIQUE INDEX IF NOT EXISTS idx_product_company_unique
+		ON product_company (tenant_id, product_id, company_id) WHERE deleted_at IS NULL`); err != nil {
+		return fmt.Errorf("warehouse: create product_company index: %w", err)
+	}
+	if _, err := db.Exec(ctx, `UPDATE product SET type = 'stocked' WHERE type IS NULL OR type = ''`); err != nil {
+		return fmt.Errorf("warehouse: backfill product type: %w", err)
 	}
 	return seedDefaultUoms(ctx, db)
 }

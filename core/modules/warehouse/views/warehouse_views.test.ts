@@ -21,6 +21,15 @@ describe('warehouse FrontModule', () => {
     expect(dashboard.descriptor.viewType).toBe('dashboard')
   })
 
+  it('the product form has a required Type selection and a Companies many2many over product_company', () => {
+    const form = mod.routes.find((r) => r.path === '/warehouse/products/:id')!
+    const type = form.descriptor.fields.find((f) => f.name === 'type')
+    expect(type).toMatchObject({ type: 'selection', required: true, default: 'stocked' })
+    expect(type?.selection?.options).toEqual(['stocked', 'consumable', 'service'])
+    const companies = form.descriptor.fields.find((f) => f.name === 'companies')
+    expect(companies?.relation).toMatchObject({ entity: 'company', kind: 'many2many', via: 'product_company' })
+  })
+
   it('product routes target the product entity', () => {
     const productRoutes = mod.routes.filter((r) => r.path.startsWith('/warehouse/products'))
     for (const route of productRoutes) {

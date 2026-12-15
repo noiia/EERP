@@ -125,6 +125,12 @@ func (h *ProductHandler) OnCreate(next echo.HandlerFunc) echo.HandlerFunc {
 		if err != nil {
 			return err
 		}
+		if v, ok := body["type"]; !ok || v == nil || v == "" {
+			body["type"] = ProductStocked
+		}
+		if !validProductType(body["type"]) {
+			return badProductType(c)
+		}
 		if s.AutoReference {
 			ref, err := nextReference(ctx, h.db, identity.TenantID)
 			if err != nil {
@@ -139,8 +145,9 @@ func (h *ProductHandler) OnCreate(next echo.HandlerFunc) echo.HandlerFunc {
 	}
 }
 
-// OnUpdate wraps the generic PUT /api/v1/product/:id: in auto mode the
-// stored reference stays, whatever the body says.
+// OnUpdate wraps the generic PUT /api/v1/product/:id: a given type must be
+// one of the three; in auto mode the stored reference stays, whatever the
+// body says.
 func (h *ProductHandler) OnUpdate(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c *echo.Context) error {
 		ctx := c.Request().Context()
@@ -149,36 +156,41 @@ func (h *ProductHandler) OnUpdate(next echo.HandlerFunc) echo.HandlerFunc {
 		if err != nil {
 			return err
 		}
-		if !s.AutoReference {
-			return next(c)
-		}
-		id, err := echo.PathParam[uuid.UUID](c, "id")
-		if err != nil {
-			return next(c) // the generic handler answers the malformed id
-		}
 		body, err := readBody(c)
 		if err != nil {
 			return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 		}
-		var ref string
-		err = h.db.QueryRow(ctx, `SELECT reference FROM product WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`,
-			id, identity.TenantID).Scan(&ref)
-		if errors.Is(err, orm.ErrNotFound) {
-			// The generic handler answers the 404 — with the body put back.
-			if err := writeBody(c, body); err != nil {
-				return err
+		if v, ok := body["type"]; ok && !validProductType(v) {
+			return badProductType(c)
+		}
+		if s.AutoReference {
+			id, err := echo.PathParam[uuid.UUID](c, "id")
+			if err == nil { // else the generic handler answers the malformed id
+				var ref string
+				err = h.db.QueryRow(ctx, `SELECT reference FROM product WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`,
+					id, identity.TenantID).Scan(&ref)
+				switch {
+				case err == nil:
+					body["reference"] = ref
+				case !errors.Is(err, orm.ErrNotFound): // not found: the generic handler answers the 404
+					return err
+				}
 			}
-			return next(c)
 		}
-		if err != nil {
-			return err
-		}
-		body["reference"] = ref
 		if err := writeBody(c, body); err != nil {
 			return err
 		}
 		return next(c)
 	}
+}
+
+func validProductType(v any) bool {
+	return v == ProductStocked || v == ProductConsumable || v == ProductService
+}
+
+func badProductType(c *echo.Context) error {
+	return httperr.WriteFields(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR",
+		"Type must be stocked, consumable or service.", []string{"type"})
 }
 
 // MountSettings serves GET|PUT /settings/warehouse (settings:warehouse:*, route-derived);
