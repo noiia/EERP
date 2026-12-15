@@ -85,7 +85,7 @@ msgstr ""
 msgid "Partner"
 msgstr ""
 
-msgid "Origin"
+msgid "Original document"
 msgstr ""
 
 msgid "Lines"

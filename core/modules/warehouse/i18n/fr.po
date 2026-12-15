@@ -152,8 +152,8 @@ msgstr "Emplacement de destination"
 msgid "Partner"
 msgstr "Partenaire"
 
-msgid "Origin"
-msgstr "Origine"
+msgid "Original document"
+msgstr "Document d'origine"
 
 msgid "Lines"
 msgstr "Lignes"

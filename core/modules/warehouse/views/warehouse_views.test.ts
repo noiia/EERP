@@ -166,6 +166,14 @@ describe('warehouse — stock screens', () => {
     })
   })
 
+  it('origin_ref is an editable Original document while planned', () => {
+    const f = field('/warehouse/moves/:id', 'origin_ref')
+    expect(f).toMatchObject({ label: 'Original document', type: 'text' })
+    expect(f.readOnly).toBeUndefined()
+    expect(evaluateCondition(f.states!.readOnly!, { status: 'planned' })).toBe(false)
+    expect(evaluateCondition(f.states!.readOnly!, { status: 'done' })).toBe(true)
+  })
+
   it('stock list opens on the graph-capable list', () => {
     expect(route('/warehouse/stock').viewModeDefaults).toEqual({ enableGraphs: true })
   })

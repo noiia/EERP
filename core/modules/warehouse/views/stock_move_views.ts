@@ -95,7 +95,12 @@ const moveFormFields: ViewDescriptor['fields'] = [
     relation: { entity: 'contact', kind: 'many2one', labelField: 'name' },
     widgetOptions: { fillFields: Object.fromEntries(addressColumns.map((c) => [c, c])) },
   },
-  { name: 'origin_ref', label: 'Origin', type: 'text', readOnly: true },
+  {
+    name: 'origin_ref',
+    label: 'Original document',
+    type: 'text',
+    states: { readOnly: { field: 'status', op: 'ne', value: 'planned' } },
+  },
   {
     name: 'lines',
     label: 'Lines',
