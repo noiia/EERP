@@ -82,3 +82,9 @@ func CreateMarketLocation(ctx context.Context, ex orm.Executor, tenant uuid.UUID
 	}
 	return id, nil
 }
+
+// RefuseWrite answers 405 on the generic write verbs of the stock tables,
+// which only validated movements may change.
+func RefuseWrite(c *echo.Context) error {
+	return httperr.Write(c, http.StatusMethodNotAllowed, "IMMUTABLE", "Stock changes only through validated movements.")
+}

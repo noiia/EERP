@@ -38,3 +38,9 @@ var LocationScope = companyScope("stock_location.id IN (" + visibleLocationsSQL 
 
 // locationShareScope shows a share row only for a visible location.
 var locationShareScope = companyScope("stock_location_company.location_id IN (" + visibleLocationsSQL + ")")
+
+// quantScope shows the quants of the visible locations.
+var quantScope = companyScope("stock_quant.location_id IN (" + visibleLocationsSQL + ")")
+
+// costScope shows the active company's costs and those of the companies owning a visible location.
+var costScope = companyScope("(stock_cost.company_id = " + ActiveCompanySQL + " OR stock_cost.company_id IN (SELECT COALESCE(l.company_id, " + defaultCompanySQL + ") FROM stock_location l WHERE l.id IN (" + visibleLocationsSQL + ")))")

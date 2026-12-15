@@ -128,6 +128,12 @@ func (m *warehouseModule) Register() error {
 	if err := orm.Register[StockLocationCompany](orm.WithRowScope(locationShareScope)); err != nil {
 		return err
 	}
+	if err := orm.Register[StockQuant](orm.WithRowScope(quantScope)); err != nil {
+		return err
+	}
+	if err := orm.Register[StockCost](orm.WithRowScope(costScope)); err != nil {
+		return err
+	}
 	if err := orm.Register[ProductVariant](orm.WithPublicFields(orm.AllPublicFields)); err != nil {
 		return err
 	}
@@ -274,6 +280,33 @@ func (m *warehouseModule) Migrate(ctx context.Context, db *orm.DB) error {
 	if _, err := db.Exec(ctx, `CREATE UNIQUE INDEX IF NOT EXISTS idx_stock_location_company_unique
 		ON stock_location_company (tenant_id, location_id, company_id) WHERE deleted_at IS NULL`); err != nil {
 		return fmt.Errorf("warehouse: create stock_location_company index: %w", err)
+	}
+	const nilVariant = `COALESCE(variant_id, '00000000-0000-0000-0000-000000000000')`
+	for _, q := range []string{
+		`CREATE UNIQUE INDEX IF NOT EXISTS uq_stock_quant_key ON stock_quant (tenant_id, location_id, product_id, ` + nilVariant + `) WHERE deleted_at IS NULL`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS uq_stock_cost_key ON stock_cost (tenant_id, company_id, product_id, ` + nilVariant + `) WHERE deleted_at IS NULL`,
+	} {
+		if _, err := db.Exec(ctx, q); err != nil {
+			return fmt.Errorf("warehouse: stock index: %w", err)
+		}
+	}
+	// Retype once: each ALTER runs only while the column isn't yet that numeric(p,s).
+	for _, c := range []struct {
+		table, col string
+		p, s       int
+	}{
+		{"stock_quant", "quantity", 14, 3}, {"stock_quant", "value", 14, 4}, {"stock_cost", "average_cost", 14, 4},
+	} {
+		var n int
+		if err := db.QueryRow(ctx, `SELECT count(*) FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = $1 AND column_name = $2 AND numeric_precision = $3 AND numeric_scale = $4`,
+			c.table, c.col, c.p, c.s).Scan(&n); err != nil {
+			return fmt.Errorf("warehouse: inspect %s.%s: %w", c.table, c.col, err)
+		}
+		if n == 0 {
+			if _, err := db.Exec(ctx, fmt.Sprintf(`ALTER TABLE %s ALTER COLUMN %s TYPE numeric(%d,%d)`, c.table, c.col, c.p, c.s)); err != nil {
+				return fmt.Errorf("warehouse: retype %s.%s: %w", c.table, c.col, err)
+			}
+		}
 	}
 	if _, err := db.Exec(ctx, `UPDATE product SET type = 'stocked' WHERE type IS NULL OR type = ''`); err != nil {
 		return fmt.Errorf("warehouse: backfill product type: %w", err)

@@ -1222,6 +1222,13 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	stockGuard := warehouse.NewGuard(app.DB, companyRepo)
 	srv.Echo().POST("/api/v1/stock_location", handlers["stock_location"].Create, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware(), stockGuard.OnLocationWrite)
 	srv.Echo().PUT("/api/v1/stock_location/:id", handlers["stock_location"].Update, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware(), stockGuard.OnLocationWrite)
+	// Quants and costs change only through validated movements.
+	for _, t := range []string{"stock_quant", "stock_cost"} {
+		srv.Echo().POST("/api/v1/"+t, warehouse.RefuseWrite, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
+		srv.Echo().PUT("/api/v1/"+t+"/:id", warehouse.RefuseWrite, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
+		srv.Echo().DELETE("/api/v1/"+t+"/:id", warehouse.RefuseWrite, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
+		srv.Echo().POST("/api/v1/"+t+"/:id/restore", warehouse.RefuseWrite, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
+	}
 	// Code cron run limits (ADR-046): settings:cron:read|write, route-derived.
 	cron.MountLimits(settingsGroup, settings.NewRepository(app.DB))
 
