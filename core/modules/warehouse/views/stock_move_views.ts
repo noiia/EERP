@@ -3,6 +3,7 @@ import {
   FORM_HEADER_ID,
   FORM_NOTEBOOK_ID,
   registerHeaderButtonAction,
+  type Condition,
   type FrontRoute,
   type HeaderButtonContext,
   type HeaderButtonDescriptor,
@@ -52,6 +53,9 @@ const location = (name: string, label: string): ViewDescriptor['fields'][number]
   relation: { entity: 'stock_location', kind: 'many2one', labelField: 'name' },
 })
 
+const usesSource: Condition = { field: 'move_type', op: 'in', value: ['delivery', 'discard', 'restocking'] }
+const usesDestination: Condition = { field: 'move_type', op: 'in', value: ['reception', 'restocking'] }
+
 const moveFields: ViewDescriptor['fields'] = [
   { name: 'reference', label: 'Reference', type: 'text', readOnly: true },
   {
@@ -84,8 +88,15 @@ const addressColumns = [
 
 const moveFormFields: ViewDescriptor['fields'] = [
   ...moveFields,
-  location('source_location_id', 'Source location'),
-  location('destination_location_id', 'Destination location'),
+  // Each location shows only for the move types that use it (Go clears the other).
+  {
+    ...location('source_location_id', 'Source location'),
+    states: { visible: usesSource, required: usesSource },
+  },
+  {
+    ...location('destination_location_id', 'Destination location'),
+    states: { visible: usesDestination, required: usesDestination },
+  },
   {
     // Plain uuid in warehouse (no import of contact): the form makes it a contact many2one,
     // and picking one copies its address into the move's delivery address.

@@ -391,6 +391,18 @@ func (g *Guard) moveOr404(c *echo.Context, id auth.Identity) (StockMove, bool, e
 	return m, true, nil
 }
 
+// unusedLocations names the location a move type doesn't use: a form may
+// still hold it from before the type changed, so it is cleared, not refused.
+func unusedLocations(moveType any) []string {
+	switch moveType {
+	case MoveReception:
+		return []string{"source_location_id"}
+	case MoveDelivery, MoveDiscard:
+		return []string{"destination_location_id"}
+	}
+	return nil
+}
+
 // OnMoveCreate wraps POST /api/v1/stock_move: a new move is planned, owned by
 // the caller's active company, numbered in its sequence, and valid.
 func (g *Guard) OnMoveCreate(next echo.HandlerFunc) echo.HandlerFunc {
@@ -408,6 +420,9 @@ func (g *Guard) OnMoveCreate(next echo.HandlerFunc) echo.HandlerFunc {
 			if v, ok := body[k]; !ok || v == nil {
 				body[k] = ""
 			}
+		}
+		for _, k := range unusedLocations(body["move_type"]) {
+			body[k] = nil
 		}
 		if ok, err := g.checkBody(c, identity, body); !ok {
 			return err
@@ -458,6 +473,9 @@ func (g *Guard) OnMoveUpdate(next echo.HandlerFunc) echo.HandlerFunc {
 			return err
 		}
 		maps.Copy(merged, body)
+		for _, k := range unusedLocations(merged["move_type"]) {
+			merged[k], body[k] = nil, nil
+		}
 		if ok, err := g.checkBody(c, identity, merged); !ok {
 			return err
 		}

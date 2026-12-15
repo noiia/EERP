@@ -30,7 +30,9 @@ erDiagram
 - **Move** (`stock_move`) with lines (`stock_move_line`: asked, done, packages, unit, unit cost) and
   delivery details. Types and their locations: reception (no source, destination), delivery
   (source, no destination), discard (source, no destination), restocking (two different
-  locations, same company or shared with the source's owner).
+  locations, same company or shared with the source's owner). The form shows only the locations
+  the type uses, and a location sent for a type that doesn't use it is cleared, not refused (a
+  form may still hold it from before the type changed).
 
 `company_id` on moves and locations is **server-owned**: the caller's active company on create,
 immutable afterwards.

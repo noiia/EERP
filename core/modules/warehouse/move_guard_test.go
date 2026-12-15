@@ -154,6 +154,30 @@ func TestMoveGuard_Create(t *testing.T) {
 	}
 }
 
+// A location the move type doesn't use (a form keeps a field filled before the
+// type changed) is cleared, not refused.
+func TestMoveGuard_UnusedLocationCleared(t *testing.T) {
+	g, me, wa, _, _ := moveSetup(t)
+	var got map[string]any
+	h := g.OnMoveCreate(func(c *echo.Context) error {
+		got, _ = readBody(c)
+		return c.NoContent(http.StatusCreated)
+	})
+	for _, tc := range []struct{ name, body, cleared string }{
+		{"reception drops source", fmt.Sprintf(`{"move_type":"reception","source_location_id":%q,"destination_location_id":%q}`, wa, wa), "source_location_id"},
+		{"discard drops destination", fmt.Sprintf(`{"move_type":"discard","source_location_id":%q,"destination_location_id":%q}`, wa, wa), "destination_location_id"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if rec := serve(t, h, tc.body, me); rec.Code != http.StatusCreated {
+				t.Fatalf("create: %d %s", rec.Code, rec.Body)
+			}
+			if v, ok := got[tc.cleared]; !ok || v != nil {
+				t.Errorf("%s = %v (present %v), want null", tc.cleared, v, ok)
+			}
+		})
+	}
+}
+
 func TestMoveGuard_DoneImmutable(t *testing.T) {
 	g, me, wa, wb, exec := moveSetup(t)
 	done, planned := mkMove(exec, me, MoveDone, wa), mkMove(exec, me, MovePlanned, wa)
@@ -166,8 +190,8 @@ func TestMoveGuard_DoneImmutable(t *testing.T) {
 	if rec := serveAt(t, g.OnMoveDelete(okNext(200)), http.MethodDelete, planned, ``, me); rec.Code != http.StatusOK {
 		t.Errorf("DELETE planned: %d %s", rec.Code, rec.Body)
 	}
-	// The merged result is checked: a planned reception may not gain a source.
-	if rec := serveAt(t, g.OnMoveUpdate(okNext(200)), http.MethodPut, planned, fmt.Sprintf(`{"source_location_id":%q}`, wa), me); rec.Code != http.StatusUnprocessableEntity {
+	// The merged result is checked: a planned reception may not lose its destination.
+	if rec := serveAt(t, g.OnMoveUpdate(okNext(200)), http.MethodPut, planned, `{"destination_location_id":null}`, me); rec.Code != http.StatusUnprocessableEntity {
 		t.Errorf("PUT invalid merge: %d %s", rec.Code, rec.Body)
 	}
 	if rec := serveAt(t, g.OnMoveUpdate(okNext(200)), http.MethodPut, planned, `{"origin_ref":"ok"}`, me); rec.Code != http.StatusOK {

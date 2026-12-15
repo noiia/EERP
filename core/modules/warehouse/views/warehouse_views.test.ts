@@ -72,6 +72,15 @@ describe('warehouse FrontModule', () => {
     ])
   })
 
+  it('move locations show and are required only for the types that use them', () => {
+    const form = mod.routes.find((r) => r.path === '/warehouse/moves/:id')!
+    const field = (n: string) => form.descriptor.fields.find((f) => f.name === n)!
+    const shows = (n: string, t: string) => evaluateCondition(field(n).states!.visible!, { move_type: t })
+    expect(['reception', 'delivery', 'discard', 'restocking'].map((t) => shows('source_location_id', t))).toEqual([false, true, true, true])
+    expect(['reception', 'delivery', 'discard', 'restocking'].map((t) => shows('destination_location_id', t))).toEqual([true, false, false, true])
+    expect(field('source_location_id').states!.required).toEqual(field('source_location_id').states!.visible)
+  })
+
   it('location kind is read-only and defaults to warehouse (markets come from the POS)', () => {
     const form = mod.routes.find((r) => r.path === '/warehouse/locations/:id')!
     const kind = form.descriptor.fields.find((f) => f.name === 'kind')!
