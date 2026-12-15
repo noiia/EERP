@@ -237,6 +237,10 @@ caller's; it is rolled back with `DELETE` until its date, then it cannot be.
 The read cache statistics (`GET /api/v1/cache/stats`: promotion rules and
 per-table counters, [ADR-022](adr/ADR-022-optional-redis-query-cache.md)) are a
 read-only operation; only `*:*:*` holds `cache:stats:read` by default.
+Stock movements ([Warehouse stock](warehouse-stock.md)): `POST /api/v1/stock_move/:id/validate`
+and `POST /api/v1/stock_move/:id/cancel` are write operations admitted with the `stock_move` model
+(permission `stock_move:stock_move:write`); validate answers `{record, negative}`. `stock_quant` and
+`stock_cost` are read-only: only a validated move changes them.
 Which of these routes exist depends on the services available in the deployment.
 
 Schemas respect field exclusions and group restrictions. Accounts and roles
