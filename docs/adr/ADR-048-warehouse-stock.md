@@ -31,9 +31,19 @@ Three approaches were weighed:
   which a column cannot be, and would duplicate what the quants already say.
 - `company_id` on moves and locations is server-owned (active company on create, immutable).
 - Locks are taken move, then costs, then quants, in sorted key order: no advisory lock, no deadlock.
+- **Locations and their shares belong to the owning company.** The generic create applies no row
+  scope, so `stock_location_company` and `stock_location` writes go through guards: only the owner
+  (or `warehouse:locations:admin`) edits, deletes, restores or shares a location; a market or a
+  location holding stock can't be deleted.
+- **A restocking between two owners revalues at the source's cost**: the destination owner's average
+  takes the incoming quantity at the source owner's cost (the reception formula), so moving goods
+  between companies never silently revalues them at the destination's old cost (0 if none).
 
 ## Consequences
 
 Sale, inter-company and POS flows (later phases) call the exported `ValidateMove`. Units are not
-converted. Negative stock is allowed and flagged, never refused. The upgrade tool needs no step: new
-tables and a defaulted `product.type` created by `Migrate`.
+converted. Negative stock is allowed and flagged, never refused. `product` now carries a row scope
+(`product_company`), so product reads are no longer served by the Redis read cache
+([ADR-022](ADR-022-optional-redis-query-cache.md): row-scoped tables are never cached). The upgrade tool needs no step: new
+tables and a defaulted `product.type` (`DEFAULT 'stocked'`, so raw inserts are stocked too)
+created by `Migrate`.

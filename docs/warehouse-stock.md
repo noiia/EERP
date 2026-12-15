@@ -35,6 +35,16 @@ erDiagram
 `company_id` on moves and locations is **server-owned**: the caller's active company on create,
 immutable afterwards.
 
+**Ownership.** Only the company owning a location (its `company_id`, else the default company) edits,
+deletes or restores it, and only it creates, edits, deletes or restores its shares: a company the
+location is merely shared with gets 403, a company that doesn't see it 404 (422 `location_id` on a
+share create). A share's `company_id` must be a live company of the tenant (422) and its
+`location_id` never changes (422). Why: a share opens the location's stock and moves to the other
+company, so a write the generic create would let through (it applies no row scope) must not let a
+company grant itself someone else's warehouse. The `warehouse:locations:admin` permission (held by
+`*:*:*`) bypasses the owner rule. A `market` location (the point of sale's) can't be deleted, nor a
+location whose live quants are not all zero (409 `MARKET_LOCATION` / `LOCATION_NOT_EMPTY`).
+
 ## Lifecycle
 
 ```mermaid
@@ -46,7 +56,11 @@ stateDiagram-v2
 
 Only a planned move can be edited, validated, cancelled or deleted. Lines of a done or cancelled
 move are read-only (422), restore included. Line writes refuse `asked_qty <= 0` and negative
-`done_qty`, `packages` or `unit_cost` (422).
+`done_qty`, `packages` or `unit_cost` (422). They also refuse (422, naming the field) a `variant_id`
+that isn't a live variant of the line's product (checked on the merged line, so changing the product
+of a line with a variant needs the variant changed too), an unknown `uom_id`, and a product not
+available in the move's company (`product_company`). `pos_ticket_id` is the point of sale's key: it
+is dropped from every client line write.
 
 ## Validation and cost
 
@@ -62,7 +76,16 @@ new cost = (max(onhand, 0) x cost + done x unit_cost) / (max(onhand, 0) + done)
 
 Example: 10 units at 4.00 on hand, then a reception of 10 at 6.00 gives (10x4 + 10x6) / 20 = 5.00.
 On-hand is clamped at 0, so negative stock never skews the average. Other types subtract from the
-source (and add to the destination for a restocking) and stamp `unit_cost` with the current cost.
+source (and add to the destination for a restocking) and stamp `unit_cost` with the source owner's
+current cost.
+
+A **restocking between two owners** (the destination shared with the source's owner) applies the
+reception formula to the destination owner's cost, with `unit_cost` = the source owner's cost: the
+goods arrive at what they were worth. Example: the destination owner holds 10 at 5.00 and receives
+10 from a source valued at 3.00: its cost becomes 4.00. A same-owner restocking changes no cost.
+
+`ValidateMove` re-checks the stored move's type and locations first: a malformed move (a raw write,
+another module's bug) is `ErrInvalidMove` (HTTP 422), never a panic.
 After a cost changes, **every** quant of that company and key is revalued (`value = quantity x cost`).
 
 The answer is `{record, negative}`; `negative` lists only the quants **this move** touched.
