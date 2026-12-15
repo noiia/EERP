@@ -322,6 +322,10 @@ func (m *warehouseModule) Migrate(ctx context.Context, db *orm.DB) error {
 	if _, err := db.Exec(ctx, `UPDATE product SET type = 'stocked' WHERE type IS NULL OR type = ''`); err != nil {
 		return fmt.Errorf("warehouse: backfill product type: %w", err)
 	}
+	// Raw inserts (the dev seed's SQL) leave type out: make them stocked too.
+	if _, err := db.Exec(ctx, `ALTER TABLE product ALTER COLUMN type SET DEFAULT 'stocked'`); err != nil {
+		return fmt.Errorf("warehouse: default product type: %w", err)
+	}
 	if err := seedDefaultUoms(ctx, db); err != nil {
 		return err
 	}

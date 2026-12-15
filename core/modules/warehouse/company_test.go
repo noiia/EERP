@@ -158,3 +158,15 @@ func TestProductScope_PublicUnrestricted(t *testing.T) {
 		t.Fatalf("no identity: ok=%v err=%v, want unrestricted", ok, err)
 	}
 }
+
+// A raw insert (dev seed SQL) without a type is a stocked product, not NULL.
+func TestProduct_TypeDefaultsToStocked(t *testing.T) {
+	app, tenant := setup(t)
+	var typ *string
+	if err := app.DB.QueryRow(context.Background(), `INSERT INTO product (tenant_id, name, reference, description, unit_price) VALUES ($1,'P','','',0) RETURNING type`, tenant).Scan(&typ); err != nil {
+		t.Fatal(err)
+	}
+	if typ == nil || *typ != ProductStocked {
+		t.Errorf("type %v, want stocked", typ)
+	}
+}
