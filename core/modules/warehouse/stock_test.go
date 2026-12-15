@@ -171,20 +171,63 @@ func TestValidateMove_Restocking(t *testing.T) {
 	f.wantQuant(f.wa2, 6, 39)
 }
 
-func TestValidateMove_SharedLocationValuedAtOwner(t *testing.T) {
+// A restocking into another owner's (shared) location blends the incoming
+// quantity at the source owner's cost into the destination owner's average.
+func TestValidateMove_CrossOwnerRestockingBlendsCost(t *testing.T) {
+	t.Run("destination owner without a cost", func(t *testing.T) {
+		f := stockSetup(t)
+		f.receive(f.wa, 5, 3)
+		m, lines := f.move(MoveRestocking, &f.wa, &f.ws, testLine{f.p, 2, nil})
+		f.mustValidate(m)
+		f.wantQuant(f.ws, 2, 6)
+		f.wantQuant(f.wa, 3, 9)
+		if c := f.cost(f.b); !near(c, 3) {
+			t.Errorf("B cost %v, want 3", c)
+		}
+		if c := f.cost(f.a); !near(c, 3) {
+			t.Errorf("A cost %v, want 3 (the source's cost never changes)", c)
+		}
+		var unit float64
+		if err := f.db.QueryRow(context.Background(), `SELECT unit_cost FROM stock_move_line WHERE id = $1`, lines[0]).Scan(&unit); err != nil || !near(unit, 3) {
+			t.Errorf("line unit_cost %v %v, want the source owner's 3", unit, err)
+		}
+	})
+	t.Run("destination owner with stock", func(t *testing.T) {
+		f := stockSetup(t)
+		f.receive(f.wb, 10, 5) // B: 10 @ 5
+		f.receive(f.wa, 10, 3) // A: 10 @ 3
+		m, _ := f.move(MoveRestocking, &f.wa, &f.ws, testLine{f.p, 10, nil})
+		f.mustValidate(m)
+		if c := f.cost(f.b); !near(c, 4) {
+			t.Errorf("B cost %v, want 4", c)
+		}
+		f.wantQuant(f.ws, 10, 40)
+		f.wantQuant(f.wb, 10, 40)
+		f.wantQuant(f.wa, 0, 0)
+	})
+}
+
+// A malformed stored move (a raw write, another module's bug) is refused, never a panic.
+func TestValidateMove_InvalidStoredMove(t *testing.T) {
 	f := stockSetup(t)
-	f.receive(f.wa, 5, 9)
-	f.exec(`INSERT INTO stock_cost (tenant_id, company_id, product_id, average_cost) VALUES ($1,$2,$3,3)`, f.me.TenantID, f.b, f.p)
-	m, lines := f.move(MoveRestocking, &f.wa, &f.ws, testLine{f.p, 2, nil})
-	f.mustValidate(m)
-	f.wantQuant(f.ws, 2, 6)
-	f.wantQuant(f.wa, 3, 27)
-	var unit float64
-	if err := f.db.QueryRow(context.Background(), `SELECT unit_cost FROM stock_move_line WHERE id = $1`, lines[0]).Scan(&unit); err != nil || !near(unit, 9) {
-		t.Errorf("line unit_cost %v %v, want the source owner's 9", unit, err)
-	}
-	if c := f.cost(f.b); !near(c, 3) {
-		t.Errorf("B cost %v, want 3 (a restocking never changes a cost)", c)
+	for name, m := range map[string]struct {
+		typ      string
+		src, dst *uuid.UUID
+	}{
+		"reception without destination":  {MoveReception, nil, nil},
+		"delivery without source":        {MoveDelivery, nil, nil},
+		"restocking without destination": {MoveRestocking, &f.wa, nil},
+		"unknown type":                   {"teleport", &f.wa, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			id, _ := f.move(m.typ, m.src, m.dst, testLine{f.p, 1, nil})
+			if _, err := f.validate(id); !errors.Is(err, ErrInvalidMove) {
+				t.Fatalf("err %v, want ErrInvalidMove", err)
+			}
+			if rec := f.serveMove(NewMoveHandler(f.db).Validate, id); rec.Code != http.StatusUnprocessableEntity {
+				t.Errorf("HTTP %d %s, want 422", rec.Code, rec.Body)
+			}
+		})
 	}
 }
 

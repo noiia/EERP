@@ -25,6 +25,9 @@ const nilVariantSQL = `COALESCE(variant_id, '00000000-0000-0000-0000-00000000000
 // ErrNotPlanned: only a planned move is validated or cancelled (HTTP 409 NOT_PLANNED).
 var ErrNotPlanned = errors.New("warehouse: move is not planned")
 
+// ErrInvalidMove: the stored move breaks its type's location rules (HTTP 422).
+var ErrInvalidMove = errors.New("warehouse: invalid stored move")
+
 // ErrCrossCompany: a restocking between two companies' locations, the
 // destination not shared with the source's owner (HTTP 422).
 var ErrCrossCompany = errors.New("warehouse: restocking between companies that don't share the destination")
@@ -171,7 +174,11 @@ func ValidateMove(ctx context.Context, tx *orm.Tx, tenant, moveID uuid.UUID, at 
 	if err != nil {
 		return res, err
 	}
-	if typ == MoveRestocking && src != nil && dst != nil { // defensive: callers may skip the guard
+	// Never trust stored data: a raw write or another module may skip the guard.
+	if errs := CheckMove(StockMove{MoveType: typ, SourceLocationID: src, DestinationLocationID: dst}, func(uuid.UUID) bool { return true }); len(errs) > 0 {
+		return res, fmt.Errorf("%w: %v", ErrInvalidMove, errs)
+	}
+	if typ == MoveRestocking {
 		ok, err := restockAllowed(ctx, tx, tenant, *src, *dst)
 		if err != nil {
 			return res, err
@@ -249,27 +256,35 @@ func ValidateMove(ctx context.Context, tx *orm.Tx, tenant, moveID uuid.UUID, at 
 			qty, quantIDs[stockKey{loc, l.product, l.variant}])
 		return err
 	}
+	// blend folds qty at unit into the destination owner's weighted average,
+	// before the quantity lands. On-hand is clamped at 0: a negative stock must
+	// not skew the average.
+	blend := func(l moveLine, unit float64) error {
+		ck := stockKey{owners[*dst], l.product, l.variant}
+		var onhand float64
+		if err := tx.QueryRow(ctx, `SELECT GREATEST(0, COALESCE(SUM(q.quantity), 0)) FROM stock_quant q WHERE `+ownedBySQL,
+			ck.owner, tenant, l.product, l.variant).Scan(&onhand); err != nil {
+			return fmt.Errorf("warehouse: on-hand: %w", err)
+		}
+		next := unit
+		if onhand+l.done != 0 {
+			next = (onhand*costs[ck] + l.done*unit) / (onhand + l.done)
+		}
+		costs[ck] = math.Round(next*1e4) / 1e4 // numeric(14,4), so later lines use the stored value
+		if _, err := tx.Exec(ctx, `UPDATE stock_cost SET average_cost = $1, updated_at = now() WHERE id = $2`, costs[ck], costIDs[ck]); err != nil {
+			return fmt.Errorf("warehouse: update cost: %w", err)
+		}
+		return nil
+	}
 	for _, l := range stocked {
 		var unit float64
 		if typ == MoveReception {
-			ck := stockKey{owners[*dst], l.product, l.variant}
-			current := costs[ck]
-			unit = current
+			unit = costs[stockKey{owners[*dst], l.product, l.variant}]
 			if l.unitCost != nil {
 				unit = *l.unitCost
 			}
-			var onhand float64 // clamped at 0: a negative stock must not skew the average
-			if err := tx.QueryRow(ctx, `SELECT GREATEST(0, COALESCE(SUM(q.quantity), 0)) FROM stock_quant q WHERE `+ownedBySQL,
-				ck.owner, tenant, l.product, l.variant).Scan(&onhand); err != nil {
-				return res, fmt.Errorf("warehouse: on-hand: %w", err)
-			}
-			next := unit
-			if onhand+l.done != 0 {
-				next = (onhand*current + l.done*unit) / (onhand + l.done)
-			}
-			costs[ck] = math.Round(next*1e4) / 1e4 // numeric(14,4), so later lines use the stored value
-			if _, err := tx.Exec(ctx, `UPDATE stock_cost SET average_cost = $1, updated_at = now() WHERE id = $2`, costs[ck], costIDs[ck]); err != nil {
-				return res, fmt.Errorf("warehouse: update cost: %w", err)
+			if err := blend(l, unit); err != nil {
+				return res, err
 			}
 			if err := addQuant(*dst, l, l.done); err != nil {
 				return res, fmt.Errorf("warehouse: update quant: %w", err)
@@ -280,6 +295,12 @@ func ValidateMove(ctx context.Context, tx *orm.Tx, tenant, moveID uuid.UUID, at 
 				return res, fmt.Errorf("warehouse: update quant: %w", err)
 			}
 			if typ == MoveRestocking {
+				// Into another owner's (shared) location: the goods arrive at the source owner's cost.
+				if owners[*src] != owners[*dst] {
+					if err := blend(l, unit); err != nil {
+						return res, err
+					}
+				}
 				if err := addQuant(*dst, l, l.done); err != nil {
 					return res, fmt.Errorf("warehouse: update quant: %w", err)
 				}
@@ -362,6 +383,8 @@ func (h *MoveHandler) run(c *echo.Context, fn func(context.Context, *orm.Tx, uui
 	switch {
 	case errors.Is(err, ErrNotPlanned):
 		return httperr.Write(c, http.StatusConflict, "NOT_PLANNED", "Only a planned movement can be validated or cancelled.")
+	case errors.Is(err, ErrInvalidMove):
+		return httperr.WriteFields(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "Invalid movement: check its type and locations.", []string{"move_type"})
 	case errors.Is(err, ErrCrossCompany):
 		return httperr.WriteFields(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "The destination is neither owned by nor shared with the source's company.", []string{"destination_location_id"})
 	case errors.Is(err, orm.ErrNotFound):
