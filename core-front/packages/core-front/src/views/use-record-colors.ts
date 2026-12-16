@@ -40,6 +40,8 @@ export function useRecordColors(entity: string, field: FieldDescriptor | null, i
   const ops = useRelationOps()
   const [colors, setColors] = useState<Map<string, string[]>>(() => new Map())
   const [version, setVersion] = useState(0)
+  // The id set (and reload) the colors were last settled for: an export waits until it matches.
+  const [settled, setSettled] = useState<string | null>(null)
   const reload = useCallback(() => setVersion((v) => v + 1), [])
 
   const rel = field?.relation
@@ -51,10 +53,12 @@ export function useRecordColors(entity: string, field: FieldDescriptor | null, i
       ? [rel.entity, rel.via, cols.own, cols.related, colorField].join('\u0000')
       : null
   const idsKey = [...ids].sort().join(',')
+  const readKey = `${configKey}|${idsKey}|${version}`
 
   useEffect(() => {
     if (!ops || configKey == null || idsKey === '') {
       setColors(new Map())
+      setSettled(readKey)
       return
     }
     setColors(cachedColors(configKey, idsKey.split(',')))
@@ -94,14 +98,21 @@ export function useRecordColors(entity: string, field: FieldDescriptor | null, i
     void load()
       .then((out) => {
         useRecordColorsStore.getState().put(configKey, idsKey.split(','), out)
-        if (!cancelled) setColors(out)
+        if (!cancelled) {
+          setColors(out)
+          setSettled(readKey)
+        }
       })
       // Decoration only: a refused read (no right on the junction) keeps what was cached.
-      .catch(() => {})
+      .catch(() => {
+        if (!cancelled) setSettled(readKey)
+      })
     return () => {
       cancelled = true
     }
   }, [ops, configKey, idsKey, version])
 
-  return { colors, reload }
+  /** True once the colors of exactly these ids were read (or refused, or there is nothing to read). */
+  const ready = settled === readKey
+  return { colors, reload, ready }
 }

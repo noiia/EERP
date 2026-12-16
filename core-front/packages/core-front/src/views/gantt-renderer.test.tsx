@@ -930,6 +930,75 @@ describe('GanttRenderer', () => {
         gte: { date_start: '1900-01-01', deadline: '1900-01-01' },
       }))
     })
+
+    it('waits for the links and colors of the tasks off screen, however late they answer', async () => {
+      const slow = <V,>(v: V) => new Promise<V>((r) => setTimeout(() => r(v), 300))
+      const listPage = vi.fn<ListPage>(async (entity: string, o?: EntityListOptions) => {
+        if (entity === 'dep') {
+          const ids = o?.in?.task_id ?? []
+          return ids.includes('l') ? slow({ records: [{ id: 'd1', depends_on_id: 'e', task_id: 'l' }], total: 1 }) : { records: [], total: 0 }
+        }
+        if (o?.pageSize === 1) return { records: [o.order === 'date_start' ? early : late], total: 2 }
+        if (o?.empty) return { records: [], total: 0 }
+        return (o?.lt?.date_start ?? '') > '2026-07-01' ? { records: [early, late], total: 2 } : { records: [early], total: 1 }
+      })
+      const list = vi.fn(async (entity: string, o?: { in?: Record<string, string[]> }) => {
+        if (entity === 'task_color') {
+          const ids = o?.in?.task_id ?? []
+          return ids.includes('l') ? slow([{ id: 'j1', task_id: 'l', color_id: 'c1' }]) : []
+        }
+        return [{ id: 'c1', name: 'Red', color: '#ff0000' }]
+      })
+      let captured = { arrow: false, color: '' }
+      exportElementSvg.mockImplementationOnce(async (el) => {
+        captured = {
+          arrow: within(el).queryByTestId('gantt-arrow-d1') !== null,
+          color: within(el).getByTestId('gantt-bar-l').style.background,
+        }
+      })
+      const colorsField = {
+        name: 'color_groups', label: 'Color groups', type: 'relation' as const, widget: 'colortags',
+        relation: { entity: 'color', kind: 'many2many' as const, via: 'task_color', viaFields: { own: 'task_id', related: 'color_id' }, labelField: 'name' },
+      }
+      const colored: ViewDescriptor<Task> = { ...descriptor, fields: [...descriptor.fields, colorsField] }
+      const ops = { list, get: vi.fn(), create: vi.fn(), remove: vi.fn(), listPage }
+      render(
+        <RelationOpsProvider ops={ops}>
+          <GanttRenderer descriptor={colored} initialData={[]} actions={actions} startField="date_start" endField="deadline"
+            serverOptions={{ filter: { project_id: 'p1' } }} dependencies={deps} colorTagsField="color_groups" />
+        </RelationOpsProvider>,
+      )
+      await waitFor(() => expect(listPage).toHaveBeenCalled())
+      fireEvent.click(screen.getByRole('button', { name: 'Export' }))
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Export SVG' }))
+      await waitFor(() => expect(exportElementSvg).toHaveBeenCalledTimes(1))
+      expect(captured).toEqual({ arrow: true, color: 'rgb(255, 0, 0)' })
+    })
+
+    it('keeps the probes on the list filter', async () => {
+      const listPage = vi.fn<ListPage>(async (entity: string, o?: EntityListOptions) => {
+        if (entity === 'dep') return { records: [], total: 0 }
+        if (o?.pageSize === 1) return { records: [o.order === 'date_start' ? early : late], total: 2 }
+        return { records: [], total: 0 }
+      })
+      const ops = { list: vi.fn(), get: vi.fn(), create: vi.fn(), remove: vi.fn(), listPage }
+      render(
+        <RelationOpsProvider ops={ops}>
+          <GanttRenderer descriptor={descriptor} initialData={[]} actions={actions} startField="date_start" endField="deadline" serverOptions={{ filter: { project_id: 'p1' } }} dependencies={deps} />
+        </RelationOpsProvider>,
+      )
+      await waitFor(() => expect(listPage).toHaveBeenCalled())
+      fireEvent.click(screen.getByRole('button', { name: 'Export' }))
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Export SVG' }))
+      await waitFor(() => expect(exportElementSvg).toHaveBeenCalledTimes(1))
+      // The probes keep the list's filter and leave unscheduled tasks out.
+      expect(listPage).toHaveBeenCalledWith('task', expect.objectContaining({
+        filter: { project_id: 'p1' },
+        order: '-deadline',
+        pageSize: 1,
+        gte: { date_start: '1900-01-01', deadline: '1900-01-01' },
+      }))
+    })
   })
 
   describe('color groups', () => {
@@ -1154,6 +1223,34 @@ describe('GanttRenderer', () => {
       const ghost = await screen.findByTestId('gantt-baseline-1')
       expect(ghost).toHaveStyle({ height: '6px' })
       expect(screen.queryByTestId('gantt-baseline-2')).toBeNull()
+    })
+
+    it('exports the ghost bars of tasks off screen, however late their baseline rows answer', async () => {
+      const far: Task = { id: '9', name: 'Far', date_start: '2026-09-01', deadline: '2026-09-04' }
+      const slow = <V,>(v: V) => new Promise<V>((r) => setTimeout(() => r(v), 300))
+      const listPage = vi.fn<ListPage>(async (entity: string, o?: EntityListOptions) => {
+        if (entity === 'task') {
+          if (o?.pageSize === 1) return { records: [o.order === 'date_start' ? t1 : far], total: 2 }
+          return (o?.lt?.date_start ?? '') > '2026-09-01' ? { records: [t1, far], total: 2 } : { records: [t1], total: 1 }
+        }
+        if (entity === 'project_baseline') return { records: [{ id: 'b1', name: 'Old' }], total: 1 }
+        if (entity === 'project_baseline_task') {
+          const ids = o?.in?.task_id ?? []
+          return ids.includes('9') ? slow({ records: [{ id: 'bt9', task_id: '9', date_start: '2026-08-31', deadline: '2026-09-05' }], total: 1 }) : { records: [], total: 0 }
+        }
+        return { records: [], total: 0 }
+      })
+      let ghost = false
+      exportElementPng.mockImplementationOnce(async (el) => {
+        ghost = within(el).queryByTestId('gantt-baseline-9') !== null
+      })
+      pinnedRender(listPage, vi.fn(async () => ({ id: 'p1/schedule', cycle: false, tasks: [] })))
+      fireEvent.mouseDown(await screen.findByRole('combobox', { name: 'Baseline' }))
+      fireEvent.click(await screen.findByRole('option', { name: 'Old' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Export' }))
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Export PNG' }))
+      await waitFor(() => expect(exportElementPng).toHaveBeenCalledTimes(1))
+      expect(ghost).toBe(true)
     })
 
     it('keeps the toggle state per entity for the tab session', async () => {

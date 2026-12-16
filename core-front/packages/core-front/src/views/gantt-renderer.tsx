@@ -514,7 +514,7 @@ export function GanttRenderer<T extends HasId>({
   const toggleAll = () => setCollapsed(collapsed.length ? [] : parentIds)
 
   const colorsField = colorTagsFieldOf(descriptor as ViewDescriptor, colorTagsField)
-  const { colors, reload: reloadColors } = useRecordColors(descriptor.entity, colorsField, allRows.map((r) => r.record.id))
+  const { colors, reload: reloadColors, ready: colorsReady } = useRecordColors(descriptor.entity, colorsField, allRows.map((r) => r.record.id))
   const [colorPicker, setColorPicker] = useState<{ record: T; anchor: HTMLElement } | null>(null)
   // The phone toolbar's More menu: the pinned-scope controls (Critical path, Baseline)
   // don't fit the 390px row, so they sit in it (the diagram canvas' pattern).
@@ -803,16 +803,6 @@ export function GanttRenderer<T extends HasId>({
     }
   }, [depKey, rowIdsKey])
 
-  // An export waits for its span's tasks (the range read) and their links before the capture.
-  const exportReady =
-    !!exportSpan && (serverKey == null || server?.range === `${fromIso}|${untilIso}`) && (depKey == null || linksFor === rowIdsKey)
-  useEffect(() => {
-    const waiter = exportLoaded.current
-    if (!exportSpan || !waiter) return
-    if (loadError) waiter.reject(new Error(loadError.message))
-    else if (exportReady) waiter.resolve()
-  }, [exportSpan, exportReady, loadError])
-
   // The pinned scope, or null when the list is not pinned: the schedule and the
   // baselines exist for a pinned project only (the search bar's single-value pin).
   const schedulePin = schedule && relationOps?.get ? pinnedId(serverOptions, schedule.scopeField) : null
@@ -888,9 +878,13 @@ export function GanttRenderer<T extends HasId>({
   // The picked baseline's task rows for the visible rows, read in id chunks (the
   // dependency-links pattern): a ghost bar under every task the snapshot holds.
   const [baselineBars, setBaselineBars] = useState<Map<string, { start: Date; end: Date }>>(new Map())
+  // The baseline and row ids `baselineBars` were last settled for (the export waits for them).
+  const baselineReadKey = `${pickedBaseline}|${rowIdsKey}`
+  const [baselineFor, setBaselineFor] = useState<string | null>(null)
   useEffect(() => {
     if (baselineKey == null || !baselinePin || !pickedBaseline || !relationOps?.listPage || rowIdsKey === '') {
       setBaselineBars(new Map())
+      setBaselineFor(baselineReadKey)
       return
     }
     const cfg = JSON.parse(baselineKey) as GanttBaselineConfig
@@ -926,14 +920,33 @@ export function GanttRenderer<T extends HasId>({
           m.set(String(r[cfg.linkField]), { start, end })
         }
         setBaselineBars(m)
+        setBaselineFor(baselineReadKey)
       })
       .catch(() => {
-        if (!cancelled) setBaselineBars(new Map())
+        if (cancelled) return
+        setBaselineBars(new Map())
+        setBaselineFor(baselineReadKey)
       })
     return () => {
       cancelled = true
     }
   }, [baselineKey, baselinePin, pickedBaseline, rowIdsKey])
+  // An export waits for its span's tasks (the range read), for the rows to show them (the
+  // optimistic copy takes them one render later: until then the ids are still the screen's),
+  // and for those rows' links and colors before the capture.
+  const exportReady =
+    !!exportSpan &&
+    (serverKey == null || (server?.range === `${fromIso}|${untilIso}` && records === server.records)) &&
+    (depKey == null || linksFor === rowIdsKey) &&
+    colorsReady &&
+    baselineFor === baselineReadKey
+  useEffect(() => {
+    const waiter = exportLoaded.current
+    if (!exportSpan || !waiter) return
+    if (loadError) waiter.reject(new Error(loadError.message))
+    else if (exportReady) waiter.resolve()
+  }, [exportSpan, exportReady, loadError])
+
   // The pinned scope's milestones, read once per pinned id (a few per project: one page).
   const milestonePin = milestones && relationOps?.listPage ? pinnedId(serverOptions, milestones.scopeField) : null
   const milestoneKey = milestonePin && milestones ? JSON.stringify(milestones) : null
