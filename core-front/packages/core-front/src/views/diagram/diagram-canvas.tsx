@@ -250,6 +250,8 @@ export interface DiagramCanvasProps {
   onFoldedChange?: (folded: string[]) => void
   onConnect?: (c: Connection) => void
   onEdgesDelete?: (e: Edge[]) => void
+  /** A double-clicked edge (never a note's link): open its editor. */
+  onEdgeOpen?: (e: Edge) => void
   /** An edge end dragged onto another box (only `reconnectable` edges). */
   onReconnect?: (old: Edge, c: Connection) => void
   /** WBS re-parent: the box under the dropped one, and every box's top-left (the dropped
@@ -856,6 +858,7 @@ function Canvas(props: DiagramCanvasProps) {
               if (node.type !== 'task' || (e.target as HTMLElement).closest('input, textarea, button, [role="combobox"]')) return
               ;(node.data as TaskBoxData).onOpen()
             }}
+            onEdgeDoubleClick={props.onEdgeOpen ? (_e, edge) => !edge.id.startsWith(NOTE_EDGE) && props.onEdgeOpen?.(edge) : undefined}
             onConnect={props.onConnect || props.notes ? onConnect : undefined}
             onEdgesDelete={props.onEdgesDelete || props.notes ? onEdgesDelete : undefined}
             nodesConnectable={!props.readOnly && (!!props.onConnect || !!props.notes)}

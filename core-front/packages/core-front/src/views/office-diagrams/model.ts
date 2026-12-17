@@ -36,7 +36,8 @@ export interface DiagramSource {
 }
 export interface DiagramData {
   rows: RelationRecord[]
-  links: { from: string; to: string }[]
+  /** type/lag: the link's relation type and lag (days), when the config names them. */
+  links: { from: string; to: string; type?: string; lag?: number }[]
   categories: { id: string; name: string }[]
   project: string
   loadedAt: Date
@@ -185,7 +186,12 @@ export async function loadDiagram(
     const found = await boundedRows(ops, deps.entity, { in: { [deps.toField]: ids } })
     const known = new Set(ids)
     data.links = found.rows
-      .map((r) => ({ from: text(r[deps.fromField]), to: text(r[deps.toField]) }))
+      .map((r) => ({
+        from: text(r[deps.fromField]),
+        to: text(r[deps.toField]),
+        ...(deps.typeField ? { type: text(r[deps.typeField]) || 'fs' } : {}),
+        ...(deps.lagField ? { lag: Number(r[deps.lagField]) || 0 } : {}),
+      }))
       .filter((l) => known.has(l.from) && known.has(l.to))
     data.truncated ||= found.truncated
   }

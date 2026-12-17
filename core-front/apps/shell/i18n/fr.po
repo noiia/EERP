@@ -3914,3 +3914,36 @@ msgstr "Indicateur du module"
 
 msgid "Unit"
 msgstr "Unité"
+
+msgid "Dependency"
+msgstr "Dépendance"
+
+msgid "Relation type"
+msgstr "Type de relation"
+
+msgid "Finish to start"
+msgstr "Fin à début"
+
+msgid "Start to start"
+msgstr "Début à début"
+
+msgid "Finish to finish"
+msgstr "Fin à fin"
+
+msgid "Start to finish"
+msgstr "Début à fin"
+
+msgid "Lag (days)"
+msgstr "Décalage (jours)"
+
+msgid "Negative for a lead"
+msgstr "Négatif pour une avance"
+
+msgid "A whole number from -365 to 365"
+msgstr "Un nombre entier de -365 à 365"
+
+msgid "Edit dependency"
+msgstr "Modifier la dépendance"
+
+msgid "broken by the planned dates"
+msgstr "non respectée par les dates prévues"

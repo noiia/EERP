@@ -13,6 +13,7 @@ type RfProps = {
   nodeTypes: Record<string, ComponentType<{ id: string; data: unknown }>>
   onConnect?: (c: { source: string; target: string }) => void
   onEdgesDelete?: (e: RfEdge[]) => void
+  onEdgeDoubleClick?: (e: unknown, edge: RfEdge) => void
   nodesDraggable?: boolean
   children?: ReactNode
 }
@@ -52,7 +53,7 @@ import { useSessionStore } from '../session-store'
 import { moduleRegistry } from '../../registry'
 
 type Task = { id: string; name: string; planned_hours: number | null; date_start: string | null; deadline: string | null; closed?: boolean }
-type Link = { id: string; depends_on_id: string; task_id: string }
+type Link = { id: string; depends_on_id: string; task_id: string; relation_type?: string; lag_days?: number }
 const descriptor: ViewDescriptor = {
   entity: 'project_task',
   viewType: 'tree',
@@ -77,7 +78,7 @@ const diamondLinks = (): Link[] => [
   { id: 'l4', depends_on_id: 'C', task_id: 'D' },
 ]
 
-function setup(opts: { tasks?: Task[]; links?: Link[]; write?: boolean; linkWrite?: boolean; create?: RelationOps['create']; update?: EntityActions<Task>['update']; listPage?: RelationOps['listPage']; serverOptions?: object; exchange?: GanttExchangeConfig; list?: RelationOps['list']; colorTagsField?: string; descriptor?: ViewDescriptor } = {}) {
+function setup(opts: { tasks?: Task[]; links?: Link[]; write?: boolean; linkWrite?: boolean; create?: RelationOps['create']; update?: EntityActions<Task>['update']; listPage?: RelationOps['listPage']; serverOptions?: object; exchange?: GanttExchangeConfig; list?: RelationOps['list']; colorTagsField?: string; descriptor?: ViewDescriptor; dep?: typeof dep & { typeField?: string; lagField?: string } } = {}) {
   const { tasks = diamond(), links = diamondLinks(), write = true, linkWrite = write } = opts
   useSessionStore.setState({
     identity: {
@@ -92,6 +93,7 @@ function setup(opts: { tasks?: Task[]; links?: Link[]; write?: boolean; linkWrit
     get: vi.fn(),
     create: opts.create ?? vi.fn(async (_e: string, body: Record<string, unknown>) => ({ id: 'new', ...body })),
     remove: vi.fn(async () => {}),
+    update: vi.fn(async (_e: string, id: string, body: Record<string, unknown>) => ({ id, ...body })),
     listPage: opts.listPage ?? vi.fn(async (_e: string, o?: { in?: Record<string, string[]> }) => {
       const records = links.filter((l) => o?.in?.task_id?.includes(l.task_id) || o?.in?.depends_on_id?.includes(l.depends_on_id))
       return { records, total: records.length }
@@ -111,7 +113,7 @@ function setup(opts: { tasks?: Task[]; links?: Link[]; write?: boolean; linkWrit
         colorTagsField={opts.colorTagsField}
         initialData={tasks}
         actions={actions}
-        dependencies={dep}
+        dependencies={opts.dep ?? dep}
         startField="date_start"
         endField="deadline"
         hoursField="planned_hours"
@@ -278,6 +280,20 @@ describe('PertRenderer', () => {
     await waitFor(() => expect(rf.props.edges.map((e) => e.id)).toContain('new'))
     // B → C → D (1 + 2 + 1 + 1): C is now on the critical path.
     expect(critical()).toEqual(['A', 'B', 'C', 'D'])
+  })
+
+  it('labels typed links, computes with them and edits one on double-click', async () => {
+    const links = diamondLinks().map((l) => (l.id === 'l3' ? { ...l, relation_type: 'ss', lag_days: 1 } : l))
+    const { ops } = setup({ links, dep: { ...dep, typeField: 'relation_type', lagField: 'lag_days' } })
+    await waitFor(() => expect(rf.props.edges.find((e) => e.id === 'l3')?.label).toBe('SS +1d'))
+    expect(rf.props.edges.find((e) => e.id === 'l1')?.label).toBeUndefined()
+    // D starts 1 day after B starts (day 2), as it would after C: both branches drive it, C turns critical.
+    expect(critical()).toEqual(['A', 'B', 'C', 'D'])
+    act(() => rf.props.onEdgeDoubleClick!({}, rf.props.edges.find((e) => e.id === 'l3')!))
+    fireEvent.change(await screen.findByLabelText('Lag (days)'), { target: { value: '0' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(ops.update).toHaveBeenCalledWith('project_task_dependency', 'l3', { relation_type: 'ss', lag_days: 0 }))
+    await waitFor(() => expect(rf.props.edges.find((e) => e.id === 'l3')?.label).toBe('SS'))
   })
 
   it('deletes a dependency on edge delete', async () => {

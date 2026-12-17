@@ -22,7 +22,7 @@ its `viewModeDefaults`:
 |---|---|---|
 | `wbsParentField` | WBS | field holding the parent record (tree edges) |
 | `wbsGroupField` | WBS | one tree per value (e.g. `project_id`) |
-| `pertDependencies` | PERT | `{entity, fromField, toField}` dependency table, same shape as `ganttDependencies` |
+| `pertDependencies` | PERT | `{entity, fromField, toField, typeField?, lagField?}` dependency table, same shape as `ganttDependencies`; with the two optional fields edges show and compute their relation type and lag (ADR-041 § Critical path method) and a double-click edits them |
 | `pertHoursField` | PERT | estimate in hours (duration) |
 | `wbsOrderField` | WBS, PERT | dotted order number (`3.1.2`), optional — see below |
 

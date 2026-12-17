@@ -848,6 +848,63 @@ describe('GanttRenderer', () => {
       expect(head.style.marginLeft).toBe('-6px')
     })
 
+    describe('relation types and lag', () => {
+      const typed = { ...deps, typeField: 'relation_type', lagField: 'lag_days' }
+      function typedRender(link: Record<string, unknown>, update = vi.fn()) {
+        const listPage = vi.fn<ListPage>(async () => ({ records: [{ id: 'd1', depends_on_id: '1', task_id: '3', ...link }], total: 1 }))
+        const ops = { list: vi.fn(), get: vi.fn(), create: vi.fn(), remove: vi.fn(async () => {}), listPage, update }
+        return render(
+          <RelationOpsProvider ops={ops}>
+            <GanttRenderer descriptor={descriptor} initialData={[alpha, gamma]} actions={actions} startField="date_start" endField="deadline" dependencies={typed} />
+          </RelationOpsProvider>,
+        )
+      }
+      // Week zoom from 2 March (84 days): Alpha covers days 0-6, Gamma days 7-8.
+      const headLeft = () => parseFloat(screen.getByTestId('gantt-arrow-head-d1').style.left)
+
+      it('start to start joins the two starts and shows its lag', async () => {
+        typedRender({ relation_type: 'ss', lag_days: 2 })
+        await screen.findByTestId('gantt-arrow-d1')
+        expect(headLeft()).toBeCloseTo((7 / 84) * 100, 3)
+        expect(screen.getByTestId('gantt-arrow-label-d1')).toHaveTextContent('SS +2d')
+        expect(screen.getByTestId('gantt-arrow-d1')).not.toHaveAttribute('data-violated')
+      })
+
+      it('finish to finish ends at the successor end; planned dates breaking the link are flagged', async () => {
+        typedRender({ relation_type: 'ff', lag_days: 5 })
+        await screen.findByTestId('gantt-arrow-d1')
+        expect(headLeft()).toBeCloseTo((9 / 84) * 100, 3)
+        // Gamma ends on day 9, the link wants Alpha's end (7) + 5.
+        expect(screen.getByTestId('gantt-arrow-d1')).toHaveAttribute('data-violated', 'true')
+      })
+
+      it('a plain finish-to-start link carries no label and is read-only without the link write right', async () => {
+        grant(true)
+        typedRender({ relation_type: 'fs', lag_days: 0 })
+        await screen.findByTestId('gantt-arrow-d1')
+        expect(screen.queryByTestId('gantt-arrow-label-d1')).toBeNull()
+      })
+
+      it('edits the type and lag from the arrow, then deletes it', async () => {
+        useSessionStore.setState({
+          identity: { userId: 'u1', tenantId: 't1', roles: [], permissions: ['task:task:read', 'dep:dep:write'] },
+        })
+        const update = vi.fn(async (_e: string, id: string, body: Record<string, unknown>) => ({ id, ...body }))
+        typedRender({ relation_type: 'ss', lag_days: 2 }, update)
+        fireEvent.click(await screen.findByRole('button', { name: /Edit dependency Alpha → Gamma, Start to start, SS \+2d/ }))
+        const lag = screen.getByLabelText('Lag (days)')
+        fireEvent.change(lag, { target: { value: '1.5' } })
+        expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+        fireEvent.change(lag, { target: { value: '-3' } })
+        fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+        await waitFor(() => expect(update).toHaveBeenCalledWith('dep', 'd1', { relation_type: 'ss', lag_days: -3 }))
+        await waitFor(() => expect(screen.getByTestId('gantt-arrow-label-d1')).toHaveTextContent('SS -3d'))
+        fireEvent.click(screen.getByTestId('gantt-arrow-label-d1'))
+        fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+        await waitFor(() => expect(screen.queryByTestId('gantt-arrow-d1')).toBeNull())
+      })
+    })
+
     it('loads links in chunks of 100 ids, paging each until a short page, never again on a move', async () => {
       const many = Array.from({ length: 150 }, (_, i) => ({ ...alpha, id: `t${i}` }))
       const listPage = vi.fn<ListPage>(async (_e: string, o?: EntityListOptions) =>

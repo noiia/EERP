@@ -3800,3 +3800,36 @@ msgstr ""
 
 msgid "Unit"
 msgstr ""
+
+msgid "Dependency"
+msgstr ""
+
+msgid "Relation type"
+msgstr ""
+
+msgid "Finish to start"
+msgstr ""
+
+msgid "Start to start"
+msgstr ""
+
+msgid "Finish to finish"
+msgstr ""
+
+msgid "Start to finish"
+msgstr ""
+
+msgid "Lag (days)"
+msgstr ""
+
+msgid "Negative for a lead"
+msgstr ""
+
+msgid "A whole number from -365 to 365"
+msgstr ""
+
+msgid "Edit dependency"
+msgstr ""
+
+msgid "broken by the planned dates"
+msgstr ""

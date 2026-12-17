@@ -22,6 +22,7 @@ import { ViewBanner } from '../banner'
 import { ErrorAlert } from '../error-alert'
 import { formatDatePattern, useFormatStore, useNumberFormat } from '../format-store'
 import { useRelationOps } from '../relation-ops'
+import { DependencyDialog, linkLabel, RELATION_LABELS, type DependencyValue } from '../dependency-dialog'
 import { useRelationLabels } from '../use-relation-labels'
 import type { EntityActions, HasId } from '../stores'
 import { layoutPert, layoutRectangle } from './auto-layout'
@@ -45,7 +46,7 @@ import { compareOrder } from './wbs'
 const LINK_CHUNK = 100 // ids per in[] request: 2000 ids don't fit one URL
 const LINK_PAGE_SIZE = 200
 
-interface LinkRow { id: string; from: string; to: string }
+interface LinkRow { id: string; from: string; to: string; type: string; lag: number }
 
 export interface PertRendererProps<T extends HasId> {
   descriptor: ViewDescriptor
@@ -151,7 +152,14 @@ export function PertRenderer<T extends HasId>({
         for (let i = 0; i < ids.length; i += LINK_CHUNK) {
           for (let page = 1; ; page++) {
             const res = await listPage(d.entity, { in: { [end]: ids.slice(i, i + LINK_CHUNK) }, order: end, page, pageSize: LINK_PAGE_SIZE })
-            for (const r of res.records as Record<string, unknown>[]) out.set(String(r.id), { id: String(r.id), from: String(r[d.fromField]), to: String(r[d.toField]) })
+            for (const r of res.records as Record<string, unknown>[])
+              out.set(String(r.id), {
+                id: String(r.id),
+                from: String(r[d.fromField]),
+                to: String(r[d.toField]),
+                type: (d.typeField && String(r[d.typeField] ?? '')) || 'fs',
+                lag: d.lagField ? Number(r[d.lagField]) || 0 : 0,
+              })
             if (res.records.length < LINK_PAGE_SIZE) break
           }
         }
@@ -256,22 +264,41 @@ export function PertRenderer<T extends HasId>({
     .filter((l) => shown.has(l.from) && shown.has(l.to))
     .map((l) => {
       const critical = pert.criticalLinks.has(`${l.from}->${l.to}`)
+      const text = linkLabel(l.type, l.lag)
       return {
         id: l.id,
         source: l.from,
         target: l.to,
         deletable: canLink,
+        // FS with no lag is the default and stays unlabelled.
+        ...(text ? { label: text, labelBgPadding: [4, 2] as [number, number], labelStyle: { fontSize: 10 } } : {}),
+        ariaLabel: `${t(RELATION_LABELS[l.type] ?? RELATION_LABELS.fs)}${text && l.lag ? `, ${linkLabel('fs', l.lag)}` : ''}`,
         className: critical ? 'critical' : undefined,
         markerEnd: { type: 'arrowclosed' as MarkerType, ...(critical ? { color: red } : {}) },
         ...(critical ? { style: { stroke: red, strokeWidth: 2 } } : {}),
       }
     })
 
-  const addLink = async (from: string, to: string) => {
+  // A drawn link is finish-to-start with no lag; an undone delete re-creates the link it removed.
+  const relationBody = (v: DependencyValue) => ({
+    ...(dep.typeField ? { [dep.typeField]: v.type } : {}),
+    ...(dep.lagField ? { [dep.lagField]: v.lag } : {}),
+  })
+  const addLink = async (from: string, to: string, v: DependencyValue = { type: 'fs', lag: 0 }) => {
     if (!ops) return
-    const created = await ops.create(dep.entity, { [dep.fromField]: from, [dep.toField]: to })
-    setLinks((ls) => [...ls, { id: String(created.id), from, to }])
+    const plain = v.type === 'fs' && !v.lag
+    const created = await ops.create(dep.entity, { [dep.fromField]: from, [dep.toField]: to, ...(plain ? {} : relationBody(v)) })
+    setLinks((ls) => [...ls, { id: String(created.id), from, to, ...v }])
   }
+  const setLink = async (from: string, to: string, v: DependencyValue) => {
+    const l = linksRef.current.find((x) => x.from === from && x.to === to)
+    if (!ops?.update || !l) return
+    await ops.update(dep.entity, l.id, relationBody(v))
+    setLinks((ls) => ls.map((x) => (x.id === l.id ? { ...x, ...v } : x)))
+  }
+  // The link whose arrow was double-clicked (its type and lag are edited in a dialog).
+  const [editing, setEditing] = useState<LinkRow | null>(null)
+  const canEditLinks = canLink && !!dep.typeField && !!ops?.update
   const dropLink = async (from: string, to: string) => {
     const l = linksRef.current.find((x) => x.from === from && x.to === to)
     if (!ops || !l) return
@@ -289,10 +316,10 @@ export function PertRenderer<T extends HasId>({
   }
   const onEdgesDelete = (deleted: Edge[]) => {
     if (!ops) return
-    const pairs = deleted.map((e) => [e.source, e.target] as const)
+    const gone = deleted.map((e) => linksRef.current.find((l) => l.from === e.source && l.to === e.target) ?? { from: e.source, to: e.target, type: 'fs', lag: 0 })
     record(
-      () => Promise.all(pairs.map(([a, b]) => dropLink(a, b))),
-      () => Promise.all(pairs.map(([a, b]) => addLink(a, b))),
+      () => Promise.all(gone.map((l) => dropLink(l.from, l.to))),
+      () => Promise.all(gone.map((l) => addLink(l.from, l.to, { type: l.type, lag: l.lag }))),
     )
   }
 
@@ -360,6 +387,7 @@ export function PertRenderer<T extends HasId>({
         onFoldedChange={setRemoved}
         onConnect={canLink ? onConnect : undefined}
         onEdgesDelete={canLink ? onEdgesDelete : undefined}
+        onEdgeOpen={canEditLinks ? (e) => setEditing(links.find((l) => l.id === e.id) ?? null) : undefined}
         onInsert={canLink ? onInsert : undefined}
         canInsert={canInsert}
         history={history}
@@ -390,6 +418,24 @@ export function PertRenderer<T extends HasId>({
         }
       />
       )}
+      {editing ? (
+        <DependencyDialog
+          key={editing.id}
+          open
+          title={`${titleOf(rows.find((r) => r.id === editing.from)!) || editing.from} → ${titleOf(rows.find((r) => r.id === editing.to)!) || editing.to}`}
+          value={{ type: editing.type, lag: editing.lag }}
+          onSave={async (v) => {
+            const before = { type: editing.type, lag: editing.lag }
+            const { from, to } = editing
+            await history.perform(() => setLink(from, to, v), () => setLink(from, to, before))
+          }}
+          onDelete={async () => {
+            const l = editing
+            await history.perform(() => dropLink(l.from, l.to), () => addLink(l.from, l.to, { type: l.type, lag: l.lag }))
+          }}
+          onClose={() => setEditing(null)}
+        />
+      ) : null}
       <Menu
         open={!!picker}
         onClose={() => setPicker(null)}

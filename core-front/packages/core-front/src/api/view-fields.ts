@@ -249,6 +249,11 @@ export interface GanttDependenciesConfig {
   entity: string
   fromField: string
   toField: string
+  /** The link's relation type (fs/ss/ff/sf, fs when unset): arrows join the matching ends and
+   * its label (Gantt) or a double-click (PERT) edits it. Omitted: every link is finish-to-start. */
+  typeField?: string
+  /** The link's lag in days (negative = lead), drawn on the arrow. */
+  lagField?: string
 }
 
 /** The WBS deliverables footer (ADR-039 § PBS): under each level-2 column, one box lists

@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Box from '@mui/material/Box'
+import ButtonBase from '@mui/material/ButtonBase'
 import Button from '@mui/material/Button'
 import Card from '@mui/material/Card'
 import CardContent from '@mui/material/CardContent'
@@ -35,6 +36,7 @@ import { byPrefixAndName, FontAwesomeIcon } from './icons'
 import { ExportMenu, ToolButton } from './diagram/toolbar'
 import { orderedFields, orderLabel } from './layout-fields'
 import { useRelationOps } from './relation-ops'
+import { DependencyDialog, linkLabel, RELATION_LABELS } from './dependency-dialog'
 import { RelationColorTagsWidget } from './relation-widgets'
 import type { EntityActions, HasId } from './stores'
 import { isEmptyZoneClick, useQuickCreate } from './quick-create'
@@ -830,6 +832,8 @@ export function GanttRenderer<T extends HasId>({
   // The pinned project's schedule (WP3), read once per pinned id and toggle state,
   // so a bar move never refetches it.
   const [scheduleData, setScheduleData] = useState<{ cycle: boolean; tasks: Map<string, ScheduleFigures> } | null>(null)
+  // Bumped by a link edit: the schedule is read again with the new relation.
+  const [linkVersion, setLinkVersion] = useState(0)
   const scheduleKey = schedulePin && schedule ? JSON.stringify(schedule) : null
   useEffect(() => {
     if (scheduleKey == null || !schedulePin || !criticalOn || !relationOps?.get) {
@@ -864,7 +868,7 @@ export function GanttRenderer<T extends HasId>({
     return () => {
       cancelled = true
     }
-  }, [scheduleKey, schedulePin, criticalOn, endPoint])
+  }, [scheduleKey, schedulePin, criticalOn, endPoint, linkVersion])
 
   // The pinned project's baselines, newest first (the server caps them: one page).
   const [baselines, setBaselines] = useState<{ id: string; name: string }[]>([])
@@ -1160,14 +1164,46 @@ export function GanttRenderer<T extends HasId>({
   const rowY = (i: number) => HEADER_H + ROW_GAP + (i + msRow) * (ROW_H + ROW_GAP) + ROW_H / 2
   const rowIndex = new Map(rows.map((r, i) => [r.record.id, i]))
   const clampDays = (days: number) => Math.min(Math.max(days, 0), totalDays)
-  const arrows: { id: string; x1: number; y1: number; x2: number; y2: number }[] = []
+  type Arrow = { id: string; x1: number; y1: number; x2: number; y2: number; type: string; lag: number; violated: boolean; from: T; to: T }
+  const arrows: Arrow[] = []
   if (dependencies) {
     for (const link of links) {
       const from = rowIndex.get(String(link[dependencies.fromField]))
       const to = rowIndex.get(String(link[dependencies.toField]))
       if (from == null || to == null) continue
-      arrows.push({ id: String(link.id), x1: rows[from].e + 1, y1: rowY(from), x2: rows[to].s, y2: rowY(to) })
+      const type = (dependencies.typeField && String(link[dependencies.typeField] ?? '')) || 'fs'
+      const lag = dependencies.lagField ? Number(link[dependencies.lagField]) || 0 : 0
+      // fs: end to start, ss: start to start, ff: end to end, sf: start to end.
+      const x1 = type === 'ss' || type === 'sf' ? rows[from].s : rows[from].e + 1
+      const x2 = type === 'ff' || type === 'sf' ? rows[to].e + 1 : rows[to].s
+      arrows.push({
+        id: String(link.id),
+        x1,
+        y1: rowY(from),
+        x2,
+        y2: rowY(to),
+        type,
+        lag,
+        // The planned dates break the link: the schedule pushes the early date, never the planned one.
+        violated: x2 < x1 + lag,
+        from: rows[from].record,
+        to: rows[to].record,
+      })
     }
+  }
+  // Links are edited where the relation type is stored and the link entity may be written.
+  const canEditLinks = usePermission(dependencies ? `${dependencies.entity}:${dependencies.entity}:write` : '') && !!dependencies?.typeField && !!relationOps?.update
+  const [editing, setEditing] = useState<Arrow | null>(null)
+  const saveLink = async (id: string, patch: Record<string, unknown> | null) => {
+    if (!dependencies || !relationOps) return
+    if (patch && relationOps.update) {
+      const updated = await relationOps.update(dependencies.entity, id, patch)
+      setLinks((ls) => ls.map((l) => (String(l.id) === id ? { ...l, ...patch, ...updated } : l)))
+    } else {
+      await relationOps.remove(dependencies.entity, id)
+      setLinks((ls) => ls.filter((l) => String(l.id) !== id))
+    }
+    setLinkVersion((v) => v + 1)
   }
 
   if (roadmapOn)
@@ -1481,18 +1517,54 @@ export function GanttRenderer<T extends HasId>({
               {arrows.map((a) => {
                 const x1 = clampDays(a.x1)
                 const x2 = clampDays(a.x2)
-                const xm = clampDays((a.x1 + a.x2) / 2)
+                // Start-to-start links turn left of both starts, finish-to-finish right of both ends, so
+                // the head enters the bar from outside; the others turn half-way.
+                const xm = clampDays(a.type === 'ss' ? Math.min(a.x1, a.x2) - 0.5 : a.type === 'ff' ? Math.max(a.x1, a.x2) + 0.5 : (a.x1 + a.x2) / 2)
                 const right = x2 >= xm
+                const line = a.violated ? { ...ARROW_LINE_SX, bgcolor: 'warning.main' } : ARROW_LINE_SX
+                const head = right ? ARROW_HEAD_RIGHT_SX : ARROW_HEAD_LEFT_SX
+                const text = linkLabel(a.type, a.lag)
+                const name = `${label(a.from)} → ${label(a.to)}`
                 return (
-                  <Box key={a.id} data-testid={`gantt-arrow-${a.id}`} aria-hidden sx={{ position: 'absolute', inset: 0 }}>
-                    <Box sx={ARROW_LINE_SX} style={{ left: pct(Math.min(x1, xm)), width: pct(Math.abs(xm - x1)), top: a.y1 - ARROW_STROKE / 2, height: ARROW_STROKE }} />
-                    <Box sx={ARROW_LINE_SX} style={{ left: pct(xm), marginLeft: -ARROW_STROKE / 2, width: ARROW_STROKE, top: Math.min(a.y1, a.y2), height: Math.abs(a.y2 - a.y1) }} />
-                    <Box sx={ARROW_LINE_SX} style={{ left: pct(Math.min(xm, x2)), width: pct(Math.abs(x2 - xm)), top: a.y2 - ARROW_STROKE / 2, height: ARROW_STROKE }} />
-                    <Box
-                      data-testid={`gantt-arrow-head-${a.id}`}
-                      sx={right ? ARROW_HEAD_RIGHT_SX : ARROW_HEAD_LEFT_SX}
-                      style={{ left: pct(x2), marginLeft: right ? -ARROW_HEAD : 0, top: a.y2 - ARROW_HEAD / 2 }}
-                    />
+                  <Box key={a.id} sx={{ position: 'absolute', inset: 0 }}>
+                    <Box data-testid={`gantt-arrow-${a.id}`} data-violated={a.violated || undefined} aria-hidden sx={{ position: 'absolute', inset: 0 }}>
+                      <Box sx={line} style={{ left: pct(Math.min(x1, xm)), width: pct(Math.abs(xm - x1)), top: a.y1 - ARROW_STROKE / 2, height: ARROW_STROKE }} />
+                      <Box sx={line} style={{ left: pct(xm), marginLeft: -ARROW_STROKE / 2, width: ARROW_STROKE, top: Math.min(a.y1, a.y2), height: Math.abs(a.y2 - a.y1) }} />
+                      <Box sx={line} style={{ left: pct(Math.min(xm, x2)), width: pct(Math.abs(x2 - xm)), top: a.y2 - ARROW_STROKE / 2, height: ARROW_STROKE }} />
+                      <Box
+                        data-testid={`gantt-arrow-head-${a.id}`}
+                        sx={a.violated ? { ...head, [right ? 'borderLeftColor' : 'borderRightColor']: 'warning.main' } : head}
+                        style={{ left: pct(x2), marginLeft: right ? -ARROW_HEAD : 0, top: a.y2 - ARROW_HEAD / 2 }}
+                      />
+                    </Box>
+                    {text || canEditLinks ? (
+                      <ButtonBase
+                        data-testid={`gantt-arrow-label-${a.id}`}
+                        disabled={!canEditLinks}
+                        aria-label={`${t('Edit dependency')} ${name}, ${t(RELATION_LABELS[a.type] ?? RELATION_LABELS.fs)}${a.lag ? `, ${text}` : ''}${a.violated ? `, ${t('broken by the planned dates')}` : ''}`}
+                        onClick={() => setEditing(a)}
+                        sx={{
+                          position: 'absolute',
+                          transform: 'translate(-50%, -50%)',
+                          pointerEvents: 'auto',
+                          px: text ? 0.5 : 0,
+                          minWidth: 10,
+                          minHeight: 10,
+                          borderRadius: 1,
+                          fontSize: 10,
+                          lineHeight: '14px',
+                          color: a.violated ? 'warning.contrastText' : 'text.secondary',
+                          bgcolor: a.violated ? 'warning.main' : 'background.paper',
+                          border: 1,
+                          borderColor: a.violated ? 'warning.main' : 'divider',
+                          // A plain link's handle shows on hover or focus only.
+                          ...(text ? {} : { opacity: 0, '&:hover, &.Mui-focusVisible': { opacity: 1 } }),
+                        }}
+                        style={{ left: pct(xm), top: (a.y1 + a.y2) / 2 }}
+                      >
+                        {text}
+                      </ButtonBase>
+                    ) : null}
                   </Box>
                 )
               })}
@@ -1514,6 +1586,17 @@ export function GanttRenderer<T extends HasId>({
           </Box>
         </Box>
 
+        {editing ? (
+          <DependencyDialog
+            key={editing.id}
+            open
+            title={`${label(editing.from)} → ${label(editing.to)}`}
+            value={{ type: editing.type, lag: editing.lag }}
+            onSave={(v) => saveLink(editing.id, { [dependencies!.typeField!]: v.type, ...(dependencies?.lagField ? { [dependencies.lagField]: v.lag } : {}) })}
+            onDelete={() => saveLink(editing.id, null)}
+            onClose={() => setEditing(null)}
+          />
+        ) : null}
         {colorPicker && colorsField ? (
           <Popover
             open
