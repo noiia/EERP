@@ -51,6 +51,10 @@ if (!process.env.API_BASE && config) {
 const nextConfig = {
   // Standalone output so the service ships as a self-contained `node server.js`.
   output: 'standalone',
+  // Skew protection: a tab still running an older build sends this id with its
+  // navigations and Server Action calls, so Next reloads it instead of failing with
+  // "Failed to find Server Action". Local builds share `dev`, so only CI builds differ.
+  deploymentId: serverEnv.EERP_VERSION,
   // API_VERSION is inlined into BOTH the server and client bundles (Next's `env` config
   // behavior) -- needed so client components can build a versioned BFF URL from
   // `process.env.API_VERSION` without a NEXT_PUBLIC_ prefix (src/lib/auth-url.ts).
