@@ -330,3 +330,55 @@ func TestProjectRules_Company(t *testing.T) {
 		t.Errorf("company_id = %v, want %v (%v)", got, company, body)
 	}
 }
+
+// A dependency's relation type and lag: defaults for a client that omits them,
+// validation, an update of the type, one link per pair whatever its type, and
+// only a finish-to-start link blocks its task.
+func TestValidate_DependencyRelation(t *testing.T) {
+	f := newFixture(t)
+	m := uuid.New()
+	me := f.caller(m)
+	p := f.project(m, "everyone")
+	a, b, c := f.task(p, nil, nil), f.task(p, nil, nil), f.task(p, nil, nil)
+	link := func(extra map[string]any) map[string]any {
+		body := map[string]any{"task_id": b, "depends_on_id": a}
+		for k, v := range extra {
+			body[k] = v
+		}
+		return body
+	}
+	f.run(t, []writeCase{
+		{"unknown relation type", me, http.MethodPost, "project_task_dependency", link(map[string]any{"relation_type": "xs"}), 422},
+		{"fractional lag", me, http.MethodPost, "project_task_dependency", link(map[string]any{"lag_days": 1.5}), 422},
+		{"lag as text", me, http.MethodPost, "project_task_dependency", link(map[string]any{"lag_days": "3"}), 422},
+		{"lag past a year", me, http.MethodPost, "project_task_dependency", link(map[string]any{"lag_days": 366}), 422},
+		{"lead past a year", me, http.MethodPost, "project_task_dependency", link(map[string]any{"lag_days": -366}), 422},
+	})
+
+	code, body := f.do(me, http.MethodPost, "project_task_dependency", link(nil))
+	if code != http.StatusCreated || body["relation_type"] != "fs" || body["lag_days"] != float64(0) {
+		t.Fatalf("POST without type: %d %v, want 201 fs lag 0", code, body)
+	}
+	id, _ := body["id"].(string)
+	if !f.blocked(b) {
+		t.Fatal("an fs link on an open task: want blocked")
+	}
+
+	code, body = f.do(me, http.MethodPut, "project_task_dependency/"+id, map[string]any{"relation_type": "ss", "lag_days": -2})
+	if code != http.StatusOK || body["relation_type"] != "ss" || body["lag_days"] != float64(-2) {
+		t.Fatalf("PUT ss lag -2: %d %v, want 200", code, body)
+	}
+	if f.blocked(b) {
+		t.Fatal("only an fs link blocks: want unblocked after the change to ss")
+	}
+	if code, body := f.do(me, http.MethodPut, "project_task_dependency/"+id, map[string]any{"lag_days": nil}); code != http.StatusUnprocessableEntity {
+		t.Fatalf("PUT lag null: %d %v, want 422", code, body)
+	}
+
+	if code, body := f.do(me, http.MethodPost, "project_task_dependency", link(map[string]any{"relation_type": "ff"})); code != http.StatusConflict {
+		t.Fatalf("a second link on the same pair: %d %v, want 409", code, body)
+	}
+	if code, body := f.do(me, http.MethodPost, "project_task_dependency", map[string]any{"task_id": c, "depends_on_id": b, "relation_type": "sf", "lag_days": 4}); code != http.StatusCreated {
+		t.Fatalf("POST sf lag 4: %d %v, want 201", code, body)
+	}
+}

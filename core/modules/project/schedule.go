@@ -14,7 +14,8 @@ import (
 )
 
 // forwardPass is the PERT forward pass over the Kahn topological order,
-// adding extra[id] days to each task's duration. It returns every task's
+// adding extra[id] days to each task's duration. Each link constrains its
+// successor by its relation type and lag (linkBound); no start is before 0. It returns every task's
 // early start and finish, the project finish (the longest path, in days),
 // the topological order, and ok — false on a cycle. Links to unknown tasks
 // are ignored.
@@ -24,7 +25,7 @@ func forwardPass(tasks []calcTask, links []calcLink, extra map[uuid.UUID]float64
 		dur[t.ID] = taskDays(t) + extra[t.ID]
 	}
 	deg := map[uuid.UUID]int{}
-	out := map[uuid.UUID][]uuid.UUID{}
+	out := map[uuid.UUID][]calcLink{}
 	for id := range dur {
 		deg[id] = 0
 	}
@@ -35,7 +36,7 @@ func forwardPass(tasks []calcTask, links []calcLink, extra map[uuid.UUID]float64
 		if _, b := dur[l.To]; !b {
 			continue
 		}
-		out[l.From] = append(out[l.From], l.To)
+		out[l.From] = append(out[l.From], l)
 		deg[l.To]++
 	}
 	var queue []uuid.UUID
@@ -58,9 +59,10 @@ func forwardPass(tasks []calcTask, links []calcLink, extra map[uuid.UUID]float64
 		if e > finish {
 			finish = e
 		}
-		for _, n := range out[id] {
-			if e > es[n] {
-				es[n] = e
+		for _, l := range out[id] {
+			n := l.To
+			if b := linkBound(l.Type, l.Lag, es[id], e, dur[n]); b > es[n] {
+				es[n] = b
 			}
 			if deg[n]--; deg[n] == 0 {
 				queue = append(queue, n)
@@ -97,14 +99,17 @@ const cpmEps = 1e-6
 //
 //   - The activities are the leaf tasks; a link to or from a summary task
 //     applies to every leaf under it.
-//   - Forward pass: a task starts at its predecessors' latest finish, but never
-//     before its own date_start ("start no earlier than", in days from origin;
-//     nil origin = no constraint).
+//   - A link is finish-to-start, start-to-start, finish-to-finish or
+//     start-to-finish, with a lag in days (negative = lead); linkBound and
+//     linkLateFinish define them.
+//   - Forward pass: a task starts at the latest bound its incoming links give,
+//     but never before its own date_start ("start no earlier than", in days
+//     from origin; nil origin = no constraint) nor before the origin.
 //   - Backward pass from the project finish (the latest early finish): total
 //     float (Slack) and free float.
 //   - The longest path is traced back from the end point (the activities of
 //     end, else those finishing last) through the predecessors that drive
-//     each start. Critical = on that path; without an end point, a task with
+//     each start (a link whose bound equals the start). Critical = on that path; without an end point, a task with
 //     zero total float is critical too. A path can carry float: a constrained
 //     start, or an end point that finishes before the project.
 //   - Drag of a zero-float critical activity: its duration, capped by the
@@ -159,9 +164,14 @@ func schedule(tasks []calcTask, links []calcLink, origin *time.Time, end map[uui
 			cons[t.ID] = math.Max(0, t.DateStart.Sub(*origin).Hours()/24)
 		}
 	}
+	// succ/pred are the task graph (one entry per leaf pair, for the order and
+	// drag); out/in are the leaf links carrying their type and lag.
 	succ := map[uuid.UUID][]uuid.UUID{}
 	pred := map[uuid.UUID][]uuid.UUID{}
+	out := map[uuid.UUID][]calcLink{}
+	in := map[uuid.UUID][]calcLink{}
 	seen := map[[2]uuid.UUID]bool{}
+	seenLink := map[calcLink]bool{}
 	for _, l := range links {
 		if _, a := known[l.From]; !a {
 			continue
@@ -169,14 +179,25 @@ func schedule(tasks []calcTask, links []calcLink, origin *time.Time, end map[uui
 		if _, b := known[l.To]; !b {
 			continue
 		}
+		if l.Type == "" {
+			l.Type = "fs"
+		}
 		for _, a := range leaves(l.From, 0) {
 			for _, b := range leaves(l.To, 0) {
-				if a == b || seen[[2]uuid.UUID{a, b}] {
+				if a == b {
 					continue
 				}
-				seen[[2]uuid.UUID{a, b}] = true
-				succ[a] = append(succ[a], b)
-				pred[b] = append(pred[b], a)
+				leaf := calcLink{From: a, To: b, Type: l.Type, Lag: l.Lag}
+				if !seenLink[leaf] {
+					seenLink[leaf] = true
+					out[a] = append(out[a], leaf)
+					in[b] = append(in[b], leaf)
+				}
+				if !seen[[2]uuid.UUID{a, b}] {
+					seen[[2]uuid.UUID{a, b}] = true
+					succ[a] = append(succ[a], b)
+					pred[b] = append(pred[b], a)
+				}
 			}
 		}
 	}
@@ -205,23 +226,26 @@ func schedule(tasks []calcTask, links []calcLink, origin *time.Time, end map[uui
 		return rows, 0, false
 	}
 	es, ef := map[uuid.UUID]float64{}, map[uuid.UUID]float64{}
+	bound := func(l calcLink) float64 { return linkBound(l.Type, l.Lag, es[l.From], ef[l.From], dur[l.To]) }
 	for _, id := range order {
-		s := cons[id]
-		for _, p := range pred[id] {
-			s = math.Max(s, ef[p])
+		s := cons[id] // >= 0: a lead or a finish link never starts a task before the origin
+		for _, l := range in[id] {
+			s = math.Max(s, bound(l))
 		}
 		es[id], ef[id] = s, s+dur[id]
 		finish = math.Max(finish, ef[id])
 	}
+	// Free float: how far a task can slip before it moves a successor's early
+	// start (each link's room, es(succ) - bound) or the project finish.
 	ls, lf, free := map[uuid.UUID]float64{}, map[uuid.UUID]float64{}, map[uuid.UUID]float64{}
 	for i := len(order) - 1; i >= 0; i-- {
 		id := order[i]
-		late, next := finish, finish
-		for _, s := range succ[id] {
-			late = math.Min(late, ls[s])
-			next = math.Min(next, es[s])
+		late, room := finish, finish-ef[id]
+		for _, l := range out[id] {
+			late = math.Min(late, linkLateFinish(l.Type, l.Lag, ls[l.To], lf[l.To], dur[id]))
+			room = math.Min(room, es[l.To]-bound(l))
 		}
-		lf[id], ls[id], free[id] = late, late-dur[id], next-ef[id]
+		lf[id], ls[id], free[id] = late, late-dur[id], room
 	}
 	tf := func(id uuid.UUID) float64 { return ls[id] - es[id] }
 
@@ -258,9 +282,9 @@ func schedule(tasks []calcTask, links []calcLink, origin *time.Time, end map[uui
 			continue
 		}
 		path[id] = true
-		for _, p := range pred[id] {
-			if math.Abs(ef[p]-es[id]) < cpmEps {
-				from = append(from, p)
+		for _, l := range in[id] { // the links that bind this start
+			if math.Abs(bound(l)-es[id]) < cpmEps {
+				from = append(from, l.From)
 			}
 		}
 	}
@@ -436,8 +460,8 @@ func (h *Handler) scheduleInput(ctx context.Context, tenant, id uuid.UUID) ([]ca
 		return nil, nil, err
 	}
 
-	// depends_on_id blocks task_id: From is the blocker.
-	deps, err := h.db.Query(ctx, `SELECT depends_on_id, task_id FROM project_task_dependency
+	// depends_on_id is the predecessor of task_id.
+	deps, err := h.db.Query(ctx, `SELECT depends_on_id, task_id, relation_type, lag_days FROM project_task_dependency
 		WHERE project_id = $1 AND tenant_id = $2 AND deleted_at IS NULL`, id, tenant)
 	if err != nil {
 		return nil, nil, err
@@ -446,9 +470,11 @@ func (h *Handler) scheduleInput(ctx context.Context, tenant, id uuid.UUID) ([]ca
 	var links []calcLink
 	for deps.Next() {
 		var l calcLink
-		if err := deps.Scan(&l.From, &l.To); err != nil {
+		var lag int
+		if err := deps.Scan(&l.From, &l.To, &l.Type, &lag); err != nil {
 			return nil, nil, err
 		}
+		l.Lag = float64(lag)
 		links = append(links, l)
 	}
 	if err := deps.Err(); err != nil {

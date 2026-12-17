@@ -187,7 +187,7 @@ counted a summary task as an activity of its own.
 
 ```mermaid
 flowchart LR
-    T[Leaf tasks + links] --> F[Forward pass: ES = max(date_start, predecessors' EF)]
+    T[Leaf tasks + typed links] --> F[Forward pass: ES = max(0, date_start, each link's bound)]
     F --> B[Backward pass from the project finish: LS, LF, total and free float]
     B --> P[Trace back from the end point through driving predecessors]
     P --> C[Critical + drag]
@@ -201,25 +201,55 @@ flowchart LR
   flags it `summary: true`, and the Gantt neither outlines a summary bar nor
   labels it with float figures; the PERT diagram leaves summaries out of the
   critical boxes too.
+- **Relation types and lag** (2026-12-17). Each `project_task_dependency`
+  carries `relation_type` — `fs` (finish to start, the default), `ss`, `ff`
+  or `sf` — and `lag_days`, whole calendar days from −365 to 365 (negative is
+  a lead). Why: finish-to-start alone serialised work that runs in parallel
+  (a review that must end with, not after, another task), inflating the
+  critical path. For a link from P to S with lag L, where d is a duration:
+
+  | Type | Forward pass (S) | Backward pass (P) |
+  |---|---|---|
+  | fs | ES(S) ≥ EF(P) + L | LF(P) ≤ LS(S) − L |
+  | ss | ES(S) ≥ ES(P) + L | LS(P) ≤ LS(S) − L |
+  | ff | EF(S) ≥ EF(P) + L | LF(P) ≤ LF(S) − L |
+  | sf | EF(S) ≥ ES(P) + L | LS(P) ≤ LF(S) − L |
+
+  `linkBound` / `linkLateFinish` (Go `risk_calc.go`, TS `pert.ts`) are the
+  only definitions. An early start is never before day 0, so a lead or a
+  finish link that would start a task before the origin is clamped there.
+  Any directed cycle is refused, whatever its types. A link on a summary task
+  still reaches every leaf under it, for all four types — exact for fs and ff,
+  stricter than "the summary's start" for ss and sf from a summary
+  predecessor (each leaf, not the earliest one, constrains the successor).
+  Only an `fs` link sets a task's `blocked` flag: EERP doesn't record when a
+  task starts, so the other types have nothing to wait on. The risk
+  severity's forward pass reads the types too. Lags count calendar days like
+  durations; no working-day calendar.
 - **A planned `date_start` is a "start no earlier than" constraint**, in days
   from the schedule's start (the project's `date_start`, else its earliest
   task's, else today; the PERT diagram uses its earliest drawn task). The
   waiting time it adds counts in the longest path.
-- **Total float** (`slack`) = LS − ES; **free float** (`free_slack`) = the
-  earliest successor start (or the project finish) − EF.
+- **Total float** (`slack`) = LS − ES; **free float** (`free_slack`) = how
+  far the task can slip before it moves a successor's early start or the
+  project finish: the least, over its outgoing links, of the successor's ES
+  minus that link's bound (for fs with no lag: the successor's start − EF).
 - **Critical** = on the longest path, traced back from the end point through
-  each predecessor whose finish drives the start. With no end point that is
+  each link whose bound equals the start (the binding constraint, whatever its
+  type). With no end point that is
   the tasks finishing last, and any zero-float task is critical too. With
   `?milestone=<id>` the end point is that milestone's tasks and only their
   longest path is critical, even where it carries float. A malformed id is a
   400; a milestone with no task gives no path.
 - **Drag** (`drag`, null otherwise) of a zero-float critical task: its
   duration, capped by the least total float among the tasks in parallel with
-  it (neither upstream nor downstream). Non-critical tasks have none.
+  it (neither upstream nor downstream). Non-critical tasks have none. The
+  method is the same for every relation type, so for ss/ff/sf links it is an
+  upper bound, not the exact gain.
 - The headline indicators' `critical_path_days` (the *Critical path (days)*
   Graph tile) is this same schedule's finish, from the same start, so the tile
   and the Gantt always agree. The risk severity (ADR-040) keeps its own
-  forward pass.
+  forward pass, with the same link types.
 - **Dependency direction**: `project_task_dependency.depends_on_id` blocks
   `task_id`. The schedule read them the other way round before this change,
   which gave the right critical tasks but mirrored early/late dates.

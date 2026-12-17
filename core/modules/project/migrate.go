@@ -63,6 +63,11 @@ var migrations = slices.Concat(
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_project_task_tag_live ON project_task_tag (task_id, tag_id) WHERE deleted_at IS NULL`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_project_task_color_live ON project_task_color (task_id, color_id) WHERE deleted_at IS NULL`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_project_task_dependency_live ON project_task_dependency (task_id, depends_on_id) WHERE deleted_at IS NULL`,
+		// Rows from before relation types got the auto-migration's '' default: finish to start.
+		`UPDATE project_task_dependency SET relation_type = 'fs' WHERE relation_type = ''`,
+		`ALTER TABLE project_task_dependency ALTER COLUMN relation_type SET DEFAULT 'fs'`,
+		check("project_task_dependency", "project_task_dependency_relation_type", "relation_type IN ('fs', 'ss', 'ff', 'sf')"),
+		check("project_task_dependency", "project_task_dependency_lag_days", "lag_days BETWEEN -365 AND 365"),
 		`ALTER TABLE project ALTER COLUMN visibility SET DEFAULT 'everyone'`,
 		`ALTER TABLE project ALTER COLUMN active SET DEFAULT true`,
 		check("project", "project_visibility", "visibility IN ('everyone', 'members')"),
@@ -115,7 +120,7 @@ var migrations = slices.Concat(
 			PERFORM 1 FROM project_task WHERE id = tid FOR UPDATE;
 			UPDATE project_task t SET blocked = v.b
 			FROM (SELECT EXISTS (SELECT 1 FROM project_task_dependency d JOIN project_task b ON b.id = d.depends_on_id
-				WHERE d.task_id = tid AND d.deleted_at IS NULL AND b.deleted_at IS NULL AND NOT b.closed) AS b) v
+				WHERE d.task_id = tid AND d.relation_type = 'fs' AND d.deleted_at IS NULL AND b.deleted_at IS NULL AND NOT b.closed) AS b) v
 			WHERE t.id = tid AND t.blocked IS DISTINCT FROM v.b;
 		END $$`,
 		`CREATE OR REPLACE FUNCTION project_refresh(pid uuid) RETURNS void LANGUAGE plpgsql AS $$
@@ -370,7 +375,7 @@ var migrations = slices.Concat(
 		"project_timesheet_changed"),
 	trigger("project_dependency_ins_del", "project_task_dependency", "AFTER INSERT OR DELETE", "", "project_dependency_changed"),
 	trigger("project_dependency_upd", "project_task_dependency", "AFTER UPDATE",
-		`(OLD.task_id, OLD.depends_on_id, OLD.deleted_at) IS DISTINCT FROM (NEW.task_id, NEW.depends_on_id, NEW.deleted_at)`,
+		`(OLD.task_id, OLD.depends_on_id, OLD.relation_type, OLD.deleted_at) IS DISTINCT FROM (NEW.task_id, NEW.depends_on_id, NEW.relation_type, NEW.deleted_at)`,
 		"project_dependency_changed"),
 	trigger("project_stage_closed", "project_stage", "AFTER UPDATE OF closed", "OLD.closed IS DISTINCT FROM NEW.closed", "project_stage_closed_changed"),
 	// ── History (ADR-041): closed_at, the stage spans and the daily risk

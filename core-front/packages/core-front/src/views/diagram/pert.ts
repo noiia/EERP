@@ -1,5 +1,8 @@
 export interface PertTaskInput { id: string; plannedHours?: number | null; dateStart?: string | null; deadline?: string | null; parentId?: string | null }
-export interface PertLink { from: string; to: string } // from = blocker, to = dependent
+/** A dependency's relation: which end of the predecessor constrains which end of the successor. */
+export type RelationType = 'fs' | 'ss' | 'ff' | 'sf'
+/** from = predecessor, to = successor; `type` defaults to fs, `lag` (days, negative = lead) to 0. */
+export interface PertLink { from: string; to: string; type?: RelationType | string | null; lag?: number | null }
 /** A task's figures, in days from the origin. `slack` is the total float, `freeSlack` the free float; `drag` is set on zero-float critical activities only; a `summary` (a task with subtasks) rolls its leaves up. */
 export interface PertNode { id: string; duration: number; noEstimate: boolean; es: number; ef: number; ls: number; lf: number; slack: number; freeSlack: number; drag: number | null; summary: boolean; critical: boolean }
 export interface PertResult { nodes: Record<string, PertNode>; criticalLinks: Set<string>; hiddenLinks: number; cycle: string[] | null; origin: Date; finish: number }
@@ -20,14 +23,37 @@ export function taskDuration(t: PertTaskInput): { days: number; noEstimate: bool
   return { days: 1, noEstimate: true }
 }
 
+/**
+ * The earliest start a link allows its successor (Go's linkBound): the predecessor's start (ss, sf)
+ * or finish (fs, ff) plus the lag, minus the successor's duration when the link binds its finish.
+ */
+export function linkBound(type: string | null | undefined, lag: number, predEs: number, predEf: number, succDur: number): number {
+  switch (type) {
+    case 'ss': return predEs + lag
+    case 'ff': return predEf + lag - succDur
+    case 'sf': return predEs + lag - succDur
+    default: return predEf + lag
+  }
+}
+
+/** The latest finish a link allows its predecessor (Go's linkLateFinish), the backward mirror of linkBound. */
+export function linkLateFinish(type: string | null | undefined, lag: number, succLs: number, succLf: number, predDur: number): number {
+  switch (type) {
+    case 'ss': return succLs - lag + predDur
+    case 'ff': return succLf - lag
+    case 'sf': return succLf - lag + predDur
+    default: return succLs - lag
+  }
+}
+
 export function offsetToDate(origin: Date, days: number): Date {
   return new Date(origin.getTime() + days * DAY_MS)
 }
 
 /**
  * The critical path method, mirrored by Go's `schedule` (core/modules/project/schedule.go)
- * and pinned to it by core/modules/project/testdata/cpm_fixture.json: leaf tasks are the
- * activities (a summary's links reach every leaf under it), a dateStart is a "start no earlier
+ * and pinned to it by core/modules/project/testdata/cpm_fixture.json: a link is fs/ss/ff/sf with a
+ * lag in days (linkBound, linkLateFinish), leaf tasks are the activities (a summary's links reach every leaf under it), a dateStart is a "start no earlier
  * than" constraint, critical = on the longest path traced back to the end point (or, with no end
  * point, zero total float), and a zero-float critical activity's drag is its duration capped by
  * the least total float of the activities in parallel with it.
@@ -73,14 +99,28 @@ export function computePert(tasks: PertTaskInput[], links: PertLink[], today: Da
     if (nodes[l.from] && nodes[l.to]) used.push(l)
     else hiddenLinks++
   }
+  // out/inn: the task graph, one entry per leaf pair (order, drag); outL/inL: the leaf links with their type and lag.
+  type Leaf = { from: string; to: string; type: string; lag: number }
   const out = new Map<string, string[]>()
   const inn = new Map<string, string[]>()
-  for (const id of acts) { out.set(id, []); inn.set(id, []) }
+  const outL = new Map<string, Leaf[]>()
+  const inL = new Map<string, Leaf[]>()
+  for (const id of acts) { out.set(id, []); inn.set(id, []); outL.set(id, []); inL.set(id, []) }
   const seen = new Set<string>()
+  const seenLink = new Set<string>()
   for (const l of used) {
+    const type = l.type || 'fs', lag = l.lag ?? 0
     for (const a of leaves(l.from)) {
       for (const b of leaves(l.to)) {
-        if (a === b || seen.has(`${a}->${b}`)) continue
+        if (a === b) continue
+        const key = `${a}->${b}:${type}:${lag}`
+        if (!seenLink.has(key)) {
+          seenLink.add(key)
+          const leaf = { from: a, to: b, type, lag }
+          outL.get(a)!.push(leaf)
+          inL.get(b)!.push(leaf)
+        }
+        if (seen.has(`${a}->${b}`)) continue
         seen.add(`${a}->${b}`)
         out.get(a)!.push(b)
         inn.get(b)!.push(a)
@@ -111,18 +151,21 @@ export function computePert(tasks: PertTaskInput[], links: PertLink[], today: Da
     return { nodes, criticalLinks: new Set(), hiddenLinks, cycle: rest, origin, finish: 0 }
   }
 
+  const bound = (l: Leaf) => linkBound(l.type, l.lag, nodes[l.from].es, nodes[l.from].ef, nodes[l.to].duration)
   for (const id of order) {
     const n = nodes[id]
-    n.es = Math.max(cons.get(id) ?? 0, ...inn.get(id)!.map((b) => nodes[b].ef))
+    // >= 0: a lead or a finish link never starts a task before the origin
+    n.es = Math.max(cons.get(id) ?? 0, ...inL.get(id)!.map(bound))
     n.ef = n.es + n.duration
   }
   const finish = Math.max(0, ...order.map((id) => nodes[id].ef))
   for (const id of [...order].reverse()) {
     const n = nodes[id]
-    n.lf = Math.min(finish, ...out.get(id)!.map((s) => nodes[s].ls))
+    n.lf = Math.min(finish, ...outL.get(id)!.map((l) => linkLateFinish(l.type, l.lag, nodes[l.to].ls, nodes[l.to].lf, n.duration)))
     n.ls = n.lf - n.duration
     n.slack = n.ls - n.es
-    n.freeSlack = Math.min(finish, ...out.get(id)!.map((s) => nodes[s].es)) - n.ef
+    // Free float: the room before a successor's early start (or the finish) moves.
+    n.freeSlack = Math.min(finish - n.ef, ...outL.get(id)!.map((l) => nodes[l.to].es - bound(l)))
   }
 
   // The longest path, traced back from the end point through the predecessors driving each start.
@@ -134,7 +177,7 @@ export function computePert(tasks: PertTaskInput[], links: PertLink[], today: Da
     const id = from.shift()!
     if (path.has(id)) continue
     path.add(id)
-    for (const p of inn.get(id)!) if (Math.abs(nodes[p].ef - nodes[id].es) < EPS) from.push(p)
+    for (const l of inL.get(id)!) if (Math.abs(bound(l) - nodes[id].es) < EPS) from.push(l.from)
   }
   for (const id of order) nodes[id].critical = path.has(id) || (!end && nodes[id].slack < EPS)
 
@@ -167,7 +210,7 @@ export function computePert(tasks: PertTaskInput[], links: PertLink[], today: Da
   const criticalLinks = new Set<string>()
   for (const l of used) {
     const a = nodes[l.from], b = nodes[l.to]
-    if (a.critical && b.critical && Math.abs(a.ef - b.es) < EPS) criticalLinks.add(`${l.from}->${l.to}`)
+    if (a.critical && b.critical && Math.abs(linkBound(l.type, l.lag ?? 0, a.es, a.ef, b.duration) - b.es) < EPS) criticalLinks.add(`${l.from}->${l.to}`)
   }
   return { nodes, criticalLinks, hiddenLinks, cycle: null, origin, finish }
 }

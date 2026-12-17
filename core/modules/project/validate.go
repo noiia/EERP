@@ -777,7 +777,23 @@ var pbsRules = managedChildRules(func(r *request, pid uuid.UUID) error {
 	return nil
 })
 
+// maxLagDays bounds a dependency's lag (and lead), as the table's check does.
+const maxLagDays = 365
+
 var dependencyRules = taskLinkRules(func(r *request, _ uuid.UUID) error {
+	if r.op != opDelete {
+		r.defaults(map[string]any{"relation_type": "fs", "lag_days": float64(0)})
+		switch r.get("relation_type") {
+		case "fs", "ss", "ff", "sf":
+		default:
+			return invalid("relation_type", "relation_type must be fs, ss, ff or sf")
+		}
+		if v, ok := r.get("lag_days").(float64); !ok || v != math.Trunc(v) {
+			return invalid("lag_days", "lag_days must be a whole number")
+		} else if math.Abs(v) > maxLagDays {
+			return invalid("lag_days", "lag_days must be between -365 and 365")
+		}
+	}
 	on, err := r.visibleRef("project_task", "depends_on_id", true)
 	if err != nil {
 		return err

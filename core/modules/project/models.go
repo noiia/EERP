@@ -127,6 +127,11 @@ type ProjectTaskDependency struct {
 	ProjectID   uuid.UUID `db:"project_id,index" json:"project_id"`
 	TaskID      uuid.UUID `db:"task_id,index" json:"task_id"`
 	DependsOnID uuid.UUID `db:"depends_on_id,index" json:"depends_on_id"`
+	// RelationType is fs (finish to start, the default), ss, ff or sf: which end
+	// of depends_on_id constrains which end of task_id.
+	RelationType string `db:"relation_type" json:"relation_type"`
+	// LagDays shifts that constraint, in calendar days; negative is a lead.
+	LagDays int `db:"lag_days" json:"lag_days"`
 }
 
 // ProjectMilestone groups tasks toward a deadline.

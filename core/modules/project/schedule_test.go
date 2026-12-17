@@ -19,7 +19,7 @@ func TestSchedule_CriticalChain(t *testing.T) {
 	// the 1-day difference.
 	a, b, c, d := uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	tasks := []calcTask{{ID: a, PlannedHours: 8}, {ID: b, PlannedHours: 16}, {ID: c, PlannedHours: 8}, {ID: d, PlannedHours: 16}}
-	links := []calcLink{{a, b}, {a, c}, {b, d}, {c, d}}
+	links := []calcLink{{From: a, To: b}, {From: a, To: c}, {From: b, To: d}, {From: c, To: d}}
 
 	rows, finish, ok := schedule(tasks, links, nil, nil)
 	if !ok {
@@ -62,10 +62,41 @@ func TestSchedule_CriticalChain(t *testing.T) {
 	}
 }
 
+// Any directed cycle is refused, whatever its links' relation types: a start
+// link back to a finish-linked predecessor is still a loop.
+func TestSchedule_MixedTypeCycle(t *testing.T) {
+	a, b, c := uuid.New(), uuid.New(), uuid.New()
+	tasks := []calcTask{{ID: a, PlannedHours: 8}, {ID: b, PlannedHours: 8}, {ID: c, PlannedHours: 8}}
+	links := []calcLink{{From: a, To: b, Type: "ss", Lag: 2}, {From: b, To: c, Type: "ff"}, {From: c, To: a, Type: "sf", Lag: -1}}
+	if _, _, ok := schedule(tasks, links, nil, nil); ok {
+		t.Fatal("schedule: ok=true on a mixed-type cycle")
+	}
+	if _, ok := projectFinish(tasks, links, nil); ok {
+		t.Fatal("projectFinish: ok=true on a mixed-type cycle")
+	}
+}
+
+// The risk delay's forward pass reads the relation types too: a start-to-start
+// successor follows its predecessor's start, not its finish.
+func TestProjectFinish_RelationTypes(t *testing.T) {
+	a, b := uuid.New(), uuid.New()
+	tasks := []calcTask{{ID: a, PlannedHours: 80}, {ID: b, PlannedHours: 40}} // 10 and 5 days
+	for _, tc := range []struct {
+		typ  string
+		lag  float64
+		want float64
+	}{{"", 0, 15}, {"fs", 3, 18}, {"ss", 8, 13}, {"ff", 2, 12}, {"sf", 0, 10}} {
+		got, ok := projectFinish(tasks, []calcLink{{From: a, To: b, Type: tc.typ, Lag: tc.lag}}, nil)
+		if !ok || got != tc.want {
+			t.Errorf("%s lag %v: finish = %v (ok=%v), want %v", tc.typ, tc.lag, got, ok, tc.want)
+		}
+	}
+}
+
 func TestSchedule_Cycle(t *testing.T) {
 	a, b := uuid.New(), uuid.New()
 	tasks := []calcTask{{ID: a, PlannedHours: 8}, {ID: b, PlannedHours: 8}}
-	links := []calcLink{{a, b}, {b, a}}
+	links := []calcLink{{From: a, To: b}, {From: b, To: a}}
 	rows, finish, ok := schedule(tasks, links, nil, nil)
 	if ok {
 		t.Fatal("ok=true on a cycle")
@@ -206,7 +237,7 @@ func TestRiskCalc_UnchangedByRefactor(t *testing.T) {
 
 	a, b := uuid.New(), uuid.New()
 	ts := []calcTask{{ID: a, PlannedHours: 8}, {ID: b, PlannedHours: 80}} // 1 + 10 days
-	ls := []calcLink{{a, b}}
+	ls := []calcLink{{From: a, To: b}}
 	slip := 8.0
 	sev, note := riskSeverity("delay", ts, ls, 0, []ProjectRiskTask{{TaskID: b, DelayDays: &slip}})
 	if note != "" || sev == nil || *sev != 3 {
@@ -235,7 +266,10 @@ func TestSchedule_CPMFixture(t *testing.T) {
 				DateStart    *time.Time
 				ParentID     *string
 			}
-			Links  []struct{ From, To string }
+			Links []struct {
+				From, To, Type string
+				Lag            float64
+			}
 			End    []string
 			Finish float64
 			Expect map[string]figures
@@ -266,7 +300,7 @@ func TestSchedule_CPMFixture(t *testing.T) {
 			}
 			var links []calcLink
 			for _, l := range tc.Links {
-				links = append(links, calcLink{From: ids[l.From], To: ids[l.To]})
+				links = append(links, calcLink{From: ids[l.From], To: ids[l.To], Type: l.Type, Lag: l.Lag})
 			}
 			var end map[uuid.UUID]bool
 			if tc.End != nil {
