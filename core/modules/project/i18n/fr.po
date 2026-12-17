@@ -161,23 +161,23 @@ msgstr "Catégorie de risque"
 msgid "Risk categories"
 msgstr "Catégories de risque"
 
-msgid "Risk type"
-msgstr "Type de risque"
-
 msgid "Project phase"
 msgstr "Phase du projet"
 
 msgid "Impact on"
 msgstr "Impact sur"
 
-msgid "delay"
-msgstr "délai"
+msgid "Risks by impact"
+msgstr "Risques par impact"
 
-msgid "cost"
-msgstr "coût"
+msgid "Delay"
+msgstr "Délai"
 
-msgid "quality"
-msgstr "qualité"
+msgid "Cost"
+msgstr "Coût"
+
+msgid "Quality"
+msgstr "Qualité"
 
 msgid "Likelihood (1 unlikely, 2 likely, 3 very likely)"
 msgstr "Probabilité (1 improbable, 2 probable, 3 très probable)"

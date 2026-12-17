@@ -417,7 +417,7 @@ const colorFields: Fields = [
 // number fields whose labels carry the legend words (spreadsheet legend).
 
 const riskCategory = { entity: 'project_risk_category', kind: 'many2one', labelField: 'name' } as const
-const riskImpact: Fields[number] = { name: 'impact_on', label: 'Impact on', type: 'selection', widget: 'radio', selection: { options: ['delay', 'cost', 'quality'] } }
+const riskImpact: Fields[number] = { name: 'impact_on', label: 'Impact on', type: 'selection', widget: 'radio', selection: { options: ['delay', 'cost', 'quality'], labels: { delay: 'Delay', cost: 'Cost', quality: 'Quality' } } }
 const likelihood = 'Likelihood (1 unlikely, 2 likely, 3 very likely)'
 const detectability = 'Detectability (1 easy, 2 difficult, 3 impossible)'
 
@@ -450,7 +450,7 @@ const riskFormFields: Fields = [
       center: 'name',
       satellites: [
         { field: 'category_id', label: 'Risk category', entity: 'project_risk_category' },
-        { field: 'description', label: 'Risk type' },
+        { field: 'description', label: 'Description' },
         { field: 'phase_task_id', label: 'Project phase', entity: 'project_task' },
       ],
     },
@@ -458,7 +458,7 @@ const riskFormFields: Fields = [
   // The project is chosen at creation only: Go refuses to move a risk.
   { ...riskListFields[1], states: { readOnly: { field: 'id', op: 'set' } } },
   riskListFields[2],
-  { name: 'description', label: 'Risk type', type: 'text' },
+  { name: 'description', label: 'Description', type: 'text', widget: 'long' },
   // Top-level tasks of the same project; Go's 422 guards the top-level part (a relation filter can't express "no parent").
   { name: 'phase_task_id', label: 'Project phase', type: 'relation', relation: { ...task, filterFields: sameProject } },
   riskImpact,

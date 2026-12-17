@@ -48,6 +48,15 @@ var taskGraphPreset = []presetTile{
 	{ID: "prj-obs2", X: 12, Y: 16, W: 12, H: 8, Type: "pie", Title: "OBS contacts per level 2", Config: indicator("obs_contacts_l2", "")},
 }
 
+// The risk list's default Graph mode: the filtered risks counted per impact,
+// in the selection's order and colors (the engine's pie over a selection field).
+var riskGraphPreset = []presetTile{
+	{ID: "risk-impact", X: 0, Y: 0, W: 12, H: 8, Type: "pie", Title: "Risks by impact", Config: map[string]any{"groupByField": "impact_on"}},
+}
+
+// graphPresets are the layouts Migrate seeds, by entity.
+var graphPresets = map[string][]presetTile{"project_task": taskGraphPreset, "project_risk": riskGraphPreset}
+
 // seedGraphPresets runs from Migrate; it skips while the settings or company
 // tables don't exist yet (the next boot seeds). Soft-deleted rows count as
 // present, so a removed layout stays removed.
@@ -56,17 +65,19 @@ func seedGraphPresets(ctx context.Context, db *orm.DB) error {
 	if err := db.QueryRow(ctx, `SELECT to_regclass('app_settings') IS NOT NULL AND to_regclass('company') IS NOT NULL`).Scan(&ready); err != nil || !ready {
 		return err
 	}
-	layout, err := json.Marshal(map[string]any{"tiles": taskGraphPreset})
-	if err != nil {
-		return err
-	}
-	if _, err := db.Exec(ctx, `
-		INSERT INTO app_settings (tenant_id, company_id, key, value)
-		SELECT c.tenant_id, c.id, $1, $2 FROM company c
-		WHERE c.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM app_settings s
-			WHERE s.tenant_id = c.tenant_id AND s.company_id = c.id AND s.key = $1)`,
-		settings.ViewGraphKey("project_task"), string(layout)); err != nil {
-		return fmt.Errorf("project: seed graph: %w", err)
+	for entity, tiles := range graphPresets {
+		layout, err := json.Marshal(map[string]any{"tiles": tiles})
+		if err != nil {
+			return err
+		}
+		if _, err := db.Exec(ctx, `
+			INSERT INTO app_settings (tenant_id, company_id, key, value)
+			SELECT c.tenant_id, c.id, $1, $2 FROM company c
+			WHERE c.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM app_settings s
+				WHERE s.tenant_id = c.tenant_id AND s.company_id = c.id AND s.key = $1)`,
+			settings.ViewGraphKey(entity), string(layout)); err != nil {
+			return fmt.Errorf("project: seed graph %s: %w", entity, err)
+		}
 	}
 	return nil
 }

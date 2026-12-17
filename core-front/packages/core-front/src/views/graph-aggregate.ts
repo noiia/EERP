@@ -225,6 +225,28 @@ function foldPieSlices(input: PieSlice[]): PieSlice[] {
   return [...kept, { label: OTHER_LABEL, count: foldedCount, displayValue: foldedDisplay }]
 }
 
+/** A pie grouped by a selection field: slices in the field's option order,
+ * each colored by its option's index (so a value keeps its hue whatever the
+ * counts) and labeled with its selection label; unknown values and the folded
+ * slice go last, keeping the palette's index order. */
+export function selectionSlices(
+  slices: PieSlice[],
+  options: readonly string[],
+  labelOf: (option: string) => string,
+  palette: readonly string[],
+): PieSlice[] {
+  const rank = (s: PieSlice) => {
+    const i = options.indexOf(s.label)
+    return i < 0 ? options.length : i
+  }
+  return [...slices]
+    .sort((a, b) => rank(a) - rank(b))
+    .map((s) => {
+      const i = options.indexOf(s.label)
+      return i < 0 ? s : { ...s, label: labelOf(s.label), color: palette[i % palette.length] }
+    })
+}
+
 /** stat widget config: one aggregate over `field` (or record count, for
  * `count`, which ignores `field` entirely — "how many records" needs no
  * field). Non-numeric values are skipped for mean/median/sum, same as xy/pie. */

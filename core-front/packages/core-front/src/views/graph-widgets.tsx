@@ -16,6 +16,7 @@ import {
   niceTicks,
   outlierFences,
   pieSlices,
+  selectionSlices,
   statValue,
   xySeries,
   type BarMode,
@@ -840,23 +841,31 @@ function PieChart({ slices, format }: { slices: PieSlice[]; format: (v: number) 
 
 function PieWidgetBody<T extends HasId>({
   tile,
+  descriptor,
   records,
   recordTotal,
   server,
 }: {
   tile: Tile
+  descriptor: ViewDescriptor<T>
   records: T[]
   recordTotal: number | undefined
   server?: ServerTileData
 }) {
   const { format } = useNumberFormat()
   const t = useT()
+  const palette = useGraphPalette()
   const config = tile.config as { groupByField?: string; valueField?: string; source?: unknown }
   // An indicator pie (graph-indicators.ts): the module's slices, labels translated.
   const sourced = config.source ? (server?.slices ?? []).map((s) => ({ ...s, label: t(s.label) })) : null
   if (!sourced && !config.groupByField) return <NoData />
+  const grouped = server?.slices ?? pieSlices(records, { groupByField: config.groupByField!, valueField: config.valueField })
+  const field = descriptor.fields.find((f) => f.name === config.groupByField)
   const slices =
-    sourced ?? server?.slices ?? pieSlices(records, { groupByField: config.groupByField!, valueField: config.valueField })
+    sourced ??
+    (field?.type === 'selection' && field.selection
+      ? selectionSlices(grouped, field.selection.options, (o) => t(field.selection?.labels?.[o] ?? o), palette.categorical)
+      : grouped)
   return (
     <Stack spacing={0.5} sx={{ height: '100%', width: '100%' }}>
       {!server && !sourced && <PartialDataBadge shown={records.length} total={recordTotal} />}
@@ -966,7 +975,7 @@ export function GraphWidgetBody<T extends HasId>({
     case 'bar':
       return <BarWidgetBody tile={tile} records={records} recordTotal={recordTotal} yLabels={yLabels} server={data} />
     case 'pie':
-      return <PieWidgetBody tile={tile} records={records} recordTotal={recordTotal} server={data} />
+      return <PieWidgetBody tile={tile} descriptor={descriptor} records={records} recordTotal={recordTotal} server={data} />
     case 'list':
       return <ListWidgetBody tile={tile} descriptor={descriptor} />
   }

@@ -21,3 +21,14 @@ func TestTaskGraphPreset(t *testing.T) {
 		}
 	}
 }
+
+// TestRiskGraphPreset: the risk list's default tile counts risks per impact,
+// and is registered for seeding.
+func TestRiskGraphPreset(t *testing.T) {
+	if len(riskGraphPreset) != 1 || riskGraphPreset[0].Type != "pie" || riskGraphPreset[0].Config["groupByField"] != "impact_on" {
+		t.Fatalf("risk preset = %+v", riskGraphPreset)
+	}
+	if len(graphPresets["project_risk"]) != 1 || len(graphPresets["project_task"]) != len(taskGraphPreset) {
+		t.Fatalf("graphPresets = %v", graphPresets)
+	}
+}

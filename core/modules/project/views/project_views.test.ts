@@ -216,7 +216,7 @@ describe('project views', () => {
       center: 'name',
       satellites: [
         { field: 'category_id', label: 'Risk category', entity: 'project_risk_category' },
-        { field: 'description', label: 'Risk type' },
+        { field: 'description', label: 'Description' },
         { field: 'phase_task_id', label: 'Project phase', entity: 'project_task' },
       ],
     })

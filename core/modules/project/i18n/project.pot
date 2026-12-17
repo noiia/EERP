@@ -160,22 +160,22 @@ msgstr ""
 msgid "Risk categories"
 msgstr ""
 
-msgid "Risk type"
-msgstr ""
-
 msgid "Project phase"
 msgstr ""
 
 msgid "Impact on"
 msgstr ""
 
-msgid "delay"
+msgid "Risks by impact"
 msgstr ""
 
-msgid "cost"
+msgid "Delay"
 msgstr ""
 
-msgid "quality"
+msgid "Cost"
+msgstr ""
+
+msgid "Quality"
 msgstr ""
 
 msgid "Likelihood (1 unlikely, 2 likely, 3 very likely)"
