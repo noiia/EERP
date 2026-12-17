@@ -151,6 +151,7 @@ function graph(data: DiagramData, source: DiagramSource, spec: DiagramSpec, t: T
               typeof r[m.pertHoursField ?? ''] === 'number' ? Number(r[m.pertHoursField!]) : null,
             dateStart: text(r[m.ganttStartField ?? '']),
             deadline: text(r[m.ganttEndField ?? '']),
+            parentId: text(r[m.wbsParentField ?? '']) || null,
           })),
           data.links,
           data.loadedAt,

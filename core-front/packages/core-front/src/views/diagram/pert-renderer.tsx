@@ -55,6 +55,8 @@ export interface PertRendererProps<T extends HasId> {
   startField?: string
   endField?: string
   hoursField?: string
+  /** Parent task field: a task with subtasks is a summary, its links reach every subtask (the critical path method). */
+  parentField?: string
   /** Dotted order number field: the auto-layout runs from the 1.x records to the highest. */
   orderField?: string
   /** Fields edited in each box, in order (unknown names and duplicates dropped). Default: name. */
@@ -75,6 +77,7 @@ export function PertRenderer<T extends HasId>({
   startField,
   endField,
   hoursField,
+  parentField,
   orderField,
   boxFields = ['name'],
   onRecordsChange,
@@ -184,6 +187,7 @@ export function PertRenderer<T extends HasId>({
       plannedHours: hoursField ? Number(values(r)[hoursField]) || null : null,
       dateStart: startField ? str(values(r)[startField]) : null,
       deadline: endField ? str(values(r)[endField]) : null,
+      parentId: parentField ? str(values(r)[parentField]) : null,
     })),
     links,
   )
@@ -230,7 +234,8 @@ export function PertRenderer<T extends HasId>({
         <Typography variant="caption" component="div" color="text.secondary" sx={{ mt: 0.5 }}>
           <div>{`${t('ES')} ${date(n.es)} · ${t('EF')} ${date(n.ef)}`}</div>
           <div>{`${t('LS')} ${date(n.ls)} · ${t('LF')} ${date(n.lf)}`}</div>
-          <div>{t('Slack: {n} d').replace('{n}', format(Math.round(n.slack * 10) / 10))}</div>
+          <div>{t('Slack: {n} d').replace('{n}', format(Math.round(n.slack * 10) / 10))}{` · ${t('Free slack: {n} d').replace('{n}', format(Math.round(n.freeSlack * 10) / 10))}`}</div>
+          {n.drag != null && <div>{t('Drag: {n} d').replace('{n}', format(Math.round(n.drag * 10) / 10))}</div>}
         </Typography>
       ),
     }

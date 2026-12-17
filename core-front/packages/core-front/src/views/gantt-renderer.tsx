@@ -80,6 +80,12 @@ function writeZoom(entity: string, zoom: Zoom) {
 
 // The Critical-path toggle is kept per entity for the browser tab's session, the
 // zoom's pattern: leaving the Gantt and coming back keeps the overlay the user asked for.
+/** One task's figures from the project schedule (days). drag is set on zero-float critical tasks only. */
+interface ScheduleFigures { slack: number; freeSlack: number; drag: number | null; critical: boolean }
+const round1 = (n: number) => Math.round(n * 10) / 10
+const scheduleLabel = (s: ScheduleFigures) =>
+  `, slack ${round1(s.slack)} d, free slack ${round1(s.freeSlack)} d${s.drag != null ? `, drag ${round1(s.drag)} d` : ''}`
+
 const criticalKey = (entity: string) => `eerp.gantt.critical.${entity}`
 function readCritical(entity: string): boolean {
   try {
@@ -815,10 +821,15 @@ export function GanttRenderer<T extends HasId>({
     setCriticalOn(next)
     writeCritical(descriptor.entity, next)
   }
+  // The critical path's end point: '' = the project finish, else a milestone whose tasks' longest path is traced.
+  const [endPoint, setEndPoint] = useState('')
+  useEffect(() => {
+    setEndPoint('')
+  }, [schedulePin])
 
   // The pinned project's schedule (WP3), read once per pinned id and toggle state,
   // so a bar move never refetches it.
-  const [scheduleData, setScheduleData] = useState<{ cycle: boolean; tasks: Map<string, { slack: number; critical: boolean }> } | null>(null)
+  const [scheduleData, setScheduleData] = useState<{ cycle: boolean; tasks: Map<string, ScheduleFigures> } | null>(null)
   const scheduleKey = schedulePin && schedule ? JSON.stringify(schedule) : null
   useEffect(() => {
     if (scheduleKey == null || !schedulePin || !criticalOn || !relationOps?.get) {
@@ -828,14 +839,20 @@ export function GanttRenderer<T extends HasId>({
     const cfg = JSON.parse(scheduleKey) as GanttScheduleConfig
     let cancelled = false
     relationOps
-      .get(cfg.scopeEntity, `${schedulePin}/${cfg.path}`)
+      .get(cfg.scopeEntity, `${schedulePin}/${cfg.path}${endPoint ? `?milestone=${encodeURIComponent(endPoint)}` : ''}`)
       .then((res) => {
         if (cancelled) return
         // The relation op returns a record; a host (or a test double) may hand the payload back bare.
         const body = (res as { body?: unknown }).body ?? res
-        const payload = body as { cycle?: boolean; tasks?: { id: string | number; slack: number; critical: boolean }[] } | null
-        const tasks = new Map<string, { slack: number; critical: boolean }>()
-        for (const task of payload?.tasks ?? []) tasks.set(String(task.id), { slack: Number(task.slack), critical: Boolean(task.critical) })
+        const payload = body as { cycle?: boolean; tasks?: { id: string | number; slack: number; free_slack?: number; drag?: number | null; critical: boolean }[] } | null
+        const tasks = new Map<string, ScheduleFigures>()
+        for (const task of payload?.tasks ?? [])
+          tasks.set(String(task.id), {
+            slack: Number(task.slack),
+            freeSlack: Number(task.free_slack ?? 0),
+            drag: task.drag == null ? null : Number(task.drag),
+            critical: Boolean(task.critical),
+          })
         setScheduleData({ cycle: Boolean(payload?.cycle), tasks })
       })
       .catch(() => {
@@ -844,7 +861,7 @@ export function GanttRenderer<T extends HasId>({
     return () => {
       cancelled = true
     }
-  }, [scheduleKey, schedulePin, criticalOn])
+  }, [scheduleKey, schedulePin, criticalOn, endPoint])
 
   // The pinned project's baselines, newest first (the server caps them: one page).
   const [baselines, setBaselines] = useState<{ id: string; name: string }[]>([])
@@ -1071,7 +1088,7 @@ export function GanttRenderer<T extends HasId>({
         title={label(record)}
         role="button"
         tabIndex={0}
-        aria-label={`${label(record)}: ${addDays(range.start, s).toLocaleDateString()} – ${addDays(range.start, e).toLocaleDateString()}${sched ? `, slack ${sched.slack} d` : ''}`}
+        aria-label={`${label(record)}: ${addDays(range.start, s).toLocaleDateString()} – ${addDays(range.start, e).toLocaleDateString()}${sched ? scheduleLabel(sched) : ''}`}
         onKeyDown={(ev) => onBarKey(ev, row)}
         onPointerDown={canWrite ? (ev) => startDrag(ev, record.id, 'move') : undefined}
         onClick={canWrite ? undefined : () => openForm(record)}
@@ -1219,6 +1236,16 @@ export function GanttRenderer<T extends HasId>({
             )}
             {!phone && schedulePin ? (
               <ToolButton icon="route" label={t('Critical path')} aria-pressed={criticalOn} onClick={onCriticalToggle} />
+            ) : null}
+            {!phone && schedulePin && criticalOn && milestoneRows.length ? (
+              <Select size="small" aria-label={t('Critical path to')} value={endPoint} displayEmpty onChange={(e) => setEndPoint(e.target.value)}>
+                <MenuItem value="">{t('Project end')}</MenuItem>
+                {milestoneRows.map((m) => (
+                  <MenuItem key={m.id} value={m.id}>
+                    {m.name}
+                  </MenuItem>
+                ))}
+              </Select>
             ) : null}
             {!phone && baselinePin ? (
               <Select size="small" aria-label={t('Baseline')} value={pickedBaseline} displayEmpty onChange={(e) => setPickedBaseline(e.target.value)}>

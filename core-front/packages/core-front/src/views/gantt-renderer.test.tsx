@@ -1158,8 +1158,8 @@ describe('GanttRenderer', () => {
         finish_days: 6,
         cycle: false,
         tasks: [
-          { id: '1', early_start: 0, early_finish: 6, late_start: 0, late_finish: 6, slack: 0, critical: true },
-          { id: '2', early_start: 1, early_finish: 4, late_start: 4, late_finish: 7, slack: 3, critical: false },
+          { id: '1', early_start: 0, early_finish: 6, late_start: 0, late_finish: 6, slack: 0, free_slack: 0, drag: 6, critical: true },
+          { id: '2', early_start: 1, early_finish: 4, late_start: 4, late_finish: 7, slack: 3, free_slack: 2, drag: null, critical: false },
         ],
       }))
       pinnedRender(listPage, get)
@@ -1169,8 +1169,41 @@ describe('GanttRenderer', () => {
       expect(bar1.style.outlineStyle).toBe('solid')
       expect(bar1.style.outlineColor).toBe('rgb(255, 0, 0)')
       const bar2 = screen.getByTestId('gantt-bar-2')
-      await waitFor(() => expect(bar2).toHaveAccessibleName(/, slack 3 d$/))
+      await waitFor(() => expect(bar2).toHaveAccessibleName(/, slack 3 d, free slack 2 d$/))
+      expect(bar1).toHaveAccessibleName(/, slack 0 d, free slack 0 d, drag 6 d$/)
       expect(get).toHaveBeenCalledWith('project', 'p1/schedule')
+    })
+
+    it('traces the critical path to a picked milestone', async () => {
+      const listPage = vi.fn<ListPage>(async (entity: string) =>
+        entity === 'task' ? { records: [t1, t2], total: 2 } : entity === 'project_milestone' ? { records: [{ id: 'm1', name: 'Launch', deadline: '2026-03-07' }], total: 1 } : { records: [], total: 0 },
+      )
+      const get = vi.fn(async (_e: string, path: string) => ({
+        id: 'p1/schedule',
+        cycle: false,
+        tasks: [{ id: '2', slack: 0, free_slack: 0, drag: 3, critical: path.includes('milestone=m1') }],
+      }))
+      render(
+        <ThemeProvider theme={theme}>
+          <RelationOpsProvider ops={opsFor(listPage, get)}>
+            <GanttRenderer
+              descriptor={descriptor}
+              initialData={[]}
+              actions={actions}
+              startField="date_start"
+              endField="deadline"
+              serverOptions={{ filter: { project_id: 'p1' } }}
+              schedule={scheduleCfg}
+              milestones={{ entity: 'project_milestone', scopeField: 'project_id', dateField: 'deadline', labelField: 'name' }}
+            />
+          </RelationOpsProvider>
+        </ThemeProvider>,
+      )
+      fireEvent.click(screen.getByRole('button', { name: 'Critical path' }))
+      fireEvent.mouseDown(await screen.findByRole('combobox', { name: 'Critical path to' }))
+      fireEvent.click(await screen.findByRole('option', { name: 'Launch' }))
+      await waitFor(() => expect(get).toHaveBeenLastCalledWith('project', 'p1/schedule?milestone=m1'))
+      await waitFor(() => expect(screen.getByTestId('gantt-bar-2').style.outlineWidth).toBe('2px'))
     })
 
     it('hides the critical path toggle when the list is not pinned', () => {

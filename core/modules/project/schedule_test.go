@@ -21,7 +21,7 @@ func TestSchedule_CriticalChain(t *testing.T) {
 	tasks := []calcTask{{ID: a, PlannedHours: 8}, {ID: b, PlannedHours: 16}, {ID: c, PlannedHours: 8}, {ID: d, PlannedHours: 16}}
 	links := []calcLink{{a, b}, {a, c}, {b, d}, {c, d}}
 
-	rows, finish, ok := schedule(tasks, links)
+	rows, finish, ok := schedule(tasks, links, nil, nil)
 	if !ok {
 		t.Fatal("ok=false on a cycle-free graph")
 	}
@@ -66,7 +66,7 @@ func TestSchedule_Cycle(t *testing.T) {
 	a, b := uuid.New(), uuid.New()
 	tasks := []calcTask{{ID: a, PlannedHours: 8}, {ID: b, PlannedHours: 8}}
 	links := []calcLink{{a, b}, {b, a}}
-	rows, finish, ok := schedule(tasks, links)
+	rows, finish, ok := schedule(tasks, links, nil, nil)
 	if ok {
 		t.Fatal("ok=true on a cycle")
 	}
@@ -211,5 +211,147 @@ func TestRiskCalc_UnchangedByRefactor(t *testing.T) {
 	sev, note := riskSeverity("delay", ts, ls, 0, []ProjectRiskTask{{TaskID: b, DelayDays: &slip}})
 	if note != "" || sev == nil || *sev != 3 {
 		t.Fatalf("riskSeverity = %v (note %q), want 3 ''", sev, note)
+	}
+}
+
+// TestSchedule_CPMFixture runs testdata/cpm_fixture.json, which pert.test.ts
+// runs through computePert too: the two critical path methods can't drift.
+func TestSchedule_CPMFixture(t *testing.T) {
+	raw, err := os.ReadFile("testdata/cpm_fixture.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	type figures struct {
+		ES, EF, LS, LF, Slack, Free float64
+		Drag                        *float64
+		Critical                    bool
+	}
+	var fx struct {
+		Cases []struct {
+			Name  string
+			Tasks []struct {
+				ID           string
+				PlannedHours float64
+				DateStart    *time.Time
+				ParentID     *string
+			}
+			Links  []struct{ From, To string }
+			End    []string
+			Finish float64
+			Expect map[string]figures
+		}
+	}
+	if err := json.Unmarshal(raw, &fx); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range fx.Cases {
+		t.Run(tc.Name, func(t *testing.T) {
+			ids, names := map[string]uuid.UUID{}, map[uuid.UUID]string{}
+			for _, x := range tc.Tasks {
+				ids[x.ID] = uuid.New()
+				names[ids[x.ID]] = x.ID
+			}
+			var origin *time.Time
+			var tasks []calcTask
+			for _, x := range tc.Tasks {
+				ct := calcTask{ID: ids[x.ID], PlannedHours: x.PlannedHours, DateStart: x.DateStart}
+				if x.ParentID != nil {
+					p := ids[*x.ParentID]
+					ct.ParentID = &p
+				}
+				if x.DateStart != nil && (origin == nil || x.DateStart.Before(*origin)) {
+					origin = x.DateStart
+				}
+				tasks = append(tasks, ct)
+			}
+			var links []calcLink
+			for _, l := range tc.Links {
+				links = append(links, calcLink{From: ids[l.From], To: ids[l.To]})
+			}
+			var end map[uuid.UUID]bool
+			if tc.End != nil {
+				end = map[uuid.UUID]bool{}
+				for _, e := range tc.End {
+					end[ids[e]] = true
+				}
+			}
+			rows, finish, ok := schedule(tasks, links, origin, end)
+			if !ok || math.Abs(finish-tc.Finish) > 1e-9 {
+				t.Fatalf("finish = %v ok=%v, want %v", finish, ok, tc.Finish)
+			}
+			for _, r := range rows {
+				w := tc.Expect[names[r.ID]]
+				got := figures{r.EarlyStart, r.EarlyFinish, r.LateStart, r.LateFinish, r.Slack, r.FreeSlack, r.Drag, r.Critical}
+				same := got.Critical == w.Critical && (got.Drag == nil) == (w.Drag == nil) &&
+					(got.Drag == nil || math.Abs(*got.Drag-*w.Drag) < 1e-9)
+				for i, v := range []float64{got.ES, got.EF, got.LS, got.LF, got.Slack, got.Free} {
+					same = same && math.Abs(v-[]float64{w.ES, w.EF, w.LS, w.LF, w.Slack, w.Free}[i]) < 1e-9
+				}
+				if !same {
+					t.Errorf("%s: got %+v (drag %v), want %+v (drag %v)", names[r.ID], got, deref(got.Drag), w, deref(w.Drag))
+				}
+			}
+		})
+	}
+}
+
+func deref(p *float64) any {
+	if p == nil {
+		return nil
+	}
+	return *p
+}
+
+// TestSchedule_EndpointDirectionAndMilestone: a dependency's depends_on task
+// comes first, a start date holds a task back, and ?milestone= traces the
+// longest path to that milestone's tasks.
+func TestSchedule_EndpointDirectionAndMilestone(t *testing.T) {
+	f := newFixture(t)
+	m := f.caller(uuid.New())
+	p := f.project(m.UserID, "everyone")
+	f.exec(`UPDATE project SET date_start = '2026-01-05' WHERE id = $1`, p)
+	ms := f.milestone(p)
+	first, second := f.task(p, nil, nil), f.task(p, nil, &ms)
+	long := f.task(p, nil, nil)
+	f.exec(`UPDATE project_task SET planned_hours = 8 WHERE id = ANY($1)`, []uuid.UUID{first, second})
+	f.exec(`UPDATE project_task SET planned_hours = 80, date_start = '2026-01-07' WHERE id = $1`, long)
+	f.dependency(p, second, first) // second depends on first
+
+	byID := func(body map[string]any) map[string]map[string]any {
+		out := map[string]map[string]any{}
+		for _, x := range body["tasks"].([]any) {
+			r := x.(map[string]any)
+			out[r["id"].(string)] = r
+		}
+		return out
+	}
+	path := "project/" + p.String() + "/schedule"
+	code, body := f.get(m, path)
+	if code != http.StatusOK {
+		t.Fatalf("schedule: %d %v", code, body)
+	}
+	rows := byID(body)
+	if rows[first.String()]["early_start"] != float64(0) || rows[second.String()]["early_start"] != float64(1) {
+		t.Errorf("first %v, second %v: want first then second", rows[first.String()], rows[second.String()])
+	}
+	// long starts on day 2 (its date) and ends the project on day 12.
+	if body["finish_days"] != float64(12) || rows[long.String()]["critical"] != true || rows[long.String()]["drag"] != float64(10) {
+		t.Errorf("finish %v, long %v: want 12, critical with drag 10", body["finish_days"], rows[long.String()])
+	}
+	if rows[second.String()]["critical"] != false || rows[second.String()]["free_slack"] != float64(10) {
+		t.Errorf("second %v: want not critical, free slack 10", rows[second.String()])
+	}
+
+	code, body = f.get(m, path+"?milestone="+ms.String())
+	if code != http.StatusOK {
+		t.Fatalf("schedule to milestone: %d %v", code, body)
+	}
+	rows = byID(body)
+	if rows[first.String()]["critical"] != true || rows[second.String()]["critical"] != true || rows[long.String()]["critical"] != false {
+		t.Errorf("to the milestone: first %v second %v long %v, want first and second critical only",
+			rows[first.String()]["critical"], rows[second.String()]["critical"], rows[long.String()]["critical"])
+	}
+	if code, _ := f.get(m, path+"?milestone=nope"); code != http.StatusBadRequest {
+		t.Errorf("malformed milestone: %d, want 400", code)
 	}
 }

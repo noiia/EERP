@@ -3782,3 +3782,15 @@ msgstr ""
 #: src/views/office-file.tsx
 msgid "Hide the document bar"
 msgstr ""
+
+msgid "Free slack: {n} d"
+msgstr ""
+
+msgid "Drag: {n} d"
+msgstr ""
+
+msgid "Critical path to"
+msgstr ""
+
+msgid "Project end"
+msgstr ""

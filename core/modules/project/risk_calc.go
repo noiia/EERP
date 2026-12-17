@@ -12,6 +12,8 @@ type calcTask struct {
 	PlannedHours        float64
 	DateStart, Deadline *time.Time
 	Closed              bool
+	// ParentID and MilestoneID feed the schedule only (summary tasks, end points).
+	ParentID, MilestoneID *uuid.UUID
 }
 
 // calcLink: From blocks To.

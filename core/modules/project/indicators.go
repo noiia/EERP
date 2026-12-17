@@ -100,7 +100,7 @@ func (h *Handler) projectIndicators(ctx context.Context, tenant, id uuid.UUID, n
 		return nil, err
 	}
 	out["critical_path_days"], out["critical_path_hours"] = nil, nil
-	if _, finish, ok := schedule(tasks, links); ok {
+	if _, finish, ok := schedule(tasks, links, nil, nil); ok { // the network's own length: no date constraints
 		out["critical_path_days"] = finish
 		out["critical_path_hours"] = finish * hoursPerDay
 	}

@@ -105,7 +105,13 @@ describe('Embedded Office diagram previews', () => {
   })
   it('marks partial data and PERT cycles in the exported image itself', () => {
     expect(
-      draw('pert', { ...data, truncated: true, links: [...data.links, { from: 'b', to: 'a' }] }),
+      // A real cycle between two tasks (a link between a task and its own summary is no dependency).
+      draw('pert', {
+        ...data,
+        truncated: true,
+        rows: [...data.rows, { id: 'c', name: 'Test', hours: 8 }],
+        links: [...data.links, { from: 'b', to: 'c' }, { from: 'c', to: 'b' }],
+      }),
     ).toContain('Dependency cycle: critical path unavailable')
     expect(draw('wbs', { ...data, truncated: true })).toContain(
       'Partial diagram: record limit reached',

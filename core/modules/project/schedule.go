@@ -2,6 +2,7 @@ package project
 
 import (
 	"context"
+	"math"
 	"net/http"
 	"time"
 
@@ -70,7 +71,10 @@ func forwardPass(tasks []calcTask, links []calcLink, extra map[uuid.UUID]float64
 }
 
 // scheduleRow is one task's critical-path figures, in day offsets from the
-// schedule's start.
+// schedule's start. FreeSlack is how far the task can slip without moving a
+// successor; Drag (critical activities only, else nil) is how much the
+// project finish would gain if the task took no time. A summary task (one
+// with subtasks) rolls its leaves up and has no drag.
 type scheduleRow struct {
 	ID          uuid.UUID
 	EarlyStart  float64
@@ -78,58 +82,233 @@ type scheduleRow struct {
 	LateStart   float64
 	LateFinish  float64
 	Slack       float64
+	FreeSlack   float64
+	Drag        *float64
 	Critical    bool
 }
 
-// schedule runs the forward pass (shared with projectFinish), then the
-// backward pass over its reverse topological order: a task's late finish is
-// the project finish when it has no successor, else the earliest of its
-// successors' late starts. Slack is late start minus early start and a task
-// is critical below 1e-6 (the PERT convention of ADR-039). finish is the
-// longest path in days; ok is false on a cycle, when rows is empty.
-func schedule(tasks []calcTask, links []calcLink) (rows []scheduleRow, finish float64, ok bool) {
+const cpmEps = 1e-6
+
+// schedule is the critical path method over a project's tasks (ADR-041 §
+// Critical path), mirrored by pert.ts computePert and pinned to it by
+// testdata/cpm_fixture.json:
+//
+//   - The activities are the leaf tasks; a link to or from a summary task
+//     applies to every leaf under it.
+//   - Forward pass: a task starts at its predecessors' latest finish, but never
+//     before its own date_start ("start no earlier than", in days from origin;
+//     nil origin = no constraint).
+//   - Backward pass from the project finish (the latest early finish): total
+//     float (Slack) and free float.
+//   - The longest path is traced back from the end point (the activities of
+//     end, else those finishing last) through the predecessors that drive
+//     each start. Critical = on that path; without an end point, a task with
+//     zero total float is critical too. A path can carry float: a constrained
+//     start, or an end point that finishes before the project.
+//   - Drag of a zero-float critical activity: its duration, capped by the
+//     least total float of the activities in parallel (neither upstream nor
+//     downstream of it).
+//
+// finish is the project finish in days; ok is false on a cycle, when rows is
+// empty.
+func schedule(tasks []calcTask, links []calcLink, origin *time.Time, end map[uuid.UUID]bool) (rows []scheduleRow, finish float64, ok bool) {
 	rows = make([]scheduleRow, 0, len(tasks))
-	es, ef, finish, order, ok := forwardPass(tasks, links, nil)
-	if !ok {
-		return rows, 0, false
-	}
-	dur := make(map[uuid.UUID]float64, len(tasks))
-	succ := map[uuid.UUID][]uuid.UUID{}
+	known := make(map[uuid.UUID]calcTask, len(tasks))
 	for _, t := range tasks {
-		dur[t.ID] = taskDays(t)
+		known[t.ID] = t
 	}
-	for _, l := range links {
-		if _, a := dur[l.From]; !a {
-			continue
-		}
-		if _, b := dur[l.To]; !b {
-			continue
-		}
-		succ[l.From] = append(succ[l.From], l.To)
-	}
-	lf := map[uuid.UUID]float64{}
-	for i := len(order) - 1; i >= 0; i-- {
-		id := order[i]
-		late := finish
-		for _, s := range succ[id] {
-			if v := lf[s] - dur[s]; v < late {
-				late = v
+	children := map[uuid.UUID][]uuid.UUID{}
+	for _, t := range tasks {
+		if t.ParentID != nil {
+			if _, in := known[*t.ParentID]; in {
+				children[*t.ParentID] = append(children[*t.ParentID], t.ID)
 			}
 		}
-		lf[id] = late
 	}
+	leafMemo := map[uuid.UUID][]uuid.UUID{}
+	var leaves func(id uuid.UUID, depth int) []uuid.UUID
+	leaves = func(id uuid.UUID, depth int) []uuid.UUID {
+		if l, done := leafMemo[id]; done {
+			return l
+		}
+		kids := children[id]
+		if len(kids) == 0 || depth > len(tasks) { // depth guards a parent loop
+			leafMemo[id] = []uuid.UUID{id}
+			return leafMemo[id]
+		}
+		var out []uuid.UUID
+		for _, k := range kids {
+			out = append(out, leaves(k, depth+1)...)
+		}
+		leafMemo[id] = out
+		return out
+	}
+
+	var acts []uuid.UUID
+	dur := map[uuid.UUID]float64{}
+	cons := map[uuid.UUID]float64{}
 	for _, t := range tasks {
-		ls := lf[t.ID] - dur[t.ID]
-		slack := ls - es[t.ID]
-		rows = append(rows, scheduleRow{
-			ID:          t.ID,
-			EarlyStart:  es[t.ID],
-			EarlyFinish: ef[t.ID],
-			LateStart:   ls,
-			LateFinish:  lf[t.ID],
-			Slack:       slack,
-			Critical:    slack < 1e-6,
-		})
+		if len(children[t.ID]) > 0 {
+			continue
+		}
+		acts = append(acts, t.ID)
+		dur[t.ID] = taskDays(t)
+		if origin != nil && t.DateStart != nil {
+			cons[t.ID] = math.Max(0, t.DateStart.Sub(*origin).Hours()/24)
+		}
+	}
+	succ := map[uuid.UUID][]uuid.UUID{}
+	pred := map[uuid.UUID][]uuid.UUID{}
+	seen := map[[2]uuid.UUID]bool{}
+	for _, l := range links {
+		if _, a := known[l.From]; !a {
+			continue
+		}
+		if _, b := known[l.To]; !b {
+			continue
+		}
+		for _, a := range leaves(l.From, 0) {
+			for _, b := range leaves(l.To, 0) {
+				if a == b || seen[[2]uuid.UUID{a, b}] {
+					continue
+				}
+				seen[[2]uuid.UUID{a, b}] = true
+				succ[a] = append(succ[a], b)
+				pred[b] = append(pred[b], a)
+			}
+		}
+	}
+
+	// Kahn's order; the forward pass runs along it.
+	deg := map[uuid.UUID]int{}
+	var queue []uuid.UUID
+	for _, id := range acts {
+		deg[id] = len(pred[id])
+		if deg[id] == 0 {
+			queue = append(queue, id)
+		}
+	}
+	order := make([]uuid.UUID, 0, len(acts))
+	for len(queue) > 0 {
+		id := queue[0]
+		queue = queue[1:]
+		order = append(order, id)
+		for _, n := range succ[id] {
+			if deg[n]--; deg[n] == 0 {
+				queue = append(queue, n)
+			}
+		}
+	}
+	if len(order) != len(acts) {
+		return rows, 0, false
+	}
+	es, ef := map[uuid.UUID]float64{}, map[uuid.UUID]float64{}
+	for _, id := range order {
+		s := cons[id]
+		for _, p := range pred[id] {
+			s = math.Max(s, ef[p])
+		}
+		es[id], ef[id] = s, s+dur[id]
+		finish = math.Max(finish, ef[id])
+	}
+	ls, lf, free := map[uuid.UUID]float64{}, map[uuid.UUID]float64{}, map[uuid.UUID]float64{}
+	for i := len(order) - 1; i >= 0; i-- {
+		id := order[i]
+		late, next := finish, finish
+		for _, s := range succ[id] {
+			late = math.Min(late, ls[s])
+			next = math.Min(next, es[s])
+		}
+		lf[id], ls[id], free[id] = late, late-dur[id], next-ef[id]
+	}
+	tf := func(id uuid.UUID) float64 { return ls[id] - es[id] }
+
+	// The longest path, traced back from the end point.
+	var from []uuid.UUID
+	if end != nil {
+		target, ends := -1.0, map[uuid.UUID]bool{}
+		for id := range end {
+			if _, in := known[id]; !in {
+				continue
+			}
+			for _, l := range leaves(id, 0) {
+				ends[l] = true
+				target = math.Max(target, ef[l])
+			}
+		}
+		for _, id := range order {
+			if ends[id] && math.Abs(ef[id]-target) < cpmEps {
+				from = append(from, id)
+			}
+		}
+	} else {
+		for _, id := range order {
+			if math.Abs(ef[id]-finish) < cpmEps {
+				from = append(from, id)
+			}
+		}
+	}
+	path := map[uuid.UUID]bool{}
+	for len(from) > 0 {
+		id := from[0]
+		from = from[1:]
+		if path[id] {
+			continue
+		}
+		path[id] = true
+		for _, p := range pred[id] {
+			if math.Abs(ef[p]-es[id]) < cpmEps {
+				from = append(from, p)
+			}
+		}
+	}
+	critical := func(id uuid.UUID) bool { return path[id] || (end == nil && tf(id) < cpmEps) }
+
+	reach := func(id uuid.UUID, next map[uuid.UUID][]uuid.UUID, into map[uuid.UUID]bool) {
+		stack := []uuid.UUID{id}
+		for len(stack) > 0 {
+			n := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			for _, m := range next[n] {
+				if !into[m] {
+					into[m] = true
+					stack = append(stack, m)
+				}
+			}
+		}
+	}
+	drag := map[uuid.UUID]*float64{}
+	for _, id := range order {
+		if !critical(id) || tf(id) >= cpmEps {
+			continue
+		}
+		related := map[uuid.UUID]bool{id: true}
+		reach(id, succ, related)
+		reach(id, pred, related)
+		d := dur[id]
+		for _, o := range order {
+			if !related[o] {
+				d = math.Min(d, math.Max(0, tf(o)))
+			}
+		}
+		drag[id] = &d
+	}
+
+	for _, t := range tasks {
+		if len(children[t.ID]) == 0 {
+			rows = append(rows, scheduleRow{ID: t.ID, EarlyStart: es[t.ID], EarlyFinish: ef[t.ID], LateStart: ls[t.ID],
+				LateFinish: lf[t.ID], Slack: tf(t.ID), FreeSlack: free[t.ID], Drag: drag[t.ID], Critical: critical(t.ID)})
+			continue
+		}
+		r := scheduleRow{ID: t.ID, EarlyStart: math.Inf(1), LateStart: math.Inf(1), EarlyFinish: math.Inf(-1),
+			LateFinish: math.Inf(-1), Slack: math.Inf(1), FreeSlack: math.Inf(1)}
+		for _, l := range leaves(t.ID, 0) {
+			r.EarlyStart, r.EarlyFinish = math.Min(r.EarlyStart, es[l]), math.Max(r.EarlyFinish, ef[l])
+			r.LateStart, r.LateFinish = math.Min(r.LateStart, ls[l]), math.Max(r.LateFinish, lf[l])
+			r.Slack, r.FreeSlack = math.Min(r.Slack, tf(l)), math.Min(r.FreeSlack, free[l])
+			r.Critical = r.Critical || critical(l)
+		}
+		rows = append(rows, r)
 	}
 	return rows, finish, true
 }
@@ -142,6 +321,8 @@ type scheduleTask struct {
 	LateStart   float64   `json:"late_start"`
 	LateFinish  float64   `json:"late_finish"`
 	Slack       float64   `json:"slack"`
+	FreeSlack   float64   `json:"free_slack"`
+	Drag        *float64  `json:"drag"`
 	Critical    bool      `json:"critical"`
 }
 
@@ -156,7 +337,9 @@ type scheduleResponse struct {
 // Schedule handles GET /api/v1/project/:id/schedule: the project's critical
 // path schedule. start is the project's date_start, else the earliest task's
 // date_start, else today; the day offsets run from it. A dependency cycle
-// answers cycle: true with an empty task list. An invisible project is a
+// answers cycle: true with an empty task list. ?milestone=<id> makes that
+// milestone's tasks the end point the longest path is traced to (a malformed
+// id is a 400). An invisible project is a
 // 404, so its series and task ids never reach an outsider or a mere task
 // assignee.
 func (h *Handler) Schedule(c *echo.Context) error {
@@ -165,6 +348,14 @@ func (h *Handler) Schedule(c *echo.Context) error {
 	id, err := echo.PathParam[uuid.UUID](c, "id")
 	if err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid id format")
+	}
+	var milestone *uuid.UUID
+	if raw := c.QueryParam("milestone"); raw != "" {
+		m, err := uuid.Parse(raw)
+		if err != nil {
+			return echo.NewHTTPError(http.StatusBadRequest, "invalid milestone id")
+		}
+		milestone = &m
 	}
 	visible, err := orm.CanSeeRecord(ctx, h.db, "project", id)
 	if err != nil {
@@ -196,7 +387,16 @@ func (h *Handler) Schedule(c *echo.Context) error {
 	}
 
 	resp := scheduleResponse{Start: start.Format("2006-01-02"), Tasks: []scheduleTask{}}
-	sched, finish, ok := schedule(tasks, links)
+	var end map[uuid.UUID]bool
+	if milestone != nil {
+		end = map[uuid.UUID]bool{}
+		for _, t := range tasks {
+			if t.MilestoneID != nil && *t.MilestoneID == *milestone {
+				end[t.ID] = true
+			}
+		}
+	}
+	sched, finish, ok := schedule(tasks, links, &start, end)
 	if !ok {
 		resp.Cycle = true
 		return c.JSON(http.StatusOK, resp)
@@ -204,7 +404,7 @@ func (h *Handler) Schedule(c *echo.Context) error {
 	resp.FinishDays = finish
 	for _, r := range sched {
 		resp.Tasks = append(resp.Tasks, scheduleTask{ID: r.ID, EarlyStart: r.EarlyStart, EarlyFinish: r.EarlyFinish,
-			LateStart: r.LateStart, LateFinish: r.LateFinish, Slack: r.Slack, Critical: r.Critical})
+			LateStart: r.LateStart, LateFinish: r.LateFinish, Slack: r.Slack, FreeSlack: r.FreeSlack, Drag: r.Drag, Critical: r.Critical})
 	}
 	return c.JSON(http.StatusOK, resp)
 }
@@ -212,7 +412,7 @@ func (h *Handler) Schedule(c *echo.Context) error {
 // scheduleInput reads a project's live tasks and dependency links, the
 // schedule's input (tenant-pinned).
 func (h *Handler) scheduleInput(ctx context.Context, tenant, id uuid.UUID) ([]calcTask, []calcLink, error) {
-	rows, err := h.db.Query(ctx, `SELECT id, planned_hours, date_start, deadline FROM project_task
+	rows, err := h.db.Query(ctx, `SELECT id, planned_hours, date_start, deadline, parent_id, milestone_id FROM project_task
 		WHERE project_id = $1 AND tenant_id = $2 AND deleted_at IS NULL`, id, tenant)
 	if err != nil {
 		return nil, nil, err
@@ -221,7 +421,7 @@ func (h *Handler) scheduleInput(ctx context.Context, tenant, id uuid.UUID) ([]ca
 	var tasks []calcTask
 	for rows.Next() {
 		var t calcTask
-		if err := rows.Scan(&t.ID, &t.PlannedHours, &t.DateStart, &t.Deadline); err != nil {
+		if err := rows.Scan(&t.ID, &t.PlannedHours, &t.DateStart, &t.Deadline, &t.ParentID, &t.MilestoneID); err != nil {
 			return nil, nil, err
 		}
 		tasks = append(tasks, t)
@@ -230,7 +430,8 @@ func (h *Handler) scheduleInput(ctx context.Context, tenant, id uuid.UUID) ([]ca
 		return nil, nil, err
 	}
 
-	deps, err := h.db.Query(ctx, `SELECT task_id, depends_on_id FROM project_task_dependency
+	// depends_on_id blocks task_id: From is the blocker.
+	deps, err := h.db.Query(ctx, `SELECT depends_on_id, task_id FROM project_task_dependency
 		WHERE project_id = $1 AND tenant_id = $2 AND deleted_at IS NULL`, id, tenant)
 	if err != nil {
 		return nil, nil, err

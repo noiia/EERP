@@ -1324,6 +1324,7 @@ function TreeRenderer<T extends HasId>({
         startField={effective.ganttStartField ?? undefined}
         endField={effective.ganttEndField ?? undefined}
         hoursField={effective.pertHoursField ?? undefined}
+        parentField={effective.wbsParentField ?? undefined}
         orderField={effective.wbsOrderField ?? undefined}
         boxFields={[effective.wbsOrderField, 'name', effective.kanbanStatusField, effective.ganttStartField, effective.ganttEndField, effective.pertHoursField]}
         onRecordsChange={setLiveRecords as (r: HasId[]) => void}

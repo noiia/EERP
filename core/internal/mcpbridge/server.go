@@ -186,7 +186,7 @@ func (b *Bridge) server() *mcp.Server {
 		}) (any, error) {
 			return b.record(ctx, RecordInput{Model: "project", Query: in.Query}, "GET", "")
 		})
-	addTool(s, "eerp_get_project", "Read a project or its metrics (burndown/EVM/flow/risk), computed schedule, headline indicators (progress ratios, critical path, task and OBS breakdowns), or management capabilities. section: record, metrics, schedule, indicators, can_manage.", true,
+	addTool(s, "eerp_get_project", "Read a project or its metrics (burndown/EVM/flow/risk), computed schedule (critical path method: early/late dates, total and free slack, drag; query milestone=<milestone id> traces the longest path to that milestone), headline indicators (progress ratios, critical path, task and OBS breakdowns), or management capabilities. section: record, metrics, schedule, indicators, can_manage.", true,
 		func(ctx context.Context, in ProjectInput) (any, error) {
 			suffix := ""
 			switch in.Section {

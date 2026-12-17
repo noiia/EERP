@@ -199,6 +199,9 @@ describe('PertRenderer', () => {
     expect(node('C').className).toContain('closed')
     expect(screen.getAllByLabelText('Name').map((i) => (i as HTMLInputElement).value)).toEqual(['Spec', 'Build', 'Docs', 'Ship'])
     expect(screen.getAllByText(/^Slack/).length).toBe(4)
+    expect(screen.getAllByText(/Free slack: \d/).length).toBe(4)
+    // Only the zero-float critical tasks carry a drag.
+    expect(screen.getAllByText(/^Drag: \d/).length).toBe(3)
     fireEvent.doubleClick(screen.getByTestId('node-A').firstElementChild!)
     expect(push).toHaveBeenCalledWith(expect.stringContaining('/project/tasks/A'))
   })

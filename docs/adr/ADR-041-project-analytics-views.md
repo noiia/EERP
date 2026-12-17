@@ -150,8 +150,12 @@ is no project to compute them for, and the controls stay hidden:
   `ops.get('project', '<id>/schedule')`, once per pinned id and toggle state,
   so a bar move never refetches it — and outlines the critical tasks with a
   2px `error.main` outline (a non-color cue besides the color one). Every
-  bar present in the schedule reports its slack in its `aria-label`
-  (`, slack N d`). A `cycle: true` answer draws no outline and says
+  bar present in the schedule reports its figures in its `aria-label`
+  (`, slack N d, free slack N d`, plus `, drag N d` on a zero-float critical
+  task). While the toggle is on and the project has milestones, a
+  `Critical path to` select (desktop only) picks the end point: `Project end`
+  (the default) or a milestone, re-read as `<id>/schedule?milestone=<id>`;
+  the pick resets when the pin changes. A `cycle: true` answer draws no outline and says
   "Dependency cycle: no critical path" instead. The toggle state is kept per
   entity for the tab session (`eerp.gantt.critical.<entity>`), the zoom's
   pattern.
@@ -170,6 +174,54 @@ is no project to compute them for, and the controls stay hidden:
   `states.visible` is the field-only condition DSL (it cannot await) — so the
   `project.canEditStages` kanban guard runs inside the handler, before the
   prompt.
+
+### Critical path method (2026-12-17)
+
+`GET /api/v1/project/:id/schedule` and the PERT diagram compute the critical
+path the same way: Go's `schedule` (`core/modules/project/schedule.go`) and
+the engine's `computePert` (`views/diagram/pert.ts`) both run
+`core/modules/project/testdata/cpm_fixture.json`, so they cannot drift. Why:
+"zero slack" alone missed how planners read a schedule (a path can be the
+longest one and still have float), ignored the planned start dates, and
+counted a summary task as an activity of its own.
+
+```mermaid
+flowchart LR
+    T[Leaf tasks + links] --> F[Forward pass: ES = max(date_start, predecessors' EF)]
+    F --> B[Backward pass from the project finish: LS, LF, total and free float]
+    B --> P[Trace back from the end point through driving predecessors]
+    P --> C[Critical + drag]
+```
+
+- **Activities are the leaf tasks.** A task with subtasks is a summary: its
+  own hours are ignored, a link to or from it reaches every leaf under it, and
+  its row rolls its leaves up (earliest start, latest finish, least float,
+  critical when a leaf is, no drag).
+- **A planned `date_start` is a "start no earlier than" constraint**, in days
+  from the schedule's start (the project's `date_start`, else its earliest
+  task's, else today; the PERT diagram uses its earliest drawn task). The
+  waiting time it adds counts in the longest path.
+- **Total float** (`slack`) = LS − ES; **free float** (`free_slack`) = the
+  earliest successor start (or the project finish) − EF.
+- **Critical** = on the longest path, traced back from the end point through
+  each predecessor whose finish drives the start. With no end point that is
+  the tasks finishing last, and any zero-float task is critical too. With
+  `?milestone=<id>` the end point is that milestone's tasks and only their
+  longest path is critical, even where it carries float. A malformed id is a
+  400; a milestone with no task gives no path.
+- **Drag** (`drag`, null otherwise) of a zero-float critical task: its
+  duration, capped by the least total float among the tasks in parallel with
+  it (neither upstream nor downstream). Non-critical tasks have none.
+- The headline indicators' `critical_path_days` stays the network's own
+  length (no date constraints), and the risk severity (ADR-040) keeps its own
+  forward pass.
+- **Dependency direction**: `project_task_dependency.depends_on_id` blocks
+  `task_id`. The schedule read them the other way round before this change,
+  which gave the right critical tasks but mirrored early/late dates.
+
+Not covered: near-critical path listing, a status date (scheduling the
+remaining work from today), resource leveling and finish constraints such as
+the project's `date_end`.
 
 ### Matrices mode: Eisenhower, RACI and dependency matrix (WP8)
 

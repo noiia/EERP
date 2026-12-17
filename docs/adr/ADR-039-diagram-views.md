@@ -194,7 +194,7 @@ user's arrangement, which lives in their layout and the current viewport.
 - 8 hours = 1 day; durations and dates are in calendar days.
 - A task with no estimate counts as 1 day and carries a "No estimate" badge.
 - Time zero is the earliest start among the drawn tasks.
-- Critical = slack < 1e-6 days.
+- The critical path method is the schedule's ([ADR-041](ADR-041-project-analytics-views.md) § Critical path method): leaf tasks are the activities (the `wbsParentField` makes summaries), a `date_start` is a start-no-earlier-than constraint, critical = on the longest path or zero total float (1e-6 days), and each box shows its slack, free slack and, on a zero-float critical task, its drag.
 - Dependency rows are read from both ends (`in[toField]` and `in[fromField]`), so a link whose other end is filtered out is counted as a hidden link and not drawn (over the cap, nothing is drawn at all).
 - A record whose `closed` field is `true` is drawn faded — the one column name the engine assumes; it still counts in the critical path.
 - A dependency cycle disables the critical path, with a warning.

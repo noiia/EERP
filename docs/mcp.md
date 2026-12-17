@@ -286,7 +286,9 @@ For `eerp_get_project`:
 ```
 
 `section` accepts `record` (the default), `metrics` (burndown, EVM, flow and
-risk), `schedule` (the computed schedule), `indicators` (progress ratios, the
+risk), `schedule` (the critical path method: early/late dates, total and
+free slack, drag and the critical flag per task; `query: {"milestone": "<id>"}`
+traces the longest path to that milestone), `indicators` (progress ratios, the
 critical path length, and task and OBS breakdowns — what the task list's Graph
 tiles show) or `can_manage`.
 

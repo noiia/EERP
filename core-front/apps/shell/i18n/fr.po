@@ -3896,3 +3896,15 @@ msgstr "Afficher la barre du document"
 
 msgid "Hide the document bar"
 msgstr "Masquer la barre du document"
+
+msgid "Free slack: {n} d"
+msgstr "Marge libre : {n} j"
+
+msgid "Drag: {n} d"
+msgstr "Traînée : {n} j"
+
+msgid "Critical path to"
+msgstr "Chemin critique jusqu'à"
+
+msgid "Project end"
+msgstr "Fin du projet"
