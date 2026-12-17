@@ -196,7 +196,11 @@ flowchart LR
 - **Activities are the leaf tasks.** A task with subtasks is a summary: its
   own hours are ignored, a link to or from it reaches every leaf under it, and
   its row rolls its leaves up (earliest start, latest finish, least float,
-  critical when a leaf is, no drag).
+  no drag) and is **never critical**: a level-1 task already spans its whole
+  chapter, so counting it would count that time twice. The schedule answer
+  flags it `summary: true`, and the Gantt neither outlines a summary bar nor
+  labels it with float figures; the PERT diagram leaves summaries out of the
+  critical boxes too.
 - **A planned `date_start` is a "start no earlier than" constraint**, in days
   from the schedule's start (the project's `date_start`, else its earliest
   task's, else today; the PERT diagram uses its earliest drawn task). The
@@ -212,8 +216,9 @@ flowchart LR
 - **Drag** (`drag`, null otherwise) of a zero-float critical task: its
   duration, capped by the least total float among the tasks in parallel with
   it (neither upstream nor downstream). Non-critical tasks have none.
-- The headline indicators' `critical_path_days` stays the network's own
-  length (no date constraints), and the risk severity (ADR-040) keeps its own
+- The headline indicators' `critical_path_days` (the *Critical path (days)*
+  Graph tile) is this same schedule's finish, from the same start, so the tile
+  and the Gantt always agree. The risk severity (ADR-040) keeps its own
   forward pass.
 - **Dependency direction**: `project_task_dependency.depends_on_id` blocks
   `task_id`. The schedule read them the other way round before this change,

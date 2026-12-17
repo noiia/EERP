@@ -54,7 +54,7 @@
       "end": null,
       "finish": 4,
       "expect": {
-        "S": {"es": 0, "ef": 3, "ls": 0, "lf": 3, "slack": 0, "free": 0, "drag": null, "critical": true},
+        "S": {"es": 0, "ef": 3, "ls": 0, "lf": 3, "slack": 0, "free": 0, "drag": null, "critical": false},
         "s1": {"es": 0, "ef": 1, "ls": 0, "lf": 1, "slack": 0, "free": 0, "drag": 1, "critical": true},
         "s2": {"es": 1, "ef": 3, "ls": 1, "lf": 3, "slack": 0, "free": 0, "drag": 2, "critical": true},
         "X": {"es": 3, "ef": 4, "ls": 3, "lf": 4, "slack": 0, "free": 0, "drag": 1, "critical": true}

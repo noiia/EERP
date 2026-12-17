@@ -3908,3 +3908,9 @@ msgstr "Chemin critique jusqu'à"
 
 msgid "Project end"
 msgstr "Fin du projet"
+
+msgid "Module indicator"
+msgstr "Indicateur du module"
+
+msgid "Unit"
+msgstr "Unité"

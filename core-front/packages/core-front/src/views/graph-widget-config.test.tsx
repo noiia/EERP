@@ -394,3 +394,26 @@ describe('WidgetConfigDialog: cancel', () => {
     expect(onSubmit).not.toHaveBeenCalled()
   })
 })
+
+describe('WidgetConfigDialog: module indicator tile', () => {
+  it('edits the title and unit and keeps the indicator source', () => {
+    const onSubmit = vi.fn()
+    const source = { scopeField: 'project_id', scopeEntity: 'project', path: 'indicators', key: 'critical_path_days', unit: 'd' }
+    render(
+      <WidgetConfigDialog
+        open
+        descriptor={descriptor}
+        initial={{ type: 'stat', title: 'Critical path (days)', config: { source } }}
+        onClose={vi.fn()}
+        onSubmit={onSubmit}
+      />,
+    )
+    expect(screen.getByTestId('graph-widget-source')).toHaveTextContent('critical_path_days')
+    expect(screen.queryByLabelText('Widget type')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Title')).toHaveValue('Critical path (days)')
+    fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Critical path' } })
+    fireEvent.change(screen.getByLabelText('Unit'), { target: { value: 'days' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(onSubmit).toHaveBeenCalledWith({ type: 'stat', title: 'Critical path', config: { source: { ...source, unit: 'days' } } })
+  })
+})

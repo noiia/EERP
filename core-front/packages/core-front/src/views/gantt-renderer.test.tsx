@@ -1174,6 +1174,25 @@ describe('GanttRenderer', () => {
       expect(get).toHaveBeenCalledWith('project', 'p1/schedule')
     })
 
+    it('never outlines a summary bar: only the leaf tasks are on the path', async () => {
+      const listPage = taskListPage([t1, t2])
+      const get = vi.fn(async () => ({
+        id: 'p1/schedule',
+        cycle: false,
+        tasks: [
+          { id: '1', slack: 0, free_slack: 0, drag: null, critical: true, summary: true },
+          { id: '2', slack: 0, free_slack: 0, drag: 3, critical: true },
+        ],
+      }))
+      pinnedRender(listPage, get)
+      fireEvent.click(screen.getByRole('button', { name: 'Critical path' }))
+      const bar2 = await screen.findByTestId('gantt-bar-2')
+      await waitFor(() => expect(bar2.style.outlineWidth).toBe('2px'))
+      const bar1 = screen.getByTestId('gantt-bar-1')
+      expect(bar1.style.outlineWidth).toBe('')
+      expect(bar1).not.toHaveAccessibleName(/slack/)
+    })
+
     it('traces the critical path to a picked milestone', async () => {
       const listPage = vi.fn<ListPage>(async (entity: string) =>
         entity === 'task' ? { records: [t1, t2], total: 2 } : entity === 'project_milestone' ? { records: [{ id: 'm1', name: 'Launch', deadline: '2026-03-07' }], total: 1 } : { records: [], total: 0 },

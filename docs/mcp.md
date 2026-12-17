@@ -287,9 +287,11 @@ For `eerp_get_project`:
 
 `section` accepts `record` (the default), `metrics` (burndown, EVM, flow and
 risk), `schedule` (the critical path method: early/late dates, total and
-free slack, drag and the critical flag per task; `query: {"milestone": "<id>"}`
-traces the longest path to that milestone), `indicators` (progress ratios, the
-critical path length, and task and OBS breakdowns — what the task list's Graph
+free slack, drag and the critical flag per task — a task with subtasks is
+`summary: true` and never critical, only the leaf tasks are activities;
+`query: {"milestone": "<id>"}` traces the longest path to that milestone),
+`indicators` (progress ratios, the critical path length — the same schedule's
+finish —, and task and OBS breakdowns — what the task list's Graph
 tiles show) or `can_manage`.
 
 For `eerp_list_project_tasks`:

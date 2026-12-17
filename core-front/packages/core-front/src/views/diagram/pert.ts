@@ -160,7 +160,8 @@ export function computePert(tasks: PertTaskInput[], links: PertLink[], today: Da
     n.lf = Math.max(...ls.map((l) => l.lf))
     n.slack = Math.min(...ls.map((l) => l.slack))
     n.freeSlack = Math.min(...ls.map((l) => l.freeSlack))
-    n.critical = ls.some((l) => l.critical)
+    // Only the leaves are activities: a summary already spans its chapter, so it is never on the path itself.
+    n.critical = false
   }
 
   const criticalLinks = new Set<string>()

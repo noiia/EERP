@@ -844,15 +844,18 @@ export function GanttRenderer<T extends HasId>({
         if (cancelled) return
         // The relation op returns a record; a host (or a test double) may hand the payload back bare.
         const body = (res as { body?: unknown }).body ?? res
-        const payload = body as { cycle?: boolean; tasks?: { id: string | number; slack: number; free_slack?: number; drag?: number | null; critical: boolean }[] } | null
+        const payload = body as { cycle?: boolean; tasks?: { id: string | number; slack: number; free_slack?: number; drag?: number | null; critical: boolean; summary?: boolean }[] } | null
         const tasks = new Map<string, ScheduleFigures>()
-        for (const task of payload?.tasks ?? [])
+        // Only the leaves are activities: a summary bar spans its chapter and is never outlined.
+        for (const task of payload?.tasks ?? []) {
+          if (task.summary) continue
           tasks.set(String(task.id), {
             slack: Number(task.slack),
             freeSlack: Number(task.free_slack ?? 0),
             drag: task.drag == null ? null : Number(task.drag),
             critical: Boolean(task.critical),
           })
+        }
         setScheduleData({ cycle: Boolean(payload?.cycle), tasks })
       })
       .catch(() => {

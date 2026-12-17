@@ -540,9 +540,12 @@ and a real-browser verification pass both go green.
 >
 > `graph-widget-config.tsx`'s `WidgetConfigDialog` replaces Phase 4's
 > type-picker-only placeholder with a real per-type config form, and is
-> reused for BOTH adding a tile and re-configuring an existing one (a new ✎
-> button on the tile header in edit mode, next to the existing × remove) via
-> an `initial` prop. Field pickers are sourced from the entity's own
+> reused for BOTH adding a tile and re-configuring an existing one (in edit
+> mode, a click on the tile itself — a press that moved more than 4 px is a
+> drag and opens nothing — or its ✎ button, next to the × remove) via an
+> `initial` prop. A module indicator tile (`config.source`, e.g. Project's
+> *Critical path (days)*) opens it too: its figure comes from the module, so
+> only its title and unit are editable and the rest of its source is kept. Field pickers are sourced from the entity's own
 > `descriptor.fields` — a `Tile.config` can only ever name a field that
 > genuinely exists, the same "descriptor is the source of truth" discipline
 > every other widget contract in this codebase follows. Validity is computed

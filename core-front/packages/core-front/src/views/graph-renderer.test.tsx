@@ -1,6 +1,6 @@
 import { act } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { ReactGridLayoutProps } from 'react-grid-layout'
 import { GraphRenderer, applyRGLLayout } from './graph-renderer'
 import { GraphOpsProvider, type GraphOps } from './graph-ops'
@@ -188,6 +188,30 @@ describe('GraphRenderer', () => {
     expect(screen.getByRole('button', { name: '+ Add widget' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
+  })
+
+  it('in edit mode a click on a tile opens its wizard filled with the tile; a drag or view mode does not', async () => {
+    useSessionStore.setState({ identity: identityWith(['settings:views:write']) })
+    render(
+      <GraphOpsProvider ops={fakeOps({ get: vi.fn(async () => ({ tiles: [savedTile] })) })}>
+        <GraphRenderer descriptor={descriptor} records={[]} />
+      </GraphOpsProvider>,
+    )
+    await screen.findByTestId('graph-tile-t1')
+    const card = () => screen.getByTestId('graph-card-t1')
+    fireEvent.click(card())
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    fireEvent.pointerDown(card(), { clientX: 10, clientY: 10 })
+    fireEvent.click(card(), { clientX: 60, clientY: 10 })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    fireEvent.pointerDown(card(), { clientX: 10, clientY: 10 })
+    fireEvent.click(card(), { clientX: 11, clientY: 10 })
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('Configure widget')).toBeInTheDocument()
+    expect(within(dialog).getByLabelText('Title')).toHaveValue('Revenue')
   })
 
   it('Add default graphs brings the module defaults onto the draft, then saves them like any tile', async () => {

@@ -24,6 +24,8 @@ func TestIndicators(t *testing.T) {
 	f.exec(`UPDATE project_task SET planned_hours = 16 WHERE id = $1`, b)
 	f.exec(`UPDATE project_task SET name = 'Ship', planned_hours = 8, stage_id = $2 WHERE id = $1`, c, f.stage(p, "Done"))
 	f.dependency(p, c, b)
+	// c may not start before day 5 of the project: the tile follows the Gantt's constrained finish.
+	f.exec(`UPDATE project_task SET date_start = now() - interval '5 days' WHERE id = $1`, c)
 	f.timesheet(p, a, 4)
 	red := f.id(`INSERT INTO project_color (tenant_id, name, color) VALUES ($1, 'Red', '#ff0000') RETURNING id`, f.tenant)
 	f.exec(`INSERT INTO project_task_color (tenant_id, project_id, task_id, color_id) VALUES ($1, $2, $3, $4)`, f.tenant, p, a, red)
@@ -58,8 +60,9 @@ func TestIndicators(t *testing.T) {
 	near("planned_hours", 32)
 	near("spent_pct", 4.0/32*100)
 	near("time_elapsed_pct", 25)
-	near("critical_path_days", 3) // b (2 d) then c (1 d)
-	near("critical_path_hours", 24)
+	// Leaves only (a is b's summary): b (2 d), then c held to day 5 (1 d).
+	near("critical_path_days", 6)
+	near("critical_path_hours", 48)
 
 	slices := func(key string) map[string]float64 {
 		t.Helper()

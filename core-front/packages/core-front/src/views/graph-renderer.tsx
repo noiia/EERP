@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import Card from '@mui/material/Card'
@@ -122,9 +122,24 @@ function GraphTileCard<T extends HasId>({
   // A tile reading a module's indicator for the record the list is filtered on.
   const indicator = useIndicatorTileData(tile, listOptions)
   const source = tileSource(tile)
+  // In edit mode a click on the tile opens its wizard; a press that moved is a drag, not a click.
+  const pressAt = useRef<{ x: number; y: number } | null>(null)
+  const configurable = editing && onConfigure
   return (
     <Card
       variant="outlined"
+      data-testid={`graph-card-${tile.id}`}
+      onPointerDown={configurable ? (e) => (pressAt.current = { x: e.clientX, y: e.clientY }) : undefined}
+      onClick={
+        configurable
+          ? (e) => {
+              const at = pressAt.current
+              pressAt.current = null
+              if (at && Math.hypot(e.clientX - at.x, e.clientY - at.y) > 4) return
+              onConfigure()
+            }
+          : undefined
+      }
       sx={{
         position: 'absolute',
         inset: '5px',
@@ -153,14 +168,13 @@ function GraphTileCard<T extends HasId>({
       {editing ? (
         <Box
           className="graph-tile-no-drag"
+          // Its buttons are not a click on the tile.
+          onClick={(e) => e.stopPropagation()}
           sx={{ position: 'absolute', top: 2, right: 2, zIndex: 2, display: 'flex' }}
         >
-          {/* An indicator tile is a module preset: the dialog can't build its source. */}
-          {source ? null : (
-            <IconButton size="small" aria-label={t('Configure widget')} onClick={onConfigure}>
-              ✎
-            </IconButton>
-          )}
+          <IconButton size="small" aria-label={t('Configure widget')} onClick={onConfigure}>
+            ✎
+          </IconButton>
           <IconButton size="small" aria-label={t('Hide widget')} onClick={onHide}>
             ×
           </IconButton>

@@ -74,7 +74,8 @@ func forwardPass(tasks []calcTask, links []calcLink, extra map[uuid.UUID]float64
 // schedule's start. FreeSlack is how far the task can slip without moving a
 // successor; Drag (critical activities only, else nil) is how much the
 // project finish would gain if the task took no time. A summary task (one
-// with subtasks) rolls its leaves up and has no drag.
+// with subtasks) rolls its leaves up, has no drag and is never critical:
+// only the leaves are activities, the summary already spans their time.
 type scheduleRow struct {
 	ID          uuid.UUID
 	EarlyStart  float64
@@ -85,6 +86,7 @@ type scheduleRow struct {
 	FreeSlack   float64
 	Drag        *float64
 	Critical    bool
+	Summary     bool
 }
 
 const cpmEps = 1e-6
@@ -301,12 +303,11 @@ func schedule(tasks []calcTask, links []calcLink, origin *time.Time, end map[uui
 			continue
 		}
 		r := scheduleRow{ID: t.ID, EarlyStart: math.Inf(1), LateStart: math.Inf(1), EarlyFinish: math.Inf(-1),
-			LateFinish: math.Inf(-1), Slack: math.Inf(1), FreeSlack: math.Inf(1)}
+			LateFinish: math.Inf(-1), Slack: math.Inf(1), FreeSlack: math.Inf(1), Summary: true}
 		for _, l := range leaves(t.ID, 0) {
 			r.EarlyStart, r.EarlyFinish = math.Min(r.EarlyStart, es[l]), math.Max(r.EarlyFinish, ef[l])
 			r.LateStart, r.LateFinish = math.Min(r.LateStart, ls[l]), math.Max(r.LateFinish, lf[l])
 			r.Slack, r.FreeSlack = math.Min(r.Slack, tf(l)), math.Min(r.FreeSlack, free[l])
-			r.Critical = r.Critical || critical(l)
 		}
 		rows = append(rows, r)
 	}
@@ -324,6 +325,7 @@ type scheduleTask struct {
 	FreeSlack   float64   `json:"free_slack"`
 	Drag        *float64  `json:"drag"`
 	Critical    bool      `json:"critical"`
+	Summary     bool      `json:"summary"`
 }
 
 // scheduleResponse is GET /api/v1/project/:id/schedule.
@@ -364,21 +366,9 @@ func (h *Handler) Schedule(c *echo.Context) error {
 	if !visible {
 		return respond(c, errNotFound)
 	}
-	var dateStart *time.Time
-	err = h.db.QueryRow(ctx, `SELECT date_start FROM project WHERE id = $1 AND tenant_id = $2`, id, tenant).Scan(&dateStart)
+	start, err := h.scheduleOrigin(ctx, tenant, id)
 	if err != nil {
 		return err
-	}
-	if dateStart == nil {
-		err = h.db.QueryRow(ctx, `SELECT min(date_start) FROM project_task
-			WHERE project_id = $1 AND tenant_id = $2 AND deleted_at IS NULL AND date_start IS NOT NULL`, id, tenant).Scan(&dateStart)
-		if err != nil {
-			return err
-		}
-	}
-	start := time.Now().UTC()
-	if dateStart != nil {
-		start = *dateStart
 	}
 
 	tasks, links, err := h.scheduleInput(ctx, tenant, id)
@@ -404,9 +394,25 @@ func (h *Handler) Schedule(c *echo.Context) error {
 	resp.FinishDays = finish
 	for _, r := range sched {
 		resp.Tasks = append(resp.Tasks, scheduleTask{ID: r.ID, EarlyStart: r.EarlyStart, EarlyFinish: r.EarlyFinish,
-			LateStart: r.LateStart, LateFinish: r.LateFinish, Slack: r.Slack, FreeSlack: r.FreeSlack, Drag: r.Drag, Critical: r.Critical})
+			LateStart: r.LateStart, LateFinish: r.LateFinish, Slack: r.Slack, FreeSlack: r.FreeSlack, Drag: r.Drag, Critical: r.Critical, Summary: r.Summary})
 	}
 	return c.JSON(http.StatusOK, resp)
+}
+
+// scheduleOrigin is day 0 of a project's schedule: its date_start, else the
+// earliest task's date_start, else today.
+func (h *Handler) scheduleOrigin(ctx context.Context, tenant, id uuid.UUID) (time.Time, error) {
+	var dateStart *time.Time
+	err := h.db.QueryRow(ctx, `SELECT coalesce(p.date_start, (SELECT min(t.date_start) FROM project_task t
+			WHERE t.project_id = p.id AND t.tenant_id = p.tenant_id AND t.deleted_at IS NULL))
+		FROM project p WHERE p.id = $1 AND p.tenant_id = $2`, id, tenant).Scan(&dateStart)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if dateStart == nil {
+		return time.Now().UTC(), nil
+	}
+	return *dateStart, nil
 }
 
 // scheduleInput reads a project's live tasks and dependency links, the

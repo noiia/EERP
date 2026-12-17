@@ -3794,3 +3794,9 @@ msgstr ""
 
 msgid "Project end"
 msgstr ""
+
+msgid "Module indicator"
+msgstr ""
+
+msgid "Unit"
+msgstr ""
