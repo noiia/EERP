@@ -447,7 +447,7 @@ func TestGanRoundTrip(t *testing.T) {
 		Deps: []PlanDep{
 			{Pred: ganRoundA, Succ: ganRoundC, Type: DepFF, Lag: 1},
 			{Pred: ganRoundA, Succ: ganRoundGate, Type: DepSF, Lag: 3},
-			{Pred: ganRoundB, Succ: ganRoundC, Type: DepFS, Lag: 2},
+			{Pred: ganRoundB, Succ: ganRoundC, Type: DepFS, Lag: -2}, // a lead survives the trip
 			{Pred: ganRoundC, Succ: ganRoundGate, Type: DepSS, Lag: 0},
 		},
 		Assignments: []PlanAssign{

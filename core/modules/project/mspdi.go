@@ -556,20 +556,14 @@ func mspdiDepCode(t DepType) string {
 	}
 }
 
-// mspdiLag reads LinkLag (tenths of a minute) as whole days, never rounding a
-// non-zero lag to 0: any lag is enough for the DEP_LAG warning.
+// mspdiLag reads LinkLag (tenths of a minute, 4800 a working day) as the
+// nearest whole day: EERP's lag is whole days.
 func mspdiLag(value string) int {
 	n, err := strconv.ParseInt(strings.TrimSpace(value), 10, 64)
 	if err != nil || n == 0 {
 		return 0
 	}
-	days := n / mspdiLagPerDay
-	if days == 0 {
-		if n < 0 {
-			return -1
-		}
-		return 1
-	}
+	days := int64(math.Round(float64(n) / mspdiLagPerDay))
 	return int(max(min(days, maxWorkdayCount), -maxWorkdayCount))
 }
 

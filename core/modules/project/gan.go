@@ -290,7 +290,7 @@ func (doc *ganProjectEl) toPlan() (Plan, []Warning, error) {
 			Pred: pending.pred,
 			Succ: succ,
 			Type: ganDepType(pending.dep.Type),
-			Lag:  ganInt(pending.dep.Difference, 0, ganMaxDurationDays),
+			Lag:  ganInt(pending.dep.Difference, -ganMaxDurationDays, ganMaxDurationDays),
 		})
 	}
 	p.Assignments = doc.assignments(w.byFileID)
@@ -800,7 +800,7 @@ func ganDepIndex(p Plan, ids map[string]string) map[string][]ganDepEl {
 		out[dep.Pred] = append(out[dep.Pred], ganDepEl{
 			ID:         succID,
 			Type:       ganDepCode(dep.Type),
-			Difference: strconv.Itoa(ganClamp(dep.Lag, 0, ganMaxDurationDays)),
+			Difference: strconv.Itoa(ganClamp(dep.Lag, -ganMaxDurationDays, ganMaxDurationDays)),
 			Hardness:   ganHardness,
 		})
 	}

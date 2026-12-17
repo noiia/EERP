@@ -721,17 +721,52 @@ func TestDiff_DepKinds(t *testing.T) {
 		dfxMilestone(kG, "Deliverable", dfxFri),
 	}
 
-	t.Run("a type EERP has not is a warning", func(t *testing.T) {
+	t.Run("a start-to-start link is imported with its type, no warning", func(t *testing.T) {
 		file := dfxPlan(curTasks, []PlanDep{{Pred: kA, Succ: kB, Type: DepSS}})
 		changes, warnings := diffPlans(curTasksPlan(), file, nil, ganFormat{})
-		dfxWantNoRows(t, changes)
-		dfxWantWarning(t, warnings, "DEP_TYPE", "Design")
-		if len(warnings) != 1 {
-			t.Errorf("%d warnings, want one: %+v", len(warnings), warnings)
+		dfxWantKeys(t, changes, "dep:"+kA+":"+kB)
+		if got, want := dfxJSON(t, dfxRow(t, changes, "dep:"+kA+":"+kB).After), `{"pred":"`+kA+`","pred_name":"Design","succ":"`+kB+`","succ_name":"Build","type":"ss","lag":0}`; got != want {
+			t.Errorf("after = %s, want %s", got, want)
+		}
+		if len(warnings) != 0 {
+			t.Errorf("warnings = %+v, want none", warnings)
 		}
 	})
 
-	t.Run("a lag is dropped with a warning", func(t *testing.T) {
+	t.Run("a changed type or lag is one ticked dependency_update row", func(t *testing.T) {
+		cur := dfxPlan(curTasks, []PlanDep{{Pred: kA, Succ: kB, Type: DepFS}})
+		file := dfxPlan(curTasks, []PlanDep{{Pred: kA, Succ: kB, Type: DepFF, Lag: -1}})
+		changes, _ := diffPlans(cur, file, nil, ganFormat{})
+		dfxWantKeys(t, changes, "dep:"+kA+":"+kB+":relation")
+		row := dfxRow(t, changes, "dep:"+kA+":"+kB+":relation")
+		if row.Kind != "dependency_update" || !row.DefaultSelected {
+			t.Errorf("row = %+v, want a ticked dependency_update", row)
+		}
+		if got := dfxJSON(t, row.Before); !strings.Contains(got, `"type":"fs","lag":0`) {
+			t.Errorf("before = %s, want fs 0", got)
+		}
+		if got := dfxJSON(t, row.After); !strings.Contains(got, `"type":"ff","lag":-1`) {
+			t.Errorf("after = %s, want ff -1", got)
+		}
+	})
+
+	t.Run("a lag past a year is cut to 365 with a warning", func(t *testing.T) {
+		file := dfxPlan(curTasks, []PlanDep{{Pred: kA, Succ: kB, Type: DepFS, Lag: 900}})
+		changes, warnings := diffPlans(curTasksPlan(), file, nil, ganFormat{})
+		if got := dfxJSON(t, dfxRow(t, changes, "dep:"+kA+":"+kB).After); !strings.Contains(got, `"lag":365`) {
+			t.Errorf("after = %s, want lag 365", got)
+		}
+		dfxWantWarning(t, warnings, "DEP_LAG", "Design")
+	})
+
+	t.Run("a typed link to a milestone keeps only the deliverable, with a warning", func(t *testing.T) {
+		file := dfxPlan(curTasks, []PlanDep{{Pred: kA, Succ: kG, Type: DepSS, Lag: 1}})
+		changes, warnings := diffPlans(curTasksPlan(), file, nil, ganFormat{})
+		dfxWantKeys(t, changes, "task:"+kA+":milestone_id")
+		dfxWantWarning(t, warnings, "DEP_TYPE", "Design")
+	})
+
+	t.Run("a lag is imported with a calendar-day warning", func(t *testing.T) {
 		file := dfxPlan(curTasks, []PlanDep{{Pred: kA, Succ: kB, Type: DepFS, Lag: 2}})
 		changes, warnings := diffPlans(curTasksPlan(), file, nil, ganFormat{})
 		dfxWantKeys(t, changes, "dep:"+kA+":"+kB)
@@ -743,7 +778,7 @@ func TestDiff_DepKinds(t *testing.T) {
 		if !row.DefaultSelected {
 			t.Error("an added dependency is unticked, want ticked")
 		}
-		if got, want := dfxJSON(t, row.After), `{"pred":"`+kA+`","pred_name":"Design","succ":"`+kB+`","succ_name":"Build"}`; got != want {
+		if got, want := dfxJSON(t, row.After), `{"pred":"`+kA+`","pred_name":"Design","succ":"`+kB+`","succ_name":"Build","type":"fs","lag":2}`; got != want {
 			t.Errorf("after = %s, want %s", got, want)
 		}
 		if row.Before != nil {
@@ -786,12 +821,18 @@ func TestDiff_DepKinds(t *testing.T) {
 		}
 	})
 
-	t.Run("only finish to start is compared at all", func(t *testing.T) {
-		// A current plan holding something the loader can never produce is
-		// ignored rather than reported as a removal.
+	t.Run("a typed link the file dropped is an unticked removal", func(t *testing.T) {
 		cur := dfxPlan(curTasks, []PlanDep{{Pred: kA, Succ: kB, Type: DepFF}})
-		file := dfxPlan(curTasks, nil)
-		dfxWantNoChange(t, cur, file, nil)
+		changes, _ := diffPlans(cur, dfxPlan(curTasks, nil), nil, ganFormat{})
+		dfxWantKeys(t, changes, "dep:"+kA+":"+kB+":delete")
+		if row := dfxRow(t, changes, "dep:"+kA+":"+kB+":delete"); row.DefaultSelected {
+			t.Error("a removal is ticked, want unticked")
+		}
+	})
+
+	t.Run("the same type and lag on both sides is no change", func(t *testing.T) {
+		deps := []PlanDep{{Pred: kA, Succ: kB, Type: DepSF, Lag: 3}}
+		dfxWantNoChange(t, dfxPlan(curTasks, deps), dfxPlan(curTasks, deps), nil)
 	})
 }
 
@@ -952,7 +993,7 @@ func TestDiff_RemovalsUnticked(t *testing.T) {
 	}
 	// The removed dependency and assignment name both ends, for the label.
 	dep := dfxRow(t, changes, "dep:"+kA+":"+kB+":delete")
-	if got, want := dfxJSON(t, dep.Before), `{"pred":"`+kA+`","pred_name":"Design","succ":"`+kB+`","succ_name":"Build"}`; got != want {
+	if got, want := dfxJSON(t, dep.Before), `{"pred":"`+kA+`","pred_name":"Design","succ":"`+kB+`","succ_name":"Build","type":"fs","lag":0}`; got != want {
 		t.Errorf("before = %s, want %s", got, want)
 	}
 	assign := dfxRow(t, changes, "assign:"+kB+":ann@x.com:delete")
@@ -1559,7 +1600,7 @@ func TestDiff_DeletionOfATaskNeverSubsumesItsRows(t *testing.T) {
 		// The rows still name both ends, so the wizard can label them without the
 		// task they belong to being there to look up.
 		if got, want := dfxJSON(t, dfxRow(t, changes, "dep:"+kA+":"+kB+":delete").Before),
-			`{"pred":"`+kA+`","pred_name":"Design","succ":"`+kB+`","succ_name":"Build"}`; got != want {
+			`{"pred":"`+kA+`","pred_name":"Design","succ":"`+kB+`","succ_name":"Build","type":"fs","lag":0}`; got != want {
 			t.Errorf("before = %s, want %s", got, want)
 		}
 		if got, want := dfxJSON(t, dfxRow(t, changes, "assign:"+kA+":ann@x.com:delete").Before),

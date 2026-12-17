@@ -3833,3 +3833,6 @@ msgstr ""
 
 msgid "broken by the planned dates"
 msgstr ""
+
+msgid "Change dependency"
+msgstr ""

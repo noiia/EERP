@@ -1598,3 +1598,35 @@ func TestApply_CapacityUpsert(t *testing.T) {
 		}
 	}
 }
+
+// TestApply_DependencyRelation: a file changing a link's type and lag updates the
+// row in place, and the same file previews empty afterwards (the round trip carries
+// both).
+func TestApply_DependencyRelation(t *testing.T) {
+	e := exFixture(t)
+	file := exClone(exLoad(t, e.f, e.pid, DefaultWeekend))
+	i := slices.IndexFunc(file.Deps, func(d PlanDep) bool { return !namesMilestone(d.Succ) })
+	if i < 0 {
+		t.Fatal("the fixture has no task-to-task dependency")
+	}
+	file.Deps[i].Type, file.Deps[i].Lag = DepSS, -2
+	dep := file.Deps[i]
+	key := exDepKey(dep.Pred, dep.Succ, false) + ":relation"
+	_, changes, _ := exPreviewAs(t, e.f, e.pid, file, mspdiFormat{})
+	dfxWantKeys(t, changes, key)
+	if n := exApplyAs(t, e, file, key); n != 1 {
+		t.Errorf("applied %d, want 1", n)
+	}
+	var typ string
+	var lag int
+	if err := e.f.app.DB.QueryRow(context.Background(), `SELECT relation_type, lag_days FROM project_task_dependency
+		WHERE task_id = $1 AND depends_on_id = $2 AND deleted_at IS NULL`, dep.Succ, dep.Pred).Scan(&typ, &lag); err != nil {
+		t.Fatal(err)
+	}
+	if typ != "ss" || lag != -2 {
+		t.Errorf("stored %s %d, want ss -2", typ, lag)
+	}
+	if _, again, _ := exPreviewAs(t, e.f, e.pid, file, mspdiFormat{}); len(again) != 0 {
+		t.Errorf("preview after apply = %v, want nothing", exKeysOf(again))
+	}
+}

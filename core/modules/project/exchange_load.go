@@ -281,7 +281,7 @@ func liveTaskKeys(rows []planTaskRow) map[string]bool {
 // <depend> off a row of the file), so reporting one as removed on the way back in
 // would be a change nobody made.
 func readPlanDeps(ctx context.Context, ex orm.Executor, tenant, pid uuid.UUID, tasks []planTaskRow, live map[string]bool) ([]PlanDep, error) {
-	rows, err := ex.Query(ctx, `SELECT d.task_id, d.depends_on_id
+	rows, err := ex.Query(ctx, `SELECT d.task_id, d.depends_on_id, d.relation_type, d.lag_days
 		FROM project_task_dependency d
 		JOIN project_task s ON s.id = d.task_id AND s.tenant_id = d.tenant_id
 			AND s.deleted_at IS NULL AND s.project_id = $2
@@ -297,12 +297,12 @@ func readPlanDeps(ctx context.Context, ex orm.Executor, tenant, pid uuid.UUID, t
 	var out []PlanDep
 	for rows.Next() {
 		var task, dependsOn uuid.UUID
-		if err := rows.Scan(&task, &dependsOn); err != nil {
+		var typ string
+		var lag int
+		if err := rows.Scan(&task, &dependsOn, &typ, &lag); err != nil {
 			return nil, err
 		}
-		// EERP only knows finish-to-start, and the column that would hold a lag does
-		// not exist, so every row is the file's plain FS dependency.
-		out = append(out, PlanDep{Pred: dependsOn.String(), Succ: task.String(), Type: DepFS})
+		out = append(out, PlanDep{Pred: dependsOn.String(), Succ: task.String(), Type: depTypeOf(typ), Lag: lag})
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

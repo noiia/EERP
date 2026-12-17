@@ -3947,3 +3947,6 @@ msgstr "Modifier la dépendance"
 
 msgid "broken by the planned dates"
 msgstr "non respectée par les dates prévues"
+
+msgid "Change dependency"
+msgstr "Changer la dépendance"

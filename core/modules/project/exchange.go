@@ -24,19 +24,43 @@ import (
 //	ticked keys --apply--> database                     applied in Task 7
 //	current Plan --Encode--> file                       exported in Task 6
 
-// DepType is a dependency type in the file's terms. EERP only knows
-// finish-to-start; the other three exist in a partner's file and are reported,
-// never applied.
+// DepType is a dependency type in the file's terms, held by EERP as
+// project_task_dependency.relation_type (depTypeCode / depTypeOf).
 type DepType int
 
 const (
 	// DepFS is finish to start: the successor starts after the predecessor ends.
-	// The only type EERP can hold.
 	DepFS DepType = iota
 	DepSS
 	DepFF
 	DepSF
 )
+
+// depTypeCode is the relation_type EERP stores for t.
+func depTypeCode(t DepType) string {
+	switch t {
+	case DepSS:
+		return "ss"
+	case DepFF:
+		return "ff"
+	case DepSF:
+		return "sf"
+	}
+	return "fs"
+}
+
+// depTypeOf reads a stored relation_type ("" and unknown read fs).
+func depTypeOf(code string) DepType {
+	switch code {
+	case "ss":
+		return DepSS
+	case "ff":
+		return DepFF
+	case "sf":
+		return DepSF
+	}
+	return DepFS
+}
 
 // PlanTask is one task or milestone of a Plan, in the file's terms: whole days,
 // durations in working days, completion as a percentage.
@@ -176,8 +200,8 @@ func validRef(ref string) bool {
 type PlanDep struct {
 	Pred, Succ string
 	Type       DepType
-	// Lag is in days. Only 0 exists in EERP, so a non-zero lag is reported, not
-	// applied.
+	// Lag is in days (negative = lead). The files count working days, EERP
+	// calendar days; the number is carried as is.
 	Lag int
 }
 

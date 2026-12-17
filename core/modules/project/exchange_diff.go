@@ -84,6 +84,7 @@ const (
 	kindDelete           = "delete"
 	kindDependency       = "dependency"
 	kindDependencyDelete = "dependency_delete"
+	kindDependencyUpdate = "dependency_update"
 	kindAssign           = "assign"
 	kindAssignDelete     = "assign_delete"
 	kindMilestoneCreate  = "milestone_create"
@@ -193,6 +194,9 @@ type depValue struct {
 	PredName string `json:"pred_name,omitempty"`
 	Succ     string `json:"succ"`
 	SuccName string `json:"succ_name,omitempty"`
+	// Type is the relation_type (fs, ss, ff, sf); Lag is in days.
+	Type string `json:"type"`
+	Lag  int    `json:"lag"`
 }
 
 // assignValue names the person by the lowercased email the staff map is keyed on,
@@ -308,17 +312,24 @@ const (
 	phaseDelete
 )
 
-// depSet is one plan's dependencies in the two forms EERP can hold: finish-to-start
-// links between two tasks, and each task's single deliverable. The slices keep the
-// order the plan listed them in, so the rows are built deterministically.
+// depSet is one plan's dependencies in the two forms EERP can hold: typed links
+// between two tasks (with their relation and lag), and each task's single
+// deliverable. The slices keep the order the plan listed them in, so the rows are
+// built deterministically.
 type depSet struct {
-	deps      map[depKey]bool
+	deps      map[depKey]depRel
 	order     []depKey
 	links     map[string]string
 	linkOrder []string
 }
 
 type depKey struct{ pred, succ string }
+
+// depRel is a link's relation type and lag (days).
+type depRel struct {
+	typ DepType
+	lag int
+}
 
 // ── Matching ─────────────────────────────────────────────────────────────────
 
@@ -1079,7 +1090,7 @@ func (d *diff) readDepSets() {
 // file can carry one (the exporters leave EERP's old ones out), so a current one is
 // no removal, and a file one is reported and not imported (EERP refuses it).
 func (d *diff) readDepSet(p Plan, fromFile bool) depSet {
-	set := depSet{deps: map[depKey]bool{}, links: map[string]string{}}
+	set := depSet{deps: map[depKey]depRel{}, links: map[string]string{}}
 	nested := p.nestedDeps()
 	for i, dep := range p.Deps {
 		pred, succ, ok := d.knownEnds(dep.Pred, dep.Succ, fromFile)
@@ -1096,22 +1107,24 @@ func (d *diff) readDepSet(p Plan, fromFile bool) depSet {
 				"a dependency from a milestone is not a link EERP has; it is not imported")
 			continue
 		}
-		if dep.Type != DepFS {
-			d.fileWarn(fromFile, warnDepType, d.fileLabel(pred),
-				"EERP knows finish-to-start dependencies only; this one is not imported")
-			continue
-		}
-		if dep.Lag != 0 {
-			d.fileWarn(fromFile, warnDepLag, d.fileLabel(pred),
-				"a lag has no place in EERP's schedule; the dependency is imported without it")
-		}
 		if namesMilestone(succ) {
+			// A link to a milestone is the task's deliverable: it has no type or lag.
+			if dep.Type != DepFS || dep.Lag != 0 {
+				d.fileWarn(fromFile, warnDepType, d.fileLabel(pred),
+					"a dependency to a milestone records the task's deliverable; its type and lag are dropped")
+			}
 			d.noteLink(&set, pred, succ, fromFile)
 			continue
 		}
+		lag := dep.Lag
+		if lag > maxLagDays || lag < -maxLagDays {
+			lag = max(min(lag, maxLagDays), -maxLagDays)
+			d.fileWarn(fromFile, warnDepLag, d.fileLabel(pred),
+				"EERP holds a lag of at most 365 days either way; this one is cut to "+strconv.Itoa(lag))
+		}
 		key := depKey{pred: pred, succ: succ}
-		if !set.deps[key] {
-			set.deps[key] = true
+		if _, seen := set.deps[key]; !seen {
+			set.deps[key] = depRel{typ: dep.Type, lag: lag}
 			set.order = append(set.order, key)
 		}
 	}
@@ -1177,7 +1190,26 @@ func (d *diff) depRows() {
 // one is a row nobody selected.
 func (d *diff) dependencyRows() {
 	for _, k := range d.depsFile.order {
-		if d.depsCur.deps[k] {
+		want := d.depsFile.deps[k]
+		have, ok := d.depsCur.deps[k]
+		if ok && have == want {
+			continue
+		}
+		if want.lag != 0 {
+			// Said for each lagged link the import writes: the files count working days.
+			d.fileWarn(true, warnDepLag, d.fileLabel(k.pred),
+				"the file's lag of "+strconv.Itoa(want.lag)+" working days is read as as many calendar days")
+		}
+		if ok {
+			d.add(d.anchorOf(k.pred), phaseDep, Change{
+				Key:             "dep:" + k.pred + ":" + k.succ + ":relation",
+				Kind:            kindDependencyUpdate,
+				Task:            d.nameOf(k.pred),
+				Wbs:             d.wbsOf(k.pred),
+				Before:          d.depValueOf(k, have),
+				After:           d.depValueOf(k, want),
+				DefaultSelected: true,
+			})
 			continue
 		}
 		d.add(d.anchorOf(k.pred), phaseDep, Change{
@@ -1185,13 +1217,13 @@ func (d *diff) dependencyRows() {
 			Kind:            kindDependency,
 			Task:            d.nameOf(k.pred),
 			Wbs:             d.wbsOf(k.pred),
-			After:           d.depValueOf(k),
+			After:           d.depValueOf(k, want),
 			DefaultSelected: true,
 			Requires:        d.endRequires(k),
 		})
 	}
 	for _, k := range d.depsCur.order {
-		if d.depsFile.deps[k] {
+		if _, ok := d.depsFile.deps[k]; ok {
 			continue
 		}
 		d.add(d.anchorOf(k.pred), phaseDelete, Change{
@@ -1199,7 +1231,7 @@ func (d *diff) dependencyRows() {
 			Kind:            kindDependencyDelete,
 			Task:            d.nameOf(k.pred),
 			Wbs:             d.wbsOf(k.pred),
-			Before:          d.depValueOf(k),
+			Before:          d.depValueOf(k, d.depsCur.deps[k]),
 			DefaultSelected: false,
 		})
 	}
@@ -1256,8 +1288,9 @@ func (d *diff) linkRow(pred string) {
 	})
 }
 
-func (d *diff) depValueOf(k depKey) depValue {
-	return depValue{Pred: k.pred, PredName: d.nameOf(k.pred), Succ: k.succ, SuccName: d.nameOf(k.succ)}
+func (d *diff) depValueOf(k depKey, rel depRel) depValue {
+	return depValue{Pred: k.pred, PredName: d.nameOf(k.pred), Succ: k.succ, SuccName: d.nameOf(k.succ),
+		Type: depTypeCode(rel.typ), Lag: rel.lag}
 }
 
 // endRequires names the ends the file added: a dependency cannot be created before

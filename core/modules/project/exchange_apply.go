@@ -743,10 +743,12 @@ func (a *applier) linkTasks() error {
 		switch c.Kind {
 		case kindDependency:
 			return a.addDependency(c)
+		case kindDependencyUpdate:
+			return a.updateDependency(c)
 		default:
 			return a.addAssignee(c)
 		}
-	}, kindDependency, kindAssign)
+	}, kindDependency, kindDependencyUpdate, kindAssign)
 }
 
 func (a *applier) addDependency(c Change) error {
@@ -765,7 +767,8 @@ func (a *applier) addDependency(c Change) error {
 	if a.gone[pred] || a.gone[succ] {
 		return nil
 	}
-	body := map[string]any{"task_id": succ.String(), "depends_on_id": pred.String()}
+	body := map[string]any{"task_id": succ.String(), "depends_on_id": pred.String(),
+		"relation_type": depRelationType(value.Type), "lag_days": float64(value.Lag)}
 	out, err := a.check("project_task_dependency", opCreate, uuid.Nil, body, c.Key)
 	if err != nil {
 		return err
@@ -777,6 +780,54 @@ func (a *applier) addDependency(c Change) error {
 	row.TenantID = a.tenant
 	row.ID = uuid.New()
 	if _, err := orm.MustRepo[ProjectTaskDependency](a.h.db).WithTx(a.tx).Create(a.ctx, row); err != nil {
+		return err
+	}
+	a.applied++
+	return nil
+}
+
+// depRelationType is a change value's relation type, "" (an older preview) read as fs.
+func depRelationType(code string) string {
+	if code == "" {
+		return "fs"
+	}
+	return code
+}
+
+// updateDependency sets a link's relation type and lag. The row is found by its two
+// ends, like a removal; one gone meanwhile is nothing to do.
+func (a *applier) updateDependency(c Change) error {
+	value, ok := c.After.(depValue)
+	if !ok {
+		return badValue(c.Key, "a dependency", c.After)
+	}
+	pred, ok := a.task(value.Pred)
+	if !ok {
+		return nil
+	}
+	succ, ok := a.task(value.Succ)
+	if !ok || a.gone[pred] || a.gone[succ] {
+		return nil
+	}
+	var id uuid.UUID
+	err := a.tx.QueryRow(a.ctx, `SELECT id FROM project_task_dependency
+		WHERE tenant_id = $1 AND project_id = $2 AND task_id = $3 AND depends_on_id = $4
+			AND deleted_at IS NULL`, a.tenant, a.pid, succ, pred).Scan(&id)
+	if errors.Is(err, orm.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	body := map[string]any{"relation_type": depRelationType(value.Type), "lag_days": float64(value.Lag)}
+	out, err := a.check("project_task_dependency", opUpdate, id, body, c.Key)
+	if err != nil {
+		return err
+	}
+	if _, err := orm.MustRepo[ProjectTaskDependency](a.h.db).WithTx(a.tx).UpdateQuery().
+		Set("relation_type", out["relation_type"]).Set("lag_days", out["lag_days"]).Set("updated_at", time.Now()).
+		Where(orm.Cond("id = $1 AND tenant_id = $2 AND deleted_at IS NULL", id, a.tenant)).
+		Exec(a.ctx, a.tx); err != nil {
 		return err
 	}
 	a.applied++

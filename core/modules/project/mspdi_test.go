@@ -128,8 +128,10 @@ func TestMspdiDecode_Odd(t *testing.T) {
 	if n := utf8.RuneCountInString(ganTask(t, p, ganAlphaRef).Notes); n != 6000 {
 		t.Errorf("Alpha's note holds %d characters, want the file's 6000 (the diff truncates, not the codec)", n)
 	}
-	if got := mspdiLag("10"); got != 1 {
-		t.Errorf("a lag under a day = %d, want 1: never rounded to no lag", got)
+	for in, want := range map[string]int{"10": 0, "2400": 1, "-4800": -1, "14400": 3, "-7300": -2} {
+		if got := mspdiLag(in); got != want {
+			t.Errorf("mspdiLag(%s) = %d, want %d (the nearest whole day)", in, got, want)
+		}
 	}
 }
 
@@ -145,7 +147,7 @@ func TestMspdiRoundTrip(t *testing.T) {
 			{FileID: "4", Name: "New one", Start: exchangeDay(2026, time.January, 11), Duration: 1},
 			{Ref: ganRoundGate, FileID: "5", Name: "Gate", Start: exchangeDay(2026, time.January, 12), Milestone: true},
 		},
-		Deps:        []PlanDep{{Pred: ganRoundB, Succ: ganRoundC, Type: DepFS}, {Pred: ganRoundC, Succ: ganRoundGate, Type: DepFS}},
+		Deps:        []PlanDep{{Pred: ganRoundB, Succ: ganRoundC, Type: DepSS, Lag: -3}, {Pred: ganRoundC, Succ: ganRoundGate, Type: DepFS}},
 		Assignments: []PlanAssign{{Task: ganRoundB, Email: "ann@x.com", Name: "Ann Lee"}},
 		Baselines: []PlanBaseline{
 			{Number: 0, Tasks: map[string]BaselineTask{ganRoundB: {Start: exchangeDay(2026, time.January, 4), Duration: 2, Work: 3}}},

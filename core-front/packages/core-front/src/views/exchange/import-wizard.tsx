@@ -14,6 +14,7 @@ import Typography from '@mui/material/Typography'
 import { useT } from '../../i18n/translate'
 import { parseError, serializeError, toApiError, type SerializedError } from '../../api/errors'
 import type { ExchangeFormat, GanttExchangeConfig } from '../../api/view-fields'
+import { linkLabel } from '../dependency-dialog'
 import { Banner, BannerScope, BannerSlot } from '../banner'
 import { ErrorAlert } from '../error-alert'
 import { useNumberFormat } from '../format-store'
@@ -55,6 +56,7 @@ const KIND_LABEL: Record<string, string> = {
   delete: 'Delete',
   dependency: 'Depends on',
   dependency_delete: 'Remove dependency',
+  dependency_update: 'Change dependency',
   assign: 'Assign',
   assign_delete: 'Unassign',
   milestone_create: 'Create milestone',
@@ -121,7 +123,8 @@ function makeValueText(t: (s: string) => string, num: (n: number) => string) {
     const end = str(o.end)
     const pred = str(o.pred_name) ?? str(o.pred)
     const succ = str(o.succ_name) ?? str(o.succ)
-    if (pred && succ) return `${pred} → ${succ}`
+    // A typed or lagged link adds its short label ("SS +3d"); a plain finish-to-start link reads bare.
+    if (pred && succ) return [`${pred} → ${succ}`, linkLabel(str(o.type), Number(o.lag) || 0)].filter(Boolean).join(' · ')
     // A new task reads as one line: its parent, its days, its hours. The parent is the
     // half a manager decides about a create (the wireframe's "Create under 2 · Design"),
     // and it is the same name the move rows show.

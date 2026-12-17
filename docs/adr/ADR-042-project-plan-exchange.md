@@ -46,14 +46,14 @@ flowchart LR
 Go owns the files. Every format decodes into, and encodes from, one format-neutral
 `exchange.Plan`: the project's name and weekend mask, its tasks (EERP id or a file-local id
 for new ones, name, parent, position, start, duration in working days, planned hours,
-completion, is-milestone), its finish-to-start dependencies, and its assignments (email,
+completion, is-milestone), its dependencies (relation type and lag in days), and its assignments (email,
 display name). A format family is one `Format` implementation (`Key`, `Ext`, `Encode`,
 `Decode`) added to the registry with `registerFormat` from its `init()`; the routes resolve
 `:format` against that registry. `gan.go` and `mspdi.go` are the two families. A decode
 that means "this is not this format" is an error and the route answers 422 `INVALID_FILE`;
 a file that *is* the format but carries something EERP cannot hold decodes and returns
-`[]Warning` instead (an unknown `eerp_id`, a dependency type EERP has no column for, a lag,
-an email with no staff user, holidays in the file's calendar): the value is dropped or
+`[]Warning` instead (an unknown `eerp_id`, a typed or lagged link to a milestone, a lag past
+365 days, an email with no staff user, holidays in the file's calendar): the value is dropped or
 degraded, the import is never blocked by a warning.
 
 ### Routes (`exchange_handler.go`, mounted by `MountExchange`)
@@ -237,8 +237,17 @@ Export menu) and the WBS and PERT canvases (a *Plan file* menu of *Export <forma
 
 ## Consequences
 
-- **Dropped on the way in**: dependency types other than finish-to-start, lags, resource
-  costs, calendars and holidays, task notes, colors, custom columns that are not ours. Each
+- **Relation types and lags are carried both ways** (2026-12-17, ADR-041 § Critical path
+  method): a link's fs/ss/ff/sf type and its lag are written to the file (GanttProject
+  `<depend type difference>`, MSPDI `PredecessorLink Type LinkLag`) and read back. A new link
+  arrives as a `dependency` row with its type and lag; a link both sides hold with another type
+  or lag is one ticked `dependency_update` row (`dep:<pred>:<succ>:relation`), applied in place
+  through the link's own validation. The files count a lag in working days and EERP in calendar
+  days: the number is carried as is, with a `DEP_LAG` warning on each lagged link an import
+  writes; an MSPDI lag is rounded to the nearest whole day, and a lag past 365 days is cut to it
+  (`DEP_LAG`). A link to a milestone is the task's deliverable, so its type and lag are dropped
+  (`DEP_TYPE`). Before, every non-FS link was dropped and every lag ignored.
+- **Dropped on the way in**: resource costs, calendars and holidays, task notes, colors, custom columns that are not ours. Each
   is a warning, never a silent loss and never a blocked import. Stages, tags, color groups,
   timesheets, risks, RACI, PBS and OBS are out of the exchange entirely.
 - **No link between a task and its own summary task**, at any depth and either way round.
@@ -251,7 +260,7 @@ Export menu) and the WBS and PERT canvases (a *Plan file* menu of *Export <forma
   from: there is no three-way merge and no conflict detection. A concurrent EERP edit shows
   up as an ordinary row, and leaving it unticked keeps the EERP value.
 - **Summary-task dates and completion are ignored** on import, and successors pushed past a
-  finish-to-start dependency appear as ordinary date rows: they reveal a real conflict in the
+  dependency appear as ordinary date rows: they reveal a real conflict in the
   EERP plan, so the manager reads them rather than not seeing them.
 - Import always targets the pinned project. Importing a `.gan` as a brand-new project is not
   offered (it is the same pipeline with an empty current `Plan`, if it is ever wanted).

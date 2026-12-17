@@ -61,7 +61,7 @@ const depRow = row({
   kind: 'dependency',
   task: 'Supplier audit',
   wbs: '2.3',
-  after: { pred: 't1', pred_name: 'Design review', succ: 'new:7', succ_name: 'Supplier audit' },
+  after: { pred: 't1', pred_name: 'Design review', succ: 'new:7', succ_name: 'Supplier audit', type: 'ss', lag: 2 },
   requires: ['new:7'],
 })
 const deleteRow = row({
@@ -153,7 +153,8 @@ describe('ImportWizard', () => {
     // is the half of a new task a manager actually decides, and it used to be dropped.
     expect(within(rowEl(createRow.key)).getByText(/under Design/)).toBeInTheDocument()
     expect(within(rowEl(depRow.key)).getByText('Depends on')).toBeInTheDocument()
-    expect(within(rowEl(depRow.key)).getByText('Design review → Supplier audit')).toBeInTheDocument()
+    // The link's type and lag follow its two ends.
+    expect(within(rowEl(depRow.key)).getByText('Design review → Supplier audit · SS +2d')).toBeInTheDocument()
     // A removal names what goes with it, and leaves the zero count out.
     expect(within(rowEl(deleteRow.key)).getByText('has 2 timesheets, 3 subtasks')).toBeInTheDocument()
     expect(within(rowEl(deleteRow.key)).queryByText(/risk link/)).not.toBeInTheDocument()
