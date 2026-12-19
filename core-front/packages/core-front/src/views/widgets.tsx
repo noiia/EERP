@@ -2,6 +2,7 @@
 import { forwardRef, useId, useState, type ComponentType } from 'react'
 import Box from '@mui/material/Box'
 import FormControlLabel from '@mui/material/FormControlLabel'
+import { RelationDependenciesWidget } from './dependencies-widget'
 import type { InputBaseComponentProps } from '@mui/material/InputBase'
 import IconButton from '@mui/material/IconButton'
 import InputAdornment from '@mui/material/InputAdornment'
@@ -992,6 +993,7 @@ const WIDGET_COMPONENTS: Record<string, ComponentType<WidgetProps>> = {
   'relation/list': RelationListWidget,
   'relation/carousel': RelationCarouselWidget,
   'relation/colortags': RelationColorTagsWidget,
+  'relation/dependencies': RelationDependenciesWidget,
   'relation/summary': RelationSummaryWidget,
   'totals/recap': TaxTotalsWidget,
   'text/mindmap': MindmapWidget,

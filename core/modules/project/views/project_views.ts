@@ -185,7 +185,7 @@ const taskViewModeDefaults: ViewDescriptor['viewModeDefaults'] = {
   enableGraphs: true,
   ganttStartField: 'date_start',
   ganttEndField: 'deadline',
-  ganttDependencies: { entity: 'project_task_dependency', fromField: 'depends_on_id', toField: 'task_id', typeField: 'relation_type', lagField: 'lag_days' },
+  ganttDependencies: { entity: 'project_task_dependency', fromField: 'depends_on_id', toField: 'task_id', typeField: 'relation_type', lagField: 'lag_days', scopeField: 'project_id' },
   // The task form's color_groups: colors the Gantt bars and the cards' ribbon.
   colorTagsField: 'color_groups',
   // WBS/PERT diagram modes (ADR-039); PERT dates reuse the Gantt start/end fields.
@@ -299,20 +299,15 @@ const taskFormFields: Fields = [
       ],
     },
   },
-  // Dependencies as task tags over the junction (names, not ids): Blocked by
-  // writes project_task_dependency rows; Blocking is its read-only inverse.
+  // The task's predecessors and successors over project_task_dependency, each with its
+  // relation type and lag, added and edited through the dependency wizard.
   {
-    name: 'blocked_by',
-    label: 'Blocked by',
+    name: 'dependencies',
+    label: 'Dependencies',
     type: 'relation',
+    widget: 'dependencies',
+    widgetOptions: { typeField: 'relation_type', lagField: 'lag_days', scopeField: 'project_id' },
     relation: { entity: 'project_task', kind: 'many2many', via: 'project_task_dependency', viaFields: { own: 'task_id', related: 'depends_on_id' }, labelField: 'name' },
-  },
-  {
-    name: 'blocking',
-    label: 'Blocking',
-    type: 'relation',
-    readOnly: true,
-    relation: { entity: 'project_task', kind: 'many2many', via: 'project_task_dependency', viaFields: { own: 'depends_on_id', related: 'task_id' }, labelField: 'name' },
   },
   {
     name: 'timesheets',
@@ -355,8 +350,7 @@ const taskFormFields: Fields = [
 export const taskPagesOperations: Operation[] = [
   { op: 'addNode', node: { kind: 'page', title: 'Description', children: [{ kind: 'field', name: 'description' }] }, target: FORM_NOTEBOOK_ID, position: 'first' },
   { op: 'addNode', node: { kind: 'page', title: 'Subtasks', children: [{ kind: 'field', name: 'subtasks' }] }, target: FORM_NOTEBOOK_ID, position: 'last' },
-  { op: 'addNode', node: { kind: 'page', title: 'Blocked by', children: [{ kind: 'field', name: 'blocked_by' }] }, target: FORM_NOTEBOOK_ID, position: 'last' },
-  { op: 'addNode', node: { kind: 'page', title: 'Blocking', children: [{ kind: 'field', name: 'blocking' }] }, target: FORM_NOTEBOOK_ID, position: 'last' },
+  { op: 'addNode', node: { kind: 'page', title: 'Dependencies', children: [{ kind: 'field', name: 'dependencies' }] }, target: FORM_NOTEBOOK_ID, position: 'last' },
   { op: 'addNode', node: { kind: 'page', title: 'Timesheets', children: [{ kind: 'field', name: 'timesheets' }] }, target: FORM_NOTEBOOK_ID, position: 'last' },
   { op: 'addNode', node: { kind: 'page', title: 'RACI', children: [{ kind: 'field', name: 'raci' }] }, target: FORM_NOTEBOOK_ID, position: 'last' },
 ]

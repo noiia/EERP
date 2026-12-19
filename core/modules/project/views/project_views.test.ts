@@ -102,8 +102,11 @@ describe('project views', () => {
     const timesheets = field('/project/tasks/:id', 'timesheets')
     expect(timesheets.relation).toMatchObject({ kind: 'one2many', inverseField: 'task_id', labelField: 'date' })
     expect((timesheets.widgetOptions!.columns as { key: string }[]).map((c) => c.key)).toEqual(['user_id', 'hours', 'description'])
-    expect(field('/project/tasks/:id', 'blocked_by').relation).toMatchObject({ via: 'project_task_dependency', viaFields: { own: 'task_id', related: 'depends_on_id' } })
-    expect(field('/project/tasks/:id', 'blocking')).toMatchObject({ readOnly: true, relation: { viaFields: { own: 'depends_on_id', related: 'task_id' } } })
+    expect(field('/project/tasks/:id', 'dependencies')).toMatchObject({
+      widget: 'dependencies',
+      widgetOptions: { typeField: 'relation_type', lagField: 'lag_days', scopeField: 'project_id' },
+      relation: { via: 'project_task_dependency', viaFields: { own: 'task_id', related: 'depends_on_id' } },
+    })
   })
 
   it('scopes stage, milestone and parent to the task\'s project', () => {

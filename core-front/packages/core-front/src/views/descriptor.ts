@@ -108,7 +108,7 @@ export const FIELD_WIDGETS: Record<FieldType, readonly string[]> = {
   number: ['float', 'int', 'percent', 'stars', 'duration', 'phone', 'monetary'],
   boolean: ['switch', 'picture', 'signature', 'file', 'stars'],
   date: ['simple', 'datetime'],
-  relation: ['search', 'tags', 'list', 'carousel', 'summary', 'colortags'],
+  relation: ['search', 'tags', 'list', 'carousel', 'summary', 'colortags', 'dependencies'],
   address: ['form'],
   selection: ['select', 'linked', 'radio'],
   totals: ['recap'],
@@ -142,7 +142,8 @@ const RELATION_KIND_WIDGET_OVERRIDES: Record<RelationKind, readonly string[]> = 
   many2one: ['summary'],
   one2many: ['carousel'],
   // Chips with a color dot over related records carrying a color (colortags-widget).
-  many2many: ['colortags'],
+  // A task's typed predecessors and successors over a link table (dependencies-widget).
+  many2many: ['colortags', 'dependencies'],
 }
 
 /**
