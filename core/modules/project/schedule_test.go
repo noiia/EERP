@@ -93,6 +93,44 @@ func TestProjectFinish_RelationTypes(t *testing.T) {
 	}
 }
 
+// TestSchedule_EachTypeAndLag: B's early start for each relation type with no
+// lag, a lag and a lead (A 10 days from day 0, B 5 days).
+func TestSchedule_EachTypeAndLag(t *testing.T) {
+	a, b := uuid.New(), uuid.New()
+	tasks := []calcTask{{ID: a, PlannedHours: 80}, {ID: b, PlannedHours: 40}}
+	for _, tc := range []struct {
+		typ     string
+		lag     float64
+		wantES  float64
+		comment string
+	}{
+		{"fs", 0, 10, "starts when A finishes"},
+		{"fs", 2, 12, "two days after A finishes"},
+		{"fs", -2, 8, "two days before A finishes"},
+		{"ss", 0, 0, "starts with A"},
+		{"ss", 2, 2, "two days after A starts"},
+		{"ss", -2, 0, "a lead before day 0 is clamped"},
+		{"ff", 0, 5, "finishes with A"},
+		{"ff", 2, 7, "finishes two days after A"},
+		{"ff", -2, 3, "finishes two days before A"},
+		{"sf", 0, 0, "finishes when A starts: clamped to day 0"},
+		{"sf", 7, 2, "finishes seven days after A starts"},
+		{"sf", -2, 0, "a lead before day 0 is clamped"},
+	} {
+		t.Run(tc.typ+" "+tc.comment, func(t *testing.T) {
+			rows, _, ok := schedule(tasks, []calcLink{{From: a, To: b, Type: tc.typ, Lag: tc.lag}}, nil, nil)
+			if !ok {
+				t.Fatal("ok=false")
+			}
+			for _, r := range rows {
+				if r.ID == b && r.EarlyStart != tc.wantES {
+					t.Errorf("B starts at %v, want %v", r.EarlyStart, tc.wantES)
+				}
+			}
+		})
+	}
+}
+
 func TestSchedule_Cycle(t *testing.T) {
 	a, b := uuid.New(), uuid.New()
 	tasks := []calcTask{{ID: a, PlannedHours: 8}, {ID: b, PlannedHours: 8}}

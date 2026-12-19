@@ -805,6 +805,16 @@ var dependencyRules = taskLinkRules(func(r *request, _ uuid.UUID) error {
 	if !r.changed("task_id") && !r.changed("depends_on_id") {
 		return nil
 	}
+	// Both ends in one project: a schedule is computed per project, so a link
+	// across two would bind a task to dates no view of its own project shows.
+	var sameProject bool
+	if err := r.ex.QueryRow(r.ctx, `SELECT count(DISTINCT project_id) = 1 FROM project_task
+		WHERE id = ANY($1::uuid[]) AND tenant_id = $2`, []uuid.UUID{on, task}, r.tenant).Scan(&sameProject); err != nil {
+		return err
+	}
+	if !sameProject {
+		return invalid("depends_on_id", "both tasks must belong to the same project")
+	}
 	// depends_on_id must not already (transitively) depend on task_id.
 	var cycle bool
 	if err := r.ex.QueryRow(r.ctx, `WITH RECURSIVE dep AS (

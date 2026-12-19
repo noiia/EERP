@@ -145,8 +145,13 @@ func TestValidate_References(t *testing.T) {
 			t.Fatalf("%d %v, want 201 in stage New", code, body)
 		}
 	})
-	t.Run("cross-project dependency takes its task's project", func(t *testing.T) {
-		code, body := f.do(me, http.MethodPost, "project_task_dependency", map[string]any{"task_id": a, "depends_on_id": qTask, "project_id": q})
+	t.Run("cross-project dependency is refused", func(t *testing.T) {
+		if code, body := f.do(me, http.MethodPost, "project_task_dependency", map[string]any{"task_id": a, "depends_on_id": qTask}); code != http.StatusUnprocessableEntity {
+			t.Fatalf("%d %v, want 422", code, body)
+		}
+	})
+	t.Run("dependency takes its task's project", func(t *testing.T) {
+		code, body := f.do(me, http.MethodPost, "project_task_dependency", map[string]any{"task_id": a, "depends_on_id": pTask, "project_id": q})
 		if code != http.StatusCreated || body["project_id"] != p.String() {
 			t.Fatalf("%d %v, want 201 with project_id %s", code, body, p)
 		}
@@ -340,6 +345,7 @@ func TestValidate_DependencyRelation(t *testing.T) {
 	me := f.caller(m)
 	p := f.project(m, "everyone")
 	a, b, c := f.task(p, nil, nil), f.task(p, nil, nil), f.task(p, nil, nil)
+	other := f.task(f.project(m, "everyone"), nil, nil)
 	link := func(extra map[string]any) map[string]any {
 		body := map[string]any{"task_id": b, "depends_on_id": a}
 		for k, v := range extra {
@@ -353,6 +359,8 @@ func TestValidate_DependencyRelation(t *testing.T) {
 		{"lag as text", me, http.MethodPost, "project_task_dependency", link(map[string]any{"lag_days": "3"}), 422},
 		{"lag past a year", me, http.MethodPost, "project_task_dependency", link(map[string]any{"lag_days": 366}), 422},
 		{"lead past a year", me, http.MethodPost, "project_task_dependency", link(map[string]any{"lag_days": -366}), 422},
+		{"self dependency", me, http.MethodPost, "project_task_dependency", map[string]any{"task_id": a, "depends_on_id": a}, 422},
+		{"other project", me, http.MethodPost, "project_task_dependency", map[string]any{"task_id": a, "depends_on_id": other}, 422},
 	})
 
 	code, body := f.do(me, http.MethodPost, "project_task_dependency", link(nil))
