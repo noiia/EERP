@@ -35,6 +35,7 @@ import { RelationOpsProvider, useRelationOps, type DiagramNote, type RelationOps
 import type { HasId } from '../stores'
 import { freeSpot, pushDown, segmentHitsRect, separateBoxes, type Point, type Rect } from './collide'
 import { historyKey, type UndoHistory } from './history'
+import { DIM_OPACITY, relatedIds } from '../highlight'
 import { DeliverableBox } from './deliverable-box'
 import { ExportMenu, ToolButton } from './toolbar'
 import { BusEdge, ObsBox } from './obs-box'
@@ -516,14 +517,23 @@ function Canvas(props: DiagramCanvasProps) {
   const vertical = mode === 'wbs'
   // A drag frame re-renders only the canvas: every other box keeps its node object, so
   // React Flow skips it (2000 boxes would otherwise all re-render per frame).
-  const built = useRef(new Map<string, { src: Node; position: Point; size?: { width: number; height: number }; selected: boolean; node: Node }>())
+  const built = useRef(new Map<string, { src: Node; position: Point; size?: { width: number; height: number }; selected: boolean; dim: boolean; node: Node }>())
+  // The hovered box's whole network (every ancestor and descendant) keeps its look, the rest
+  // fades. Notes and their links are not part of a network; never while exporting.
+  const [hovered, setHovered] = useState<string | null>(null)
+  const lit = useMemo(
+    () => (hovered && !exporting ? relatedIds(hovered, edges.map((e) => [e.source, e.target] as const)) : null),
+    [hovered, exporting, edges],
+  )
   const bodyNodes: Node[] = all.map((n) => {
     const position = exportPositions?.[n.id] ?? live[n.id] ?? placed[n.id]
     const selected = selectedNodes.has(n.id)
+    const dim = !!lit && !lit.has(n.id)
     const prev = built.current.get(n.id)
-    if (prev && prev.src === n && prev.position === position && prev.size === sizes[n.id] && prev.selected === selected) return prev.node
+    if (prev && prev.src === n && prev.position === position && prev.size === sizes[n.id] && prev.selected === selected && prev.dim === dim) return prev.node
     const node: Node = {
       ...n,
+      ...(dim ? { className: [n.className, 'diagram-dim'].filter(Boolean).join(' ') } : {}),
       type: n.type ?? 'task',
       position,
       deletable: false,
@@ -533,7 +543,7 @@ function Canvas(props: DiagramCanvasProps) {
       targetPosition: n.targetPosition ?? (vertical ? Position.Top : Position.Left),
       ...(sizes[n.id] ? { measured: sizes[n.id] } : {}),
     }
-    built.current.set(n.id, { src: n, position, size: sizes[n.id], selected, node })
+    built.current.set(n.id, { src: n, position, size: sizes[n.id], selected, dim, node })
     return node
   })
   // The extra nodes (the WBS deliverables footer) are positioned by the caller from the
@@ -550,6 +560,7 @@ function Canvas(props: DiagramCanvasProps) {
           connectable: false,
           deletable: false,
           selected: false,
+          ...(lit ? { className: [n.className, 'diagram-dim'].filter(Boolean).join(' ') } : {}),
           sourcePosition: vertical ? Position.Bottom : Position.Right,
           targetPosition: vertical ? Position.Top : Position.Left,
         }))
@@ -702,7 +713,10 @@ function Canvas(props: DiagramCanvasProps) {
   )
   const accent = outer.palette.primary.main
   const rfEdges = [...edges, ...noteEdges].map((e) => {
-    const sel = selectedEdges.has(e.id) ? { ...e, selected: true } : e
+    const picked = selectedEdges.has(e.id) ? { ...e, selected: true } : e
+    const sel = lit && !(lit.has(e.source) && lit.has(e.target) && !e.id.startsWith(NOTE_EDGE))
+      ? { ...picked, className: [e.className, 'diagram-dim'].filter(Boolean).join(' ') }
+      : picked
     if (e.id !== insertEdge) return sel
     return {
       ...sel,
@@ -836,6 +850,8 @@ function Canvas(props: DiagramCanvasProps) {
           borderRadius: 1,
           '& .react-flow__handle': { width: 'var(--handle-size, 8px)', height: 'var(--handle-size, 8px)', minWidth: 0, minHeight: 0 },
           '&[data-exporting] .react-flow__handle': { width: 5, height: 5 },
+          '& .react-flow__node, & .react-flow__edge': { transition: 'opacity 120ms' },
+          '& .react-flow__node.diagram-dim, & .react-flow__edge.diagram-dim': { opacity: DIM_OPACITY },
         }}
         data-exporting={exporting || undefined}
       >
@@ -852,6 +868,8 @@ function Canvas(props: DiagramCanvasProps) {
             edgeTypes={edgeTypes}
             onNodesChange={onNodesChange}
             onNodeDragStop={onNodeDragStop}
+            onNodeMouseEnter={(_e, node) => setHovered(node.type === 'note' || node.selectable === false ? null : node.id)}
+            onNodeMouseLeave={() => setHovered(null)}
             // On the node's wrapper, not the box: the box swaps its zoomed-out face for its full one
             // (and back) as the view moves, the wrapper stays, so a double-click lands at any zoom.
             onNodeDoubleClick={(e, node) => {

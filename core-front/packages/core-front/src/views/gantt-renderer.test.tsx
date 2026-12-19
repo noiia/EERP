@@ -101,6 +101,17 @@ describe('GanttRenderer', () => {
     const child = { ...alpha, id: 'c', name: 'Child', parent_id: 'p' } as Task
     const grandchild = { ...alpha, id: 'g', name: 'Grandchild', parent_id: 'c' } as Task
 
+    it('fades the bars outside the hovered one\'s parents and subtasks', () => {
+      const other = { ...alpha, id: 'o', name: 'Other' }
+      renderGantt([grandchild, child, parent, other], tree)
+      const opacity = (id: string) => screen.getByTestId(`gantt-bar-${id}`).style.opacity || getComputedStyle(screen.getByTestId(`gantt-bar-${id}`)).opacity
+      fireEvent.pointerEnter(screen.getByTestId('gantt-bar-c'))
+      for (const id of ['p', 'c', 'g']) expect(opacity(id)).toBe('1')
+      expect(opacity('o')).toBe('0.25')
+      fireEvent.pointerLeave(screen.getByTestId('gantt-bar-c'))
+      expect(opacity('o')).toBe('1')
+    })
+
     it('folds a row\'s subtasks with its chevron, and Collapse all / Expand all toggle every parent', () => {
       renderGantt([grandchild, child, parent], tree)
       expect(screen.getByTestId('gantt-row-g')).toBeInTheDocument()
@@ -492,6 +503,14 @@ describe('GanttRenderer', () => {
       drag(screen.getByTestId('gantt-bar-1'), 0)
       expect(update).not.toHaveBeenCalled()
       expect(pushMock).toHaveBeenCalledWith('/app/tasks/1')
+    })
+
+    it('a right click neither drags nor opens the form', () => {
+      renderGantt()
+      fireEvent.pointerDown(screen.getByTestId('gantt-bar-1'), { button: 2, clientX: 10, clientY: 10 })
+      fireEvent.pointerUp(window, { button: 2, clientX: 10, clientY: 10 })
+      expect(update).not.toHaveBeenCalled()
+      expect(pushMock).not.toHaveBeenCalled()
     })
 
     it('the start handle resizes the start only', async () => {

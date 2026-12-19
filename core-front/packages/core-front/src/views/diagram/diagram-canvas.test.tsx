@@ -6,12 +6,13 @@ import type { Node, NodeProps } from '@xyflow/react'
 // React Flow needs real layout (ResizeObserver, sizes) jsdom lacks: like the shell's
 // WorkflowMap tests, the stub keeps its props so the tests call the canvas's handlers
 // the way React Flow would.
-type RfNode = { id: string; type?: string; data?: Record<string, unknown>; position: { x: number; y: number }; measured?: { width: number; height: number }; selected?: boolean }
+type RfNode = { id: string; type?: string; className?: string; data?: Record<string, unknown>; position: { x: number; y: number }; measured?: { width: number; height: number }; selected?: boolean }
 type RfEdge = {
   id: string
   source: string
   target: string
   selected?: boolean
+  className?: string
   data?: unknown
   style?: Record<string, string | number>
   markerEnd?: { type: string; color?: string }
@@ -26,6 +27,8 @@ type RfProps = {
   onNodesChange?: (c: unknown[]) => void
   onNodeDragStop?: (e: unknown, n: RfNode, nodes?: RfNode[]) => void
   onNodeDoubleClick?: (e: { target: EventTarget }, n: RfNode) => void
+  onNodeMouseEnter?: (e: unknown, n: RfNode) => void
+  onNodeMouseLeave?: (e: unknown, n: RfNode) => void
   selectionKeyCode?: string
   multiSelectionKeyCode?: string
   onInit?: (i: { fitView: () => void; getNodes?: () => unknown[] }) => void
@@ -154,6 +157,27 @@ afterEach(() => {
 })
 
 describe('DiagramCanvas', () => {
+  it('fades every box and link outside the hovered box\'s ancestors and descendants', async () => {
+    // a → b → c, d → b, b → e; x is unrelated, and d/e are not siblings of each other's path.
+    const ids = ['a', 'b', 'c', 'd', 'e', 'x', 's']
+    const edge = (s: string, t: string) => ({ id: `${s}-${t}`, source: s, target: t })
+    setup({
+      nodes: ids.map(node),
+      edges: [edge('a', 'b'), edge('b', 'c'), edge('d', 'b'), edge('a', 's'), edge('x', 'x2')],
+      autoLayout: () => Object.fromEntries(ids.map((id, i) => [id, at(i * 300, 0)])),
+    })
+    await flush()
+    const dim = (id: string) => !!rf.props.nodes.find((n) => n.id === id)!.className?.includes('diagram-dim')
+    const dimEdge = (id: string) => !!rf.props.edges.find((e) => e.id === id)!.className?.includes('diagram-dim')
+    expect(ids.some(dim)).toBe(false)
+    act(() => rf.props.onNodeMouseEnter!({}, rf.props.nodes.find((n) => n.id === 'b')!))
+    expect(ids.filter(dim)).toEqual(['e', 'x', 's']) // s is a's other child: a sibling branch, not b's network
+    expect(['a-b', 'b-c', 'd-b'].some(dimEdge)).toBe(false)
+    expect(dimEdge('a-s')).toBe(true)
+    act(() => rf.props.onNodeMouseLeave!({}, rf.props.nodes.find((n) => n.id === 'b')!))
+    expect(ids.some(dim)).toBe(false)
+  })
+
   it('grows connector dots as the view zooms out', async () => {
     expect(handleSize(1)).toBe(12)
     expect(handleSize(4)).toBe(8)

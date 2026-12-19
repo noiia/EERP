@@ -76,6 +76,13 @@ On both canvases, Shift+click adds a box to the selection and Shift+drag on empt
 selection rectangle (React Flow's own keys); dragging a selected box moves the whole selection, each
 box landing on the nearest free spot. A group move changes only the layout, never a WBS parent.
 
+Hovering a box (WBS, PERT, OBS, PBS canvases) or a Gantt bar highlights its network: the box, every
+ancestor and every descendant at any depth (links followed backwards, then forwards: parents and
+predecessors up, children and successors down) keep their look, everything else fades to 25% opacity
+(`relatedIds` in `core-front/packages/core-front/src/views/highlight.ts`). Siblings are not part of the
+network. In the Gantt the network is the parent tree plus the dependency links, folded rows included;
+nothing fades during a drag or an export.
+
 Box positions and folded branches are stored per user in `user_view_layout`, through
 `GET|PUT /api/v1/me/view_layout/:entity/:mode` (`mode` is `wbs` or `pert`). A second user sees their own
 layout, never the first one's. Edits to the records themselves (hours, parent, dependency arrows) are not

@@ -25,6 +25,7 @@ import { mergeListOptions, type EntityListOptions } from '../api/list-options'
 import { pinnedId, type GanttBaselineConfig, type GanttDependenciesConfig, type GanttExchangeConfig, type GanttMilestonesConfig, type GanttScheduleConfig } from '../api/view-fields'
 import { useT } from '../i18n/translate'
 import { ganttTree } from './gantt-tree'
+import { DIM_OPACITY, relatedIds } from './highlight'
 import { GanttRoadmap } from './gantt-roadmap'
 import { useUndoToastStore } from './undo-toast'
 import type { ViewDescriptor } from './descriptor'
@@ -674,6 +675,8 @@ export function GanttRenderer<T extends HasId>({
   const [recheck, setRecheck] = useState<{ id: string; patch: Record<string, unknown> } | null>(null)
 
   function startDrag(event: React.PointerEvent, id: string, mode: DragMode) {
+    // Only the main button drags (or, unmoved, opens the form): a right click keeps the bar's context menu.
+    if (event.button !== 0) return
     event.preventDefault()
     event.stopPropagation()
     if (pendingRef.current.has(id)) return
@@ -1119,6 +1122,8 @@ export function GanttRenderer<T extends HasId>({
         tabIndex={0}
         aria-label={`${label(record)}: ${addDays(range.start, s).toLocaleDateString()} – ${addDays(range.start, e).toLocaleDateString()}${sched ? scheduleLabel(sched) : ''}`}
         data-gantt-bar={record.id}
+        onPointerEnter={() => setHovered(record.id)}
+        onPointerLeave={() => setHovered(null)}
         onKeyDown={(ev) => onBarKey(ev, row)}
         onPointerDown={canWrite ? (ev) => startDrag(ev, record.id, 'move') : undefined}
         onClick={canWrite ? undefined : () => openForm(record)}
@@ -1141,7 +1146,8 @@ export function GanttRenderer<T extends HasId>({
           borderRadius: 1,
           cursor: canWrite ? 'grab' : formPath ? 'pointer' : 'default',
           touchAction: 'none',
-          opacity: drag?.id === record.id ? 0.8 : 1,
+          opacity: drag?.id === record.id ? 0.8 : lit && !lit.has(record.id) ? DIM_OPACITY : 1,
+          transition: 'opacity 120ms',
         }}
         style={{
           left: pct(left),
@@ -1268,6 +1274,17 @@ export function GanttRenderer<T extends HasId>({
   // A link being drawn from a bar's dot: the source and where the pointer is (client px).
   const [linkDrag, setLinkDrag] = useState<{ task: T; edge: 'start' | 'end'; x0: number; y0: number; x: number; y: number } | null>(null)
   const linkDragRef = useRef(linkDrag)
+  // The hovered bar's whole network (parents/subtasks and predecessors/successors, at any
+  // depth) keeps its look, the rest fades. Never while dragging or exporting.
+  const [hovered, setHovered] = useState<string | null>(null)
+  const lit =
+    hovered && !drag && !linkDrag && !exportSpan
+      ? relatedIds(hovered, [
+          // Every row and link read, not only the drawn ones: a folded task doesn't cut the chain.
+          ...allRows.flatMap((r) => (parentOf(r) ? [[parentOf(r)!, r.record.id] as const] : [])),
+          ...(dependencies ? links.map((l) => [String(l[dependencies.fromField]), String(l[dependencies.toField])] as const) : []),
+        ])
+      : null
   linkDragRef.current = linkDrag
   const recordById = new Map([...allRows.map((r) => [r.record.id, r.record] as const), ...unscheduled.map((r) => [r.id, r] as const)])
   useEffect(() => {
@@ -1749,7 +1766,7 @@ export function GanttRenderer<T extends HasId>({
                 const text = linkLabel(a.type, a.lag)
                 const name = `${label(a.from)} → ${label(a.to)}`
                 return (
-                  <Box key={a.id} sx={{ position: 'absolute', inset: 0 }}>
+                  <Box key={a.id} sx={{ position: 'absolute', inset: 0, transition: 'opacity 120ms' }} style={lit && !(lit.has(a.from.id) && lit.has(a.to.id)) ? { opacity: DIM_OPACITY } : undefined}>
                     <Box data-testid={`gantt-arrow-${a.id}`} data-violated={a.violated || undefined} aria-hidden sx={{ position: 'absolute', inset: 0 }}>
                       <Box data-testid={`gantt-arrow-line-${a.id}`} sx={line} onClick={openLink} style={{ left: pct(Math.min(x1, xm)), width: pct(Math.abs(xm - x1)), top: a.y1 - ARROW_STROKE / 2, height: ARROW_STROKE }} />
                       <Box sx={line} onClick={openLink} style={{ left: pct(xm), marginLeft: -ARROW_STROKE / 2, width: ARROW_STROKE, top: Math.min(a.y1, a.y2), height: Math.abs(a.y2 - a.y1) }} />
