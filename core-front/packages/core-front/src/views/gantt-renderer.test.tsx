@@ -1025,6 +1025,69 @@ describe('GanttRenderer', () => {
           await waitFor(() => expect(depUpdate).toHaveBeenCalledWith('dep', 'd1', { relation_type: 'ff', relation_manual: false }))
         })
 
+        it('undoes and redoes a bar move, with the buttons and the keys', async () => {
+          retypeRender({ relation_manual: true })
+          await moveAlpha()
+          await screen.findByTestId('relation-proposal')
+          fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+          await waitFor(() => expect(update).toHaveBeenLastCalledWith('1', { date_start: '2026-03-02', deadline: '2026-03-08' }))
+          expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled()
+          fireEvent.keyDown(window, { key: 'y', ctrlKey: true })
+          await waitFor(() => expect(update).toHaveBeenLastCalledWith('1', { date_start: '2026-03-03', deadline: '2026-03-09' }))
+          fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+          await waitFor(() => expect(update).toHaveBeenLastCalledWith('1', { date_start: '2026-03-02', deadline: '2026-03-08' }))
+          fireEvent.keyDown(window, { key: 'z', metaKey: true, shiftKey: true })
+          await waitFor(() => expect(update).toHaveBeenLastCalledWith('1', { date_start: '2026-03-03', deadline: '2026-03-09' }))
+        })
+
+        it('undoes an applied type change, then redoes it', async () => {
+          const depUpdate = retypeRender({ relation_manual: true })
+          await moveAlpha()
+          fireEvent.click(within(await screen.findByTestId('relation-proposal')).getByRole('button', { name: 'Apply' }))
+          await waitFor(() => expect(depUpdate).toHaveBeenCalledWith('dep', 'd1', { relation_type: 'ff', relation_manual: false }))
+          await waitFor(() => expect(screen.getByRole('button', { name: 'Undo' })).toBeEnabled())
+          fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+          await waitFor(() => expect(depUpdate).toHaveBeenLastCalledWith('dep', 'd1', { relation_type: 'fs', relation_manual: true, lag_days: 0 }))
+          fireEvent.click(screen.getByRole('button', { name: 'Redo' }))
+          await waitFor(() => expect(depUpdate).toHaveBeenLastCalledWith('dep', 'd1', { relation_type: 'ff', relation_manual: false }))
+        })
+
+        it('an undone delete brings the link back with its own type and lag', async () => {
+          useSessionStore.setState({
+            identity: { userId: 'u1', tenantId: 't1', roles: [], permissions: ['task:task:read', 'task:task:write', 'dep:dep:write'] },
+          })
+          const listPage = vi.fn<ListPage>(async () => ({ records: [{ id: 'd1', depends_on_id: '1', task_id: '3', relation_type: 'ss', lag_days: 2, relation_manual: true }], total: 1 }))
+          const create = vi.fn(async (_e: string, body: Record<string, unknown>) => ({ id: 'd2', ...body }))
+          const remove = vi.fn(async () => {})
+          render(
+            <RelationOpsProvider ops={{ list: vi.fn(), get: vi.fn(), create, remove, listPage, update: vi.fn() }}>
+              <GanttRenderer descriptor={descriptor} initialData={[alpha, gamma]} actions={actions} startField="date_start" endField="deadline" dependencies={manualTyped} />
+            </RelationOpsProvider>,
+          )
+          fireEvent.click(await screen.findByTestId('gantt-arrow-label-d1'))
+          fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+          await waitFor(() => expect(screen.queryByTestId('gantt-arrow-d1')).toBeNull())
+          fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+          await waitFor(() =>
+            expect(create).toHaveBeenCalledWith('dep', { depends_on_id: '1', task_id: '3', relation_type: 'ss', relation_manual: true, lag_days: 2 }),
+          )
+          expect(await screen.findByTestId('gantt-arrow-d2')).toBeInTheDocument()
+          // Redo deletes the re-created link, found by its two tasks.
+          fireEvent.keyDown(window, { key: 'y', ctrlKey: true })
+          await waitFor(() => expect(remove).toHaveBeenLastCalledWith('dep', 'd2'))
+        })
+
+        it('leaves Ctrl+Z to a field being typed in', async () => {
+          retypeRender({ relation_manual: true })
+          await moveAlpha()
+          const before = update.mock.calls.length
+          const input = document.createElement('input')
+          document.body.appendChild(input)
+          fireEvent.keyDown(input, { key: 'z', ctrlKey: true })
+          expect(update.mock.calls.length).toBe(before)
+          input.remove()
+        })
+
         it('a type picked in the wizard marks the link manual', async () => {
           const depUpdate = retypeRender({ relation_manual: false })
           fireEvent.click(await screen.findByTestId('gantt-arrow-label-d1'))

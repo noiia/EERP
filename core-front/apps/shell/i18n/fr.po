@@ -4028,3 +4028,6 @@ msgstr "En pause"
 
 msgid "{n} seconds left"
 msgstr "{n} secondes restantes"
+
+msgid "This dependency no longer exists."
+msgstr "Cette dépendance n'existe plus."

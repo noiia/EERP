@@ -3917,3 +3917,6 @@ msgstr ""
 
 msgid "{n} seconds left"
 msgstr ""
+
+msgid "This dependency no longer exists."
+msgstr ""

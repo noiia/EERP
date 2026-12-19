@@ -38,6 +38,7 @@ import { orderedFields, orderLabel } from './layout-fields'
 import { useRelationOps } from './relation-ops'
 import { DependencyWizard, linkLabel, RELATION_LABELS, suggestType, typeFromEdges, type RelationType, type WizardRole, type WizardValue } from './dependency-wizard'
 import { RelationProposal } from './relation-proposal'
+import { historyKey, useUndoHistory } from './diagram/history'
 import { RelationColorTagsWidget } from './relation-widgets'
 import type { EntityActions, HasId } from './stores'
 import { isEmptyZoneClick, useQuickCreate } from './quick-create'
@@ -233,6 +234,9 @@ export function spanRange(zoom: Zoom, first: Date, last: Date) {
 
 /** Export width of one day (px) per zoom: a column label always fits its column. */
 export const EXPORT_PX_PER_DAY: Record<Zoom, number> = { day: 48, week: 16, month: 5 }
+/** A date write the server refused while undoing or redoing (its error is already shown). */
+class RefusedMove extends Error {}
+
 /** How long an export waits for the whole span's tasks and links. */
 const EXPORT_LOAD_TIMEOUT_MS = 60_000
 
@@ -658,6 +662,15 @@ export function GanttRenderer<T extends HasId>({
   // Records with a write in flight: no new move until it settles, so a late
   // failure can't revert over a newer move.
   const pendingRef = useRef(new Set<string>())
+  // Undo/redo of this view's own writes: bar dates and dependency links.
+  const [historyError, setHistoryError] = useState<SerializedError | null>(null)
+  const history = useUndoHistory((e) => {
+    // A refused date write already shows the move's own error.
+    if (!(e instanceof RefusedMove)) setHistoryError(serializeError(toApiError(e)))
+  })
+  const mustMove = async (id: string, patch: Record<string, unknown>) => {
+    if (!(await moveFieldsRef.current(id, patch))) throw new RefusedMove()
+  }
   const [recheck, setRecheck] = useState<{ id: string; patch: Record<string, unknown> } | null>(null)
 
   function startDrag(event: React.PointerEvent, id: string, mode: DragMode) {
@@ -683,7 +696,10 @@ export function GanttRenderer<T extends HasId>({
       }
     }
     pendingRef.current.add(id)
-    void moveFields(id, patch).finally(() => {
+    const previous = Object.fromEntries(Object.keys(patch).map((k) => [k, values[k] ?? null]))
+    void moveFields(id, patch).then((ok) => {
+      if (ok) history.push({ undo: () => mustMove(id, previous), redo: () => mustMove(id, patch) })
+    }).finally(() => {
       pendingRef.current.delete(id)
       // The links this bar touches may no longer fit their type (checked once rows are current).
       setRecheck({ id, patch })
@@ -1304,18 +1320,47 @@ export function GanttRenderer<T extends HasId>({
       .map((r) => ({ id: r.id, name: label(r) }))
   }
   const wizardLinks = dependencies ? links.map((l) => ({ from: String(l[dependencies.fromField]), to: String(l[dependencies.toField]) })) : []
-  const createLink = async (v: WizardValue, manual: boolean) => {
+  const insertLink = async (body: Record<string, unknown>) => {
     if (!dependencies || !relationOps) return
-    const body: Record<string, unknown> = { [dependencies.fromField]: v.from, [dependencies.toField]: v.to }
-    if (dependencies.typeField) body[dependencies.typeField] = v.type
-    if (dependencies.lagField) body[dependencies.lagField] = v.lag
-    if (dependencies.manualField) body[dependencies.manualField] = manual
     const created = await relationOps.create(dependencies.entity, body)
     setLinks((ls) => [...ls, { ...body, ...created }])
     setLinkVersion((n) => n + 1)
   }
+  const createLink = async (v: WizardValue, manual: boolean) => {
+    if (!dependencies) return
+    const body: Record<string, unknown> = { [dependencies.fromField]: v.from, [dependencies.toField]: v.to }
+    if (dependencies.typeField) body[dependencies.typeField] = v.type
+    if (dependencies.lagField) body[dependencies.lagField] = v.lag
+    if (dependencies.manualField) body[dependencies.manualField] = manual
+    await insertLink(body)
+    history.push({ undo: () => saveLink(pairId(v.from, v.to), null), redo: () => insertLink(body) })
+  }
   const arrowsRef = useRef(arrows)
   arrowsRef.current = arrows
+  const linksRef = useRef(links)
+  linksRef.current = links
+  // History entries find a link by its two tasks: an undone delete re-creates it under a new id.
+  const pairId = (from: string, to: string) => {
+    const l = dependencies && linksRef.current.find((x) => String(x[dependencies.fromField]) === from && String(x[dependencies.toField]) === to)
+    if (!l) throw new Error(t('This dependency no longer exists.'))
+    return String(l.id)
+  }
+  const linkFields = (a: Arrow) => ({
+    ...typePatch(a.type, a.manual),
+    ...(dependencies?.lagField ? { [dependencies.lagField]: a.lag } : {}),
+  })
+  /** Changes a link and records it: undo puts back what `a` held. */
+  const changeLink = async (a: Arrow, patch: Record<string, unknown>) => {
+    const before = linkFields(a)
+    const [from, to] = [a.from.id, a.to.id]
+    await saveLink(a.id, patch)
+    history.push({ undo: () => saveLink(pairId(from, to), before), redo: () => saveLink(pairId(from, to), patch) })
+  }
+  const deleteLink = async (a: Arrow) => {
+    const body = { [dependencies!.fromField]: a.from.id, [dependencies!.toField]: a.to.id, ...linkFields(a) }
+    await saveLink(a.id, null)
+    history.push({ undo: () => insertLink(body), redo: () => saveLink(pairId(a.from.id, a.to.id), null) })
+  }
   const [linkError, setLinkError] = useState<SerializedError | null>(null)
   // shortcut: one proposal at a time (a newer one replaces it), a queue if several manual links break at once often.
   const [proposal, setProposal] = useState<{ key: number; arrow: Arrow; type: RelationType } | null>(null)
@@ -1327,7 +1372,7 @@ export function GanttRenderer<T extends HasId>({
   const retype = (a: Arrow, type: RelationType) => {
     if (!dependencies?.typeField || !canEditLinks) return
     if (a.manual) setProposal((p) => ({ key: (p?.key ?? 0) + 1, arrow: a, type }))
-    else saveLink(a.id, typePatch(type, false)).catch((e: unknown) => setLinkError(serializeError(toApiError(e))))
+    else changeLink(a, typePatch(type, false)).catch((e: unknown) => setLinkError(serializeError(toApiError(e))))
   }
   useEffect(() => {
     if (!recheck) return
@@ -1344,6 +1389,17 @@ export function GanttRenderer<T extends HasId>({
       if (next) retype(a, next)
     }
   }, [recheck]) // the rows and arrows of this render are the ones the check needs
+  // Ctrl/Cmd+Z undoes, Ctrl/Cmd+Y or Ctrl/Cmd+Shift+Z redoes — not inside a dialog or a field.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const k = historyKey(e)
+      if (!k || (e.target as HTMLElement | null)?.closest?.('[role="dialog"]')) return
+      e.preventDefault()
+      void (k === 'undo' ? history.undo() : history.redo())
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [history])
   const saveLink = async (id: string, patch: Record<string, unknown> | null) => {
     if (!dependencies || !relationOps) return
     if (patch && relationOps.update) {
@@ -1383,6 +1439,7 @@ export function GanttRenderer<T extends HasId>({
       <ErrorAlert error={error} />
       <ErrorAlert error={loadError} />
       <ErrorAlert error={exportError} />
+      <ErrorAlert error={historyError} />
       {quick.dialog}
       <Stack direction={phone ? 'column' : 'row'} spacing={2} sx={{ alignItems: phone ? 'stretch' : 'flex-start' }}>
         <Box sx={{ flex: 1, minWidth: 0 }}>
@@ -1423,6 +1480,16 @@ export function GanttRenderer<T extends HasId>({
                 {t('Next')}
               </Button>
             )}
+            {canWrite || canEditLinks ? (
+              <>
+                <IconButton size="small" aria-label={t('Undo')} title={t('Undo') + ' (Ctrl+Z)'} disabled={!history.canUndo} onClick={() => void history.undo()} sx={phone ? { width: 40, height: 40 } : undefined}>
+                  <FontAwesomeIcon icon={byPrefixAndName.fas['arrow-rotate-left']} />
+                </IconButton>
+                <IconButton size="small" aria-label={t('Redo')} title={t('Redo') + ' (Ctrl+Y)'} disabled={!history.canRedo} onClick={() => void history.redo()} sx={phone ? { width: 40, height: 40 } : undefined}>
+                  <FontAwesomeIcon icon={byPrefixAndName.fas['arrow-rotate-right']} />
+                </IconButton>
+              </>
+            ) : null}
             {!phone && schedulePin ? (
               <ToolButton icon="route" label={t('Critical path')} aria-pressed={criticalOn} onClick={onCriticalToggle} />
             ) : null}
@@ -1746,12 +1813,12 @@ export function GanttRenderer<T extends HasId>({
             links={[]}
             initial={{ type: wizard.arrow.type, lag: wizard.arrow.lag, role: 'successor', other: wizard.arrow.from.id }}
             onSave={(v) =>
-              saveLink(wizard.arrow.id, {
+              changeLink(wizard.arrow, {
                 ...typePatch(v.type, v.type !== wizard.arrow.type || wizard.arrow.manual),
                 ...(dependencies?.lagField ? { [dependencies.lagField]: v.lag } : {}),
               })
             }
-            onDelete={() => saveLink(wizard.arrow.id, null)}
+            onDelete={() => deleteLink(wizard.arrow)}
             onClose={() => setWizard(null)}
           />
         ) : wizard?.mode === 'create' ? (
@@ -1775,7 +1842,7 @@ export function GanttRenderer<T extends HasId>({
               .replace('{type}', t(RELATION_LABELS[proposal.type]))
               .replace('{current}', t(RELATION_LABELS[proposal.arrow.type] ?? RELATION_LABELS.fs))}
             onApply={() =>
-              saveLink(proposal.arrow.id, typePatch(proposal.type, false)).catch((e: unknown) => setLinkError(serializeError(toApiError(e))))
+              changeLink(proposal.arrow, typePatch(proposal.type, false)).catch((e: unknown) => setLinkError(serializeError(toApiError(e))))
             }
             onClose={() => setProposal(null)}
           />

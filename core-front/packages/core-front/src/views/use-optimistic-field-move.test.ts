@@ -46,16 +46,17 @@ describe('useOptimisticFieldMove', () => {
         : Promise.resolve({ id, ...body } as Item),
     )
     const { result } = renderHook(() => useOptimisticFieldMove(initial, actionsWith(update), 'status'))
-    let first!: Promise<void>
+    let first!: Promise<boolean>
     act(() => {
       first = result.current.moveField('1', 'won')
     })
     await act(async () => {
-      await result.current.moveField('2', 'lost')
+      expect(await result.current.moveField('2', 'lost')).toBe(true)
     })
     await act(async () => {
       fail(new ApiError({ code: 'BAD', message: 'nope', status: 400 }))
-      await first
+      // A refused write says so, for callers keeping an undo history.
+      expect(await first).toBe(false)
     })
     expect(result.current.records).toEqual([{ id: '1', status: 'open' }, { id: '2', status: 'lost' }])
     expect(result.current.error?.message).toBe('nope')
