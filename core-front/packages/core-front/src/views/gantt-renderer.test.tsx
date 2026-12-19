@@ -1088,6 +1088,13 @@ describe('GanttRenderer', () => {
           input.remove()
         })
 
+        it('clicking the arrow line opens the link', async () => {
+          retypeRender({ relation_manual: false })
+          fireEvent.click(await screen.findByTestId('gantt-arrow-line-d1'))
+          expect(screen.getByRole('dialog')).toBeInTheDocument()
+          expect(screen.getByRole('radio', { name: /Finish to start/ })).toBeChecked()
+        })
+
         it('a type picked in the wizard marks the link manual', async () => {
           const depUpdate = retypeRender({ relation_manual: false })
           fireEvent.click(await screen.findByTestId('gantt-arrow-label-d1'))

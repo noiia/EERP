@@ -1738,16 +1738,22 @@ export function GanttRenderer<T extends HasId>({
                 // the head enters the bar from outside; the others turn half-way.
                 const xm = clampDays(a.type === 'ss' ? Math.min(a.x1, a.x2) - 0.5 : a.type === 'ff' ? Math.max(a.x1, a.x2) + 0.5 : (a.x1 + a.x2) / 2)
                 const right = x2 >= xm
-                const line = a.violated ? { ...ARROW_LINE_SX, bgcolor: 'warning.main' } : ARROW_LINE_SX
+                const base = a.violated ? { ...ARROW_LINE_SX, bgcolor: 'warning.main' } : ARROW_LINE_SX
+                // The line itself opens the link too, through an invisible 10px-wide hit zone (the
+                // label button stays the keyboard way in).
+                const line = canEditLinks
+                  ? { ...base, pointerEvents: 'auto', cursor: 'pointer', '&::before': { content: '""', position: 'absolute', inset: -4 } }
+                  : base
+                const openLink = canEditLinks ? () => setWizard({ mode: 'edit', arrow: a }) : undefined
                 const head = right ? ARROW_HEAD_RIGHT_SX : ARROW_HEAD_LEFT_SX
                 const text = linkLabel(a.type, a.lag)
                 const name = `${label(a.from)} → ${label(a.to)}`
                 return (
                   <Box key={a.id} sx={{ position: 'absolute', inset: 0 }}>
                     <Box data-testid={`gantt-arrow-${a.id}`} data-violated={a.violated || undefined} aria-hidden sx={{ position: 'absolute', inset: 0 }}>
-                      <Box sx={line} style={{ left: pct(Math.min(x1, xm)), width: pct(Math.abs(xm - x1)), top: a.y1 - ARROW_STROKE / 2, height: ARROW_STROKE }} />
-                      <Box sx={line} style={{ left: pct(xm), marginLeft: -ARROW_STROKE / 2, width: ARROW_STROKE, top: Math.min(a.y1, a.y2), height: Math.abs(a.y2 - a.y1) }} />
-                      <Box sx={line} style={{ left: pct(Math.min(xm, x2)), width: pct(Math.abs(x2 - xm)), top: a.y2 - ARROW_STROKE / 2, height: ARROW_STROKE }} />
+                      <Box data-testid={`gantt-arrow-line-${a.id}`} sx={line} onClick={openLink} style={{ left: pct(Math.min(x1, xm)), width: pct(Math.abs(xm - x1)), top: a.y1 - ARROW_STROKE / 2, height: ARROW_STROKE }} />
+                      <Box sx={line} onClick={openLink} style={{ left: pct(xm), marginLeft: -ARROW_STROKE / 2, width: ARROW_STROKE, top: Math.min(a.y1, a.y2), height: Math.abs(a.y2 - a.y1) }} />
+                      <Box sx={line} onClick={openLink} style={{ left: pct(Math.min(xm, x2)), width: pct(Math.abs(x2 - xm)), top: a.y2 - ARROW_STROKE / 2, height: ARROW_STROKE }} />
                       <Box
                         data-testid={`gantt-arrow-head-${a.id}`}
                         sx={a.violated ? { ...head, [right ? 'borderLeftColor' : 'borderRightColor']: 'warning.main' } : head}
