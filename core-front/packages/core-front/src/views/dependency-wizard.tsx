@@ -50,6 +50,39 @@ export function typeFromEdges(from: 'start' | 'end', to: 'start' | 'end'): Relat
   return to === 'start' ? 'ss' : 'sf'
 }
 
+/** Two bars in whole days (`e` inclusive): where a link of `type` leaves and enters. */
+export interface BarDays {
+  s: number
+  e: number
+}
+function linkEnds(type: string, pred: BarDays, succ: BarDays): [number, number] {
+  return [type === 'ss' || type === 'sf' ? pred.s : pred.e + 1, type === 'ff' || type === 'sf' ? succ.e + 1 : succ.s]
+}
+/** The planned bars break a link of `type` with `lag` (the successor edge comes too early). */
+export function linkBroken(type: string, lag: number, pred: BarDays, succ: BarDays): boolean {
+  const [x1, x2] = linkEnds(type, pred, succ)
+  return x2 < x1 + lag
+}
+/**
+ * The type the bars suggest for a link they break: of the types they keep with the same
+ * lag, the tightest (the successor edge closest to its bound), fs first on a tie. Null when
+ * the current type holds or none does.
+ */
+export function suggestType(type: string, lag: number, pred: BarDays, succ: BarDays): RelationType | null {
+  if (!linkBroken(type, lag, pred, succ)) return null
+  let best: RelationType | null = null
+  let room = Infinity
+  for (const r of RELATION_TYPES) {
+    const [x1, x2] = linkEnds(r, pred, succ)
+    const gap = x2 - (x1 + lag)
+    if (gap >= 0 && gap < room) {
+      best = r
+      room = gap
+    }
+  }
+  return best
+}
+
 // One full sentence per type and sign, so a translation never assembles grammar.
 const SUMMARY: Record<string, [zero: string, after: string, before: string]> = {
   fs: ['{b} can start when {a} finishes', '{b} can start {n} days after {a} finishes', '{b} can start {n} days before {a} finishes'],

@@ -16,7 +16,7 @@ const field: FieldDescriptor = {
   label: 'Dependencies',
   type: 'relation',
   widget: 'dependencies',
-  widgetOptions: { typeField: 'relation_type', lagField: 'lag_days', scopeField: 'project_id' },
+  widgetOptions: { typeField: 'relation_type', lagField: 'lag_days', manualField: 'relation_manual', scopeField: 'project_id' },
   relation: { entity: 'task', kind: 'many2many', via: 'dep', viaFields: { own: 'task_id', related: 'depends_on_id' }, labelField: 'name' },
 }
 
@@ -99,7 +99,7 @@ describe('relation/dependencies', () => {
     fireEvent.change(screen.getByLabelText('Lag (days)'), { target: { value: '-1' } })
     fireEvent.click(screen.getByRole('button', { name: 'Create' }))
     await waitFor(() =>
-      expect(ops.create).toHaveBeenCalledWith('dep', { task_id: 't2', depends_on_id: 't4', relation_type: 'fs', lag_days: -1 }),
+      expect(ops.create).toHaveBeenCalledWith('dep', { task_id: 't2', depends_on_id: 't4', relation_type: 'fs', lag_days: -1, relation_manual: true }),
     )
     // The picker read the project's tasks and links only.
     expect(ops.list).toHaveBeenCalledWith('task', expect.objectContaining({ filter: { project_id: 'p1' } }))
@@ -113,7 +113,7 @@ describe('relation/dependencies', () => {
     fireEvent.click(await screen.findByRole('radio', { name: /Finish to finish/ }))
     fireEvent.click(screen.getByRole('tab', { name: /Lag$/ }))
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
-    await waitFor(() => expect(ops.update).toHaveBeenCalledWith('dep', 'd1', { relation_type: 'ff', lag_days: 2 }))
+    await waitFor(() => expect(ops.update).toHaveBeenCalledWith('dep', 'd1', { relation_type: 'ff', lag_days: 2, relation_manual: true }))
     fireEvent.click(screen.getByRole('button', { name: 'Remove dependency Test' }))
     await waitFor(() => expect(ops.remove).toHaveBeenCalledWith('dep', 'd2'))
     await waitFor(() => expect(screen.queryByText('Test')).toBeNull())

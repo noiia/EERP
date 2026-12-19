@@ -3905,3 +3905,15 @@ msgstr ""
 
 msgid "{b} can finish {n} days before {a} starts"
 msgstr ""
+
+msgid "{link}: the dates now suit {type} instead of {current}"
+msgstr ""
+
+msgid "Dismiss"
+msgstr ""
+
+msgid "Paused"
+msgstr ""
+
+msgid "{n} seconds left"
+msgstr ""

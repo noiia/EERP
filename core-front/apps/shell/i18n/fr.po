@@ -4016,3 +4016,15 @@ msgstr "{b} peut finir {n} jours après que {a} débute"
 
 msgid "{b} can finish {n} days before {a} starts"
 msgstr "{b} peut finir {n} jours avant que {a} débute"
+
+msgid "{link}: the dates now suit {type} instead of {current}"
+msgstr "{link} : les dates correspondent maintenant à {type} au lieu de {current}"
+
+msgid "Dismiss"
+msgstr "Fermer"
+
+msgid "Paused"
+msgstr "En pause"
+
+msgid "{n} seconds left"
+msgstr "{n} secondes restantes"

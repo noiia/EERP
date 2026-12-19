@@ -952,6 +952,89 @@ describe('GanttRenderer', () => {
         })
       })
 
+      describe('retyping a link the bars no longer fit', () => {
+        const manualTyped = { ...typed, manualField: 'relation_manual' }
+        function retypeRender(link: Record<string, unknown>) {
+          useSessionStore.setState({
+            identity: { userId: 'u1', tenantId: 't1', roles: [], permissions: ['task:task:read', 'task:task:write', 'dep:dep:write'] },
+          })
+          const listPage = vi.fn<ListPage>(async () => ({ records: [{ id: 'd1', depends_on_id: '1', task_id: '3', relation_type: 'fs', lag_days: 0, ...link }], total: 1 }))
+          const depUpdate = vi.fn(async (_e: string, id: string, body: Record<string, unknown>) => ({ id, ...body }))
+          const ops = { list: vi.fn(), get: vi.fn(), create: vi.fn(), remove: vi.fn(async () => {}), listPage, update: depUpdate }
+          render(
+            <RelationOpsProvider ops={ops}>
+              <GanttRenderer descriptor={descriptor} initialData={[alpha, gamma]} actions={actions} startField="date_start" endField="deadline" dependencies={manualTyped} />
+            </RelationOpsProvider>,
+          )
+          return depUpdate
+        }
+        // Alpha (days 0-6) → Gamma (7-8), finish to start. Moving Alpha one day later breaks it;
+        // finish to finish is then the tightest type that holds.
+        const moveAlpha = async () => {
+          await screen.findByTestId('gantt-arrow-d1')
+          fireEvent.keyDown(screen.getByRole('button', { name: /^Alpha:/ }), { key: 'ArrowRight' })
+          await waitFor(() => expect(update).toHaveBeenCalledWith('1', { date_start: '2026-03-03', deadline: '2026-03-09' }))
+        }
+
+        it('a link nobody typed follows the bars at once, without asking', async () => {
+          const depUpdate = retypeRender({ relation_manual: false })
+          await moveAlpha()
+          await waitFor(() => expect(depUpdate).toHaveBeenCalledWith('dep', 'd1', { relation_type: 'ff', relation_manual: false }))
+          expect(screen.queryByTestId('relation-proposal')).toBeNull()
+        })
+
+        it('a manually typed link is only proposed the new type, applied on Apply', async () => {
+          const depUpdate = retypeRender({ relation_manual: true })
+          await moveAlpha()
+          const banner = await screen.findByTestId('relation-proposal')
+          expect(banner).toHaveTextContent('Alpha → Gamma: the dates now suit Finish to finish instead of Finish to start')
+          expect(depUpdate).not.toHaveBeenCalled()
+          fireEvent.click(within(banner).getByRole('button', { name: 'Apply' }))
+          await waitFor(() => expect(depUpdate).toHaveBeenCalledWith('dep', 'd1', { relation_type: 'ff', relation_manual: false }))
+          await waitFor(() => expect(screen.queryByTestId('relation-proposal')).toBeNull())
+          expect(screen.getByTestId('gantt-arrow-label-d1')).toHaveTextContent('FF')
+        })
+
+        it('dismissing the proposal keeps the manual type', async () => {
+          const depUpdate = retypeRender({ relation_manual: true })
+          await moveAlpha()
+          fireEvent.click(within(await screen.findByTestId('relation-proposal')).getByRole('button', { name: 'Dismiss' }))
+          await waitFor(() => expect(screen.queryByTestId('relation-proposal')).toBeNull())
+          expect(depUpdate).not.toHaveBeenCalled()
+        })
+
+        it('drawing a linked pair again proposes the new edge pair for a manual link', async () => {
+          const depUpdate = retypeRender({ relation_manual: true })
+          const from = await screen.findByTestId('gantt-dot-start-1')
+          const target = screen.getByTestId('gantt-dot-start-3')
+          Object.defineProperty(document, 'elementFromPoint', { value: () => target, configurable: true })
+          fireEvent.pointerDown(from, { clientX: 10, clientY: 10 })
+          fireEvent.pointerUp(window, { clientX: 50, clientY: 40 })
+          expect(await screen.findByTestId('relation-proposal')).toHaveTextContent('the dates now suit Start to start')
+          expect(screen.queryByRole('dialog')).toBeNull()
+          expect(depUpdate).not.toHaveBeenCalled()
+        })
+
+        it('drawing a linked pair again retypes a link nobody typed', async () => {
+          const depUpdate = retypeRender({ relation_manual: false })
+          const from = await screen.findByTestId('gantt-dot-end-1')
+          const target = screen.getByTestId('gantt-dot-end-3')
+          Object.defineProperty(document, 'elementFromPoint', { value: () => target, configurable: true })
+          fireEvent.pointerDown(from, { clientX: 10, clientY: 10 })
+          fireEvent.pointerUp(window, { clientX: 50, clientY: 40 })
+          await waitFor(() => expect(depUpdate).toHaveBeenCalledWith('dep', 'd1', { relation_type: 'ff', relation_manual: false }))
+        })
+
+        it('a type picked in the wizard marks the link manual', async () => {
+          const depUpdate = retypeRender({ relation_manual: false })
+          fireEvent.click(await screen.findByTestId('gantt-arrow-label-d1'))
+          fireEvent.click(screen.getByRole('radio', { name: /Start to start/ }))
+          fireEvent.click(screen.getByRole('tab', { name: /Lag$/ }))
+          fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+          await waitFor(() => expect(depUpdate).toHaveBeenCalledWith('dep', 'd1', { relation_type: 'ss', relation_manual: true, lag_days: 0 }))
+        })
+      })
+
       it('edits the type and lag from the arrow, then deletes it', async () => {
         useSessionStore.setState({
           identity: { userId: 'u1', tenantId: 't1', roles: [], permissions: ['task:task:read', 'dep:dep:write'] },

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { ApiError } from '../api/errors'
-import { DependencyWizard, linkCandidates, linkLabel, linkSummary, typeFromEdges } from './dependency-wizard'
+import { DependencyWizard, linkBroken, linkCandidates, linkLabel, linkSummary, suggestType, typeFromEdges } from './dependency-wizard'
 
 const id = (s: string) => s
 const tasks = [
@@ -29,6 +29,26 @@ describe('typeFromEdges', () => {
     ['end', 'end', 'ff'],
     ['start', 'end', 'sf'],
   ] as const)('%s → %s is %s', (from, to, want) => expect(typeFromEdges(from, to)).toBe(want))
+})
+
+describe('suggestType', () => {
+  // A days 0-6, B days 7-8.
+  const a = { s: 0, e: 6 }
+  const b = { s: 7, e: 8 }
+  it('keeps a link the bars still fit', () => {
+    expect(linkBroken('fs', 0, a, b)).toBe(false)
+    expect(suggestType('fs', 0, a, b)).toBeNull()
+  })
+  it('suggests the tightest type that holds once the bars break the link', () => {
+    const late = { s: 1, e: 7 }
+    expect(linkBroken('fs', 0, late, b)).toBe(true)
+    expect(suggestType('fs', 0, late, b)).toBe('ff')
+    // A lag shifts every type's bound alike: B's end lands exactly on A's end + 2.
+    expect(suggestType('fs', 2, a, b)).toBe('ff')
+  })
+  it('suggests nothing when no type holds', () => {
+    expect(suggestType('fs', 30, a, b)).toBeNull()
+  })
 })
 
 describe('linkSummary', () => {

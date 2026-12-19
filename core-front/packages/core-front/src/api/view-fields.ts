@@ -254,6 +254,9 @@ export interface GanttDependenciesConfig {
   typeField?: string
   /** The link's lag in days (negative = lead), drawn on the arrow. */
   lagField?: string
+  /** A boolean on the link: true once a person chose its type. The Gantt retypes a link the
+   * bars suggest another type for at once when false, and only proposes it when true. */
+  manualField?: string
   /** A task field both ends of a link must share (e.g. 'project_id'): the dependency wizard
    * offers only tasks with the anchor's value. Omitted: every task shown. */
   scopeField?: string

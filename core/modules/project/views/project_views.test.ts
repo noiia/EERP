@@ -104,7 +104,7 @@ describe('project views', () => {
     expect((timesheets.widgetOptions!.columns as { key: string }[]).map((c) => c.key)).toEqual(['user_id', 'hours', 'description'])
     expect(field('/project/tasks/:id', 'dependencies')).toMatchObject({
       widget: 'dependencies',
-      widgetOptions: { typeField: 'relation_type', lagField: 'lag_days', scopeField: 'project_id' },
+      widgetOptions: { typeField: 'relation_type', lagField: 'lag_days', manualField: 'relation_manual', scopeField: 'project_id' },
       relation: { via: 'project_task_dependency', viaFields: { own: 'task_id', related: 'depends_on_id' } },
     })
   })

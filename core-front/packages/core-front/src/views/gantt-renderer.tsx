@@ -36,7 +36,8 @@ import { byPrefixAndName, FontAwesomeIcon } from './icons'
 import { ExportMenu, ToolButton } from './diagram/toolbar'
 import { orderedFields, orderLabel } from './layout-fields'
 import { useRelationOps } from './relation-ops'
-import { DependencyWizard, linkLabel, RELATION_LABELS, typeFromEdges, type WizardRole, type WizardValue } from './dependency-wizard'
+import { DependencyWizard, linkLabel, RELATION_LABELS, suggestType, typeFromEdges, type RelationType, type WizardRole, type WizardValue } from './dependency-wizard'
+import { RelationProposal } from './relation-proposal'
 import { RelationColorTagsWidget } from './relation-widgets'
 import type { EntityActions, HasId } from './stores'
 import { isEmptyZoneClick, useQuickCreate } from './quick-create'
@@ -657,6 +658,7 @@ export function GanttRenderer<T extends HasId>({
   // Records with a write in flight: no new move until it settles, so a late
   // failure can't revert over a newer move.
   const pendingRef = useRef(new Set<string>())
+  const [recheck, setRecheck] = useState<{ id: string; patch: Record<string, unknown> } | null>(null)
 
   function startDrag(event: React.PointerEvent, id: string, mode: DragMode) {
     event.preventDefault()
@@ -681,7 +683,11 @@ export function GanttRenderer<T extends HasId>({
       }
     }
     pendingRef.current.add(id)
-    void moveFields(id, patch).finally(() => pendingRef.current.delete(id))
+    void moveFields(id, patch).finally(() => {
+      pendingRef.current.delete(id)
+      // The links this bar touches may no longer fit their type (checked once rows are current).
+      setRecheck({ id, patch })
+    })
   }
 
   /** Moves a bar (or one of its ends) by whole days, through the optimistic hook. */
@@ -1204,7 +1210,7 @@ export function GanttRenderer<T extends HasId>({
   const rowY = (i: number) => HEADER_H + ROW_GAP + (i + msRow) * (ROW_H + ROW_GAP) + ROW_H / 2
   const rowIndex = new Map(rows.map((r, i) => [r.record.id, i]))
   const clampDays = (days: number) => Math.min(Math.max(days, 0), totalDays)
-  type Arrow = { id: string; x1: number; y1: number; x2: number; y2: number; type: string; lag: number; violated: boolean; from: T; to: T }
+  type Arrow = { id: string; x1: number; y1: number; x2: number; y2: number; type: string; lag: number; manual: boolean; violated: boolean; from: T; to: T }
   const arrows: Arrow[] = []
   if (dependencies) {
     for (const link of links) {
@@ -1224,6 +1230,7 @@ export function GanttRenderer<T extends HasId>({
         y2: rowY(to),
         type,
         lag,
+        manual: dependencies.manualField ? link[dependencies.manualField] === true : true,
         // The planned dates break the link: the schedule pushes the early date, never the planned one.
         violated: x2 < x1 + lag,
         from: rows[from].record,
@@ -1265,7 +1272,14 @@ export function GanttRenderer<T extends HasId>({
         const r = barEl.getBoundingClientRect()
         edge = ev.clientX < r.left + r.width / 2 ? 'start' : 'end'
       }
-      setWizard({ mode: 'create', task: d.task, initial: { type: typeFromEdges(d.edge, edge), role: 'predecessor', other: id } })
+      const type = typeFromEdges(d.edge, edge)
+      // Drawn again between two linked bars: the new edge pair retypes that link.
+      const existing = arrowsRef.current.find((a) => (a.from.id === d.task.id && a.to.id === id) || (a.from.id === id && a.to.id === d.task.id))
+      if (existing) {
+        if (existing.from.id === d.task.id && existing.type !== type) retype(existing, type)
+        return
+      }
+      setWizard({ mode: 'create', task: d.task, initial: { type, role: 'predecessor', other: id } })
     }
     const onCancel = () => setLinkDrag(null)
     window.addEventListener('pointermove', onMove)
@@ -1290,15 +1304,46 @@ export function GanttRenderer<T extends HasId>({
       .map((r) => ({ id: r.id, name: label(r) }))
   }
   const wizardLinks = dependencies ? links.map((l) => ({ from: String(l[dependencies.fromField]), to: String(l[dependencies.toField]) })) : []
-  const createLink = async (v: WizardValue) => {
+  const createLink = async (v: WizardValue, manual: boolean) => {
     if (!dependencies || !relationOps) return
     const body: Record<string, unknown> = { [dependencies.fromField]: v.from, [dependencies.toField]: v.to }
     if (dependencies.typeField) body[dependencies.typeField] = v.type
     if (dependencies.lagField) body[dependencies.lagField] = v.lag
+    if (dependencies.manualField) body[dependencies.manualField] = manual
     const created = await relationOps.create(dependencies.entity, body)
     setLinks((ls) => [...ls, { ...body, ...created }])
     setLinkVersion((n) => n + 1)
   }
+  const arrowsRef = useRef(arrows)
+  arrowsRef.current = arrows
+  const [linkError, setLinkError] = useState<SerializedError | null>(null)
+  // shortcut: one proposal at a time (a newer one replaces it), a queue if several manual links break at once often.
+  const [proposal, setProposal] = useState<{ key: number; arrow: Arrow; type: RelationType } | null>(null)
+  const typePatch = (type: string, manual: boolean) => ({
+    [dependencies!.typeField!]: type,
+    ...(dependencies?.manualField ? { [dependencies.manualField]: manual } : {}),
+  })
+  /** The bars suggest `type` for `a`: applied when nobody chose its type, else proposed. */
+  const retype = (a: Arrow, type: RelationType) => {
+    if (!dependencies?.typeField || !canEditLinks) return
+    if (a.manual) setProposal((p) => ({ key: (p?.key ?? 0) + 1, arrow: a, type }))
+    else saveLink(a.id, typePatch(type, false)).catch((e: unknown) => setLinkError(serializeError(toApiError(e))))
+  }
+  useEffect(() => {
+    if (!recheck) return
+    setRecheck(null)
+    const rec = recordById.get(recheck.id) as Record<string, unknown> | undefined
+    // A refused write put the old dates back: nothing moved.
+    if (!rec || Object.entries(recheck.patch).some(([k, v]) => (rec[k] ?? null) !== (v ?? null))) return
+    const byId = new Map(rows.map((r) => [r.record.id, r]))
+    for (const a of arrows) {
+      if (a.from.id !== recheck.id && a.to.id !== recheck.id) continue
+      const p = byId.get(a.from.id)
+      const q = byId.get(a.to.id)
+      const next = p && q ? suggestType(a.type, a.lag, p, q) : null
+      if (next) retype(a, next)
+    }
+  }, [recheck]) // the rows and arrows of this render are the ones the check needs
   const saveLink = async (id: string, patch: Record<string, unknown> | null) => {
     if (!dependencies || !relationOps) return
     if (patch && relationOps.update) {
@@ -1700,7 +1745,12 @@ export function GanttRenderer<T extends HasId>({
             tasks={[wizard.arrow.from, wizard.arrow.to].map((r) => ({ id: r.id, name: label(r) }))}
             links={[]}
             initial={{ type: wizard.arrow.type, lag: wizard.arrow.lag, role: 'successor', other: wizard.arrow.from.id }}
-            onSave={(v) => saveLink(wizard.arrow.id, { [dependencies!.typeField!]: v.type, ...(dependencies?.lagField ? { [dependencies.lagField]: v.lag } : {}) })}
+            onSave={(v) =>
+              saveLink(wizard.arrow.id, {
+                ...typePatch(v.type, v.type !== wizard.arrow.type || wizard.arrow.manual),
+                ...(dependencies?.lagField ? { [dependencies.lagField]: v.lag } : {}),
+              })
+            }
             onDelete={() => saveLink(wizard.arrow.id, null)}
             onClose={() => setWizard(null)}
           />
@@ -1711,8 +1761,23 @@ export function GanttRenderer<T extends HasId>({
             tasks={wizardTasks(wizard.task)}
             links={wizardLinks}
             initial={wizard.initial}
-            onSave={createLink}
+            // A drag's type follows the bars unless changed here; one picked from scratch was chosen.
+            onSave={(v) => createLink(v, !wizard.initial || v.type !== wizard.initial.type)}
             onClose={() => setWizard(null)}
+          />
+        ) : null}
+        <ErrorAlert error={linkError} />
+        {proposal ? (
+          <RelationProposal
+            key={proposal.key}
+            message={t('{link}: the dates now suit {type} instead of {current}')
+              .replace('{link}', `${label(proposal.arrow.from)} → ${label(proposal.arrow.to)}`)
+              .replace('{type}', t(RELATION_LABELS[proposal.type]))
+              .replace('{current}', t(RELATION_LABELS[proposal.arrow.type] ?? RELATION_LABELS.fs))}
+            onApply={() =>
+              saveLink(proposal.arrow.id, typePatch(proposal.type, false)).catch((e: unknown) => setLinkError(serializeError(toApiError(e))))
+            }
+            onClose={() => setProposal(null)}
           />
         ) : null}
         <Menu

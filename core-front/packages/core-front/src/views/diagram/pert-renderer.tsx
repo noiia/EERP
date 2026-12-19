@@ -24,7 +24,7 @@ import { formatDatePattern, useFormatStore, useNumberFormat } from '../format-st
 import { useRelationOps } from '../relation-ops'
 import { DependencyWizard, linkLabel, RELATION_LABELS } from '../dependency-wizard'
 
-type DependencyValue = { type: string; lag: number }
+type DependencyValue = { type: string; lag: number; manual?: boolean }
 import { useRelationLabels } from '../use-relation-labels'
 import type { EntityActions, HasId } from '../stores'
 import { layoutPert, layoutRectangle } from './auto-layout'
@@ -285,6 +285,7 @@ export function PertRenderer<T extends HasId>({
   const relationBody = (v: DependencyValue) => ({
     ...(dep.typeField ? { [dep.typeField]: v.type } : {}),
     ...(dep.lagField ? { [dep.lagField]: v.lag } : {}),
+    ...(dep.manualField && v.manual !== undefined ? { [dep.manualField]: v.manual } : {}),
   })
   const addLink = async (from: string, to: string, v: DependencyValue = { type: 'fs', lag: 0 }) => {
     if (!ops) return
@@ -432,7 +433,9 @@ export function PertRenderer<T extends HasId>({
           onSave={async (v) => {
             const before = { type: editing.type, lag: editing.lag }
             const { from, to } = editing
-            await history.perform(() => setLink(from, to, { type: v.type, lag: v.lag }), () => setLink(from, to, before))
+            // A type picked here is a person's choice: the Gantt will then only propose changes.
+            const manual = v.type !== before.type ? { manual: true } : {}
+            await history.perform(() => setLink(from, to, { type: v.type, lag: v.lag, ...manual }), () => setLink(from, to, before))
           }}
           onDelete={async () => {
             const l = editing

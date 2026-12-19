@@ -185,7 +185,7 @@ const taskViewModeDefaults: ViewDescriptor['viewModeDefaults'] = {
   enableGraphs: true,
   ganttStartField: 'date_start',
   ganttEndField: 'deadline',
-  ganttDependencies: { entity: 'project_task_dependency', fromField: 'depends_on_id', toField: 'task_id', typeField: 'relation_type', lagField: 'lag_days', scopeField: 'project_id' },
+  ganttDependencies: { entity: 'project_task_dependency', fromField: 'depends_on_id', toField: 'task_id', typeField: 'relation_type', lagField: 'lag_days', manualField: 'relation_manual', scopeField: 'project_id' },
   // The task form's color_groups: colors the Gantt bars and the cards' ribbon.
   colorTagsField: 'color_groups',
   // WBS/PERT diagram modes (ADR-039); PERT dates reuse the Gantt start/end fields.
@@ -194,7 +194,7 @@ const taskViewModeDefaults: ViewDescriptor['viewModeDefaults'] = {
   wbsOrderField: 'wbs_number',
   // WBS deliverables: each task's milestone under it, level-1 ones on a footer row (ADR-039).
   wbsDeliverables: { field: 'milestone_id', entity: 'project_milestone', formPath: '/project/milestones/:id', labelField: 'name', doneField: 'task_done_count', totalField: 'task_count' },
-  pertDependencies: { entity: 'project_task_dependency', fromField: 'depends_on_id', toField: 'task_id', typeField: 'relation_type', lagField: 'lag_days' },
+  pertDependencies: { entity: 'project_task_dependency', fromField: 'depends_on_id', toField: 'task_id', typeField: 'relation_type', lagField: 'lag_days', manualField: 'relation_manual' },
   pertHoursField: 'planned_hours',
   // OBS chart of the pinned project (ADR-039).
   obs: { entity: 'project_obs_box', projectField: 'project_id', projectEntity: 'project', companyField: 'company_id', canEdit: 'project.canEditStages' },
@@ -306,7 +306,7 @@ const taskFormFields: Fields = [
     label: 'Dependencies',
     type: 'relation',
     widget: 'dependencies',
-    widgetOptions: { typeField: 'relation_type', lagField: 'lag_days', scopeField: 'project_id' },
+    widgetOptions: { typeField: 'relation_type', lagField: 'lag_days', manualField: 'relation_manual', scopeField: 'project_id' },
     relation: { entity: 'project_task', kind: 'many2many', via: 'project_task_dependency', viaFields: { own: 'task_id', related: 'depends_on_id' }, labelField: 'name' },
   },
   {

@@ -53,6 +53,7 @@ export function RelationDependenciesWidget({ field, disabled, entity, recordId, 
   const opts = field.widgetOptions ?? {}
   const typeField = typeof opts.typeField === 'string' ? opts.typeField : null
   const lagField = typeof opts.lagField === 'string' ? opts.lagField : null
+  const manualField = typeof opts.manualField === 'string' ? opts.manualField : null
   const scopeField = typeof opts.scopeField === 'string' ? opts.scopeField : null
   const scope = scopeField ? (draft?.[scopeField] as string | null | undefined) : undefined
   const canWrite = usePermission(`${via}:${via}:write`) && !disabled
@@ -123,19 +124,21 @@ export function RelationDependenciesWidget({ field, disabled, entity, recordId, 
     setWizard({ row })
   }
 
-  const linkBody = (v: WizardValue) => {
+  // A type picked on the form is a person's choice: the Gantt then only proposes others.
+  const linkBody = (v: WizardValue, manual: boolean | null) => {
     const body: Record<string, unknown> = {}
     if (typeField) body[typeField] = v.type
     if (lagField) body[lagField] = v.lag
+    if (manualField && manual != null) body[manualField] = manual
     return body
   }
   const create = async (v: WizardValue) => {
-    await ops!.create(via, { [cols.own]: v.to, [cols.related]: v.from, ...linkBody(v) })
+    await ops!.create(via, { [cols.own]: v.to, [cols.related]: v.from, ...linkBody(v, true) })
     setProjectLinks((ls) => [...ls, { from: v.from, to: v.to }])
     await load()
   }
   const update = async (row: Row, v: WizardValue) => {
-    await ops!.update!(via, row.id, linkBody(v))
+    await ops!.update!(via, row.id, linkBody(v, v.type !== row.type ? true : null))
     await load()
   }
   const remove = async (row: Row) => {
