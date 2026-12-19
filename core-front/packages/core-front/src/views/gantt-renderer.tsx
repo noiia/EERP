@@ -1276,7 +1276,7 @@ export function GanttRenderer<T extends HasId>({
       window.removeEventListener('pointerup', onUp)
       window.removeEventListener('pointercancel', onCancel)
     }
-  }, [linkDrag != null]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [linkDrag != null])
   const startLinkDrag = (ev: React.PointerEvent, task: T, edge: 'start' | 'end') => {
     ev.stopPropagation()
     ev.preventDefault()
