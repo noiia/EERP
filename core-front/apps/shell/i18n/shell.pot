@@ -3836,3 +3836,72 @@ msgstr ""
 
 msgid "Change dependency"
 msgstr ""
+
+msgid "Linked task"
+msgstr ""
+
+msgid "Lag"
+msgstr ""
+
+msgid "Add dependency"
+msgstr ""
+
+msgid "Add dependency…"
+msgstr ""
+
+msgid "{task} is the:"
+msgstr ""
+
+msgid "Successor"
+msgstr ""
+
+msgid "Predecessor"
+msgstr ""
+
+msgid "No task can be linked"
+msgstr ""
+
+msgid "Next"
+msgstr ""
+
+msgid "Predecessors"
+msgstr ""
+
+msgid "Successors"
+msgstr ""
+
+msgid "{b} can start when {a} finishes"
+msgstr ""
+
+msgid "{b} can start {n} days after {a} finishes"
+msgstr ""
+
+msgid "{b} can start {n} days before {a} finishes"
+msgstr ""
+
+msgid "{b} can start when {a} starts"
+msgstr ""
+
+msgid "{b} can start {n} days after {a} starts"
+msgstr ""
+
+msgid "{b} can start {n} days before {a} starts"
+msgstr ""
+
+msgid "{b} can finish when {a} finishes"
+msgstr ""
+
+msgid "{b} can finish {n} days after {a} finishes"
+msgstr ""
+
+msgid "{b} can finish {n} days before {a} finishes"
+msgstr ""
+
+msgid "{b} can finish when {a} starts"
+msgstr ""
+
+msgid "{b} can finish {n} days after {a} starts"
+msgstr ""
+
+msgid "{b} can finish {n} days before {a} starts"
+msgstr ""

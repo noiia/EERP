@@ -22,7 +22,9 @@ import { ViewBanner } from '../banner'
 import { ErrorAlert } from '../error-alert'
 import { formatDatePattern, useFormatStore, useNumberFormat } from '../format-store'
 import { useRelationOps } from '../relation-ops'
-import { DependencyDialog, linkLabel, RELATION_LABELS, type DependencyValue } from '../dependency-dialog'
+import { DependencyWizard, linkLabel, RELATION_LABELS } from '../dependency-wizard'
+
+type DependencyValue = { type: string; lag: number }
 import { useRelationLabels } from '../use-relation-labels'
 import type { EntityActions, HasId } from '../stores'
 import { layoutPert, layoutRectangle } from './auto-layout'
@@ -419,15 +421,18 @@ export function PertRenderer<T extends HasId>({
       />
       )}
       {editing ? (
-        <DependencyDialog
+        <DependencyWizard
           key={editing.id}
           open
-          title={`${titleOf(rows.find((r) => r.id === editing.from)!) || editing.from} → ${titleOf(rows.find((r) => r.id === editing.to)!) || editing.to}`}
-          value={{ type: editing.type, lag: editing.lag }}
+          editing
+          task={{ id: editing.to, name: titleOf(rows.find((r) => r.id === editing.to)!) || editing.to }}
+          tasks={[editing.from, editing.to].map((id) => ({ id, name: titleOf(rows.find((r) => r.id === id)!) || id }))}
+          links={[]}
+          initial={{ type: editing.type, lag: editing.lag, role: 'successor', other: editing.from }}
           onSave={async (v) => {
             const before = { type: editing.type, lag: editing.lag }
             const { from, to } = editing
-            await history.perform(() => setLink(from, to, v), () => setLink(from, to, before))
+            await history.perform(() => setLink(from, to, { type: v.type, lag: v.lag }), () => setLink(from, to, before))
           }}
           onDelete={async () => {
             const l = editing

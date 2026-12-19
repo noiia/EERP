@@ -885,6 +885,73 @@ describe('GanttRenderer', () => {
         expect(screen.queryByTestId('gantt-arrow-label-d1')).toBeNull()
       })
 
+      describe('creating links', () => {
+        function createRender() {
+          useSessionStore.setState({
+            identity: { userId: 'u1', tenantId: 't1', roles: [], permissions: ['task:task:read', 'task:task:write', 'dep:dep:write'] },
+          })
+          const listPage = vi.fn<ListPage>(async () => ({ records: [], total: 0 }))
+          const create = vi.fn(async (_e: string, body: Record<string, unknown>) => ({ id: 'new1', ...body }))
+          const ops = { list: vi.fn(), get: vi.fn(), create, remove: vi.fn(async () => {}), listPage, update: vi.fn() }
+          render(
+            <RelationOpsProvider ops={ops}>
+              <GanttRenderer descriptor={descriptor} initialData={[alpha, gamma]} actions={actions} startField="date_start" endField="deadline" dependencies={typed} />
+            </RelationOpsProvider>,
+          )
+          return create
+        }
+
+        it('a drag from one bar dot onto another opens the wizard on the lag, type from the two edges', async () => {
+          const create = createRender()
+          const from = await screen.findByTestId('gantt-dot-start-1')
+          const target = screen.getByTestId('gantt-dot-end-3')
+          const spy = vi.fn(() => target)
+          Object.defineProperty(document, 'elementFromPoint', { value: spy, configurable: true })
+          fireEvent.pointerDown(from, { clientX: 10, clientY: 10 })
+          fireEvent.pointerMove(window, { clientX: 50, clientY: 40 })
+          fireEvent.pointerUp(window, { clientX: 50, clientY: 40 })
+          // start → end is start-to-finish, Alpha the predecessor.
+          expect(await screen.findByTestId('dependency-summary')).toHaveTextContent('Gamma can finish when Alpha starts')
+          fireEvent.change(screen.getByLabelText('Lag (days)'), { target: { value: '2' } })
+          fireEvent.click(screen.getByRole('button', { name: 'Create' }))
+          await waitFor(() => expect(create).toHaveBeenCalledWith('dep', { depends_on_id: '1', task_id: '3', relation_type: 'sf', lag_days: 2 }))
+          expect(await screen.findByTestId('gantt-arrow-new1')).toBeInTheDocument()
+        })
+
+        it('a drop on the bar it started from does nothing', async () => {
+          createRender()
+          const from = await screen.findByTestId('gantt-dot-end-1')
+          Object.defineProperty(document, 'elementFromPoint', { value: () => screen.getByTestId('gantt-bar-1'), configurable: true })
+          fireEvent.pointerDown(from, { clientX: 10, clientY: 10 })
+          fireEvent.pointerUp(window, { clientX: 12, clientY: 10 })
+          expect(screen.queryByRole('dialog')).toBeNull()
+        })
+
+        it("the bar's context menu opens the wizard from scratch", async () => {
+          const create = createRender()
+          fireEvent.contextMenu(await screen.findByTestId('gantt-bar-1'), { clientX: 20, clientY: 20 })
+          fireEvent.click(await screen.findByRole('menuitem', { name: 'Add dependency…' }))
+          fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+          fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Predecessor' }))
+          fireEvent.click(await screen.findByRole('option', { name: 'Gamma' }))
+          fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+          fireEvent.click(screen.getByRole('button', { name: 'Create' }))
+          await waitFor(() => expect(create).toHaveBeenCalledWith('dep', { depends_on_id: '3', task_id: '1', relation_type: 'fs', lag_days: 0 }))
+        })
+
+        it('offers no dots nor menu without the link write right', async () => {
+          grant(true)
+          const listPage = vi.fn<ListPage>(async () => ({ records: [], total: 0 }))
+          render(
+            <RelationOpsProvider ops={{ list: vi.fn(), get: vi.fn(), create: vi.fn(), remove: vi.fn(), listPage, update: vi.fn() }}>
+              <GanttRenderer descriptor={descriptor} initialData={[alpha, gamma]} actions={actions} startField="date_start" endField="deadline" dependencies={typed} />
+            </RelationOpsProvider>,
+          )
+          await screen.findByTestId('gantt-bar-1')
+          expect(screen.queryByTestId('gantt-dot-start-1')).toBeNull()
+        })
+      })
+
       it('edits the type and lag from the arrow, then deletes it', async () => {
         useSessionStore.setState({
           identity: { userId: 'u1', tenantId: 't1', roles: [], permissions: ['task:task:read', 'dep:dep:write'] },
@@ -892,6 +959,7 @@ describe('GanttRenderer', () => {
         const update = vi.fn(async (_e: string, id: string, body: Record<string, unknown>) => ({ id, ...body }))
         typedRender({ relation_type: 'ss', lag_days: 2 }, update)
         fireEvent.click(await screen.findByRole('button', { name: /Edit dependency Alpha → Gamma, Start to start, SS \+2d/ }))
+        fireEvent.click(screen.getByRole('tab', { name: /Lag$/ }))
         const lag = screen.getByLabelText('Lag (days)')
         fireEvent.change(lag, { target: { value: '1.5' } })
         expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()

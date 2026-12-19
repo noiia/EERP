@@ -36,7 +36,7 @@ import { byPrefixAndName, FontAwesomeIcon } from './icons'
 import { ExportMenu, ToolButton } from './diagram/toolbar'
 import { orderedFields, orderLabel } from './layout-fields'
 import { useRelationOps } from './relation-ops'
-import { DependencyDialog, linkLabel, RELATION_LABELS } from './dependency-dialog'
+import { DependencyWizard, linkLabel, RELATION_LABELS, typeFromEdges, type WizardRole, type WizardValue } from './dependency-wizard'
 import { RelationColorTagsWidget } from './relation-widgets'
 import type { EntityActions, HasId } from './stores'
 import { isEmptyZoneClick, useQuickCreate } from './quick-create'
@@ -1096,14 +1096,26 @@ export function GanttRenderer<T extends HasId>({
         role="button"
         tabIndex={0}
         aria-label={`${label(record)}: ${addDays(range.start, s).toLocaleDateString()} – ${addDays(range.start, e).toLocaleDateString()}${sched ? scheduleLabel(sched) : ''}`}
+        data-gantt-bar={record.id}
         onKeyDown={(ev) => onBarKey(ev, row)}
         onPointerDown={canWrite ? (ev) => startDrag(ev, record.id, 'move') : undefined}
         onClick={canWrite ? undefined : () => openForm(record)}
+        onContextMenu={
+          canCreateLinks
+            ? (ev) => {
+                ev.preventDefault()
+                // A keyboard context menu (Shift+F10) reports 0,0: open by the bar instead.
+                const r = ev.currentTarget.getBoundingClientRect()
+                setBarMenu({ task: record, x: ev.clientX || r.left, y: ev.clientY || r.bottom })
+              }
+            : undefined
+        }
         sx={{
           position: 'absolute',
           top: 4,
           bottom: 4,
           bgcolor: 'primary.main',
+          '&:hover [data-gantt-dot], &:focus-visible [data-gantt-dot]': { opacity: 1 },
           borderRadius: 1,
           cursor: canWrite ? 'grab' : formPath ? 'pointer' : 'default',
           touchAction: 'none',
@@ -1130,6 +1142,34 @@ export function GanttRenderer<T extends HasId>({
             />
           </>
         ) : null}
+        {canCreateLinks
+          ? (['start', 'end'] as const).map((edge) => (
+              // Link dots sit just outside the bar ends, apart from the resize handles.
+              <Box
+                key={edge}
+                data-testid={`gantt-dot-${edge}-${record.id}`}
+                data-gantt-dot={`${record.id}:${edge}`}
+                aria-hidden
+                onPointerDown={(ev) => startLinkDrag(ev, record, edge)}
+                sx={{
+                  position: 'absolute',
+                  top: '50%',
+                  [edge === 'start' ? 'left' : 'right']: phone ? -16 : -12,
+                  width: phone ? 14 : 10,
+                  height: phone ? 14 : 10,
+                  mt: phone ? '-7px' : '-5px',
+                  borderRadius: '50%',
+                  bgcolor: 'background.paper',
+                  border: 2,
+                  borderColor: 'primary.main',
+                  cursor: 'crosshair',
+                  touchAction: 'none',
+                  opacity: linkDrag ? 1 : 0,
+                  zIndex: 1,
+                }}
+              />
+            ))
+          : null}
       </Box>
     )
   }
@@ -1193,7 +1233,72 @@ export function GanttRenderer<T extends HasId>({
   }
   // Links are edited where the relation type is stored and the link entity may be written.
   const canEditLinks = usePermission(dependencies ? `${dependencies.entity}:${dependencies.entity}:write` : '') && !!dependencies?.typeField && !!relationOps?.update
-  const [editing, setEditing] = useState<Arrow | null>(null)
+  const canCreateLinks = canEditLinks && !!relationOps?.create
+  // The wizard: editing an arrow, or creating a link from a task (drag between two bars'
+  // dots — type and tasks prefilled — or the bar's context menu).
+  const [wizard, setWizard] = useState<
+    | { mode: 'edit'; arrow: Arrow }
+    | { mode: 'create'; task: T; initial?: { type: string; role: WizardRole; other: string } }
+    | null
+  >(null)
+  const [barMenu, setBarMenu] = useState<{ task: T; x: number; y: number } | null>(null)
+  // A link being drawn from a bar's dot: the source and where the pointer is (client px).
+  const [linkDrag, setLinkDrag] = useState<{ task: T; edge: 'start' | 'end'; x0: number; y0: number; x: number; y: number } | null>(null)
+  const linkDragRef = useRef(linkDrag)
+  linkDragRef.current = linkDrag
+  const recordById = new Map([...allRows.map((r) => [r.record.id, r.record] as const), ...unscheduled.map((r) => [r.id, r] as const)])
+  useEffect(() => {
+    if (!linkDrag) return
+    const onMove = (ev: PointerEvent) => setLinkDrag((d) => (d ? { ...d, x: ev.clientX, y: ev.clientY } : d))
+    const onUp = (ev: PointerEvent) => {
+      const d = linkDragRef.current
+      setLinkDrag(null)
+      if (!d) return
+      // A dot names its edge; a bar body takes the edge nearer the pointer.
+      const el = document.elementFromPoint(ev.clientX, ev.clientY)
+      const dot = el?.closest<HTMLElement>('[data-gantt-dot]')
+      const barEl = dot ?? el?.closest<HTMLElement>('[data-gantt-bar]')
+      const id = barEl?.dataset.ganttDot?.split(':')[0] ?? barEl?.dataset.ganttBar
+      if (!barEl || !id || id === d.task.id) return
+      let edge = barEl.dataset.ganttDot?.split(':')[1] as 'start' | 'end' | undefined
+      if (!edge) {
+        const r = barEl.getBoundingClientRect()
+        edge = ev.clientX < r.left + r.width / 2 ? 'start' : 'end'
+      }
+      setWizard({ mode: 'create', task: d.task, initial: { type: typeFromEdges(d.edge, edge), role: 'predecessor', other: id } })
+    }
+    const onCancel = () => setLinkDrag(null)
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onCancel)
+    return () => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onCancel)
+    }
+  }, [linkDrag != null]) // eslint-disable-line react-hooks/exhaustive-deps
+  const startLinkDrag = (ev: React.PointerEvent, task: T, edge: 'start' | 'end') => {
+    ev.stopPropagation()
+    ev.preventDefault()
+    setLinkDrag({ task, edge, x0: ev.clientX, y0: ev.clientY, x: ev.clientX, y: ev.clientY })
+  }
+  // The wizard's task step: the tasks sharing the anchor's scope (its project), and the links read.
+  const wizardTasks = (anchor: T) => {
+    const scope = dependencies?.scopeField
+    return [...recordById.values()]
+      .filter((r) => !scope || (r as Record<string, unknown>)[scope] === (anchor as Record<string, unknown>)[scope])
+      .map((r) => ({ id: r.id, name: label(r) }))
+  }
+  const wizardLinks = dependencies ? links.map((l) => ({ from: String(l[dependencies.fromField]), to: String(l[dependencies.toField]) })) : []
+  const createLink = async (v: WizardValue) => {
+    if (!dependencies || !relationOps) return
+    const body: Record<string, unknown> = { [dependencies.fromField]: v.from, [dependencies.toField]: v.to }
+    if (dependencies.typeField) body[dependencies.typeField] = v.type
+    if (dependencies.lagField) body[dependencies.lagField] = v.lag
+    const created = await relationOps.create(dependencies.entity, body)
+    setLinks((ls) => [...ls, { ...body, ...created }])
+    setLinkVersion((n) => n + 1)
+  }
   const saveLink = async (id: string, patch: Record<string, unknown> | null) => {
     if (!dependencies || !relationOps) return
     if (patch && relationOps.update) {
@@ -1542,7 +1647,7 @@ export function GanttRenderer<T extends HasId>({
                         data-testid={`gantt-arrow-label-${a.id}`}
                         disabled={!canEditLinks}
                         aria-label={`${t('Edit dependency')} ${name}, ${t(RELATION_LABELS[a.type] ?? RELATION_LABELS.fs)}${a.lag ? `, ${text}` : ''}${a.violated ? `, ${t('broken by the planned dates')}` : ''}`}
-                        onClick={() => setEditing(a)}
+                        onClick={() => setWizard({ mode: 'edit', arrow: a })}
                         sx={{
                           position: 'absolute',
                           transform: 'translate(-50%, -50%)',
@@ -1586,16 +1691,50 @@ export function GanttRenderer<T extends HasId>({
           </Box>
         </Box>
 
-        {editing ? (
-          <DependencyDialog
-            key={editing.id}
+        {wizard?.mode === 'edit' ? (
+          <DependencyWizard
+            key={wizard.arrow.id}
             open
-            title={`${label(editing.from)} → ${label(editing.to)}`}
-            value={{ type: editing.type, lag: editing.lag }}
-            onSave={(v) => saveLink(editing.id, { [dependencies!.typeField!]: v.type, ...(dependencies?.lagField ? { [dependencies.lagField]: v.lag } : {}) })}
-            onDelete={() => saveLink(editing.id, null)}
-            onClose={() => setEditing(null)}
+            editing
+            task={{ id: wizard.arrow.to.id, name: label(wizard.arrow.to) }}
+            tasks={[wizard.arrow.from, wizard.arrow.to].map((r) => ({ id: r.id, name: label(r) }))}
+            links={[]}
+            initial={{ type: wizard.arrow.type, lag: wizard.arrow.lag, role: 'successor', other: wizard.arrow.from.id }}
+            onSave={(v) => saveLink(wizard.arrow.id, { [dependencies!.typeField!]: v.type, ...(dependencies?.lagField ? { [dependencies.lagField]: v.lag } : {}) })}
+            onDelete={() => saveLink(wizard.arrow.id, null)}
+            onClose={() => setWizard(null)}
           />
+        ) : wizard?.mode === 'create' ? (
+          <DependencyWizard
+            open
+            task={{ id: wizard.task.id, name: label(wizard.task) }}
+            tasks={wizardTasks(wizard.task)}
+            links={wizardLinks}
+            initial={wizard.initial}
+            onSave={createLink}
+            onClose={() => setWizard(null)}
+          />
+        ) : null}
+        <Menu
+          open={barMenu != null}
+          onClose={() => setBarMenu(null)}
+          anchorReference="anchorPosition"
+          anchorPosition={barMenu ? { top: barMenu.y, left: barMenu.x } : undefined}
+        >
+          <MenuItem
+            onClick={() => {
+              const task = barMenu?.task
+              setBarMenu(null)
+              if (task) setWizard({ mode: 'create', task })
+            }}
+          >
+            {t('Add dependency…')}
+          </MenuItem>
+        </Menu>
+        {linkDrag ? (
+          <Box component="svg" aria-hidden sx={{ position: 'fixed', inset: 0, width: '100vw', height: '100vh', pointerEvents: 'none', zIndex: 'tooltip' }}>
+            <line x1={linkDrag.x0} y1={linkDrag.y0} x2={linkDrag.x} y2={linkDrag.y} stroke={theme.palette.primary.main} strokeWidth={2} strokeDasharray="4 3" />
+          </Box>
         ) : null}
         {colorPicker && colorsField ? (
           <Popover

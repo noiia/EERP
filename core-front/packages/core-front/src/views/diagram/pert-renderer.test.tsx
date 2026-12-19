@@ -290,7 +290,8 @@ describe('PertRenderer', () => {
     // D starts 1 day after B starts (day 2), as it would after C: both branches drive it, C turns critical.
     expect(critical()).toEqual(['A', 'B', 'C', 'D'])
     act(() => rf.props.onEdgeDoubleClick!({}, rf.props.edges.find((e) => e.id === 'l3')!))
-    fireEvent.change(await screen.findByLabelText('Lag (days)'), { target: { value: '0' } })
+    fireEvent.click(await screen.findByRole('tab', { name: /Lag$/ }))
+    fireEvent.change(screen.getByLabelText('Lag (days)'), { target: { value: '0' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(ops.update).toHaveBeenCalledWith('project_task_dependency', 'l3', { relation_type: 'ss', lag_days: 0 }))
     await waitFor(() => expect(rf.props.edges.find((e) => e.id === 'l3')?.label).toBe('SS'))

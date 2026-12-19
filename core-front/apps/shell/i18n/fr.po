@@ -3950,3 +3950,69 @@ msgstr "non respectée par les dates prévues"
 
 msgid "Change dependency"
 msgstr "Changer la dépendance"
+
+msgid "Linked task"
+msgstr "Tâche liée"
+
+msgid "Lag"
+msgstr "Décalage"
+
+msgid "Add dependency"
+msgstr "Ajouter une dépendance"
+
+msgid "Add dependency…"
+msgstr "Ajouter une dépendance…"
+
+msgid "{task} is the:"
+msgstr "{task} est :"
+
+msgid "Successor"
+msgstr "Successeur"
+
+msgid "Predecessor"
+msgstr "Prédécesseur"
+
+msgid "No task can be linked"
+msgstr "Aucune tâche ne peut être liée"
+
+msgid "Predecessors"
+msgstr "Prédécesseurs"
+
+msgid "Successors"
+msgstr "Successeurs"
+
+msgid "{b} can start when {a} finishes"
+msgstr "{b} peut commencer quand {a} se termine"
+
+msgid "{b} can start {n} days after {a} finishes"
+msgstr "{b} peut commencer {n} jours après que {a} se termine"
+
+msgid "{b} can start {n} days before {a} finishes"
+msgstr "{b} peut commencer {n} jours avant que {a} se termine"
+
+msgid "{b} can start when {a} starts"
+msgstr "{b} peut commencer quand {a} débute"
+
+msgid "{b} can start {n} days after {a} starts"
+msgstr "{b} peut commencer {n} jours après que {a} débute"
+
+msgid "{b} can start {n} days before {a} starts"
+msgstr "{b} peut commencer {n} jours avant que {a} débute"
+
+msgid "{b} can finish when {a} finishes"
+msgstr "{b} peut finir quand {a} se termine"
+
+msgid "{b} can finish {n} days after {a} finishes"
+msgstr "{b} peut finir {n} jours après que {a} se termine"
+
+msgid "{b} can finish {n} days before {a} finishes"
+msgstr "{b} peut finir {n} jours avant que {a} se termine"
+
+msgid "{b} can finish when {a} starts"
+msgstr "{b} peut finir quand {a} débute"
+
+msgid "{b} can finish {n} days after {a} starts"
+msgstr "{b} peut finir {n} jours après que {a} débute"
+
+msgid "{b} can finish {n} days before {a} starts"
+msgstr "{b} peut finir {n} jours avant que {a} débute"

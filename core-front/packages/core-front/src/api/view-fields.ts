@@ -254,6 +254,9 @@ export interface GanttDependenciesConfig {
   typeField?: string
   /** The link's lag in days (negative = lead), drawn on the arrow. */
   lagField?: string
+  /** A task field both ends of a link must share (e.g. 'project_id'): the dependency wizard
+   * offers only tasks with the anchor's value. Omitted: every task shown. */
+  scopeField?: string
 }
 
 /** The WBS deliverables footer (ADR-039 § PBS): under each level-2 column, one box lists
