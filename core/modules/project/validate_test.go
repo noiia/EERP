@@ -357,6 +357,7 @@ func TestValidate_DependencyRelation(t *testing.T) {
 		{"unknown relation type", me, http.MethodPost, "project_task_dependency", link(map[string]any{"relation_type": "xs"}), 422},
 		{"fractional lag", me, http.MethodPost, "project_task_dependency", link(map[string]any{"lag_days": 1.5}), 422},
 		{"lag as text", me, http.MethodPost, "project_task_dependency", link(map[string]any{"lag_days": "3"}), 422},
+		{"manual flag as text", me, http.MethodPost, "project_task_dependency", link(map[string]any{"relation_manual": "yes"}), 422},
 		{"lag past a year", me, http.MethodPost, "project_task_dependency", link(map[string]any{"lag_days": 366}), 422},
 		{"lead past a year", me, http.MethodPost, "project_task_dependency", link(map[string]any{"lag_days": -366}), 422},
 		{"self dependency", me, http.MethodPost, "project_task_dependency", map[string]any{"task_id": a, "depends_on_id": a}, 422},
@@ -364,7 +365,7 @@ func TestValidate_DependencyRelation(t *testing.T) {
 	})
 
 	code, body := f.do(me, http.MethodPost, "project_task_dependency", link(nil))
-	if code != http.StatusCreated || body["relation_type"] != "fs" || body["lag_days"] != float64(0) {
+	if code != http.StatusCreated || body["relation_type"] != "fs" || body["lag_days"] != float64(0) || body["relation_manual"] != false {
 		t.Fatalf("POST without type: %d %v, want 201 fs lag 0", code, body)
 	}
 	id, _ := body["id"].(string)
@@ -378,6 +379,13 @@ func TestValidate_DependencyRelation(t *testing.T) {
 	}
 	if f.blocked(b) {
 		t.Fatal("only an fs link blocks: want unblocked after the change to ss")
+	}
+	code, body = f.do(me, http.MethodPut, "project_task_dependency/"+id, map[string]any{"relation_manual": true})
+	if code != http.StatusOK || body["relation_manual"] != true || body["relation_type"] != "ss" {
+		t.Fatalf("PUT manual: %d %v, want 200 manual ss", code, body)
+	}
+	if code, body := f.do(me, http.MethodPut, "project_task_dependency/"+id, map[string]any{"lag_days": 1}); code != http.StatusOK || body["relation_manual"] != true {
+		t.Fatalf("PUT lag keeps the flag: %d %v", code, body)
 	}
 	if code, body := f.do(me, http.MethodPut, "project_task_dependency/"+id, map[string]any{"lag_days": nil}); code != http.StatusUnprocessableEntity {
 		t.Fatalf("PUT lag null: %d %v, want 422", code, body)

@@ -782,7 +782,10 @@ const maxLagDays = 365
 
 var dependencyRules = taskLinkRules(func(r *request, _ uuid.UUID) error {
 	if r.op != opDelete {
-		r.defaults(map[string]any{"relation_type": "fs", "lag_days": float64(0)})
+		r.defaults(map[string]any{"relation_type": "fs", "lag_days": float64(0), "relation_manual": false})
+		if _, ok := r.get("relation_manual").(bool); !ok {
+			return invalid("relation_manual", "relation_manual must be true or false")
+		}
 		switch r.get("relation_type") {
 		case "fs", "ss", "ff", "sf":
 		default:

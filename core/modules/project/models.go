@@ -132,6 +132,9 @@ type ProjectTaskDependency struct {
 	RelationType string `db:"relation_type" json:"relation_type"`
 	// LagDays shifts that constraint, in calendar days; negative is a lead.
 	LagDays int `db:"lag_days" json:"lag_days"`
+	// RelationManual records that a person chose the type: the Gantt then proposes a
+	// type the bars suggest instead of applying it (false = it follows the bars).
+	RelationManual bool `db:"relation_manual" json:"relation_manual"`
 }
 
 // ProjectMilestone groups tasks toward a deadline.
