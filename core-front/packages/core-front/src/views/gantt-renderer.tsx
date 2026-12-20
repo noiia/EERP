@@ -1,5 +1,6 @@
 'use client'
 import { useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { useRouter } from 'next/navigation'
 import Box from '@mui/material/Box'
 import ButtonBase from '@mui/material/ButtonBase'
@@ -17,7 +18,7 @@ import Stack from '@mui/material/Stack'
 import ToggleButton from '@mui/material/ToggleButton'
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup'
 import Typography from '@mui/material/Typography'
-import { useTheme } from '@mui/material/styles'
+import { useTheme, type SxProps, type Theme } from '@mui/material/styles'
 import { erpPath } from '../navigation'
 import { usePermission } from '../auth/Can'
 import { serializeError, toApiError, type SerializedError } from '../api/errors'
@@ -46,6 +47,8 @@ import { isEmptyZoneClick, useQuickCreate } from './quick-create'
 import { useOptimisticFieldMove } from './use-optimistic-field-move'
 import { usePhone } from './use-phone'
 import { colorTagsFieldOf, useRecordColors } from './use-record-colors'
+import { colorGroupItems, GANTT, markOf } from './legend/legend'
+import { LegendBlock, LegendFrame, useLegend } from './legend/legend-view'
 
 // Gantt display mode: one row per record, a bar from its start date field to
 // its end date field on a Day / Week / Month timeline. With `serverOptions`
@@ -162,7 +165,6 @@ const ROW_GAP = 4
 /** Dependency arrows (px): line thickness and arrowhead length, drawn as HTML boxes (see the overlay). */
 const ARROW_STROKE = 1.5
 const ARROW_HEAD = 6
-const ARROW_LINE_SX = { position: 'absolute', bgcolor: 'text.secondary' } as const
 const arrowHead = (side: 'borderLeft' | 'borderRight') =>
   ({
     position: 'absolute',
@@ -374,6 +376,13 @@ export function GanttRenderer<T extends HasId>({
 }: GanttRendererProps<T>) {
   const t = useT()
   const theme = useTheme()
+  // Every mark the timeline draws, from the encodings its legend lists.
+  const taskMark = markOf(GANTT, 'gantt.task', theme)
+  const criticalMark = markOf(GANTT, 'gantt.critical', theme)
+  const baselineMark = markOf(GANTT, 'gantt.baseline', theme)
+  const todayMark = markOf(GANTT, 'gantt.today', theme)
+  const plainLink = markOf(GANTT, 'gantt.link', theme)
+  const brokenLink = markOf(GANTT, 'gantt.violated', theme)
   const router = useRouter()
   const relationOps = useRelationOps()
   const canWrite = usePermission(`${descriptor.entity}:${descriptor.entity}:write`)
@@ -528,7 +537,7 @@ export function GanttRenderer<T extends HasId>({
   const toggleAll = () => setCollapsed(collapsed.length ? [] : parentIds)
 
   const colorsField = colorTagsFieldOf(descriptor as ViewDescriptor, colorTagsField)
-  const { colors, reload: reloadColors, ready: colorsReady } = useRecordColors(descriptor.entity, colorsField, allRows.map((r) => r.record.id))
+  const { colors, groups: colorGroups, reload: reloadColors, ready: colorsReady } = useRecordColors(descriptor.entity, colorsField, allRows.map((r) => r.record.id))
   const [colorPicker, setColorPicker] = useState<{ record: T; anchor: HTMLElement } | null>(null)
   // The phone toolbar's More menu: the pinned-scope controls (Critical path, Baseline)
   // don't fit the 390px row, so they sit in it (the diagram canvas' pattern).
@@ -536,6 +545,8 @@ export function GanttRenderer<T extends HasId>({
   // PNG/SVG/PDF of the whole timeline: every task of the list (every row unfolded) from the
   // first day one covers to the last, at the zoom's column size, with every dependency arrow.
   const [exportError, setExportError] = useState<SerializedError | null>(null)
+  // While an image is captured: the legend drawn inside the captured element, under the diagram.
+  const [exportLegend, setExportLegend] = useState(false)
   const roadmapRef = useRef<HTMLDivElement>(null)
   // Settled by the effect below the link reads, once the export's span has its tasks and links.
   const exportLoaded = useRef<{ resolve: () => void; reject: (e: unknown) => void } | null>(null)
@@ -592,22 +603,17 @@ export function GanttRenderer<T extends HasId>({
         title = `${t('Gantt')} ${isoDate(full.start)} – ${isoDate(addDays(full.end, -1))}`
       }
       const background = theme.palette.background.paper
-      const legend = roadmapView
-        ? [
-            { color: theme.palette.success.main, label: t('Reached') },
-            { color: theme.palette.error.main, label: t('Late') },
-            { color: theme.palette.primary.main, label: t('Upcoming') },
-          ]
-        : [{ color: theme.palette.error.main, label: t('Today') }]
+      flushSync(() => setExportLegend(true))
       if (kind === 'png') await m.exportElementPng(el, title, background)
       else if (kind === 'svg') await m.exportElementSvg(el, title, background)
-      else await m.exportElementPdf(el, { title, date: new Date(), legend, background }, title)
+      else await m.exportElementPdf(el, { title, date: new Date(), background }, title)
     } catch (e: unknown) {
       setExportError(serializeError(toApiError(e)))
     } finally {
       clearTimeout(timer)
       exportLoaded.current = null
       setExportSpan(null)
+      setExportLegend(false)
     }
   }
 
@@ -1094,7 +1100,7 @@ export function GanttRenderer<T extends HasId>({
       <Box
         data-testid={`gantt-baseline-${row.record.id}`}
         aria-hidden
-        sx={{ position: 'absolute', bottom: 0, height: 6, bgcolor: 'action.disabled', borderRadius: 0.5, pointerEvents: 'none' }}
+        sx={{ position: 'absolute', bottom: 0, height: baselineMark.width, bgcolor: baselineMark.color, borderRadius: 0.5, pointerEvents: 'none' }}
         style={{ left: pct(left), width: pct(right - left) }}
       />
     )
@@ -1141,7 +1147,7 @@ export function GanttRenderer<T extends HasId>({
           position: 'absolute',
           top: 4,
           bottom: 4,
-          bgcolor: 'primary.main',
+          bgcolor: taskMark.color,
           '&:hover [data-gantt-dot], &:focus-visible [data-gantt-dot]': { opacity: 1 },
           borderRadius: 1,
           cursor: canWrite ? 'grab' : formPath ? 'pointer' : 'default',
@@ -1152,7 +1158,7 @@ export function GanttRenderer<T extends HasId>({
         style={{
           left: pct(left),
           width: pct(right - left),
-          ...(sched?.critical ? { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: theme.palette.error.main } : {}),
+          ...(sched?.critical ? { outlineWidth: `${criticalMark.width}px`, outlineStyle: 'solid', outlineColor: criticalMark.outline } : {}),
           ...(colors.get(record.id) ? { background: colorStripes(colors.get(record.id)!, 'to bottom') } : {}),
         }}
       >
@@ -1429,6 +1435,27 @@ export function GanttRenderer<T extends HasId>({
     setLinkVersion((v) => v + 1)
   }
 
+  // The legend lists what this view draws.
+  const present = new Set<string>()
+  if (rows.length) present.add('gantt.task')
+  if (todayIdx >= 0 && todayIdx < totalDays) present.add('gantt.today')
+  for (const r of rows) {
+    if (criticalOn && scheduleData?.tasks.get(r.record.id)?.critical) present.add('gantt.critical')
+    if (baselineBars.has(r.record.id)) present.add('gantt.baseline')
+  }
+  for (const a of arrows) {
+    present.add(a.violated ? 'gantt.violated' : 'gantt.link')
+    if (a.type !== 'fs') present.add(`gantt.link.${a.type}`)
+    if (a.lag) present.add('gantt.lag')
+  }
+  for (const m of roadmapOn ? milestoneRows : visibleMilestones) {
+    const late = !m.reached && dayDiff(m.day, new Date(now.getFullYear(), now.getMonth(), now.getDate())) < 0
+    present.add(m.reached ? 'gantt.milestone.reached' : late ? 'gantt.milestone.late' : 'gantt.milestone.upcoming')
+  }
+  if (roadmapOn) for (const k of [...present]) if (!k.startsWith('gantt.milestone.') && k !== 'gantt.today') present.delete(k)
+  const usedColors = new Set(roadmapOn ? [] : rows.flatMap((r) => colors.get(r.record.id) ?? []))
+  const legend = useLegend(GANTT, { present, extra: colorGroupItems(new Map([...colorGroups].filter(([c]) => usedColors.has(c))), t) })
+
   if (roadmapOn)
     return (
       <Box>
@@ -1445,6 +1472,7 @@ export function GanttRenderer<T extends HasId>({
         </Box>
         <GanttRoadmap
           ref={roadmapRef}
+          footer={exportLegend ? <LegendBlock items={legend} /> : <LegendFrame items={legend}>{null}</LegendFrame>}
           milestones={milestoneRows}
           onOpen={milestones?.formPath ? (id) => router.push(erpPath(milestones.formPath!.replace(':id', id))) : undefined}
         />
@@ -1572,6 +1600,7 @@ export function GanttRenderer<T extends HasId>({
               </Typography>
             ) : null}
           </Box>
+          <LegendFrame items={legend}>
           <Box
             ref={gridRef}
             onPointerDown={startPan}
@@ -1636,7 +1665,7 @@ export function GanttRenderer<T extends HasId>({
                           p: 0,
                           border: 0,
                           transform: 'translate(-50%, -50%) rotate(45deg)',
-                          bgcolor: m.reached ? 'success.main' : late ? 'error.main' : 'primary.main',
+                          bgcolor: markOf(GANTT, m.reached ? 'gantt.milestone.reached' : late ? 'gantt.milestone.late' : 'gantt.milestone.upcoming', theme).color,
                           cursor: milestones?.formPath ? 'pointer' : 'default',
                           '&:focus-visible': { outline: '2px solid', outlineColor: 'text.primary', outlineOffset: 2 },
                         }}
@@ -1741,7 +1770,7 @@ export function GanttRenderer<T extends HasId>({
                 <Box
                   role="img"
                   aria-label={t('Today')}
-                  sx={{ position: 'absolute', top: 0, bottom: 0, width: 2, ml: '-1px', bgcolor: 'error.main' }}
+                  sx={{ position: 'absolute', top: 0, bottom: 0, width: todayMark.width, ml: '-1px', bgcolor: todayMark.color }}
                   style={{ left: pct(todayIdx + 0.5) }}
                 />
               ) : null}
@@ -1755,12 +1784,15 @@ export function GanttRenderer<T extends HasId>({
                 // the head enters the bar from outside; the others turn half-way.
                 const xm = clampDays(a.type === 'ss' ? Math.min(a.x1, a.x2) - 0.5 : a.type === 'ff' ? Math.max(a.x1, a.x2) + 0.5 : (a.x1 + a.x2) / 2)
                 const right = x2 >= xm
-                const base = a.violated ? { ...ARROW_LINE_SX, bgcolor: 'warning.main' } : ARROW_LINE_SX
+                // Color and dash from the Gantt encodings (legend/legend.ts): a broken link is dashed too.
+                const m = a.violated ? brokenLink : plainLink
+                const fill = (dir: string): SxProps<Theme> =>
+                  m.dash ? { position: 'absolute', bgcolor: 'transparent', backgroundImage: `repeating-linear-gradient(${dir}, ${m.color} 0 4px, transparent 4px 7px)` } : { position: 'absolute', bgcolor: m.color }
                 // The line itself opens the link too, through an invisible 10px-wide hit zone (the
                 // label button stays the keyboard way in).
-                const line = canEditLinks
-                  ? { ...base, pointerEvents: 'auto', cursor: 'pointer', '&::before': { content: '""', position: 'absolute', inset: -4 } }
-                  : base
+                const hit: SxProps<Theme> = canEditLinks ? { pointerEvents: 'auto', cursor: 'pointer', '&::before': { content: '""', position: 'absolute', inset: -4 } } : {}
+                const line = [fill('to right'), hit] as SxProps<Theme>
+                const vline = [fill('to bottom'), hit] as SxProps<Theme>
                 const openLink = canEditLinks ? () => setWizard({ mode: 'edit', arrow: a }) : undefined
                 const head = right ? ARROW_HEAD_RIGHT_SX : ARROW_HEAD_LEFT_SX
                 const text = linkLabel(a.type, a.lag)
@@ -1769,11 +1801,11 @@ export function GanttRenderer<T extends HasId>({
                   <Box key={a.id} sx={{ position: 'absolute', inset: 0, transition: 'opacity 120ms' }} style={lit && !(lit.has(a.from.id) && lit.has(a.to.id)) ? { opacity: DIM_OPACITY } : undefined}>
                     <Box data-testid={`gantt-arrow-${a.id}`} data-violated={a.violated || undefined} aria-hidden sx={{ position: 'absolute', inset: 0 }}>
                       <Box data-testid={`gantt-arrow-line-${a.id}`} sx={line} onClick={openLink} style={{ left: pct(Math.min(x1, xm)), width: pct(Math.abs(xm - x1)), top: a.y1 - ARROW_STROKE / 2, height: ARROW_STROKE }} />
-                      <Box sx={line} onClick={openLink} style={{ left: pct(xm), marginLeft: -ARROW_STROKE / 2, width: ARROW_STROKE, top: Math.min(a.y1, a.y2), height: Math.abs(a.y2 - a.y1) }} />
+                      <Box sx={vline} onClick={openLink} style={{ left: pct(xm), marginLeft: -ARROW_STROKE / 2, width: ARROW_STROKE, top: Math.min(a.y1, a.y2), height: Math.abs(a.y2 - a.y1) }} />
                       <Box sx={line} onClick={openLink} style={{ left: pct(Math.min(xm, x2)), width: pct(Math.abs(x2 - xm)), top: a.y2 - ARROW_STROKE / 2, height: ARROW_STROKE }} />
                       <Box
                         data-testid={`gantt-arrow-head-${a.id}`}
-                        sx={a.violated ? { ...head, [right ? 'borderLeftColor' : 'borderRightColor']: 'warning.main' } : head}
+                        sx={{ ...head, [right ? 'borderLeftColor' : 'borderRightColor']: m.color }}
                         style={{ left: pct(x2), marginLeft: right ? -ARROW_HEAD : 0, top: a.y2 - ARROW_HEAD / 2 }}
                       />
                     </Box>
@@ -1809,7 +1841,14 @@ export function GanttRenderer<T extends HasId>({
                 )
               })}
             </Box>
+            {exportLegend ? (
+              // The capture's legend, under the rows (the overlay column ends one row above).
+              <Box sx={{ gridColumn: '1 / -1', gridRow: rows.length + 2 + msRow }}>
+                <LegendBlock items={legend} />
+              </Box>
+            ) : null}
           </Box>
+          </LegendFrame>
           <Box sx={{ display: 'grid', gridTemplateColumns: phone ? '88px minmax(0, 1fr)' : 'minmax(96px, 200px) minmax(0, 1fr)', px: 1 }}>
             <Slider
               size="small"

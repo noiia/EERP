@@ -46,7 +46,7 @@ vi.mock('@xyflow/react', async () => {
     },
     Background: () => null,
     Controls: () => null,
-    Panel: ({ children }: { children?: React.ReactNode }) => children,
+    ViewportPortal: ({ children }: { children?: React.ReactNode }) => children,
     Handle: () => null,
     useStore: (select: (s: { transform: [number, number, number]; width: number; height: number }) => unknown) =>
       useSyncExternalStore(

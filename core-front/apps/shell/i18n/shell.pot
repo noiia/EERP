@@ -3920,3 +3920,212 @@ msgstr ""
 
 msgid "This dependency no longer exists."
 msgstr ""
+
+# Diagram legends (packages/core-front/src/views/legend)
+msgid "Legend position"
+msgstr ""
+
+msgid "Top left"
+msgstr ""
+
+msgid "Top right"
+msgstr ""
+
+msgid "Bottom left"
+msgstr ""
+
+msgid "Bottom right"
+msgstr ""
+
+msgid "Nothing to explain in this view"
+msgstr ""
+
+msgid "Color group"
+msgstr ""
+
+msgid "From its start date to its end date"
+msgstr ""
+
+msgid "Critical task"
+msgstr ""
+
+msgid "On the critical path: zero total slack, so any delay moves the finish"
+msgstr ""
+
+msgid "The dates saved in the selected baseline"
+msgstr ""
+
+msgid "The successor waits for its predecessor"
+msgstr ""
+
+msgid "The successor starts once the predecessor finishes (no label on the link)"
+msgstr ""
+
+msgid "The successor starts once the predecessor starts"
+msgstr ""
+
+msgid "The successor finishes once the predecessor finishes"
+msgstr ""
+
+msgid "The successor finishes once the predecessor starts"
+msgstr ""
+
+msgid "Days added after the link type (+2d); a negative lag is a lead (-1d)"
+msgstr ""
+
+msgid "Link not met"
+msgstr ""
+
+msgid "The bars' dates no longer satisfy the link type and lag"
+msgstr ""
+
+msgid "Milestone marked reached"
+msgstr ""
+
+msgid "Not reached and its deadline is past"
+msgstr ""
+
+msgid "Not reached, deadline still ahead"
+msgstr ""
+
+msgid "Tasks grouped by the group field"
+msgstr ""
+
+msgid "Subtask"
+msgstr ""
+
+msgid "From a task to its subtasks"
+msgstr ""
+
+msgid "Its subtasks are hidden: their count and hours"
+msgstr ""
+
+msgid "The milestone the task leads to, with its done / total tasks"
+msgstr ""
+
+msgid "No milestone yet"
+msgstr ""
+
+msgid "Click it to create the milestone of this task"
+msgstr ""
+
+msgid "Its earliest/latest start and finish and its slack"
+msgstr ""
+
+msgid "Zero total slack: any delay moves the project end"
+msgstr ""
+
+msgid "Links between critical tasks with zero slack"
+msgstr ""
+
+msgid "Other dependencies"
+msgstr ""
+
+msgid "Links with slack to spare"
+msgstr ""
+
+msgid "No planned hours: the task counts as zero days"
+msgstr ""
+
+msgid "Task in a closed stage"
+msgstr ""
+
+msgid "Organization box"
+msgstr ""
+
+msgid "A person, a contact or free text"
+msgstr ""
+
+msgid "Reports to"
+msgstr ""
+
+msgid "From a box to the box above it"
+msgstr ""
+
+msgid "Tasks done"
+msgstr ""
+
+msgid "Share of the tasks producing it that are closed"
+msgstr ""
+
+msgid "A leaf deliverable no task is linked to"
+msgstr ""
+
+msgid "Part of"
+msgstr ""
+
+msgid "From a deliverable to its parts"
+msgstr ""
+
+msgid "Criticity 4 or less (likelihood × severity × detectability)"
+msgstr ""
+
+msgid "Criticity 5 to 12"
+msgstr ""
+
+msgid "Criticity above 12"
+msgstr ""
+
+msgid "Not scored"
+msgstr ""
+
+msgid "A score is missing"
+msgstr ""
+
+msgid "Effect"
+msgstr ""
+
+msgid "The project the causes act on"
+msgstr ""
+
+msgid "Risks grouped by their category"
+msgstr ""
+
+msgid "Priority set and deadline within {n} days (or overdue)"
+msgstr ""
+
+msgid "Priority set, no deadline within {n} days"
+msgstr ""
+
+msgid "No priority, deadline within {n} days (or overdue)"
+msgstr ""
+
+msgid "No priority and no deadline within {n} days"
+msgstr ""
+
+msgid "Does the work"
+msgstr ""
+
+msgid "Accountable"
+msgstr ""
+
+msgid "Answers for the result (one per task)"
+msgstr ""
+
+msgid "Consulted"
+msgstr ""
+
+msgid "Gives input before the work"
+msgstr ""
+
+msgid "Informed"
+msgstr ""
+
+msgid "Told of the result"
+msgstr ""
+
+msgid "Every task needs one accountable person"
+msgstr ""
+
+msgid "From subtasks"
+msgstr ""
+
+msgid "Italic: the union of its subtasks' roles"
+msgstr ""
+
+msgid "The row task depends on the column task"
+msgstr ""
+
+msgid "Same task"
+msgstr ""
+

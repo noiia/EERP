@@ -15,6 +15,8 @@ import '@xyflow/react/dist/style.css'
 import { serializeError, toApiError, type SerializedError } from '../../api/errors'
 import type { ObsConfig } from '../../api/view-fields'
 import { useT } from '../../i18n/translate'
+import { useTheme } from '@mui/material/styles'
+import { markOf, OBS } from '../legend/legend'
 import { BannerScope, BannerSlot } from '../banner'
 import { ErrorAlert } from '../error-alert'
 import { kanbanColumnsGuard } from '../kanban-columns'
@@ -57,6 +59,7 @@ const savedPositions = (rows: ObsRow[]) =>
 
 export function ObsRenderer({ config, projectId }: ObsRendererProps) {
   const t = useT()
+  const theme = useTheme()
   const ops = useRelationOps()
   const { entity, projectField } = config
   const [rows, setRows] = useState<ObsRow[] | null>(null)
@@ -194,7 +197,7 @@ export function ObsRenderer({ config, projectId }: ObsRendererProps) {
     .filter((r) => r.parent_id && ids.has(r.parent_id) && shown.has(r.id))
     .map((r) => ({
       id: `${r.parent_id}->${r.id}`, source: r.parent_id!, target: r.id, deletable: editable,
-      ...lines.edge(r.id),
+      style: { stroke: markOf(OBS, 'obs.link', theme).color }, ...lines.edge(r.id),
     }))
 
   const autoLayout = () => layoutTreeGrid(tree.nodes, tree.roots, tree.visible, OBS_BOX_SIZE)
@@ -297,7 +300,7 @@ export function ObsRenderer({ config, projectId }: ObsRendererProps) {
         canInsert={canInsert}
         history={editable ? history : undefined}
         readOnly={!editable}
-        legend={[]}
+        legend={{ defs: OBS, present: rows.length ? ['obs.box', ...(edges.length ? ['obs.link'] : [])] : [] }}
         simpleExport
         toolbarExtra={editable ? addButtons : undefined}
       />

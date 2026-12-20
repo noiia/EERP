@@ -1,4 +1,6 @@
 'use client'
+import { RISK } from '../legend/legend'
+import { LegendBlock, LegendFrame, useLegend } from '../legend/legend-view'
 import { useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { useRouter } from 'next/navigation'
@@ -26,7 +28,7 @@ import { RiskMatrix } from './risk-matrix'
 import { RiskRegister, USER_FIELD } from './risk-register'
 import { registerTable } from './register-table'
 import { useRelationLabels } from '../use-relation-labels'
-import { heatColors, tint, type RiskRow } from './scoring'
+import { band, heatColors, tint, type RiskRow } from './scoring'
 import { RegisterExportDialog } from './register-export-dialog'
 import { RegisterSheetView } from './register-sheet-view'
 
@@ -57,6 +59,8 @@ export function RiskRenderer({ config, projectId }: RiskRendererProps) {
   const [creating, setCreating] = useState(false)
   const [reload, setReload] = useState(0)
   const area = useRef<HTMLDivElement>(null)
+  // While an image is captured: the legend drawn inside the captured element.
+  const [exportLegend, setExportLegend] = useState(false)
   // The matrix export: both matrices side by side, drawn off screen only while exporting.
   const both = useRef<HTMLDivElement>(null)
   const [exportingBoth, setExportingBoth] = useState(false)
@@ -104,6 +108,14 @@ export function RiskRenderer({ config, projectId }: RiskRendererProps) {
     }
   }, [listPage, get, entity, projectField, categoryEntity, projectId, reload])
 
+  // The legend lists the bands the current tab shows (the register has its own temperature scale).
+  const riskPresent = new Set<string>()
+  if (tab === 'ishikawa' && rows?.length) ['risk.effect', 'risk.bone'].forEach((k) => riskPresent.add(k))
+  for (const r of tab === 'register' ? [] : (rows ?? [])) {
+    const b = band(tab === 'matrix' && residual ? r.residual_criticity : r.criticity)
+    riskPresent.add(b ? `risk.${b}` : 'risk.unscored')
+  }
+  const legend = useLegend(RISK, { present: riskPresent })
   if (!rows) return <DiagramLoading />
   const open = (id: string) => router.push(erpPath(config.formPath.replace(':id', id)))
   const responsible = (r: RiskRow) => userLabel('responsible_id', r.responsible_id)
@@ -134,19 +146,28 @@ export function RiskRenderer({ config, projectId }: RiskRendererProps) {
       .catch((e: unknown) => setError(serializeError(toApiError(e))))
   }
   const doExport = (kind: 'png' | 'svg' | 'pdf') => {
-    if (tab === 'matrix') flushSync(() => setExportingBoth(true))
+    flushSync(() => {
+      if (tab === 'matrix') setExportingBoth(true)
+      setExportLegend(true)
+    })
     const el = tab === 'matrix' ? both.current : area.current
-    if (!el) return setExportingBoth(false)
+    if (!el) {
+      setExportLegend(false)
+      return setExportingBoth(false)
+    }
     const name = `${tab}-${projectId}`
     const bg = th.palette.background.paper
-    const meta = { title: `${project} — ${tab === 'matrix' ? t('Matrix') : t('Ishikawa')}`, date: new Date(), legend: [], background: bg }
+    const meta = { title: `${project} — ${tab === 'matrix' ? t('Matrix') : t('Ishikawa')}`, date: new Date(), background: bg }
     const run = async () => {
       const m = await import('../diagram/export')
       return kind === 'png' ? m.exportElementPng(el, name, bg) : kind === 'svg' ? m.exportElementSvg(el, name, bg) : m.exportElementPdf(el, meta, name)
     }
     run()
       .catch((e: unknown) => setError(serializeError(toApiError(e))))
-      .finally(() => setExportingBoth(false))
+      .finally(() => {
+        setExportingBoth(false)
+        setExportLegend(false)
+      })
   }
 
   return (
@@ -190,24 +211,27 @@ export function RiskRenderer({ config, projectId }: RiskRendererProps) {
           />
         </Stack>
       </Stack>
+      <LegendFrame items={tab === 'register' ? null : legend}>
       <Box sx={{ pt: 2, overflow: 'auto' }}>
         {/* The diagrams fill the view (centred, scaled to fit) instead of floating small in an empty zone. */}
         {tab === 'matrix' && <Box ref={area} sx={{ width: '100%', height: { xs: fill ?? '70vh', sm: '70vh' } }}><RiskMatrix rows={rows} residual={residual} onOpen={open} /></Box>}
-        {tab === 'ishikawa' && <Box ref={area} sx={{ width: '100%', height: { xs: fill ?? '70vh', sm: '70vh' }, bgcolor: 'background.paper' }}><Ishikawa rows={rows} categories={categories} project={project} onOpen={open} /></Box>}
+        {tab === 'ishikawa' && <Box ref={area} sx={{ width: '100%', height: { xs: fill ?? '70vh', sm: '70vh' }, bgcolor: 'background.paper' }}><Ishikawa rows={rows} categories={categories} project={project} onOpen={open} />{exportLegend ? <LegendBlock items={legend} /> : null}</Box>}
         {tab === 'register' && <RiskRegister rows={rows} categories={categories} responsible={responsible} onOpen={open} heat={heat} />}
       </Box>
+      </LegendFrame>
       {exportingBoth && (
         // Off screen, but laid out at a fixed size; the inner box is the one captured (no offset in the image).
         <Box aria-hidden sx={{ position: 'fixed', left: -10000, top: 0 }}>
           {/* No entrance animations: the ERP's global chip fade-in (ErpUiStyle) starts at opacity 0,
               and the capture runs right after this mounts — it would copy every risk as transparent. */}
-          <Box ref={both} data-testid="matrix-export" sx={{ display: 'flex', gap: 3, p: 2, width: 1600, bgcolor: 'background.paper', '& *': { animation: 'none !important', transition: 'none !important' } }}>
+          <Box ref={both} data-testid="matrix-export" sx={{ display: 'flex', flexWrap: 'wrap', gap: 3, p: 2, width: 1600, bgcolor: 'background.paper', '& *': { animation: 'none !important', transition: 'none !important' } }}>
             {([false, true] as const).map((r) => (
               <Box key={String(r)} sx={{ flex: 1, minWidth: 0 }}>
                 <Typography variant="h6" align="center">{r ? t('After remediation') : t('Current')}</Typography>
                 <Box sx={{ height: 520 }}><RiskMatrix rows={rows} residual={r} onOpen={open} wide /></Box>
               </Box>
             ))}
+            {exportLegend ? <Box sx={{ flexBasis: '100%' }}><LegendBlock items={legend} /></Box> : null}
           </Box>
         </Box>
       )}

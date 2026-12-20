@@ -1,5 +1,5 @@
 'use client'
-import { forwardRef } from 'react'
+import { forwardRef, type ReactNode } from 'react'
 import Box from '@mui/material/Box'
 import Chip from '@mui/material/Chip'
 import Link from '@mui/material/Link'
@@ -10,6 +10,7 @@ import TableHead from '@mui/material/TableHead'
 import TableRow from '@mui/material/TableRow'
 import Typography from '@mui/material/Typography'
 import { useTheme } from '@mui/material/styles'
+import { GANTT, markOf } from './legend/legend'
 import { useT } from '../i18n/translate'
 import { useContainerWidth } from './use-container-width'
 
@@ -63,11 +64,6 @@ export function roadmapLabelSlots(pos: number[], width: number, labelW = LABEL_W
   return slots
 }
 
-const COLOR: Record<RoadmapStatus, string> = {
-  reached: 'success.main',
-  late: 'error.main',
-  upcoming: 'primary.main',
-}
 const LABEL: Record<RoadmapStatus, string> = {
   reached: 'Reached',
   late: 'Late',
@@ -81,8 +77,9 @@ const CHIP: Record<RoadmapStatus, 'success' | 'error' | 'primary'> = {
 
 export const GanttRoadmap = forwardRef<
   HTMLDivElement,
-  { milestones: RoadmapMilestone[]; onOpen?: (id: string) => void }
->(function GanttRoadmap({ milestones, onOpen }, ref) {
+  /** footer: the legend, inside the element an export captures. */
+  { milestones: RoadmapMilestone[]; onOpen?: (id: string) => void; footer?: ReactNode }
+>(function GanttRoadmap({ milestones, onOpen, footer }, ref) {
   const t = useT()
   const theme = useTheme()
   const { width: measured, containerRef } = useContainerWidth()
@@ -174,7 +171,7 @@ export const GanttRoadmap = forwardRef<
             top: topH - 6,
             height: LINE_H + 12,
             width: 2,
-            bgcolor: 'error.main',
+            bgcolor: markOf(GANTT, 'gantt.today', theme).color,
             transform: 'translateX(-50%)',
           }}
           style={{ left: (todayPos / 100) * width }}
@@ -192,7 +189,7 @@ export const GanttRoadmap = forwardRef<
                   width: 16,
                   height: 16,
                   transform: 'translate(-50%, -50%) rotate(45deg)',
-                  bgcolor: COLOR[status],
+                  bgcolor: markOf(GANTT, `gantt.milestone.${status}`, theme).color,
                 }}
                 style={{ left: (pos[i] / 100) * width }}
               />
@@ -254,6 +251,7 @@ export const GanttRoadmap = forwardRef<
           })}
         </TableBody>
       </Table>
+      {footer}
     </Box>
   )
 })

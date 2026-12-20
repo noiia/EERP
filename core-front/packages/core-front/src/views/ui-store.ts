@@ -16,6 +16,9 @@ export type ThemeMode = 'light' | 'dark'
  * strips every transition/animation/shadow. ERP-only — the public site ignores it. */
 export type UiStyle = 'pretty' | 'performance'
 
+export type LegendPosition = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right'
+export interface LegendPrefs { position: LegendPosition; collapsed: boolean; showAll: boolean }
+
 export interface UiState {
   theme: ThemeMode
   uiStyle: UiStyle
@@ -35,6 +38,9 @@ export interface UiState {
   chatterWidth: number
   /** RACI matrix person columns' drag-resized widths (px), by user id; absent = fit the name. */
   raciColumnWidths: Record<string, number>
+  /** Diagram legend panel: its corner, folded state and "Show all" choice, shared by every diagram. */
+  legend: LegendPrefs
+  setLegend: (patch: Partial<LegendPrefs>) => void
   setTheme: (theme: ThemeMode) => void
   setUiStyle: (uiStyle: UiStyle) => void
   /** Override a single brand color (live theming). */
@@ -65,6 +71,8 @@ export const useUiStore = create<UiState>()(
       swimlanes: {},
       chatterWidth: layout.chatterWidthDefault,
       raciColumnWidths: {},
+      legend: { position: 'bottom-left', collapsed: false, showAll: false },
+      setLegend: (patch) => set((state) => ({ legend: { ...state.legend, ...patch } })),
       setTheme: (theme) => set({ theme }),
       setUiStyle: (uiStyle) => set({ uiStyle }),
       setPaletteColor: (key, value) =>
@@ -104,6 +112,7 @@ export const useUiStore = create<UiState>()(
         return {
           ...current,
           ...saved,
+          legend: { ...current.legend, ...(saved.legend ?? {}) },
           palette: keepsLegacyDefault ? DEFAULT_PALETTE : { ...DEFAULT_PALETTE, ...(saved.palette ?? {}) },
         }
       },

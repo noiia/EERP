@@ -16,6 +16,8 @@ import '@xyflow/react/dist/style.css'
 import { serializeError, toApiError, type SerializedError } from '../../api/errors'
 import type { PbsConfig } from '../../api/view-fields'
 import { useT } from '../../i18n/translate'
+import { useTheme } from '@mui/material/styles'
+import { markOf, PBS } from '../legend/legend'
 import { BannerScope, BannerSlot } from '../banner'
 import { ErrorAlert } from '../error-alert'
 import { kanbanColumnsGuard } from '../kanban-columns'
@@ -98,6 +100,7 @@ function countsOf(items: PbsRow[], tasks: TaskRow[] | null): Map<string, Count> 
 
 export function PbsRenderer({ config, projectId }: PbsRendererProps) {
   const t = useT()
+  const theme = useTheme()
   const ops = useRelationOps()
   const router = useRouter()
   const pathname = usePathname()
@@ -278,8 +281,15 @@ export function PbsRenderer({ config, projectId }: PbsRendererProps) {
   }))
   const edges: Edge[] = rows
     .filter((r) => r.parent_id && ids.has(r.parent_id))
-    .map((r) => ({ id: `${r.parent_id}->${r.id}`, source: r.parent_id!, target: r.id, deletable: editable, ...lines.edge(r.id) }))
+    .map((r) => ({ id: `${r.parent_id}->${r.id}`, source: r.parent_id!, target: r.id, deletable: editable, style: { stroke: markOf(PBS, 'pbs.link', theme).color }, ...lines.edge(r.id) }))
 
+  const totals = rows.map((r) => (counts.get(r.id) ?? { total: 0 }).total)
+  const pbsPresent = [
+    ...(rows.length ? ['pbs.box'] : []),
+    ...(edges.length ? ['pbs.link'] : []),
+    ...(totals.some((n) => n > 0) ? ['pbs.progress'] : []),
+    ...(totals.some((n) => n === 0) ? ['pbs.noTask'] : []),
+  ]
   const autoLayout = () => {
     const tree = buildWbs(rows.map((r) => ({ id: r.id, parentId: r.parent_id && ids.has(r.parent_id) ? r.parent_id : null })), new Set())
     return layoutTreeGrid(tree.nodes, tree.roots, tree.visible, PBS_BOX_SIZE)
@@ -380,7 +390,7 @@ export function PbsRenderer({ config, projectId }: PbsRendererProps) {
         canInsert={canInsert}
         history={editable ? history : undefined}
         readOnly={!editable}
-        legend={[]}
+        legend={{ defs: PBS, present: pbsPresent }}
         toolbarExtra={editable ? addButtons : undefined}
       />
       {draft && ops ? <PbsItemDialog draft={draft} rows={rows} onSubmit={submit} onClose={() => setDraft(null)} /> : null}

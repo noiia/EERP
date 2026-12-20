@@ -1,4 +1,7 @@
 'use client'
+import { flushSync } from 'react-dom'
+import { markOf, MATRIX } from '../legend/legend'
+import { LegendBlock, LegendFrame, useLegend } from '../legend/legend-view'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import Box from '@mui/material/Box'
 import Alert from '@mui/material/Alert'
@@ -322,10 +325,10 @@ export function Raci({ tasks, config, projectId }: RaciProps) {
   const doExport = (kind: 'png' | 'svg' | 'pdf') => {
     const el = table.current
     if (!el) return
-    setExporting(true)
+    flushSync(() => setExporting(true))
     const name = `raci-${projectId}`
     const bg = th.palette.background.paper
-    const meta = { title: [projectName, t('RACI')].filter(Boolean).join(' — '), date: new Date(), legend: [], background: bg }
+    const meta = { title: [projectName, t('RACI')].filter(Boolean).join(' — '), date: new Date(), background: bg }
     import('../diagram/export')
       .then((m) => (kind === 'png' ? m.exportElementPng(el, name, bg) : kind === 'svg' ? m.exportElementSvg(el, name, bg) : m.exportElementPdf(el, meta, name)))
       .catch((e: unknown) => setError(serializeError(toApiError(e))))
@@ -355,6 +358,17 @@ export function Raci({ tasks, config, projectId }: RaciProps) {
     e.preventDefault()
   }
 
+  // The legend lists the roles this matrix shows.
+  const raciPresent = new Set<string>()
+  for (const task of people ? rows : []) {
+    if (!accountables(task.id)) raciPresent.add('raci.noAccountable')
+    for (const p of people!) {
+      const cell = shown(task.id, p.id)
+      for (const r of cell.roles) raciPresent.add(`raci.${r}`)
+      if (cell.computed) raciPresent.add('raci.computed')
+    }
+  }
+  const legend = useLegend(MATRIX, { present: raciPresent })
   if (!people) return <DiagramLoading />
   const editingTask = editing ? rows.find((task) => task.id === editing) : null
   // A computed parent may sum several children's accountables: only hand-set ones warn.
@@ -387,6 +401,7 @@ export function Raci({ tasks, config, projectId }: RaciProps) {
   return (
     <Box sx={{ pt: 0.5 }}>
       <ErrorAlert error={error} />
+      <LegendFrame items={legend}>
       {multiA.length ? (
         <Alert severity="warning" data-testid="raci-multi-accountable" sx={{ mb: 1 }}>
           {`${t('Several people accountable')}: ${multiA.map((task) => task.name).join(', ')}`}
@@ -585,7 +600,7 @@ export function Raci({ tasks, config, projectId }: RaciProps) {
                     const cell = shown(task.id, p.id)
                     const letters = cell.roles.join('/')
                     // A computed parent cell reads muted and italic, so a hand-set one stands out.
-                    const computedStyle = cell.computed ? { fontStyle: 'italic', color: th.palette.text.secondary } : undefined
+                    const computedStyle = cell.computed ? { fontStyle: 'italic', color: markOf(MATRIX, 'raci.computed', th).color } : undefined
                     const title = cell.computed ? t('Computed from subtasks') : undefined
                     return (
                       <td key={p.id} style={{ minWidth: MIN_COL, height: 44, border: `1px solid ${th.palette.divider}` }}>
@@ -614,6 +629,11 @@ export function Raci({ tasks, config, projectId }: RaciProps) {
                 </tr>
               ))}
             </tbody>
+            {exporting ? (
+              <caption style={{ captionSide: 'bottom', textAlign: 'left' }}>
+                <LegendBlock items={legend} />
+              </caption>
+            ) : null}
           </table>
         </Box>
       )}
@@ -658,6 +678,7 @@ export function Raci({ tasks, config, projectId }: RaciProps) {
           </Box>
         </Dialog>
       ) : null}
+      </LegendFrame>
     </Box>
   )
 }

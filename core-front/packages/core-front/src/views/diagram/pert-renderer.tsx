@@ -34,6 +34,7 @@ import { ExchangeMenu } from '../exchange/exchange-menu'
 import { useUndoHistory } from './history'
 import { computePert, offsetToDate } from './pert'
 import { colorTagsFieldOf, useRecordColors } from '../use-record-colors'
+import { colorGroupItems, markOf, PERT } from '../legend/legend'
 import { boxFieldOf, TASK_BOX_SIZE, type TaskBoxData } from './task-box'
 import { compareOrder } from './wbs'
 
@@ -91,7 +92,11 @@ export function PertRenderer<T extends HasId>({
   const t = useT()
   const router = useRouter()
   const theme = useTheme()
-  const red = theme.palette.error.main
+  // Every color, width and opacity below comes from the PERT encodings the legend lists.
+  const criticalLink = markOf(PERT, 'pert.criticalLink', theme)
+  const criticalBox = markOf(PERT, 'pert.critical', theme)
+  const plainLink = markOf(PERT, 'pert.link', theme)
+  const closedOpacity = markOf(PERT, 'pert.closed', theme).opacity
   const { format } = useNumberFormat()
   const dateFormat = useFormatStore((s) => s.dateFormat)
   const ops = useRelationOps()
@@ -106,7 +111,7 @@ export function PertRenderer<T extends HasId>({
       <ExchangeMenu config={exchange} scopeId={exchangePin} variant="menuItems" onImported={loaded.reload} />
     ) : null
   const [rows, setRows] = useState(loaded.records)
-  const { colors } = useRecordColors(entity, colorTagsFieldOf(descriptor, colorTagsField), rows.map((r) => r.id))
+  const { colors, groups } = useRecordColors(entity, colorTagsFieldOf(descriptor, colorTagsField), rows.map((r) => r.id))
   const [seen, setSeen] = useState(loaded.records)
   if (seen !== loaded.records) {
     setSeen(loaded.records)
@@ -256,8 +261,8 @@ export function PertRenderer<T extends HasId>({
       data,
       className: [critical && 'critical', closed && 'closed'].filter(Boolean).join(' ') || undefined,
       style: {
-        ...(critical ? { outline: `2px solid ${red}`, borderRadius: 4 } : {}),
-        ...(closed ? { opacity: 0.5 } : {}),
+        ...(critical ? { outline: `${criticalBox.width}px solid ${criticalBox.outline}`, borderRadius: 4 } : {}),
+        ...(closed ? { opacity: closedOpacity } : {}),
       },
     }
   })
@@ -276,10 +281,28 @@ export function PertRenderer<T extends HasId>({
         ...(text ? { label: text, labelBgPadding: [4, 2] as [number, number], labelStyle: { fontSize: 10 } } : {}),
         ariaLabel: `${t(RELATION_LABELS[l.type] ?? RELATION_LABELS.fs)}${text && l.lag ? `, ${linkLabel('fs', l.lag)}` : ''}`,
         className: critical ? 'critical' : undefined,
-        markerEnd: { type: 'arrowclosed' as MarkerType, ...(critical ? { color: red } : {}) },
-        ...(critical ? { style: { stroke: red, strokeWidth: 2 } } : {}),
+        markerEnd: { type: 'arrowclosed' as MarkerType, color: (critical ? criticalLink : plainLink).color },
+        style: { stroke: (critical ? criticalLink : plainLink).color, strokeWidth: (critical ? criticalLink : plainLink).width },
       }
     })
+
+  // The legend lists what this view draws.
+  const present = new Set<string>(drawnRows.length ? ['pert.task'] : [])
+  for (const r of drawnRows) {
+    const n = pert.nodes[r.id]
+    if (!pert.cycle && n.critical) present.add('pert.critical')
+    if (n.noEstimate) present.add('pert.noEstimate')
+    if (values(r).closed === true) present.add('pert.closed')
+  }
+  for (const l of links) {
+    if (!shown.has(l.from) || !shown.has(l.to)) continue
+    present.add(pert.criticalLinks.has(`${l.from}->${l.to}`) ? 'pert.criticalLink' : 'pert.link')
+    if (l.type && l.type !== 'fs') present.add(`pert.link.${l.type}`)
+    if (Number(l.lag)) present.add('pert.lag')
+  }
+  const usedColors = new Set(drawnRows.flatMap((r) => colors.get(r.id) ?? []))
+  const legend = { defs: PERT, present, extra: colorGroupItems(new Map([...groups].filter(([c]) => usedColors.has(c))), t) }
+  const criticalLegend = { defs: PERT, present: ['pert.critical', 'pert.criticalLink'] }
 
   // A drawn link is finish-to-start with no lag; an undone delete re-creates the link it removed.
   const relationBody = (v: DependencyValue) => ({
@@ -369,7 +392,7 @@ export function PertRenderer<T extends HasId>({
           positions={criticalPositions}
           readOnly
           simpleExport
-          legend={[{ color: red, label: t('Critical path') }]}
+          legend={criticalLegend}
           toolbarExtra={
             <>
               <ToolButton icon="route" label={t('Critical path only')} aria-pressed onClick={() => setCriticalOnly(false)} />
@@ -396,11 +419,7 @@ export function PertRenderer<T extends HasId>({
         history={history}
         notes
         simpleExport
-        legend={[
-          { color: red, label: t('Critical path') },
-          { color: theme.palette.warning.main, label: t('No estimate') },
-          { color: theme.palette.action.disabled, label: t('Closed') },
-        ]}
+        legend={legend}
         toolbarExtra={
           <>
             <ToolButton

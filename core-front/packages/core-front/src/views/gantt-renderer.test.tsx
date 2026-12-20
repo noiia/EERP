@@ -1710,8 +1710,8 @@ describe('GanttRenderer', () => {
       // Out of the timeline's range, still on the roadmap.
       expect(within(roadmap).getByTestId('gantt-roadmap-milestone-far')).toBeInTheDocument()
       expect(within(roadmap).getAllByRole('row')).toHaveLength(3)
-      expect(within(roadmap).getByText('Reached')).toBeInTheDocument()
-      expect(within(roadmap).getByText('Upcoming')).toBeInTheDocument()
+      expect(within(within(roadmap).getByRole('table')).getByText('Reached')).toBeInTheDocument()
+      expect(within(within(roadmap).getByRole('table')).getByText('Upcoming')).toBeInTheDocument()
       expect(screen.queryByTestId('gantt-track')).toBeNull()
       fireEvent.click(screen.getByRole('button', { name: 'Export' }))
       fireEvent.click(screen.getByRole('menuitem', { name: 'Export PNG' }))

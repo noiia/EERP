@@ -9,7 +9,7 @@ vi.mock('jspdf', () => ({
 }))
 
 import { toPng, toSvg } from 'html-to-image'
-import { diagramToPng, diagramToSvg, elementToPng, elementToSvg, pixelRatioFor, exportPdf, exportPng, pdfColor, pdfFormat, revealClippedText, type DiagramBounds } from './export'
+import { diagramToPng, diagramToSvg, elementToPng, elementToSvg, pixelRatioFor, exportPdf, exportPng, pdfFormat, revealClippedText, type DiagramBounds } from './export'
 
 const bounds = { x: 10, y: 20, width: 800, height: 400 }
 
@@ -70,15 +70,6 @@ describe('SVG export', () => {
   })
 })
 
-describe('pdfColor', () => {
-  it('turns CSS colors jsPDF refuses into hex, blending alpha over white', () => {
-    expect(pdfColor('#ff0000')).toBe('#ff0000')
-    expect(pdfColor('rgb(255, 0, 0)')).toBe('#ff0000')
-    expect(pdfColor('rgba(255, 255, 255, 0.3)')).toBe('#ffffff')
-    expect(pdfColor('rgba(0, 0, 0, 0.26)')).toBe('#bdbdbd')
-  })
-})
-
 describe('export background', () => {
   it('paints the image with the given background (dark theme text stays readable)', async () => {
     await diagramToPng(document.createElement('div'), bounds, '#121212')
@@ -96,18 +87,10 @@ describe('exportPng', () => {
 })
 
 describe('exportPdf', () => {
-  it('writes title, date, image and legend, saved as <filename>.pdf', async () => {
-    await exportPdf(
-      document.createElement('div'),
-      bounds,
-      { title: 'Plan', date: new Date(2026, 10, 12), legend: [{ color: '#ff0000', label: 'Critical' }, { color: 'rgba(0, 0, 0, 0.26)', label: 'Closed' }] },
-      'plan',
-    )
+  it('writes title, date and image (the legend is in the image), saved as <filename>.pdf', async () => {
+    await exportPdf(document.createElement('div'), bounds, { title: 'Plan', date: new Date(2026, 10, 12) }, 'plan')
     expect(pdf.addImage).toHaveBeenCalledOnce()
-    expect(pdf.text.mock.calls.map((c) => c[0])).toEqual(
-      expect.arrayContaining(['Plan', new Date(2026, 10, 12).toLocaleDateString(), 'Critical']),
-    )
-    expect(pdf.setFillColor.mock.calls.map((c) => c[0])).toEqual(['#ff0000', '#bdbdbd'])
+    expect(pdf.text.mock.calls.map((c) => c[0])).toEqual(['Plan', new Date(2026, 10, 12).toLocaleDateString()])
     expect(pdf.save).toHaveBeenCalledWith('plan.pdf')
   })
 
@@ -116,7 +99,7 @@ describe('exportPdf', () => {
       vi.mocked(toPng).mockClear()
       pdf.addImage.mockClear()
       const b = { x: 0, y: 0, width, height: 100 }
-      await exportPdf(document.createElement('div'), b, { title: 'T', date: new Date(), legend: [] }, 'p')
+      await exportPdf(document.createElement('div'), b, { title: 'T', date: new Date() }, 'p')
       const { width: w, pixelRatio } = vi.mocked(toPng).mock.calls[0][1]!
       const printedMm = pdf.addImage.mock.calls[0][4] as number
       expect(w! * pixelRatio!).toBeCloseTo((printedMm / 25.4) * 600)

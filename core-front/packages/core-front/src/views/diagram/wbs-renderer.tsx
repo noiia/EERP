@@ -6,6 +6,7 @@ import ListItemText from '@mui/material/ListItemText'
 import Menu from '@mui/material/Menu'
 import MenuItem from '@mui/material/MenuItem'
 import Typography from '@mui/material/Typography'
+import { useTheme } from '@mui/material/styles'
 import { MarkerType, Position, type Connection, type Edge, type Node } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { serializeError, toApiError, type SerializedError } from '../../api/errors'
@@ -28,6 +29,7 @@ import { ExchangeMenu } from '../exchange/exchange-menu'
 import { useUndoHistory } from './history'
 import type { Point } from './collide'
 import { colorTagsFieldOf, useRecordColors } from '../use-record-colors'
+import { colorGroupItems, markOf, WBS } from '../legend/legend'
 import { boxFieldOf, LABEL_BOX_SIZE, STACK_HANDLE, TASK_BOX_SIZE, type LabelBoxData, type TaskBoxData } from './task-box'
 import { buildWbs, canReparent } from './wbs'
 
@@ -39,7 +41,6 @@ import { buildWbs, canReparent } from './wbs'
 // deleting one clears the child's parent, dragging an end moves the link. The server
 // renumbers the order after each, so the records are read again.
 
-const FOLDED_COLOR = '#ed6c02'
 const GROUP = 'group:'
 /** The row the deliverable footer sits on: this far below the lowest drawn box. */
 const DELIVERABLE_FOOTER_GAP = 48
@@ -96,6 +97,8 @@ export function WbsRenderer<T extends HasId>({
   colorTagsField,
 }: WbsRendererProps<T>) {
   const t = useT()
+  const theme = useTheme()
+  const linkColor = markOf(WBS, 'wbs.link', theme).color
   const router = useRouter()
   const { format } = useNumberFormat()
   const { entity, formPath } = descriptor
@@ -107,7 +110,7 @@ export function WbsRenderer<T extends HasId>({
       <ExchangeMenu config={exchange} scopeId={exchangePin} variant="menuItems" onImported={loaded.reload} />
     ) : null
   const [rows, setRows] = useState(loaded.records)
-  const { colors } = useRecordColors(entity, colorTagsFieldOf(descriptor, colorTagsField), rows.map((r) => r.id))
+  const { colors, groups } = useRecordColors(entity, colorTagsFieldOf(descriptor, colorTagsField), rows.map((r) => r.id))
   const [seen, setSeen] = useState(loaded.records)
   if (seen !== loaded.records) {
     setSeen(loaded.records)
@@ -188,7 +191,7 @@ export function WbsRenderer<T extends HasId>({
   const toggle = (id: string) => setFolded((f) => (f.includes(id) ? f.filter((x) => x !== id) : [...f, id]))
   const footer = (id: string) =>
     foldedSet.has(id) ? (
-      <Typography variant="caption" sx={{ color: FOLDED_COLOR, display: 'block', mt: 0.5 }}>
+      <Typography variant="caption" sx={{ display: 'block', mt: 0.5 }} style={{ color: markOf(WBS, 'wbs.folded', theme).color }}>
         {(nodes[id].hiddenCount === 1 ? t('+1 task · {h} h') : t('+{n} tasks · {h} h'))
           .replace('{n}', String(nodes[id].hiddenCount))
           .replace('{h}', format(Math.round(nodes[id].hiddenHours * 100) / 100))}
@@ -329,8 +332,19 @@ export function WbsRenderer<T extends HasId>({
     if (!p || !shown.has(p)) return []
     // A stacked child: an elbow down the parent's left side, then right into the child.
     const elbow = stacked(id) ? { type: 'step', sourceHandle: STACK_HANDLE } : {}
-    return [{ id: `${p}->${id}`, source: p, target: id, deletable: link, reconnectable: link, ...elbow }]
+    return [{ id: `${p}->${id}`, source: p, target: id, deletable: link, reconnectable: link, style: { stroke: linkColor }, ...elbow }]
   })]
+
+  // The legend lists what this view draws.
+  const present = new Set<string>()
+  for (const id of visible) {
+    present.add(nodes[id].kind === 'group' ? 'wbs.group' : 'wbs.task')
+    if (foldedSet.has(id)) present.add('wbs.folded')
+    if (nodes[id].parentId && shown.has(nodes[id].parentId!)) present.add('wbs.link')
+    if (deliverablesReady && (tiled(id) || isTopTask(id))) present.add(deliverableById.has(deliverableOf(id) ?? '') ? 'wbs.deliverable' : 'wbs.deliverableEmpty')
+  }
+  const usedColors = new Set(visible.flatMap((id) => colors.get(id) ?? []))
+  const legend = { defs: WBS, present, extra: colorGroupItems(new Map([...groups].filter(([c]) => usedColors.has(c))), t) }
 
   const groupOf = (target: string) =>
     target.startsWith(GROUP) ? target.slice(GROUP.length) : str(values(byId.get(target)!)[groupField!])
@@ -466,7 +480,7 @@ export function WbsRenderer<T extends HasId>({
         onInsert={canWrite ? onInsert : undefined}
         canInsert={canInsert}
         history={history}
-        legend={[{ color: FOLDED_COLOR, label: t('Folded branch') }]}
+        legend={legend}
         toolbarExtra={
           <>
             {layers.length ? (

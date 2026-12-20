@@ -3,7 +3,6 @@ import { toPng, toSvg } from 'html-to-image'
 import { jsPDF } from 'jspdf'
 
 export interface DiagramBounds { x: number; y: number; width: number; height: number }
-export interface LegendEntry { color: string; label: string }
 
 const PAD = 40
 // Browsers refuse canvases past about 16384 px a side, or a total area past roughly 2^28
@@ -221,15 +220,6 @@ function download(href: string, filename: string): void {
   a.click()
 }
 
-/** jsPDF only takes hex (or names): an `rgb()`/`rgba()` theme color becomes hex, its alpha blended over white. */
-export function pdfColor(css: string): string {
-  const m = /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*(?:,\s*([\d.]+)\s*)?\)$/.exec(css.trim())
-  if (!m) return css
-  const a = m[4] === undefined ? 1 : Number(m[4])
-  const hex = (c: string) => Math.round(Number(c) * a + 255 * (1 - a)).toString(16).padStart(2, '0')
-  return `#${hex(m[1])}${hex(m[2])}${hex(m[3])}`
-}
-
 export async function exportPng(viewport: HTMLElement, bounds: DiagramBounds, filename: string, background?: string): Promise<void> {
   download(await diagramToPng(viewport, bounds, background), `${filename}.png`)
 }
@@ -241,20 +231,21 @@ export async function exportSvg(viewport: HTMLElement, bounds: DiagramBounds, fi
 export async function exportPdf(
   viewport: HTMLElement,
   bounds: DiagramBounds,
-  meta: { title: string; date: Date; legend: LegendEntry[]; background?: string },
+  meta: { title: string; date: Date; background?: string },
   filename: string,
 ): Promise<void> {
   const { w, h } = size(bounds)
   await writePdf((ratio) => diagramToPng(viewport, bounds, meta.background, ratio), w, h, meta, filename)
 }
 
-/** Lays the page out first, so the image is rendered at EXPORT_DPI of the size it is printed at:
+/** The legend is part of the image (each diagram draws it under itself for the capture).
+ * Lays the page out first, so the image is rendered at EXPORT_DPI of the size it is printed at:
  * a small diagram stays sharp when enlarged onto the page, a huge one never needs an oversized canvas. */
 async function writePdf(
   render: (ratio: number) => Promise<string>,
   w: number,
   h: number,
-  meta: { title: string; date: Date; legend: LegendEntry[] },
+  meta: { title: string; date: Date },
   filename: string,
 ): Promise<void> {
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: pdfFormat(w, h) })
@@ -262,23 +253,14 @@ async function writePdf(
   const pageH = doc.internal.pageSize.getHeight()
   const margin = 10
   const headerH = 14
-  const legendH = 10
   doc.text(meta.title, margin, margin + 4)
   doc.text(meta.date.toLocaleDateString(), pageW - margin, margin + 4, { align: 'right' })
   const maxW = pageW - margin * 2
-  const maxH = pageH - margin * 2 - headerH - legendH
+  const maxH = pageH - margin * 2 - headerH
   const scale = Math.min(maxW / w, maxH / h)
   // scale is mm per CSS pixel: image pixels per CSS pixel = printed inches per CSS pixel × dpi.
   const image = await render((scale / MM_PER_INCH) * EXPORT_DPI)
   doc.addImage(image, 'PNG', margin, margin + headerH, w * scale, h * scale)
-  let x = margin
-  const y = pageH - margin
-  for (const { color, label } of meta.legend) {
-    doc.setFillColor(pdfColor(color))
-    doc.rect(x, y - 3, 3, 3, 'F')
-    doc.text(label, x + 5, y)
-    x += 10 + doc.getTextWidth(label)
-  }
   doc.save(`${filename}.pdf`)
 }
 
@@ -320,7 +302,7 @@ export async function exportElementSvg(el: HTMLElement, filename: string, backgr
 
 export async function exportElementPdf(
   el: HTMLElement,
-  meta: { title: string; date: Date; legend: LegendEntry[]; background?: string },
+  meta: { title: string; date: Date; background?: string },
   filename: string,
 ): Promise<void> {
   await writePdf((ratio) => elementToPng(el, meta.background, ratio), Math.ceil(el.scrollWidth), Math.ceil(el.scrollHeight), meta, filename)

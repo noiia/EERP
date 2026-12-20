@@ -4031,3 +4031,212 @@ msgstr "{n} secondes restantes"
 
 msgid "This dependency no longer exists."
 msgstr "Cette dépendance n'existe plus."
+
+# Diagram legends (packages/core-front/src/views/legend)
+msgid "Legend position"
+msgstr "Position de la légende"
+
+msgid "Top left"
+msgstr "En haut à gauche"
+
+msgid "Top right"
+msgstr "En haut à droite"
+
+msgid "Bottom left"
+msgstr "En bas à gauche"
+
+msgid "Bottom right"
+msgstr "En bas à droite"
+
+msgid "Nothing to explain in this view"
+msgstr "Rien à expliquer dans cette vue"
+
+msgid "Color group"
+msgstr "Groupe de couleur"
+
+msgid "From its start date to its end date"
+msgstr "De sa date de début à sa date de fin"
+
+msgid "Critical task"
+msgstr "Tâche critique"
+
+msgid "On the critical path: zero total slack, so any delay moves the finish"
+msgstr "Sur le chemin critique : marge totale nulle, tout retard décale la fin"
+
+msgid "The dates saved in the selected baseline"
+msgstr "Les dates enregistrées dans la référence choisie"
+
+msgid "The successor waits for its predecessor"
+msgstr "Le successeur attend son prédécesseur"
+
+msgid "The successor starts once the predecessor finishes (no label on the link)"
+msgstr "Le successeur commence quand le prédécesseur finit (lien sans étiquette)"
+
+msgid "The successor starts once the predecessor starts"
+msgstr "Le successeur commence quand le prédécesseur commence"
+
+msgid "The successor finishes once the predecessor finishes"
+msgstr "Le successeur finit quand le prédécesseur finit"
+
+msgid "The successor finishes once the predecessor starts"
+msgstr "Le successeur finit quand le prédécesseur commence"
+
+msgid "Days added after the link type (+2d); a negative lag is a lead (-1d)"
+msgstr "Jours ajoutés après le type de lien (+2d) ; un décalage négatif est une avance (-1d)"
+
+msgid "Link not met"
+msgstr "Lien non respecté"
+
+msgid "The bars' dates no longer satisfy the link type and lag"
+msgstr "Les dates des barres ne respectent plus le type de lien et le décalage"
+
+msgid "Milestone marked reached"
+msgstr "Jalon marqué atteint"
+
+msgid "Not reached and its deadline is past"
+msgstr "Non atteint et son échéance est passée"
+
+msgid "Not reached, deadline still ahead"
+msgstr "Non atteint, échéance à venir"
+
+msgid "Tasks grouped by the group field"
+msgstr "Tâches regroupées selon le champ de regroupement"
+
+msgid "Subtask"
+msgstr "Sous-tâche"
+
+msgid "From a task to its subtasks"
+msgstr "D'une tâche vers ses sous-tâches"
+
+msgid "Its subtasks are hidden: their count and hours"
+msgstr "Ses sous-tâches sont masquées : leur nombre et leurs heures"
+
+msgid "The milestone the task leads to, with its done / total tasks"
+msgstr "Le jalon auquel mène la tâche, avec ses tâches terminées / totales"
+
+msgid "No milestone yet"
+msgstr "Pas encore de jalon"
+
+msgid "Click it to create the milestone of this task"
+msgstr "Cliquez pour créer le jalon de cette tâche"
+
+msgid "Its earliest/latest start and finish and its slack"
+msgstr "Ses débuts et fins au plus tôt / au plus tard et sa marge"
+
+msgid "Zero total slack: any delay moves the project end"
+msgstr "Marge totale nulle : tout retard décale la fin du projet"
+
+msgid "Links between critical tasks with zero slack"
+msgstr "Liens entre tâches critiques sans marge"
+
+msgid "Other dependencies"
+msgstr "Autres dépendances"
+
+msgid "Links with slack to spare"
+msgstr "Liens disposant d'une marge"
+
+msgid "No planned hours: the task counts as zero days"
+msgstr "Aucune heure prévue : la tâche compte pour zéro jour"
+
+msgid "Task in a closed stage"
+msgstr "Tâche dans une étape close"
+
+msgid "Organization box"
+msgstr "Case de l'organigramme"
+
+msgid "A person, a contact or free text"
+msgstr "Une personne, un contact ou un texte libre"
+
+msgid "Reports to"
+msgstr "Rend compte à"
+
+msgid "From a box to the box above it"
+msgstr "D'une case vers la case au-dessus"
+
+msgid "Tasks done"
+msgstr "Tâches terminées"
+
+msgid "Share of the tasks producing it that are closed"
+msgstr "Part des tâches qui le produisent qui sont closes"
+
+msgid "A leaf deliverable no task is linked to"
+msgstr "Un livrable final lié à aucune tâche"
+
+msgid "Part of"
+msgstr "Fait partie de"
+
+msgid "From a deliverable to its parts"
+msgstr "D'un livrable vers ses parties"
+
+msgid "Criticity 4 or less (likelihood × severity × detectability)"
+msgstr "Criticité de 4 ou moins (probabilité × gravité × détectabilité)"
+
+msgid "Criticity 5 to 12"
+msgstr "Criticité de 5 à 12"
+
+msgid "Criticity above 12"
+msgstr "Criticité supérieure à 12"
+
+msgid "Not scored"
+msgstr "Non évalué"
+
+msgid "A score is missing"
+msgstr "Une note manque"
+
+msgid "Effect"
+msgstr "Effet"
+
+msgid "The project the causes act on"
+msgstr "Le projet sur lequel agissent les causes"
+
+msgid "Risks grouped by their category"
+msgstr "Risques regroupés par catégorie"
+
+msgid "Priority set and deadline within {n} days (or overdue)"
+msgstr "Prioritaire et échéance sous {n} jours (ou dépassée)"
+
+msgid "Priority set, no deadline within {n} days"
+msgstr "Prioritaire, sans échéance sous {n} jours"
+
+msgid "No priority, deadline within {n} days (or overdue)"
+msgstr "Non prioritaire, échéance sous {n} jours (ou dépassée)"
+
+msgid "No priority and no deadline within {n} days"
+msgstr "Non prioritaire et sans échéance sous {n} jours"
+
+msgid "Does the work"
+msgstr "Réalise le travail"
+
+msgid "Accountable"
+msgstr "Approbateur"
+
+msgid "Answers for the result (one per task)"
+msgstr "Répond du résultat (un par tâche)"
+
+msgid "Consulted"
+msgstr "Consulté"
+
+msgid "Gives input before the work"
+msgstr "Donne son avis avant le travail"
+
+msgid "Informed"
+msgstr "Informé"
+
+msgid "Told of the result"
+msgstr "Est informé du résultat"
+
+msgid "Every task needs one accountable person"
+msgstr "Chaque tâche a besoin d'un approbateur"
+
+msgid "From subtasks"
+msgstr "Depuis les sous-tâches"
+
+msgid "Italic: the union of its subtasks' roles"
+msgstr "Italique : l'union des rôles de ses sous-tâches"
+
+msgid "The row task depends on the column task"
+msgstr "La tâche de la ligne dépend de celle de la colonne"
+
+msgid "Same task"
+msgstr "Même tâche"
+

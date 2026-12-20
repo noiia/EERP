@@ -1,4 +1,5 @@
 'use client'
+import { markOf, RISK } from '../legend/legend'
 import { useLayoutEffect, useRef, useState } from 'react'
 import Box from '@mui/material/Box'
 import Chip from '@mui/material/Chip'
@@ -11,7 +12,8 @@ import { band, matrixCells, RISK_LIKELIHOODS, RISK_SEVERITIES, type Band, type R
 
 const BAND_COLOR: Record<Band, 'success' | 'warning' | 'error'> = { low: 'success', medium: 'warning', high: 'error' }
 
-export const bandMain = (th: Theme, b: Band | null) => (b ? th.palette[BAND_COLOR[b]].main : th.palette.text.disabled)
+/** A band's color, from the risk encodings the legend lists. */
+export const bandMain = (th: Theme, b: Band | null) => markOf(RISK, b ? `risk.${b}` : 'risk.unscored', th).color
 
 // Likelihood (rows, 3 -> 1) against severity (columns, 1 -> 4); a cell is tinted by likelihood x severity,
 // each chip by the risk's own criticity. `residual` plots the scores after remediation; `wide`

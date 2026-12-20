@@ -34,7 +34,7 @@ vi.mock('@xyflow/react', () => ({
   },
   Background: () => null,
   Controls: () => null,
-  Panel: ({ children }: { children?: React.ReactNode }) => children,
+  ViewportPortal: ({ children }: { children?: React.ReactNode }) => children,
   Handle: () => null,
   useStore: (select: (s: { transform: [number, number, number] }) => unknown) => select({ transform: [0, 0, 1] }),
   Position: { Left: 'left', Right: 'right', Top: 'top', Bottom: 'bottom' },
@@ -329,9 +329,9 @@ describe('PbsRenderer', () => {
     await ready()
     act(() => { fireEvent.click(screen.getByRole('button', { name: 'Export' })) })
     await act(async () => fireEvent.click(screen.getByRole('menuitem', { name: 'Export PNG' })))
-    await waitFor(() => expect(exportPng).toHaveBeenCalledWith(expect.any(HTMLElement), { x: 0, y: 0, width: 100, height: 50 }, 'PBS', expect.any(String)))
+    await waitFor(() => expect(exportPng).toHaveBeenCalledWith(expect.any(HTMLElement), { x: 0, y: 0, width: 480, height: 74 }, 'PBS', expect.any(String)))
     act(() => { fireEvent.click(screen.getByRole('button', { name: 'Export' })) })
     await act(async () => fireEvent.click(screen.getByRole('menuitem', { name: 'Export PDF' })))
-    await waitFor(() => expect(exportPdf).toHaveBeenCalledWith(expect.any(HTMLElement), { x: 0, y: 0, width: 100, height: 50 }, expect.objectContaining({ title: 'PBS' }), 'PBS'))
+    await waitFor(() => expect(exportPdf).toHaveBeenCalledWith(expect.any(HTMLElement), { x: 0, y: 0, width: 480, height: 74 }, expect.objectContaining({ title: 'PBS' }), 'PBS'))
   })
 })

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { PERT } from '../legend/legend'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { useState, type ReactNode } from 'react'
 import type { Node, NodeProps } from '@xyflow/react'
@@ -94,7 +95,7 @@ vi.mock('@xyflow/react', () => ({
   },
   Background: () => null,
   Controls: () => null,
-  Panel: ({ children }: { children?: React.ReactNode }) => children,
+  ViewportPortal: ({ children }: { children?: React.ReactNode }) => children,
   Handle: () => null,
   useStore: (select: (s: { transform: [number, number, number] }) => unknown) => select({ transform: [0, 0, rf.zoom] }),
   Position: { Left: 'left', Right: 'right', Top: 'top', Bottom: 'bottom' },
@@ -125,7 +126,8 @@ const node = (id: string): Node => ({ id, position: at(0, 0), data: {} })
 const pos = (id: string) => rf.props.nodes.find((n) => n.id === id)!.position
 const flush = () => act(() => vi.advanceTimersByTimeAsync(0))
 // An export waits two animation frames for the grown boxes to be measured.
-const exportFrames = () => act(() => vi.advanceTimersByTimeAsync(50))
+// Two more frames when a legend is drawn under the diagram before the capture.
+const exportFrames = () => act(() => vi.advanceTimersByTimeAsync(100))
 
 function setup(over: Partial<DiagramCanvasProps> = {}, layout: ViewLayout = { positions: {}, folded: [] }) {
   const saveViewLayout = vi.fn(async () => {})
@@ -138,7 +140,7 @@ function setup(over: Partial<DiagramCanvasProps> = {}, layout: ViewLayout = { po
     nodes: [node('a'), node('b')],
     edges: [],
     autoLayout: () => ({ a: at(0, 0), b: at(500, 500) }),
-    legend: [{ color: '#ff0000', label: 'Critical' }],
+    legend: { defs: PERT, present: ['pert.criticalLink'] },
     ...over,
   }
   render(
@@ -213,7 +215,7 @@ describe('DiagramCanvas', () => {
       const history = useUndoHistory()
       return (
         <DiagramCanvas entity="project_task" mode="pert" title="Plan" nodes={[node('a'), node('b')]} edges={[]}
-          autoLayout={() => ({ a: at(0, 0), b: at(500, 500) })} legend={[]} history={history} />
+          autoLayout={() => ({ a: at(0, 0), b: at(500, 500) })} legend={{ defs: {} }} history={history} />
       )
     }
     render(<RelationOpsProvider ops={ops}><WithHistory /></RelationOpsProvider>)
@@ -312,7 +314,7 @@ describe('DiagramCanvas', () => {
     const ops = { list: vi.fn(), get: vi.fn(), create: vi.fn(), remove: vi.fn(), getViewLayout: async () => ({ positions: {}, folded: [] }), saveViewLayout }
     const ui = (ids: string[]) => (
       <RelationOpsProvider ops={ops}>
-        <DiagramCanvas entity="e" mode="wbs" title="T" nodes={ids.map(node)} edges={[]} autoLayout={() => ({ a: at(0, 0), b: at(500, 0), c: at(1000, 0) })} legend={[]} />
+        <DiagramCanvas entity="e" mode="wbs" title="T" nodes={ids.map(node)} edges={[]} autoLayout={() => ({ a: at(0, 0), b: at(500, 0), c: at(1000, 0) })} legend={{ defs: {} }} />
       </RelationOpsProvider>
     )
     const { rerender } = render(ui(['a', 'b', 'c']))
@@ -381,7 +383,7 @@ describe('DiagramCanvas', () => {
       const [positions, setPositions] = useState({ a: at(10, 10), b: at(500, 500) })
       return (
         <DiagramCanvas
-          entity="obs" mode="obs" title="Plan" nodes={[node('a'), node('b')]} edges={[]} legend={[]}
+          entity="obs" mode="obs" title="Plan" nodes={[node('a'), node('b')]} edges={[]} legend={{ defs: {} }}
           autoLayout={() => positions} positions={positions}
           onMove={async (m) => {
             const ok = await onMove(m)
@@ -528,7 +530,7 @@ describe('DiagramCanvas', () => {
     const ops = { list: vi.fn(), get: vi.fn(), create: vi.fn(), remove: vi.fn(), getViewLayout, saveViewLayout }
     const ui = (entity: string) => (
       <RelationOpsProvider ops={ops}>
-        <DiagramCanvas entity={entity} mode="pert" title="T" nodes={[node('a')]} edges={[]} autoLayout={() => ({ a: at(0, 0) })} legend={[]} />
+        <DiagramCanvas entity={entity} mode="pert" title="T" nodes={[node('a')]} edges={[]} autoLayout={() => ({ a: at(0, 0) })} legend={{ defs: {} }} />
       </RelationOpsProvider>
     )
     const { rerender, unmount } = render(ui('one'))
@@ -561,7 +563,7 @@ describe('DiagramCanvas', () => {
         <RelationOpsProvider ops={ops}>
           <span data-testid="folded">{folded.join(',')}</span>
           <button onClick={() => setFolded([])}>unfold</button>
-          <DiagramCanvas entity="e" mode="wbs" title="T" nodes={[node('a')]} edges={[]} autoLayout={() => ({ a: at(0, 0) })} legend={[]} folded={folded} onFoldedChange={setFolded} />
+          <DiagramCanvas entity="e" mode="wbs" title="T" nodes={[node('a')]} edges={[]} autoLayout={() => ({ a: at(0, 0) })} legend={{ defs: {} }} folded={folded} onFoldedChange={setFolded} />
         </RelationOpsProvider>
       )
     }
@@ -582,7 +584,7 @@ describe('DiagramCanvas', () => {
     const ops = { list: vi.fn(), get: vi.fn(), create: vi.fn(), remove: vi.fn(), saveViewLayout }
     render(
       <RelationOpsProvider ops={ops}>
-        <DiagramCanvas entity="e" mode="pert" title="T" nodes={[node('a')]} edges={[]} autoLayout={() => ({ a: at(0, 0) })} legend={[]} />
+        <DiagramCanvas entity="e" mode="pert" title="T" nodes={[node('a')]} edges={[]} autoLayout={() => ({ a: at(0, 0) })} legend={{ defs: {} }} />
       </RelationOpsProvider>,
     )
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Re-arrange' })))
@@ -590,7 +592,7 @@ describe('DiagramCanvas', () => {
   })
 
   it('works without layout ops', () => {
-    render(<DiagramCanvas entity="e" mode="pert" title="T" nodes={[node('a')]} edges={[]} autoLayout={() => ({ a: at(5, 5) })} legend={[]} toolbarExtra={<span>extra</span>} />)
+    render(<DiagramCanvas entity="e" mode="pert" title="T" nodes={[node('a')]} edges={[]} autoLayout={() => ({ a: at(5, 5) })} legend={{ defs: {} }} toolbarExtra={<span>extra</span>} />)
     expect(pos('a')).toEqual(at(5, 5))
     expect(screen.getByText('extra')).toBeInTheDocument()
     act(() => rf.props.onNodeDragStop!(null, { id: 'a', position: at(7, 7) }))
@@ -600,7 +602,7 @@ describe('DiagramCanvas', () => {
   it('exports, fits the view and shows the legend', async () => {
     setup()
     await flush()
-    expect(screen.getByText('Critical')).toBeInTheDocument()
+    expect(screen.getByText('Critical path')).toBeInTheDocument()
     const fitView = vi.fn()
     act(() => rf.props.onInit!({ fitView, getNodes: () => [] }))
     fireEvent.click(screen.getByRole('button', { name: 'Fit view' }))
@@ -608,11 +610,13 @@ describe('DiagramCanvas', () => {
     act(() => { fireEvent.click(screen.getByRole('button', { name: 'Export' })) })
     await act(async () => fireEvent.click(screen.getByRole('menuitem', { name: 'Export PNG' })))
     await exportFrames()
-    expect(exportPng).toHaveBeenCalledWith(expect.any(HTMLElement), { x: 0, y: 0, width: 100, height: 50 }, 'Plan', '#fff')
+    // The legend block sits under the diagram, inside the capture: at least LEGEND_MIN_W wide, LEGEND_GAP below.
+    expect(exportPng).toHaveBeenCalledWith(expect.any(HTMLElement), { x: 0, y: 0, width: 480, height: 74 }, 'Plan', '#fff')
+    expect(screen.queryByTestId('legend-block')).toBeNull()
     act(() => { fireEvent.click(screen.getByRole('button', { name: 'Export' })) })
     await act(async () => fireEvent.click(screen.getByRole('menuitem', { name: 'Export PDF' })))
     await exportFrames()
-    expect(exportPdf).toHaveBeenCalledWith(expect.any(HTMLElement), { x: 0, y: 0, width: 100, height: 50 }, { title: 'Plan', date: expect.any(Date), legend: [{ color: '#ff0000', label: 'Critical' }], background: '#fff' }, 'Plan')
+    expect(exportPdf).toHaveBeenCalledWith(expect.any(HTMLElement), { x: 0, y: 0, width: 480, height: 74 }, { title: 'Plan', date: expect.any(Date), background: '#fff' }, 'Plan')
   })
 
   it('hands the exporter every visible edge with its dash and color, hidden ones stay hidden', async () => {
@@ -690,7 +694,7 @@ describe('useDiagramRecords', () => {
         <span data-testid="loading">{String(r.loading)}</span>
         {r.error ? <span>{r.error}</span> : null}
         <button onClick={r.reload}>reload</button>
-        <DiagramCanvas entity="task" mode="pert" title="T" nodes={[]} edges={[]} autoLayout={() => ({})} legend={[]} />
+        <DiagramCanvas entity="task" mode="pert" title="T" nodes={[]} edges={[]} autoLayout={() => ({})} legend={{ defs: {} }} />
       </div>
     )
   }
@@ -893,7 +897,7 @@ describe('DiagramCanvas full screen and phone toolbar', () => {
       const history = useUndoHistory()
       return (
         <DiagramCanvas entity="project_task" mode="pert" title="Plan" nodes={[node('a')]} edges={[]} notes
-          autoLayout={() => ({ a: at(0, 0) })} legend={[{ color: '#ff0000', label: 'Critical' }]} history={history} />
+          autoLayout={() => ({ a: at(0, 0) })} legend={{ defs: PERT, present: ['pert.criticalLink'] }} history={history} />
       )
     }
     render(<RelationOpsProvider ops={ops}><WithHistory /></RelationOpsProvider>)
@@ -905,7 +909,7 @@ describe('DiagramCanvas full screen and phone toolbar', () => {
       expect(button).toHaveStyle({ minWidth: '40px', minHeight: '40px' })
     }
     expect(screen.queryByRole('button', { name: 'More' })).toBeNull()
-    expect(within(screen.getByTestId('diagram-legend')).getByText('Critical')).toBeInTheDocument()
+    expect(within(screen.getByTestId('diagram-legend')).getByText('Critical path')).toBeInTheDocument()
     act(() => fireEvent.click(screen.getByRole('button', { name: 'Export' })))
     for (const name of ['Export PNG', 'Export SVG', 'Export PDF']) expect(screen.getByRole('menuitem', { name })).toBeInTheDocument()
     act(() => fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' }))

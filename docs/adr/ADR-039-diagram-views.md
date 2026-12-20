@@ -193,7 +193,8 @@ PNG, SVG and PDF are produced in the browser (`html-to-image` + `jspdf`, loaded 
 framing, background and edge preparation, no pixel ratio): boxes are HTML inside `<foreignObject>`, which browsers
 and Inkscape render but some vector editors show as empty, so the PNG stays the format for slides and documents.
 Every project-task view with an Export menu (WBS, PERT, OBS, PBS, Gantt and its roadmap, RACI, the risk matrix,
-Ishikawa and register) offers it. That pipeline renders a server-known print route; the server cannot see the
+Ishikawa and register) offers it. Each diagram's legend is drawn inside the captured element, so all three formats carry it
+([ADR-049](ADR-049-diagram-legends.md)). That pipeline renders a server-known print route; the server cannot see the
 user's arrangement, which lives in their layout and the current viewport.
 
 ### PERT conventions

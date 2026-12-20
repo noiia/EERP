@@ -12,7 +12,6 @@ import {
   Background,
   Controls,
   getNodesBounds,
-  Panel,
   Position,
   ReactFlow,
   type Connection,
@@ -24,10 +23,15 @@ import {
   type NodeTypes,
   type ReactFlowInstance,
   useStore,
+  ViewportPortal,
 } from '@xyflow/react'
 import { serializeError, toApiError, type SerializedError } from '../../api/errors'
 import type { EntityListOptions } from '../../api/list-options'
 import { useT } from '../../i18n/translate'
+import type { Encodings, LegendItem } from '../legend/legend'
+import { LegendBlock, LegendPanel, useLegend } from '../legend/legend-view'
+
+export interface LegendSpec { defs: Encodings; present?: Iterable<string>; extra?: LegendItem[] }
 import { ErrorAlert } from '../error-alert'
 import { useFillHeight, usePhone } from '../use-phone'
 import { byPrefixAndName, FontAwesomeIcon } from '../icons'
@@ -55,6 +59,9 @@ export const DIAGRAM_RECORD_CAP = 2000
 /** The server's limit on saved positions (and folded ids) per layout. */
 export const LAYOUT_POSITION_LIMIT = 5000
 const PAGE_SIZE = 200
+/** Export legend (px, flow coordinates): gap under the diagram and its narrowest width. */
+const LEGEND_GAP = 24
+const LEGEND_MIN_W = 480
 const SAVE_DELAY_MS = 500
 // Full screen: the history entry's marker, and the wait for React Flow to see its new size.
 const FULLSCREEN_KEY = 'eerpDiagramFullscreen'
@@ -264,7 +271,9 @@ export interface DiagramCanvasProps {
    * onNodeDrop. `canInsert` (default: any) picks the boxes and lines it applies to. */
   onInsert?: (id: string, edge: Edge) => void
   canInsert?: (id: string, edge: Edge) => boolean
-  legend: { color: string; label: string }[]
+  /** The diagram's legend (legend/legend.ts): its encodings, the keys this view draws and the
+   * data-driven rows (color groups). The panel on screen, a block under the diagram in exports. */
+  legend: LegendSpec
   /** Toolbar content; as a function it gets `centerSpot`: the free top-left nearest the
    * middle of the view for a box of that size. */
   toolbarExtra?: ReactNode | ((centerSpot: (size: { w: number; h: number }) => Point) => ReactNode)
@@ -305,7 +314,8 @@ export function DiagramCanvas(props: DiagramCanvasProps) {
 }
 
 function Canvas(props: DiagramCanvasProps) {
-  const { entity, mode, title, nodes, edges, autoLayout, folded = [], onFoldedChange, onNodeDrop, legend } = props
+  const { entity, mode, title, nodes, edges, autoLayout, folded = [], onFoldedChange, onNodeDrop } = props
+  const legend = useLegend(props.legend.defs, props.legend)
   const t = useT()
   const outer = useTheme()
   const ops = useRelationOps()
@@ -333,6 +343,8 @@ function Canvas(props: DiagramCanvasProps) {
   const [exporting, setExporting] = useState(false)
   // An export's positions once its boxes grew to their full text (pushDown), null otherwise.
   const [exportPositions, setExportPositions] = useState<Record<string, Point> | null>(null)
+  // Where the export draws the legend, in flow coordinates under the diagram (null on screen).
+  const [legendAt, setLegendAt] = useState<{ x: number; y: number; w: number } | null>(null)
   const [simple, setSimple] = useState(false)
   const phone = usePhone()
   // CSS only on the same element: no remount, so unsaved notes and positions stay.
@@ -781,17 +793,26 @@ function Canvas(props: DiagramCanvasProps) {
         flushSync(() => setExportPositions(pushDown(grown)))
         await frames()
       }
-      const bounds = getNodesBounds(instance.current?.getNodes() ?? rfNodes)
+      let bounds = getNodesBounds(instance.current?.getNodes() ?? rfNodes)
+      // The legend goes under the diagram, inside the captured viewport, in every format.
+      if (legend.length) {
+        const at = { x: bounds.x, y: bounds.y + bounds.height + LEGEND_GAP, w: Math.max(bounds.width, LEGEND_MIN_W) }
+        flushSync(() => setLegendAt(at))
+        await frames()
+        const h = viewport.querySelector<HTMLElement>('[data-testid="legend-block"]')?.offsetHeight ?? 0
+        bounds = { ...bounds, width: Math.max(bounds.width, at.w), height: bounds.height + LEGEND_GAP + h }
+      }
       // The diagram's own background: a dark theme's light text stays readable in the image.
       const background = outer.palette.background.paper
       if (kind === 'png') await m.exportPng(viewport, bounds, title, background)
       else if (kind === 'svg') await m.exportSvg(viewport, bounds, title, background)
-      else await m.exportPdf(viewport, bounds, { title, date: new Date(), legend, background }, title)
+      else await m.exportPdf(viewport, bounds, { title, date: new Date(), background }, title)
     } catch (e: unknown) {
       setExportError(serializeError(toApiError(e)))
     } finally {
       restoreText()
       setExportPositions(null)
+      setLegendAt(null)
       setExporting(false)
       setSimple(false)
     }
@@ -893,18 +914,13 @@ function Canvas(props: DiagramCanvasProps) {
           >
             <Background />
             <Controls showInteractive={false} />
-            {legend.length ? (
-              // Bottom-left, right of the zoom controls; outside the viewport, so never in an export (the PDF writes its own).
-              <Panel position="bottom-left" style={{ marginLeft: 56 }}>
-                <Stack data-testid="diagram-legend" direction="row" spacing={1.5} useFlexGap sx={{ flexWrap: 'wrap', alignItems: 'center', px: 1, py: 0.5, bgcolor: 'background.paper', border: 1, borderColor: 'divider', borderRadius: 1, maxWidth: 'calc(100vw - 120px)' }}>
-                  {legend.map((l) => (
-                    <Stack key={l.label} direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
-                      <Box aria-hidden sx={{ width: 12, height: 12, borderRadius: 0.5, bgcolor: l.color }} />
-                      <Typography variant="caption" color="text.secondary">{l.label}</Typography>
-                    </Stack>
-                  ))}
-                </Stack>
-              </Panel>
+            {legendAt ? null : <LegendPanel items={legend} overlay inset={48} />}
+            {legendAt ? (
+              <ViewportPortal>
+                <Box sx={{ position: 'absolute', transform: `translate(${legendAt.x}px, ${legendAt.y}px)`, width: legendAt.w }}>
+                  <LegendBlock items={legend} />
+                </Box>
+              </ViewportPortal>
             ) : null}
             <HandleScale target={container} />
           </ReactFlow>
