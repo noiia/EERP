@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { ComponentType, ReactNode } from 'react'
-import type { GanttExchangeConfig } from '../../api/view-fields'
+import type { GanttExchangeConfig, ZonesConfig } from '../../api/view-fields'
+import { useUiStore } from '../ui-store'
 
 // React Flow stubbed as in wbs-renderer.test.tsx: each node drawn through its nodeTypes component.
 type RfNode = { id: string; type: string; data: unknown; className?: string; position: { x: number; y: number } }
@@ -78,7 +79,7 @@ const diamondLinks = (): Link[] => [
   { id: 'l4', depends_on_id: 'C', task_id: 'D' },
 ]
 
-function setup(opts: { tasks?: Task[]; links?: Link[]; write?: boolean; linkWrite?: boolean; create?: RelationOps['create']; update?: EntityActions<Task>['update']; listPage?: RelationOps['listPage']; serverOptions?: object; exchange?: GanttExchangeConfig; list?: RelationOps['list']; colorTagsField?: string; descriptor?: ViewDescriptor; dep?: typeof dep & { typeField?: string; lagField?: string } } = {}) {
+function setup(opts: { zones?: ZonesConfig; tasks?: Task[]; links?: Link[]; write?: boolean; linkWrite?: boolean; create?: RelationOps['create']; update?: EntityActions<Task>['update']; listPage?: RelationOps['listPage']; serverOptions?: object; exchange?: GanttExchangeConfig; list?: RelationOps['list']; colorTagsField?: string; descriptor?: ViewDescriptor; dep?: typeof dep & { typeField?: string; lagField?: string } } = {}) {
   const { tasks = diamond(), links = diamondLinks(), write = true, linkWrite = write } = opts
   useSessionStore.setState({
     identity: {
@@ -121,6 +122,7 @@ function setup(opts: { tasks?: Task[]; links?: Link[]; write?: boolean; linkWrit
         onRecordsChange={onRecordsChange}
         serverOptions={opts.serverOptions}
         exchange={opts.exchange}
+        zones={opts.zones}
       />
     </RelationOpsProvider>,
   )
@@ -442,5 +444,36 @@ describe('PERT plan exchange', () => {
     setup({ exchange })
     await act(async () => {})
     expect(screen.queryByRole('button', { name: 'Plan file' })).toBeNull()
+  })
+})
+
+describe('PertRenderer zones', () => {
+  const zones: ZonesConfig = { entity: 'project_zone', scopeField: 'project_id', startField: 'date_start', endField: 'date_end', labelField: 'name', colorField: 'color', kindField: 'kind' }
+  const day = (offset: number) => {
+    const d = new Date()
+    d.setDate(d.getDate() + offset)
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  }
+  it('surrounds the boxes whose dates overlap a zone, behind them, titled and listed in the legend', async () => {
+    act(() => useUiStore.getState().setZonesHidden(false))
+    const links = diamondLinks()
+    setup({
+      zones,
+      serverOptions: { filter: { project_id: 'p1' } },
+      listPage: vi.fn(async (e: string, o?: { filter?: Record<string, string>; in?: Record<string, string[]> }) => {
+        // Tomorrow only: B (days 1-3) and C (days 1-2) run then; A ends as it starts, D starts after.
+        if (e === 'project_zone') return { records: [{ id: 'z1', name: 'School', date_start: day(1), date_end: day(1), color: 'mint', kind: 'unavailability' }], total: 1 }
+        const records = o?.filter ? diamond() : links.filter((l) => o?.in?.task_id?.includes(l.task_id) || o?.in?.depends_on_id?.includes(l.depends_on_id))
+        return { records, total: records.length }
+      }) as unknown as RelationOps['listPage'],
+    })
+    const region = await screen.findByTestId('diagram-region-z1')
+    expect(within(region).getByText('School')).toBeInTheDocument()
+    expect(region).toHaveStyle({ pointerEvents: 'none' })
+    expect(region.style.backgroundImage).toMatch(/repeating-linear-gradient/)
+    expect(within(screen.getByTestId('diagram-legend')).getByText('Zone: Unavailability')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Zones' }))
+    await waitFor(() => expect(screen.queryByTestId('diagram-region-z1')).toBeNull())
+    act(() => useUiStore.getState().setZonesHidden(false))
   })
 })

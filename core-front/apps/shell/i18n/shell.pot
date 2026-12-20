@@ -4129,3 +4129,53 @@ msgstr ""
 msgid "Same task"
 msgstr ""
 
+
+# Project zones (packages/core-front/src/views/zones.tsx, pastel-widget.tsx)
+msgid "Zones"
+msgstr ""
+
+msgid "Information"
+msgstr ""
+
+msgid "Phase"
+msgstr ""
+
+msgid "Unavailability"
+msgstr ""
+
+msgid "Custom color"
+msgstr ""
+
+msgid "Use a light #rrggbb color: dark text must stay readable on it"
+msgstr ""
+
+msgid "Rose"
+msgstr ""
+
+msgid "Peach"
+msgstr ""
+
+msgid "Sand"
+msgstr ""
+
+msgid "Mint"
+msgstr ""
+
+msgid "Sky"
+msgstr ""
+
+msgid "Lavender"
+msgstr ""
+
+msgid "Lilac"
+msgstr ""
+
+msgid "Sage"
+msgstr ""
+
+msgid "Aqua"
+msgstr ""
+
+msgid "Stone"
+msgstr ""
+

@@ -257,7 +257,7 @@ Use API field names and filters: page, page_size, order=-created_at,
 filter[project_id], search[name], in[id], gte[date], lte[date].
 List results preserve EERP's data/total envelope. Follow pagination; a first page is not a complete export.
 Project tools expose visible projects, tasks, metrics and schedule. Other project entities
-(members, stages, dependencies, milestones, timesheets, OBS, PBS, RACI, capacity,
+(members, stages, dependencies, milestones, timesheets, OBS, PBS, RACI, capacity, zones,
 risks, baselines) use record tools and the operation catalog. Creating a baseline is
 POST /api/v1/project/:id/baseline. API authorization applies on every call.
 Crons: a code cron's Go source is its code field (writing it needs cron:code:write);

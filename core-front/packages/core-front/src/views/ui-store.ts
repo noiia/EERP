@@ -41,6 +41,9 @@ export interface UiState {
   /** Diagram legend panel: its corner, folded state and "Show all" choice, shared by every diagram. */
   legend: LegendPrefs
   setLegend: (patch: Partial<LegendPrefs>) => void
+  /** Project zones (ADR-050) hidden from the Gantt, roadmap and PERT. */
+  zonesHidden: boolean
+  setZonesHidden: (hidden: boolean) => void
   setTheme: (theme: ThemeMode) => void
   setUiStyle: (uiStyle: UiStyle) => void
   /** Override a single brand color (live theming). */
@@ -73,6 +76,8 @@ export const useUiStore = create<UiState>()(
       raciColumnWidths: {},
       legend: { position: 'bottom-left', collapsed: false, showAll: false },
       setLegend: (patch) => set((state) => ({ legend: { ...state.legend, ...patch } })),
+      zonesHidden: false,
+      setZonesHidden: (zonesHidden) => set({ zonesHidden }),
       setTheme: (theme) => set({ theme }),
       setUiStyle: (uiStyle) => set({ uiStyle }),
       setPaletteColor: (key, value) =>

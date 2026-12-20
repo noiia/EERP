@@ -1292,6 +1292,8 @@ function TreeRenderer<T extends HasId>({
         milestones={effective.ganttMilestones ?? undefined}
         // ADR-042: the pinned project's plan exchange (Export / Import menus).
         exchange={effective.ganttExchange ?? undefined}
+        // ADR-050: the pinned project's zones, bands behind the bars.
+        zones={effective.zones ?? undefined}
         onRecordsChange={setLiveRecords}
         serverOptions={serverPaged ? (baseOptions ?? {}) : undefined}
       />
@@ -1330,6 +1332,7 @@ function TreeRenderer<T extends HasId>({
         onRecordsChange={setLiveRecords as (r: HasId[]) => void}
         colorTagsField={effective.colorTagsField ?? undefined}
         exchange={effective.ganttExchange ?? undefined}
+        zones={effective.zones ?? undefined}
         serverOptions={serverPaged ? (baseOptions ?? {}) : undefined}
       />
     )

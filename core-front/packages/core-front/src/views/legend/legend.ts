@@ -22,6 +22,8 @@ export interface LegendMark {
   /** The text a `text` mark shows, or a label drawn on a line ("SS +2d"). */
   text?: string
   italic?: boolean
+  /** A CSS background-image over the color (a hatch), box marks only. */
+  pattern?: string
 }
 
 /** One legend row as shown: translated label and reason. */

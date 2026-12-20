@@ -1,4 +1,6 @@
 'use client'
+import { useUiStore } from './ui-store'
+import { useZones, zoneBand, zoneLanes, zoneLegendItems, zoneTitleColors } from './zones'
 import { useEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { useRouter } from 'next/navigation'
@@ -23,7 +25,7 @@ import { erpPath } from '../navigation'
 import { usePermission } from '../auth/Can'
 import { serializeError, toApiError, type SerializedError } from '../api/errors'
 import { mergeListOptions, type EntityListOptions } from '../api/list-options'
-import { pinnedId, type GanttBaselineConfig, type GanttDependenciesConfig, type GanttExchangeConfig, type GanttMilestonesConfig, type GanttScheduleConfig } from '../api/view-fields'
+import { pinnedId, type GanttBaselineConfig, type GanttDependenciesConfig, type GanttExchangeConfig, type GanttMilestonesConfig, type GanttScheduleConfig, type ZonesConfig } from '../api/view-fields'
 import { useT } from '../i18n/translate'
 import { ganttTree } from './gantt-tree'
 import { DIM_OPACITY, relatedIds } from './highlight'
@@ -357,6 +359,8 @@ export interface GanttRendererProps<T extends HasId> {
   milestones?: GanttMilestonesConfig
   /** Set ⇒ the pinned scope's plan exchange (the `Export` / `Import` menus, ADR-042). */
   exchange?: GanttExchangeConfig
+  /** Set ⇒ the pinned scope's zones, as pastel bands behind the bars (ADR-050). */
+  zones?: ZonesConfig
 }
 
 export function GanttRenderer<T extends HasId>({
@@ -373,6 +377,7 @@ export function GanttRenderer<T extends HasId>({
   baseline,
   milestones,
   exchange,
+  zones: zonesConfig,
 }: GanttRendererProps<T>) {
   const t = useT()
   const theme = useTheme()
@@ -1033,6 +1038,10 @@ export function GanttRenderer<T extends HasId>({
       cancelled = true
     }
   }, [milestoneKey, milestonePin])
+  // The pinned scope's zones (ADR-050), drawn as bands behind the bars and on the roadmap.
+  const zonePin = zonesConfig ? pinnedId(serverOptions, zonesConfig.scopeField) : null
+  const { zones: zoneRows, hidden: zonesHidden } = useZones(zonesConfig, zonePin)
+  const setZonesHidden = useUiStore((s) => s.setZonesHidden)
 
   // Plan exchange (ADR-042): the Export/Import menus belong to one project, so they
   // appear only while the list is pinned to one. Import is the manager's privilege:
@@ -1233,8 +1242,15 @@ export function GanttRenderer<T extends HasId>({
       <ToggleButton value="roadmap">{t('Roadmap')}</ToggleButton>
     </ToggleButtonGroup>
   ) : null
-  // The milestone row sits right under the header and pushes the task rows down by one.
-  const msRow = milestoneRows.length > 0 ? 1 : 0
+  // Zones overlapping the range, clipped to it; their titles get a row of their own under the header.
+  const shownZones = (zonesHidden ? [] : zoneRows)
+    .map((z) => ({ ...z, from: Math.max(dayDiff(z.start, range.start), 0), to: Math.min(dayDiff(z.end, range.start) + 1, totalDays) }))
+    .filter((z) => z.to > z.from)
+  const lanes = zoneLanes(shownZones)
+  const zoneRow = shownZones.length > 0 ? 1 : 0
+  // The zone and milestone rows sit right under the header and push the task rows down.
+  const msOnly = milestoneRows.length > 0 ? 1 : 0
+  const msRow = zoneRow + msOnly
   const rowY = (i: number) => HEADER_H + ROW_GAP + (i + msRow) * (ROW_H + ROW_GAP) + ROW_H / 2
   const rowIndex = new Map(rows.map((r, i) => [r.record.id, i]))
   const clampDays = (days: number) => Math.min(Math.max(days, 0), totalDays)
@@ -1454,7 +1470,11 @@ export function GanttRenderer<T extends HasId>({
   }
   if (roadmapOn) for (const k of [...present]) if (!k.startsWith('gantt.milestone.') && k !== 'gantt.today') present.delete(k)
   const usedColors = new Set(roadmapOn ? [] : rows.flatMap((r) => colors.get(r.record.id) ?? []))
-  const legend = useLegend(GANTT, { present, extra: colorGroupItems(new Map([...colorGroups].filter(([c]) => usedColors.has(c))), t) })
+  const zoneItems = zoneLegendItems(zonesHidden ? [] : roadmapOn ? zoneRows : shownZones, t, theme.palette.mode === 'dark')
+  const legend = useLegend(GANTT, { present, extra: [...zoneItems, ...colorGroupItems(new Map([...colorGroups].filter(([c]) => usedColors.has(c))), t)] })
+  const zoneToggle = zoneRows.length ? (
+    <ToolButton icon="layer-group" label={t('Zones')} aria-pressed={!zonesHidden} onClick={() => setZonesHidden(!zonesHidden)} />
+  ) : null
 
   if (roadmapOn)
     return (
@@ -1462,6 +1482,7 @@ export function GanttRenderer<T extends HasId>({
         <ErrorAlert error={exportError} />
         <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: phone ? 0.5 : 1, mb: 1 }}>
           {viewToggle}
+          {zoneToggle}
           <ExportMenu
             options={[
               { key: 'png', label: t('Export PNG'), icon: 'file-image', onClick: () => void exportImage('png', true) },
@@ -1474,6 +1495,7 @@ export function GanttRenderer<T extends HasId>({
           ref={roadmapRef}
           footer={exportLegend ? <LegendBlock items={legend} /> : <LegendFrame items={legend}>{null}</LegendFrame>}
           milestones={milestoneRows}
+          zones={zonesHidden ? [] : zoneRows}
           onOpen={milestones?.formPath ? (id) => router.push(erpPath(milestones.formPath!.replace(':id', id))) : undefined}
         />
       </Box>
@@ -1538,6 +1560,7 @@ export function GanttRenderer<T extends HasId>({
             {!phone && schedulePin ? (
               <ToolButton icon="route" label={t('Critical path')} aria-pressed={criticalOn} onClick={onCriticalToggle} />
             ) : null}
+            {zoneToggle}
             {!phone && schedulePin && criticalOn && milestoneRows.length ? (
               <Select size="small" aria-label={t('Critical path to')} value={endPoint} displayEmpty onChange={(e) => setEndPoint(e.target.value)}>
                 <MenuItem value="">{t('Project end')}</MenuItem>
@@ -1636,12 +1659,45 @@ export function GanttRenderer<T extends HasId>({
                 </Typography>
               ))}
             </Box>
-            {msRow ? (
+            {zoneRow ? (
               <>
                 <Typography variant="body2" color="text.secondary" sx={{ gridColumn: 1, gridRow: 2, alignSelf: 'center', px: 1 }}>
+                  {t('Zones')}
+                </Typography>
+                {/* Behind everything: one full-height band per zone, its title on the zones row. */}
+                <Box
+                  data-testid="gantt-zones"
+                  sx={{ gridColumn: 2, gridRow: `1 / span ${rows.length + 1 + msRow}`, position: 'relative', pointerEvents: 'none', overflow: 'hidden' }}
+                >
+                  {shownZones.map((z, i) => (
+                    <Box
+                      key={z.id}
+                      data-testid={`gantt-zone-${z.id}`}
+                      role="img"
+                      aria-label={`${t('Zone')} ${z.name}: ${z.start.toLocaleDateString()} – ${z.end.toLocaleDateString()}`}
+                      sx={{ position: 'absolute', top: 0, bottom: 0, borderLeft: 1, borderRight: 1, borderColor: z.hex, boxSizing: 'border-box' }}
+                      style={{ left: pct(z.from), width: pct(z.to - z.from), ...zoneBand(z, theme.palette.mode === 'dark') }}
+                    >
+                      <Typography
+                        variant="caption"
+                        noWrap
+                        title={z.name}
+                        sx={{ position: 'absolute', left: 2, right: 2, px: 0.5, borderRadius: 0.5, fontWeight: 600, lineHeight: '16px', width: 'fit-content', maxWidth: 'calc(100% - 4px)', ...zoneTitleColors(z.hex) }}
+                        style={{ top: HEADER_H + ROW_GAP + (lanes[i] % 2) * (ROW_H / 2) }}
+                      >
+                        {z.name}
+                      </Typography>
+                    </Box>
+                  ))}
+                </Box>
+              </>
+            ) : null}
+            {msOnly ? (
+              <>
+                <Typography variant="body2" color="text.secondary" sx={{ gridColumn: 1, gridRow: 2 + zoneRow, alignSelf: 'center', px: 1 }}>
                   {t('Milestones')}
                 </Typography>
-                <Box data-testid="gantt-milestones" sx={{ gridColumn: 2, gridRow: 2, position: 'relative', height: ROW_H, zIndex: 2 }}>
+                <Box data-testid="gantt-milestones" sx={{ gridColumn: 2, gridRow: 2 + zoneRow, position: 'relative', height: ROW_H, zIndex: 2 }}>
                   {visibleMilestones.map((m) => {
                     const late = !m.reached && dayDiff(m.day, new Date(now.getFullYear(), now.getMonth(), now.getDate())) < 0
                     const text = `${m.name}: ${m.day.toLocaleDateString()}`

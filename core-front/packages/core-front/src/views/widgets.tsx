@@ -1,4 +1,5 @@
 'use client'
+import { TextPastelWidget } from './pastel-widget'
 import { forwardRef, useId, useState, type ComponentType } from 'react'
 import Box from '@mui/material/Box'
 import FormControlLabel from '@mui/material/FormControlLabel'
@@ -968,6 +969,7 @@ const WIDGET_COMPONENTS: Record<string, ComponentType<WidgetProps>> = {
   'text/phone': PhoneWidget,
   'text/table': TableWidget,
   'text/color': TextColorWidget,
+  'text/pastel': TextPastelWidget,
   'text/url': TextUrlWidget,
   'text/password': TextPasswordWidget,
   'text/username': TextUsernameWidget,

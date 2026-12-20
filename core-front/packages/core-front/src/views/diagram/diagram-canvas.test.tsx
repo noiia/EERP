@@ -111,7 +111,7 @@ vi.mock('./export', () => {
   return { exportPng, exportPdf, exportSvg, revealClippedText: () => () => {} }
 })
 
-import { DIAGRAM_RECORD_CAP, DiagramCanvas, DiagramCapNotice, handleSize, trimPositions, useDiagramRecords, type DiagramCanvasProps } from './diagram-canvas'
+import { DIAGRAM_RECORD_CAP, DiagramCanvas, regionRects, DiagramCapNotice, handleSize, trimPositions, useDiagramRecords, type DiagramCanvasProps } from './diagram-canvas'
 import { useUndoHistory } from './history'
 import { LabelBox, NoteBox, TaskBox, type NoteBoxData, type TaskBoxData } from './task-box'
 import { RelationOpsProvider, type RelationOps, type ViewLayout } from '../relation-ops'
@@ -939,5 +939,21 @@ describe('DiagramCanvas full screen and phone toolbar', () => {
     act(() => setViewportWidth(1280))
     expect(screen.getByTestId('react-flow')).toBe(flow)
     expect(rf.props.nodes.some((n) => n.type === 'note')).toBe(true)
+  })
+})
+
+describe('regionRects', () => {
+  const region = (id: string, nodeIds: string[]) => ({ id, label: id, nodeIds, hex: '#c4ead2', titleColor: '#1f1f1f', fill: { backgroundColor: 'rgba(0,0,0,0.1)' } })
+  const at = new Map([
+    ['a', { x: 0, y: 0, w: 100, h: 50 }],
+    ['b', { x: 200, y: 100, w: 100, h: 50 }],
+  ])
+  it('surrounds its boxes with a margin and room for the title, nested regions one step wider', () => {
+    const [outer, inner, none] = [region('r1', ['a', 'b']), region('r2', ['b', 'gone']), region('r3', ['gone'])]
+    const rects = regionRects([outer, inner, none], at)
+    expect(rects.map((r) => [r.id, r.x, r.y, r.w, r.h])).toEqual([
+      ['r1', -16, -34, 332, 200],
+      ['r2', 176, 58, 148, 116],
+    ])
   })
 })

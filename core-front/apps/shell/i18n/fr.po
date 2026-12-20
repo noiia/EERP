@@ -4240,3 +4240,53 @@ msgstr "La tâche de la ligne dépend de celle de la colonne"
 msgid "Same task"
 msgstr "Même tâche"
 
+
+# Project zones (packages/core-front/src/views/zones.tsx, pastel-widget.tsx)
+msgid "Zones"
+msgstr "Zones"
+
+msgid "Information"
+msgstr "Information"
+
+msgid "Phase"
+msgstr "Phase"
+
+msgid "Unavailability"
+msgstr "Indisponibilité"
+
+msgid "Custom color"
+msgstr "Couleur personnalisée"
+
+msgid "Use a light #rrggbb color: dark text must stay readable on it"
+msgstr "Choisissez une couleur #rrggbb claire : un texte sombre doit rester lisible dessus"
+
+msgid "Rose"
+msgstr "Rose"
+
+msgid "Peach"
+msgstr "Pêche"
+
+msgid "Sand"
+msgstr "Sable"
+
+msgid "Mint"
+msgstr "Menthe"
+
+msgid "Sky"
+msgstr "Ciel"
+
+msgid "Lavender"
+msgstr "Lavande"
+
+msgid "Lilac"
+msgstr "Lilas"
+
+msgid "Sage"
+msgstr "Sauge"
+
+msgid "Aqua"
+msgstr "Turquoise"
+
+msgid "Stone"
+msgstr "Pierre"
+

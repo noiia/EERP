@@ -22,7 +22,8 @@ import { useSessionStore } from './session-store'
 import { ApiError } from '../api/errors'
 import { setViewportWidth } from '../test/viewport'
 import type { EntityListOptions } from '../api/list-options'
-import type { GanttBaselineConfig, GanttExchangeConfig, GanttMilestonesConfig, GanttScheduleConfig } from '../api/view-fields'
+import type { GanttBaselineConfig, GanttExchangeConfig, GanttMilestonesConfig, GanttScheduleConfig, ZonesConfig } from '../api/view-fields'
+import { useUiStore } from './ui-store'
 import { registerKanbanColumnsGuard } from './kanban-columns'
 
 type Task = {
@@ -1682,6 +1683,72 @@ describe('GanttRenderer', () => {
       expect(screen.queryByTestId('gantt-milestone-none')).toBeNull()
       fireEvent.click(next)
       expect(pushMock).toHaveBeenCalledWith('/app/project/milestones/next')
+    })
+
+    it('draws the pinned project zones as full-height pastel bands titled on their own row, listed once in the legend, hideable', async () => {
+      act(() => useUiStore.getState().setZonesHidden(false))
+      const zones: ZonesConfig = { entity: 'project_zone', scopeField: 'project_id', startField: 'date_start', endField: 'date_end', labelField: 'name', colorField: 'color', kindField: 'kind' }
+      const listPage = vi.fn<ListPage>(async (entity: string) => {
+        if (entity === 'task') return { records: [t1], total: 1 }
+        if (entity === 'project_zone')
+          return {
+            records: [
+              { id: 'z1', name: 'School', date_start: '2026-03-02', date_end: '2026-03-04', color: 'mint', kind: 'unavailability' },
+              { id: 'z2', name: 'School', date_start: '2026-03-06T00:00:00Z', date_end: '2026-03-06T00:00:00Z', color: '#ffe0b2', kind: 'info' },
+              { id: 'far', name: 'Far', date_start: '2027-06-01', date_end: '2027-06-10', color: 'sky', kind: 'phase' },
+            ],
+            total: 3,
+          }
+        return { records: [], total: 0 }
+      })
+      render(
+        <ThemeProvider theme={theme}>
+          <RelationOpsProvider ops={opsFor(listPage, vi.fn())}>
+            <GanttRenderer descriptor={descriptor} initialData={[]} actions={actions} startField="date_start" endField="deadline" serverOptions={{ filter: { project_id: 'p1' } }} zones={zones} />
+          </RelationOpsProvider>
+        </ThemeProvider>,
+      )
+      const band = await screen.findByTestId('gantt-zone-z1')
+      expect(listPage).toHaveBeenCalledWith('project_zone', expect.objectContaining({ filter: { project_id: 'p1' }, order: 'date_start' }))
+      expect(band).toHaveAccessibleName(`Zone School: ${new Date(2026, 2, 2).toLocaleDateString()} – ${new Date(2026, 2, 4).toLocaleDateString()}`)
+      // Three days wide, hatched (an unavailability), its title on the zones row.
+      expect(band.style.backgroundImage).toMatch(/repeating-linear-gradient/)
+      expect(within(band).getByText('School')).toBeInTheDocument()
+      expect(screen.getByTestId('gantt-zone-z2').style.backgroundImage).toBe('')
+      expect(screen.getByText('Zones', { selector: 'p' })).toBeInTheDocument()
+      // Out of the range: no band.
+      expect(screen.queryByTestId('gantt-zone-far')).toBeNull()
+      // Two ranges of one zone are one legend entry.
+      const legendPanel = screen.getByTestId('diagram-legend')
+      expect(within(legendPanel).getAllByText('School')).toHaveLength(1)
+      expect(within(legendPanel).getByText('Zone: Unavailability')).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Zones' }))
+      expect(screen.queryByTestId('gantt-zones')).toBeNull()
+      expect(useUiStore.getState().zonesHidden).toBe(true)
+      act(() => useUiStore.getState().setZonesHidden(false))
+    })
+
+    it('draws the zones behind the roadmap line, its span stretched to hold them', async () => {
+      act(() => useUiStore.getState().setZonesHidden(false))
+      const cfg: GanttMilestonesConfig = { entity: 'project_milestone', scopeField: 'project_id', dateField: 'deadline', labelField: 'name' }
+      const zones: ZonesConfig = { entity: 'project_zone', scopeField: 'project_id', startField: 'date_start', endField: 'date_end', labelField: 'name', colorField: 'color' }
+      const listPage = vi.fn<ListPage>(async (entity: string) => {
+        if (entity === 'project_milestone') return { records: [{ id: 'm', name: 'Launch', deadline: '2026-03-10' }], total: 1 }
+        if (entity === 'project_zone') return { records: [{ id: 'far', name: 'Far', date_start: '2027-06-01', date_end: '2027-06-10', color: 'sky' }], total: 1 }
+        return { records: [t1], total: 1 }
+      })
+      render(
+        <RelationOpsProvider ops={opsFor(listPage, vi.fn())}>
+          <GanttRenderer descriptor={descriptor} initialData={[]} actions={actions} startField="date_start" endField="deadline" serverOptions={{ filter: { project_id: 'p1' } }} milestones={cfg} zones={zones} />
+        </RelationOpsProvider>,
+      )
+      await screen.findByTestId('gantt-milestone-m')
+      fireEvent.click(screen.getByRole('button', { name: 'Roadmap' }))
+      const band = await screen.findByTestId('gantt-roadmap-zone-far')
+      expect(within(band).getByText('Far')).toBeInTheDocument()
+      // The far zone widens the span: the milestone is no longer at its right edge.
+      const at = parseFloat(screen.getByTestId('gantt-roadmap-milestone-m').style.left)
+      expect(at).toBeLessThan(parseFloat(band.style.left))
     })
 
     it('switches to the Roadmap: every milestone on one line and in a table, exported as PNG or PDF', async () => {

@@ -295,6 +295,40 @@ export interface DiagramCanvasProps {
   extraNodes?: (placed: Record<string, Point>) => Node[]
   /** Also offer "simple" PNG/PDF exports: task boxes print as color bar + title only. */
   simpleExport?: boolean
+  /** Translucent rounded regions drawn behind the boxes they surround, never clickable
+   * (PERT's project zones, ADR-050): each around its visible `nodeIds`, titled. */
+  regions?: DiagramRegion[]
+}
+
+export interface DiagramRegion {
+  id: string
+  label: string
+  nodeIds: string[]
+  /** The title chip's colors and the region's border. */
+  hex: string
+  titleColor: string
+  /** The region's fill (background color, and image for a hatch). */
+  fill: { backgroundColor: string; backgroundImage?: string }
+}
+
+/** Each region's rectangle: around its boxes (`at`: each box's top-left and size), padded, and
+ * one step wider per earlier region sharing a box so nested regions stay apart. Empty ones are dropped. */
+export function regionRects(regions: DiagramRegion[], at: Map<string, Rect>, pad = 16): (DiagramRegion & Rect)[] {
+  const out: (DiagramRegion & Rect)[] = []
+  const used = new Map<string, number>()
+  for (const r of regions) {
+    const rects = r.nodeIds.flatMap((id) => (at.has(id) ? [at.get(id)!] : []))
+    if (!rects.length) continue
+    const depth = Math.max(0, ...r.nodeIds.map((id) => used.get(id) ?? 0))
+    for (const id of r.nodeIds) used.set(id, depth + 1)
+    const p = pad + depth * 8
+    const x = Math.min(...rects.map((b) => b.x)) - p
+    const y = Math.min(...rects.map((b) => b.y)) - p - 18 // room for the title
+    const right = Math.max(...rects.map((b) => b.x + b.w)) + p
+    const bottom = Math.max(...rects.map((b) => b.y + b.h)) + p
+    out.push({ ...r, x, y, w: right - x, h: bottom - y })
+  }
+  return out
 }
 
 const nodeTypes: NodeTypes = { task: TaskBox, label: LabelBox, note: NoteBox, obs: ObsBox, pbs: PbsBox, deliverable: DeliverableBox }
@@ -913,6 +947,28 @@ function Canvas(props: DiagramCanvasProps) {
             fitView
           >
             <Background />
+            {props.regions?.length ? (
+              <ViewportPortal>
+                {regionRects(props.regions, new Map(bodyNodes.map((n) => [n.id, { x: n.position.x, y: n.position.y, ...size(n) }]))).map((r) => (
+                  // zIndex -1 in the viewport's stacking context: behind the boxes and lines, over the dots.
+                  <Box
+                    key={r.id}
+                    data-testid={`diagram-region-${r.id}`}
+                    sx={{ position: 'absolute', zIndex: -1, pointerEvents: 'none', borderRadius: 3, border: 2, boxSizing: 'border-box' }}
+                    style={{ transform: `translate(${r.x}px, ${r.y}px)`, width: r.w, height: r.h, borderColor: r.hex, ...r.fill }}
+                  >
+                    <Typography
+                      variant="caption"
+                      noWrap
+                      sx={{ position: 'absolute', top: 2, left: 8, px: 0.5, borderRadius: 0.5, fontWeight: 600, lineHeight: '16px', maxWidth: 'calc(100% - 16px)' }}
+                      style={{ backgroundColor: r.hex, color: r.titleColor }}
+                    >
+                      {r.label}
+                    </Typography>
+                  </Box>
+                ))}
+              </ViewportPortal>
+            ) : null}
             <Controls showInteractive={false} />
             {legendAt ? null : <LegendPanel items={legend} overlay inset={48} />}
             {legendAt ? (

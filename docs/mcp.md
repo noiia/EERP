@@ -268,7 +268,7 @@ routes (till sync, devices, card payments, archive) and the card provider's
 callback are device-only, so they are not MCP operations.
 
 Project access covers members, stages, tasks and subtasks, assignments,
-dependencies, milestones, timesheets, colors and tags, OBS, PBS, RACI, capacity,
+dependencies, milestones, timesheets, colors and tags, OBS, PBS, RACI, capacity, zones (`project_zone`),
 risks and categories, baselines and baseline tasks. Counters, history and other
 computed data retain EERP's business rules. History tables excluded from CRUD
 remain internal; metrics use them through dedicated business endpoints.

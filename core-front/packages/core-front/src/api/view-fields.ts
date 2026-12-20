@@ -104,6 +104,9 @@ export interface ViewModeDefaults {
   ganttBaseline?: GanttBaselineConfig
   /** Gantt mode: the pinned scope's milestones, drawn as diamonds on their date. Module-declared only. */
   ganttMilestones?: GanttMilestonesConfig
+  /** Gantt (timeline, roadmap) and PERT modes: the pinned scope's zones — named date ranges drawn as
+   * pastel bands behind the bars and as regions around the PERT boxes they overlap (ADR-050). Module-declared only. */
+  zones?: ZonesConfig
   /** Gantt mode: the pinned scope's plan import/export (ADR-042) — the Export and
    * Import entries beside Critical path and Baseline. Module-declared only. */
   ganttExchange?: GanttExchangeConfig
@@ -142,6 +145,26 @@ export interface GanttBaselineConfig {
   startField: string
   /** The baseline task row's bar end column. */
   endField: string
+}
+
+/** The zones (named date ranges) of the pinned scope, drawn behind the Gantt and around PERT boxes (ADR-050). */
+export interface ZonesConfig {
+  /** The zone entity (its generic list route prefix). */
+  entity: string
+  /** The zone's scope column, e.g. 'project_id'. */
+  scopeField: string
+  /** The first day of the range. */
+  startField: string
+  /** The last day of the range, included. */
+  endField: string
+  /** The column naming the zone (drawn on its band; rows sharing a name are one zone). */
+  labelField: string
+  /** A palette token or a light "#rrggbb" (views/zone-palette.ts). */
+  colorField: string
+  /** 'info' | 'phase' | 'unavailability' (hatched). */
+  kindField?: string
+  /** The zone form (':id'). */
+  formPath?: string
 }
 
 /** The milestones a Gantt draws as diamonds on a row of their own, for the pinned scope. */
@@ -318,6 +341,7 @@ export interface EffectiveViewFields {
   ganttSchedule: GanttScheduleConfig | null
   ganttBaseline: GanttBaselineConfig | null
   ganttMilestones: GanttMilestonesConfig | null
+  zones: ZonesConfig | null
   ganttExchange: GanttExchangeConfig | null
   kanbanSwimlanes: KanbanSwimlanesConfig | null
   insights: InsightsConfig | null
@@ -357,6 +381,7 @@ export function effectiveViewFields(
     ganttSchedule: defaults?.ganttSchedule ?? null,
     ganttBaseline: defaults?.ganttBaseline ?? null,
     ganttMilestones: defaults?.ganttMilestones ?? null,
+    zones: defaults?.zones ?? null,
     // ADR-042: the import/export menus, module-declared only, like the schedule and baseline.
     ganttExchange: defaults?.ganttExchange ?? null,
     kanbanSwimlanes: defaults?.kanbanSwimlanes ?? null,

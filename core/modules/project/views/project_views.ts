@@ -89,12 +89,29 @@ const projectFormFields: Fields = [
       ],
     },
   },
+  {
+    // ADR-050: named date ranges drawn behind the Gantt and around PERT boxes.
+    name: 'zones',
+    label: 'Zones',
+    type: 'relation',
+    relation: { entity: 'project_zone', kind: 'one2many', inverseField: 'project_id', labelField: 'name', formPath: '/project/zones/:id' },
+    widgetOptions: {
+      deletable: true,
+      columns: [
+        { key: 'date_start', label: 'Start' },
+        { key: 'date_end', label: 'End' },
+        { key: 'kind', label: 'Kind' },
+        { key: 'color', label: 'Color' },
+      ],
+    },
+  },
 ]
 
 export const projectPagesOperations: Operation[] = [
   { op: 'addNode', node: { kind: 'page', title: 'Members', children: [{ kind: 'field', name: 'members' }] }, target: FORM_NOTEBOOK_ID, position: 'first' },
   { op: 'addNode', node: { kind: 'page', title: 'Stages', children: [{ kind: 'field', name: 'stages' }] }, target: FORM_NOTEBOOK_ID, position: 'last' },
   { op: 'addNode', node: { kind: 'page', title: 'Milestones', children: [{ kind: 'field', name: 'milestones' }] }, target: FORM_NOTEBOOK_ID, position: 'last' },
+  { op: 'addNode', node: { kind: 'page', title: 'Zones', children: [{ kind: 'field', name: 'zones' }] }, target: FORM_NOTEBOOK_ID, position: 'last' },
 ]
 
 /** The project's tasks list, scoped to it — an exact filter, so its board's columns are editable. */
@@ -208,6 +225,8 @@ const taskViewModeDefaults: ViewDescriptor['viewModeDefaults'] = {
   ganttExchange: { scopeField: 'project_id', scopeEntity: 'project', formats: [{ key: 'gan', label: 'GanttProject (.gan)', accept: '.gan' }, { key: 'mspdi', label: 'Microsoft Project (.xml)', accept: '.xml' }], canImport: 'project.canEditStages' },
   // Milestones of the pinned project as diamonds on their deadline.
   ganttMilestones: { entity: 'project_milestone', scopeField: 'project_id', dateField: 'deadline', labelField: 'name', reachedField: 'reached', formPath: '/project/milestones/:id' },
+  // Zones of the pinned project (ADR-050): bands on the Gantt and roadmap, regions on the PERT.
+  zones: { entity: 'project_zone', scopeField: 'project_id', startField: 'date_start', endField: 'date_end', labelField: 'name', colorField: 'color', kindField: 'kind', formPath: '/project/zones/:id' },
   // Kanban swimlanes: one lane per assignee, over the task's assignees junction.
   kanbanSwimlanes: { label: 'Assignee', via: 'project_task_user', ownField: 'task_id', relatedField: 'user_id', entity: 'users', labelField: 'email' },
   // Insights and Matrices modes over the pinned project (ADR-041); the DSM
@@ -354,6 +373,25 @@ export const taskPagesOperations: Operation[] = [
   { op: 'addNode', node: { kind: 'page', title: 'Timesheets', children: [{ kind: 'field', name: 'timesheets' }] }, target: FORM_NOTEBOOK_ID, position: 'last' },
   { op: 'addNode', node: { kind: 'page', title: 'RACI', children: [{ kind: 'field', name: 'raci' }] }, target: FORM_NOTEBOOK_ID, position: 'last' },
 ]
+
+// ── zones (ADR-050) ──────────────────────────────────────────────────────────
+
+const zoneListFields: Fields = [
+  { name: 'name', label: 'Name', type: 'text', required: true },
+  { name: 'project_id', label: 'Project', type: 'relation', required: true, relation: project },
+  { name: 'date_start', label: 'Start', type: 'date', required: true },
+  { name: 'date_end', label: 'End (included)', type: 'date', required: true },
+  {
+    name: 'kind',
+    label: 'Kind',
+    type: 'selection',
+    widget: 'radio',
+    selection: { options: ['info', 'phase', 'unavailability'], labels: { info: 'Information', phase: 'Phase', unavailability: 'Unavailability' } },
+  },
+  { name: 'color', label: 'Color', type: 'text', widget: 'pastel', default: 'sky' },
+]
+
+const zoneFormFields: Fields = [...zoneListFields, { name: 'description', label: 'Description', type: 'text', widget: 'long' }]
 
 // ── milestones, timesheets, stages, tags ─────────────────────────────────────
 
@@ -722,6 +760,23 @@ const routes: FrontModule['routes'] = [
     descriptor: { entity: 'project', viewType: 'dashboard', fields: [], hideFromTopBar: true, permissions: perm('project') },
   },
   // Weekly capacities, edited from the Configuration menu (no top-bar entry).
+  {
+    path: '/project/zones',
+    descriptor: {
+      entity: 'project_zone',
+      viewType: 'tree',
+      navLabel: 'Zones',
+      hideFromTopBar: true,
+      fields: zoneListFields,
+      formPath: '/project/zones/:id',
+      createPermission: write('project_zone'),
+      permissions: perm('project_zone'),
+    },
+  },
+  {
+    path: '/project/zones/:id',
+    descriptor: { entity: 'project_zone', viewType: 'form', fields: zoneFormFields, permissions: perm('project_zone') },
+  },
   {
     path: '/project/capacities',
     descriptor: {

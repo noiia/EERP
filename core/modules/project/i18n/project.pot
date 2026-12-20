@@ -558,3 +558,26 @@ msgstr ""
 
 msgid "Microsoft Project (.xml)"
 msgstr ""
+
+# Zones (ADR-050)
+msgid "Zones"
+msgstr ""
+
+msgid "Start"
+msgstr ""
+
+msgid "End (included)"
+msgstr ""
+
+msgid "Kind"
+msgstr ""
+
+msgid "Information"
+msgstr ""
+
+msgid "Phase"
+msgstr ""
+
+msgid "Unavailability"
+msgstr ""
+

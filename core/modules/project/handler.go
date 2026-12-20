@@ -65,6 +65,7 @@ func (h *Handler) Mount(e *echo.Echo, generic func(table string) Generic, mw ...
 		"project_task_raci":       h.ValidateRaciBody,
 		"project_capacity":        h.ValidateCapacityBody,
 		"project_pbs_item":        h.ValidatePbsBody,
+		"project_zone":            h.ValidateZoneBody,
 	}
 	for table, guard := range guards {
 		g := generic(table)
@@ -207,7 +208,7 @@ func (h *Handler) DeleteProject(c *echo.Context) error {
 		if tag.RowsAffected() == 0 {
 			return conflict("the project still has tasks: delete them first, or archive the project")
 		}
-		for _, table := range []string{"project_stage", "project_milestone", "project_member", "project_obs_box", "project_pbs_item"} {
+		for _, table := range []string{"project_stage", "project_milestone", "project_member", "project_obs_box", "project_pbs_item", "project_zone"} {
 			if _, err := tx.Exec(ctx, `UPDATE `+table+` SET deleted_at = now(), updated_at = now()
 				WHERE project_id = $1 AND tenant_id = $2 AND deleted_at IS NULL`, id, tenant); err != nil {
 				return err
@@ -244,7 +245,7 @@ func (h *Handler) RestoreProject(get echo.HandlerFunc) echo.HandlerFunc {
 				}
 				return err
 			}
-			for _, table := range []string{"project_stage", "project_milestone", "project_member", "project_obs_box", "project_pbs_item"} {
+			for _, table := range []string{"project_stage", "project_milestone", "project_member", "project_obs_box", "project_pbs_item", "project_zone"} {
 				if _, err := tx.Exec(ctx, `UPDATE `+table+` SET deleted_at = NULL, updated_at = now()
 					WHERE project_id = $1 AND tenant_id = $2 AND deleted_at = $3`, id, tenant, at); err != nil {
 					return err

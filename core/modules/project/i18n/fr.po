@@ -559,3 +559,26 @@ msgstr "Glisser pour redimensionner, double-cliquer pour réinitialiser"
 
 msgid "Microsoft Project (.xml)"
 msgstr "Microsoft Project (.xml)"
+
+# Zones (ADR-050)
+msgid "Zones"
+msgstr "Zones"
+
+msgid "Start"
+msgstr "Début"
+
+msgid "End (included)"
+msgstr "Fin (incluse)"
+
+msgid "Kind"
+msgstr "Type"
+
+msgid "Information"
+msgstr "Information"
+
+msgid "Phase"
+msgstr "Phase"
+
+msgid "Unavailability"
+msgstr "Indisponibilité"
+

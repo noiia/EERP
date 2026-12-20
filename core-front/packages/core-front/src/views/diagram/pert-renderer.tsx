@@ -1,4 +1,7 @@
 'use client'
+import { useUiStore } from '../ui-store'
+import { ZONE_TEXT } from '../zone-palette'
+import { useZones, zoneBand, zoneLegendItems } from '../zones'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Checkbox from '@mui/material/Checkbox'
@@ -13,7 +16,7 @@ import type { Connection, Edge, MarkerType, Node } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { serializeError, toApiError, type SerializedError } from '../../api/errors'
 import type { EntityListOptions } from '../../api/list-options'
-import { pinnedId, type GanttExchangeConfig, type GanttDependenciesConfig } from '../../api/view-fields'
+import { pinnedId, type GanttExchangeConfig, type GanttDependenciesConfig, type ZonesConfig } from '../../api/view-fields'
 import { usePermission } from '../../auth/Can'
 import { useT } from '../../i18n/translate'
 import { erpPath } from '../../navigation'
@@ -28,7 +31,7 @@ type DependencyValue = { type: string; lag: number; manual?: boolean }
 import { useRelationLabels } from '../use-relation-labels'
 import type { EntityActions, HasId } from '../stores'
 import { layoutPert, layoutRectangle } from './auto-layout'
-import { DiagramCanvas, DiagramCapNotice, DiagramLoading, useDiagramRecords } from './diagram-canvas'
+import { DiagramCanvas, DiagramCapNotice, DiagramLoading, useDiagramRecords, type DiagramRegion } from './diagram-canvas'
 import { ToolButton } from './toolbar'
 import { ExchangeMenu } from '../exchange/exchange-menu'
 import { useUndoHistory } from './history'
@@ -48,6 +51,7 @@ import { compareOrder } from './wbs'
 
 const LINK_CHUNK = 100 // ids per in[] request: 2000 ids don't fit one URL
 const LINK_PAGE_SIZE = 200
+const DAY_MS = 86_400_000
 
 interface LinkRow { id: string; from: string; to: string; type: string; lag: number }
 
@@ -71,6 +75,8 @@ export interface PertRendererProps<T extends HasId> {
   exchange?: GanttExchangeConfig
   /** ViewModeDefaults.colorTagsField: each box shows its color groups as a bar along its top. */
   colorTagsField?: string
+  /** Set ⇒ the pinned scope's zones, as regions around the boxes whose dates they overlap (ADR-050). */
+  zones?: ZonesConfig
 }
 
 export function PertRenderer<T extends HasId>({
@@ -88,8 +94,11 @@ export function PertRenderer<T extends HasId>({
   serverOptions,
   exchange,
   colorTagsField,
+  zones: zonesConfig,
 }: PertRendererProps<T>) {
   const t = useT()
+  const zoneData = useZones(zonesConfig, zonesConfig ? pinnedId(serverOptions, zonesConfig.scopeField) : null)
+  const setZonesHidden = useUiStore((s) => s.setZonesHidden)
   const router = useRouter()
   const theme = useTheme()
   // Every color, width and opacity below comes from the PERT encodings the legend lists.
@@ -301,7 +310,30 @@ export function PertRenderer<T extends HasId>({
     if (Number(l.lag)) present.add('pert.lag')
   }
   const usedColors = new Set(drawnRows.flatMap((r) => colors.get(r.id) ?? []))
-  const legend = { defs: PERT, present, extra: colorGroupItems(new Map([...groups].filter(([c]) => usedColors.has(c))), t) }
+  // A zone surrounds the boxes whose earliest dates overlap it (none on a cycle: no dates).
+  const dark = theme.palette.mode === 'dark'
+  const zoneRegions: DiagramRegion[] = []
+  if (!pert.cycle && !zoneData.hidden) {
+    for (const z of zoneData.zones) {
+      const after = z.end.getTime() + DAY_MS // the zone's last day is included
+      const nodeIds = drawnRows
+        .map((r) => r.id)
+        .filter((id) => {
+          const n = pert.nodes[id]
+          return offsetToDate(pert.origin, n.es).getTime() < after && offsetToDate(pert.origin, n.ef).getTime() > z.start.getTime()
+        })
+      if (nodeIds.length) zoneRegions.push({ id: z.id, label: z.name, nodeIds, hex: z.hex, titleColor: ZONE_TEXT, fill: zoneBand(z, dark) })
+    }
+  }
+  const regionZones = zoneData.zones.filter((z) => zoneRegions.some((r) => r.id === z.id))
+  const legend = {
+    defs: PERT,
+    present,
+    extra: [...zoneLegendItems(regionZones, t, dark), ...colorGroupItems(new Map([...groups].filter(([c]) => usedColors.has(c))), t)],
+  }
+  const zoneToggle = zoneData.zones.length ? (
+    <ToolButton icon="layer-group" label={t('Zones')} aria-pressed={!zoneData.hidden} onClick={() => setZonesHidden(!zoneData.hidden)} />
+  ) : null
   const criticalLegend = { defs: PERT, present: ['pert.critical', 'pert.criticalLink'] }
 
   // A drawn link is finish-to-start with no lag; an undone delete re-creates the link it removed.
@@ -420,8 +452,10 @@ export function PertRenderer<T extends HasId>({
         notes
         simpleExport
         legend={legend}
+        regions={zoneRegions}
         toolbarExtra={
           <>
+            {zoneToggle}
             <ToolButton
               icon="plus"
               label={t('Add task')}

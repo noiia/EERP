@@ -32,7 +32,7 @@ export function LegendMarkIcon({ mark }: { mark: LegendMark }) {
   const border = mark.outline ? `${mark.width ?? 1}px ${mark.dash ? 'dashed' : 'solid'} ${mark.outline}` : undefined
   let inner: ReactNode
   if (mark.shape === 'box') {
-    inner = <Box sx={{ width: 18, height: 12, borderRadius: 0.5, boxSizing: 'border-box' }} style={{ backgroundColor: mark.color, border, opacity: mark.opacity }} />
+    inner = <Box sx={{ width: 18, height: 12, borderRadius: 0.5, boxSizing: 'border-box' }} style={{ backgroundColor: mark.color, backgroundImage: mark.pattern, border, opacity: mark.opacity }} />
   } else if (mark.shape === 'bar') {
     inner = <Box sx={{ width: 24, borderRadius: 0.5, boxSizing: 'border-box' }} style={{ height: mark.outline ? 10 : (mark.width ?? 10), backgroundColor: mark.color, outline: border, opacity: mark.opacity }} />
   } else if (mark.shape === 'diamond') {

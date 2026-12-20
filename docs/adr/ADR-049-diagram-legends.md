@@ -33,8 +33,8 @@ flowchart LR
   legends). A new display mode fails to compile until it is added, and `legend.test.ts` fails if a mode is
   missing or a diagram mode has no encodings.
 - **Only what the view draws is listed**: each renderer passes the keys present (a critical link, a broken
-  one, a lag…); the user's **Show all** lists every entry. Data-driven rows — color groups today, zones next —
-  come as `extra` items (`colorGroupItems`, fed by `useRecordColors`' `groups`).
+  one, a lag…); the user's **Show all** lists every entry. Data-driven rows — color groups and project zones —
+  come as `extra` items (`colorGroupItems`, fed by `useRecordColors`' `groups`; `zoneLegendItems`, [ADR-050](ADR-050-project-zones.md)).
 - **Never color alone**: a state drawn in color also has an outline, a dash (a broken Gantt link is dashed),
   a shape or a text, and the legend repeats it.
 - **One panel** (`legend-view.tsx`): collapsible from a keyboard-reachable header button, "Show all", and a
