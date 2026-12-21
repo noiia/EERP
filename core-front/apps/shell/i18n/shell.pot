@@ -4272,3 +4272,12 @@ msgstr ""
 
 msgid "Dim tasks off the path"
 msgstr ""
+
+msgid "Sent to"
+msgstr ""
+
+msgid "Statement"
+msgstr ""
+
+msgid "You don't have access to this document."
+msgstr ""

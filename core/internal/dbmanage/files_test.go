@@ -91,6 +91,8 @@ func TestBuildManifest(t *testing.T) {
 		`INSERT INTO team_file (tenant_id, team_id, name, mime, size, object_key, uploaded_by, deleted_at) VALUES ($1, $2, 'c.png', 'image/png', 3, 'k/gone', $2, now())`,
 		// An issued invoice PDF kept as output (reports.PersistedReports).
 		`INSERT INTO report_archive (tenant_id, report, record_id, user_id, object_key, mime, size, sha256) VALUES ($1, 'sale.invoice', 'rec', $2, 'k/inv', 'application/pdf', 3, 'h')`,
+		// A quote's PDF is shown in the chatter but not kept as issued: never listed.
+		`INSERT INTO report_archive (tenant_id, report, record_id, user_id, object_key, mime, size, sha256) VALUES ($1, 'sale.quote', 'rec', $2, 'k/quote', 'application/pdf', 3, 'h')`,
 	} {
 		if _, err := app.DB.Exec(ctx, q, tenant, uuid.New()); err != nil {
 			t.Fatal(err)

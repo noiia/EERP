@@ -81,14 +81,25 @@ type messageResponse struct {
 	Kind        string    `json:"kind"`
 	Body        string    `json:"body"`
 	CreatedAt   time.Time `json:"created_at"`
+	// Report: the generated PDF a "report" entry carries; nil otherwise.
+	Report *reportRef `json:"report,omitempty"`
+}
+
+type reportRef struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
 }
 
 func toResponse(m ChatterMessage) messageResponse {
-	return messageResponse{
+	r := messageResponse{
 		ID: m.ID, TableName: m.TableName, RecordID: m.RecordID,
 		AuthorID: m.AuthorID, AuthorEmail: m.AuthorEmail,
 		Kind: m.Kind, Body: m.Body, CreatedAt: m.CreatedAt,
 	}
+	if m.ReportID != nil {
+		r.Report = &reportRef{ID: *m.ReportID, Name: m.ReportName}
+	}
+	return r
 }
 
 // listEnvelope mirrors the generic CRUD list shape ({data, total}) so the

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"core/internal/module"
+	"core/internal/reports"
 	"core/orm"
 	"core/orm/model"
 
@@ -374,6 +375,9 @@ func (m *saleModule) Migrate(ctx context.Context, db *orm.DB) error {
 func (m *saleModule) Name() string { return "sale" }
 
 func (m *saleModule) Register() error {
+	// Generated PDFs show in the document's chatter.
+	reports.RegisterTarget("sale.invoice", reports.Target{Table: "invoice"})
+	reports.RegisterTarget("sale.quote", reports.Target{Table: "quote"})
 	if err := orm.Register[Invoice](); err != nil {
 		return err
 	}

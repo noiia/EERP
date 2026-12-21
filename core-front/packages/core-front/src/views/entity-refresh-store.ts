@@ -19,3 +19,8 @@ export const useEntityRefreshStore = create<EntityRefreshState>((set, get) => ({
   bumps: {},
   bump: (entity) => set({ bumps: { ...get().bumps, [entity]: (get().bumps[entity] ?? 0) + 1 } }),
 }))
+
+/** The key that makes every open chatter panel re-read its feed: bump it
+ * after anything that makes Go post a chatter entry itself (a generated
+ * report PDF, a server workflow step). */
+export const CHATTER_REFRESH = 'chatter_message'

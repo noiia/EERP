@@ -13,6 +13,8 @@ import { byPrefixAndName, FontAwesomeIcon } from './icons'
 import { AvatarWithPresence } from './presence-bubble'
 import { layout } from './tokens'
 import { useUiStore } from './ui-store'
+import { CHATTER_REFRESH, useEntityRefreshStore } from './entity-refresh-store'
+import { ReportChatterEntry } from './report-chatter-entry'
 
 // The form chatter panel: a per-record activity feed — user-posted messages
 // plus the form's own summary of an edit (renderers.tsx's FormRenderer posts
@@ -100,6 +102,7 @@ function ChatterLogLine({ author, line }: { author: string; line: string }) {
 }
 
 function ChatterEntry({ message }: { message: ChatterMessageRecord }) {
+  if (message.kind === 'report') return <ReportChatterEntry message={message} />
   const isLog = message.kind === 'log'
   // Only real messages get an avatar — a "log" entry is the form's own
   // muted summary of an edit, not really "from" someone the way a posted
@@ -152,6 +155,9 @@ export function ChatterPanel({ entity, recordId }: { entity: string; recordId?: 
   const [messages, setMessages] = useState<ChatterMessageRecord[]>([])
   const [draft, setDraft] = useState('')
   const [posting, setPosting] = useState(false)
+  // Bumped when a report PDF was generated or a server step ran (Go then
+  // posts to the chatter itself): re-read the feed.
+  const refresh = useEntityRefreshStore((s) => s.bumps[CHATTER_REFRESH] ?? 0)
 
   useEffect(() => {
     if (!ops || !recordId) return
@@ -167,7 +173,7 @@ export function ChatterPanel({ entity, recordId }: { entity: string; recordId?: 
     return () => {
       cancelled = true
     }
-  }, [ops, entity, recordId])
+  }, [ops, entity, recordId, refresh])
 
   if (!ops) return null
 

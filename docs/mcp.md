@@ -223,7 +223,9 @@ opened with your own user id: notes to self), to-do lists
 (team and personal lists, items with assignee and due time), team file
 download links (create, list, revoke, download — [ADR-037](adr/ADR-037-teams.md); the
 anonymous public-link route `/api/v1/file-links` is not exposed), notes,
-attachments, images, PDF reports, mail, filters, preferences, settings, users,
+attachments, images, PDF reports (including every recorded output,
+`GET /api/v1/reports/outputs/:id`, the PDF a chatter `report` entry points at —
+[ADR-051](adr/ADR-051-issued-report-retention.md)), mail, filters, preferences, settings, users,
 the sale workflow steps (confirm, send, accept, and Update prices:
 `POST /api/v1/{quote|invoice}/:id/reprice`, which re-prices a draft from its price lists),
 roles, module management and automated backups (`/api/v1/backups`: status,

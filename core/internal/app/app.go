@@ -680,6 +680,8 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 		reportsGroup := srv.Echo().Group("/api/v1/reports", jwtMw)
 		reportsGroup.POST("/:name/:id/pdf", reportsHandler.GeneratePDF)
 		reportsGroup.GET("/pdf", reportsHandler.DownloadPDF, permMw)
+		// A recorded PDF (a chatter "report" entry); report:<name>:read checked inside.
+		reportsGroup.GET("/outputs/:id", reportsHandler.Output)
 	} else {
 		common.Logger.Warn("⚠️  s3_* / pdf_service_url|nats_url / frontend_base_url not configured — report generation disabled")
 	}

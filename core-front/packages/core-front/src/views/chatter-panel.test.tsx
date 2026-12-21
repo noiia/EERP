@@ -3,12 +3,37 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { ChatterOpsProvider, type ChatterMessageRecord } from './chatter-ops'
 import { ChatterPanel } from './chatter-panel'
 import { useUiStore } from './ui-store'
+import { CHATTER_REFRESH, useEntityRefreshStore } from './entity-refresh-store'
+
+vi.mock('./pdf-thumbnail', () => ({ PdfThumbnail: () => null }))
 
 beforeEach(() => {
   useUiStore.setState({ chatterWidth: 360 })
 })
 
 describe('ChatterPanel', () => {
+  it('renders a report entry and re-reads the feed when a report is generated', async () => {
+    const report: ChatterMessageRecord = {
+      id: 'r1',
+      author: 'ann@x.com',
+      authorId: 'u1',
+      kind: 'report',
+      body: '',
+      createdAt: '2026-01-01T00:00:00Z',
+      report: { id: 'o1', name: 'propertymanagement.rentReceipt' },
+    }
+    const ops = { list: vi.fn(async () => [report]), create: vi.fn() }
+    render(
+      <ChatterOpsProvider ops={ops}>
+        <ChatterPanel entity="property_management" recordId="1" />
+      </ChatterOpsProvider>,
+    )
+    expect(await screen.findByText('Rent receipt')).toBeInTheDocument()
+    expect(ops.list).toHaveBeenCalledTimes(1)
+    useEntityRefreshStore.getState().bump(CHATTER_REFRESH)
+    await waitFor(() => expect(ops.list).toHaveBeenCalledTimes(2))
+  })
+
   it('renders nothing with no ChatterOpsProvider mounted', () => {
     const { container } = render(<ChatterPanel entity="crm" recordId="1" />)
     expect(container).toBeEmptyDOMElement()

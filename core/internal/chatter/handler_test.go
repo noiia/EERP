@@ -214,3 +214,15 @@ func TestCreate(t *testing.T) {
 		}
 	})
 }
+
+// A "report" entry carries its PDF's id and report name; other entries none.
+func TestToResponse_Report(t *testing.T) {
+	id := uuid.New()
+	r := toResponse(ChatterMessage{Kind: KindReport, ReportID: &id, ReportName: "sale.invoice"})
+	if r.Report == nil || r.Report.ID != id || r.Report.Name != "sale.invoice" {
+		t.Errorf("report = %+v", r.Report)
+	}
+	if toResponse(ChatterMessage{Kind: "message"}).Report != nil {
+		t.Error("a plain message must carry no report")
+	}
+}

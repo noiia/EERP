@@ -43,6 +43,7 @@
     "html-to-image": "1.11.13",
     "jspdf": "4.2.1",
     "leaflet": "^1.9.4",
+    "pdfjs-dist": "^6.5.438",
     "server-only": "^0.0.1",
     "zustand": "^5.1.0"
   },

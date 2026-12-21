@@ -807,3 +807,18 @@ export async function streamReportPDF(key: string): Promise<Response> {
   if (!res.ok) throw await parseError(res)
   return res
 }
+
+/**
+ * One recorded report PDF — what a chatter "report" entry shows. Go checks
+ * report:<name>:read and the record's visibility; `download` asks for an
+ * attachment Content-Disposition instead of inline.
+ */
+export async function streamReportOutput(id: string, download: boolean): Promise<Response> {
+  const res = await fetchWithRefresh(
+    'GET',
+    `/reports/outputs/${encodeURIComponent(id)}${download ? '?download=1' : ''}`,
+    null,
+  )
+  if (!res.ok) throw await parseError(res)
+  return res
+}

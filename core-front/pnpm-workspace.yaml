@@ -23,3 +23,7 @@ ignoredBuiltDependencies:
 overrides:
   cross-spawn: ^7.1.1
   dompurify: ^3.5.0
+  # pdf.js's optional native canvas is only for rendering under Node; the
+  # browser draws on its own canvas. Left in, jsdom picks it up as its canvas
+  # in every test.
+  '@napi-rs/canvas': '-'

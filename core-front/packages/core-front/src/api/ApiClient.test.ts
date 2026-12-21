@@ -42,6 +42,7 @@ import {
   proxyPos,
   resolvePictureDataURL,
   streamPicture,
+  streamReportOutput,
   streamReportPDF,
 } from './ApiClient'
 import { ApiError } from './errors'
@@ -740,5 +741,20 @@ describe('streamReportPDF', () => {
     )
     const err = await captureError(streamReportPDF('nope'))
     expect(err.code).toBe('NOT_FOUND')
+  })
+
+  it('streams a recorded PDF inline, or as a download', async () => {
+    const fetchMock = vi.fn(async () => new Response('%PDF-bytes', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    await expect((await streamReportOutput('o1', false)).text()).resolves.toBe('%PDF-bytes')
+    await streamReportOutput('o1', true)
+    const urls = (fetchMock.mock.calls as unknown as [string][]).map(([url]) => url)
+    expect(urls).toEqual(['http://api.test/api/v1/reports/outputs/o1', 'http://api.test/api/v1/reports/outputs/o1?download=1'])
+  })
+
+  it('throws the ApiError Go answers (e.g. 403 without the report permission)', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(403, { error: { code: 'FORBIDDEN', message: 'no' } })))
+    const err = await captureError(streamReportOutput('o1', false))
+    expect(err.code).toBe('FORBIDDEN')
   })
 })

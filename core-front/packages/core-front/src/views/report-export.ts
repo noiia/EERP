@@ -1,3 +1,5 @@
+import { CHATTER_REFRESH, useEntityRefreshStore } from './entity-refresh-store'
+
 // The client-side half of "print a report" (docs/adr/ADR-010, ADR-011): POSTs
 // to this BFF's /api/reports/:name/:id, which mints a short-lived download
 // URL (itself a BFF proxy path, /api/reports/pdf?key=...). A module's
@@ -12,6 +14,8 @@ async function requestReportDownloadURL(reportName: string, recordId: string): P
   })
   if (!res.ok) throw new Error('export failed')
   const body = (await res.json()) as { download_url: string }
+  // Go recorded the PDF in the record's chatter: show it there.
+  useEntityRefreshStore.getState().bump(CHATTER_REFRESH)
   return body.download_url
 }
 

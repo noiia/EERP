@@ -52,7 +52,7 @@ import {
   type FieldDescriptor,
   type ViewDescriptor,
 } from './descriptor'
-import { useEntityRefreshStore } from './entity-refresh-store'
+import { CHATTER_REFRESH, useEntityRefreshStore } from './entity-refresh-store'
 import { ErrorAlert } from './error-alert'
 import { formatDistance } from './distance-format'
 import { useUnitStore } from './unit-store'
@@ -517,6 +517,8 @@ function FormRenderer<T extends HasId>({
           store.getState().edit(record)
           lastPersistedRef.current = record
         }
+        // A step may post to the chatter itself (sale's Send records the PDF).
+        useEntityRefreshStore.getState().bump(CHATTER_REFRESH)
         return res ?? {}
       }
     : undefined

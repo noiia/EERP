@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"core/internal/auth"
+	"core/internal/chatter"
 	"core/internal/pictures"
 	"core/orm"
 
@@ -42,7 +43,10 @@ type Handler struct {
 	tokens       tokenIssuer
 	permissions  permissionSource
 	frontendBase string
-	archive      *orm.Repository[ReportArchive] // nil = no archiving (WithArchive)
+	// Set by WithArchive: every output is then recorded (archive.go).
+	db       *orm.DB
+	outputs  *orm.Repository[ReportArchive]
+	messages *orm.Repository[chatter.ChatterMessage]
 }
 
 // NewHandler constructs the reports Handler. frontendBase is core-front's
@@ -88,7 +92,7 @@ func (h *Handler) GeneratePDF(c *echo.Context) error {
 		return err
 	}
 
-	key, err := h.keep(ctx, identity.TenantID, identity.UserID, name, recordID, pdf)
+	key, err := h.keep(ctx, identity, name, recordID, pdf)
 	if err != nil {
 		return err
 	}
@@ -106,18 +110,12 @@ var ErrRenderFailed = errors.New("reports: render failed")
 
 // Render renders one record's report to PDF bytes as identity — the same
 // report:<name>:read check and short-lived print token GeneratePDF uses, but
-// nothing stored — unless name is in PersistedReports, whose every output is
-// archived: for a backend flow that needs the bytes themselves (e.g. sale's
-// quote/invoice Send, which attaches the PDF to an email).
+// nothing stored: for a backend flow that needs the bytes themselves (e.g.
+// sale's quote/invoice Send, which attaches the PDF to an email). Such a
+// flow then calls Record in its own transaction, so the PDF is kept and
+// shown in the chatter only if what it documents commits.
 func (h *Handler) Render(ctx context.Context, identity auth.Identity, name, recordID string) ([]byte, error) {
-	pdf, err := h.render(ctx, identity, name, recordID)
-	if err != nil || h.archive == nil || !PersistedReports[name] {
-		return pdf, err
-	}
-	if _, err := h.keep(ctx, identity.TenantID, identity.UserID, name, recordID, pdf); err != nil {
-		return nil, err
-	}
-	return pdf, nil
+	return h.render(ctx, identity, name, recordID)
 }
 
 func (h *Handler) render(ctx context.Context, identity auth.Identity, name, recordID string) ([]byte, error) {
