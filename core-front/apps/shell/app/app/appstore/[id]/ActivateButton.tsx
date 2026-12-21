@@ -8,6 +8,7 @@ import DialogContent from '@mui/material/DialogContent'
 import DialogContentText from '@mui/material/DialogContentText'
 import DialogTitle from '@mui/material/DialogTitle'
 import Stack from '@mui/material/Stack'
+import Switch from '@mui/material/Switch'
 import Tooltip from '@mui/material/Tooltip'
 import {
   ErrorAlert,
@@ -44,6 +45,7 @@ export function ActivateButton({
   displayName = name,
   activeDependents = [],
   inactiveDependencies = [],
+  compact = false,
 }: {
   name: string
   active: boolean
@@ -51,6 +53,8 @@ export function ActivateButton({
   displayName?: string
   activeDependents?: { name: string; display_name?: string }[]
   inactiveDependencies?: { name: string; display_name?: string }[]
+  /** A switch instead of a button: the App Store list's per-row toggle. */
+  compact?: boolean
 }) {
   const t = useT()
   const router = useRouter()
@@ -63,7 +67,8 @@ export function ActivateButton({
 
   // Hidden entirely without the permission — CreateBar's posture, not a
   // disabled affordance (the hooks above still run unconditionally either way).
-  if (!allowed) return null
+  // The list's switch stays, disabled: there it is also the state display.
+  if (!allowed && !compact) return null
 
   // Mirrors the backend's self-protection: the store must not brick its own UI.
   const selfProtected = name === 'appstore' && optimisticActive
@@ -89,12 +94,20 @@ export function ActivateButton({
     })
   }
 
-  const button = (
+  const onClick = () => (carried.length > 0 ? setConfirming(true) : toggle())
+  const button = compact ? (
+    <Switch
+      checked={optimisticActive}
+      disabled={!allowed || pending || selfProtected || (purgePending && !optimisticActive)}
+      onChange={onClick}
+      slotProps={{ input: { 'aria-label': `${t('Active')}: ${displayName}` } }}
+    />
+  ) : (
     <Button
       variant="contained"
       color={optimisticActive ? 'error' : 'primary'}
       disabled={pending || selfProtected || (purgePending && !optimisticActive)}
-      onClick={() => (carried.length > 0 ? setConfirming(true) : toggle())}
+      onClick={onClick}
     >
       {optimisticActive ? t('Deactivate') : t('Activate')}
     </Button>

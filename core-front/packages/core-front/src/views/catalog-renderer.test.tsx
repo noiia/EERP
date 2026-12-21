@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { CatalogRenderer } from './catalog-renderer'
 import type { ViewDescriptor } from './descriptor'
 import { useRecentlyChangedStore } from './recently-changed-store'
@@ -36,6 +36,20 @@ beforeEach(() => {
 })
 
 describe('CatalogRenderer', () => {
+  it('renders rowAction beside each row, clicking it without navigating', () => {
+    const onAction = vi.fn()
+    render(
+      <CatalogRenderer
+        descriptor={descriptor}
+        initialData={[{ id: 'crm', display_name: 'CRM' }]}
+        rowAction={(r) => <button onClick={onAction}>{`toggle ${r.id}`}</button>}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'toggle crm' }))
+    expect(onAction).toHaveBeenCalled()
+    expect(pushMock).not.toHaveBeenCalled()
+  })
+
   it('renders one row per record with its title and subtitle values', () => {
     render(
       <CatalogRenderer
