@@ -16,7 +16,7 @@ import type { Connection, Edge, MarkerType, Node } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { serializeError, toApiError, type SerializedError } from '../../api/errors'
 import type { EntityListOptions } from '../../api/list-options'
-import { pinnedId, type GanttExchangeConfig, type GanttDependenciesConfig, type ZonesConfig } from '../../api/view-fields'
+import { pinnedId, type GanttExchangeConfig, type GanttDependenciesConfig, type GanttScheduleConfig, type ZonesConfig } from '../../api/view-fields'
 import { usePermission } from '../../auth/Can'
 import { useT } from '../../i18n/translate'
 import { erpPath } from '../../navigation'
@@ -40,6 +40,10 @@ import { colorTagsFieldOf, useRecordColors } from '../use-record-colors'
 import { colorGroupItems, markOf, PERT } from '../legend/legend'
 import { boxFieldOf, TASK_BOX_SIZE, type TaskBoxData } from './task-box'
 import { compareOrder } from './wbs'
+import { criticalityPresent, criticalityVars, linkClassMark, scheduleDate, taskClassMark } from '../criticality'
+import { useSchedule } from '../use-schedule'
+import { CriticalityBadge, CriticalPathSettings, CriticalPathSummary } from '../critical-path-controls'
+import { DIM_OPACITY } from '../highlight'
 
 // PERT display mode: one box per record, an arrow per dependency row (blocker →
 // dependent), each box showing its ES/EF/LS/LF dates and slack, the critical path in
@@ -77,6 +81,9 @@ export interface PertRendererProps<T extends HasId> {
   colorTagsField?: string
   /** Set ⇒ the pinned scope's zones, as regions around the boxes whose dates they overlap (ADR-050). */
   zones?: ZonesConfig
+  /** Set ⇒ the pinned scope's schedule (criticality.ts): its figures and critical path
+   * classes replace the local ones while a single project is pinned. */
+  schedule?: GanttScheduleConfig
 }
 
 export function PertRenderer<T extends HasId>({
@@ -95,6 +102,7 @@ export function PertRenderer<T extends HasId>({
   exchange,
   colorTagsField,
   zones: zonesConfig,
+  schedule: scheduleConfig,
 }: PertRendererProps<T>) {
   const t = useT()
   const zoneData = useZones(zonesConfig, zonesConfig ? pinnedId(serverOptions, zonesConfig.scopeField) : null)
@@ -102,8 +110,6 @@ export function PertRenderer<T extends HasId>({
   const router = useRouter()
   const theme = useTheme()
   // Every color, width and opacity below comes from the PERT encodings the legend lists.
-  const criticalLink = markOf(PERT, 'pert.criticalLink', theme)
-  const criticalBox = markOf(PERT, 'pert.critical', theme)
   const plainLink = markOf(PERT, 'pert.link', theme)
   const closedOpacity = markOf(PERT, 'pert.closed', theme).opacity
   const { format } = useNumberFormat()
@@ -191,6 +197,19 @@ export function PertRenderer<T extends HasId>({
     }
   }, [listPage, depKey, idsKey])
 
+  // The pinned project's schedule, read again whenever the drawn plan changes (records,
+  // links) or a critical path setting is saved.
+  const schedulePin = scheduleConfig ? pinnedId(serverOptions, scheduleConfig.scopeField) : null
+  const criticalOn = useUiStore((s) => s.criticalPath.show)
+  const criticalDim = useUiStore((s) => s.criticalPath.dim)
+  const setCriticalPath = useUiStore((s) => s.setCriticalPath)
+  const [settingsVersion, setSettingsVersion] = useState(0)
+  const rec = (r: T) => r as unknown as Record<string, unknown>
+  const planKey = `${settingsVersion}|${links.map((l) => `${l.id}:${l.type}:${l.lag}`).join(',')}|${rows
+    .map((r) => [r.id, startField && rec(r)[startField], endField && rec(r)[endField], hoursField && rec(r)[hoursField], parentField && rec(r)[parentField]].join(':'))
+    .join(',')}`
+  const server = useSchedule(scheduleConfig, schedulePin, { version: planKey })
+
   const fieldOf = boxFieldOf(descriptor)
   const fields = [...new Set(boxFields.filter((n): n is string => !!n))]
     .map(fieldOf)
@@ -205,6 +224,8 @@ export function PertRenderer<T extends HasId>({
   const str = (v: unknown) => (typeof v === 'string' && v !== '' ? v : null)
   const removedSet = new Set(removed)
   const drawnRows = rows.filter((r) => !removedSet.has(r.id))
+  // The local pass gives durations and dates while nothing is pinned; criticality only
+  // ever comes from the server's schedule of the pinned project (criticality.ts).
   const pert = computePert(
     drawnRows.map((r) => ({
       id: r.id,
@@ -215,25 +236,33 @@ export function PertRenderer<T extends HasId>({
     })),
     links,
   )
+  const sched = server && !server.cycle ? server : null
+  const cycle = server ? server.cycle : !!pert.cycle
+  /** A box's figures: the server's when pinned, else the local pass's. */
+  const fig = (id: string) => sched?.tasks.get(id) ?? pert.nodes[id]
+  const classOf = (id: string) => (sched && criticalOn ? sched.tasks.get(id)?.criticality : undefined)
   const orderById = new Map(rows.map((r) => [r.id, orderField ? str(values(r)[orderField]) : null]))
-  const criticalIds = pert.cycle
+  const criticalIds = !sched
     ? []
     : drawnRows
         .map((r) => r.id)
-        .filter((id) => pert.nodes[id].critical)
-        .sort((a, b) => pert.nodes[a].es - pert.nodes[b].es || pert.nodes[a].ef - pert.nodes[b].ef || compareOrder(orderById.get(a), orderById.get(b)))
+        .filter((id) => sched.tasks.get(id)?.criticality === 'critical' && !sched.tasks.get(id)?.summary)
+        .sort((a, b) => fig(a).es - fig(b).es || fig(a).ef - fig(b).ef || compareOrder(orderById.get(a), orderById.get(b)))
   const criticalKey = criticalIds.join(',')
   const criticalPositions = useMemo(() => layoutRectangle(criticalKey ? criticalKey.split(',') : [], TASK_BOX_SIZE), [criticalKey])
   const showCritical = criticalOnly && criticalIds.length > 0
   const orderOf = orderField ? (id: string) => orderById.get(id) ?? null : undefined
-  const date = (days: number) => formatDatePattern(offsetToDate(pert.origin, days), dateFormat)
+  const origin = sched ? scheduleDate(sched, 0) : pert.origin
+  const date = (days: number) => formatDatePattern(offsetToDate(origin, days), dateFormat)
 
   const replace = (updated: T) => setRows((prev) => prev.map((r) => (r.id === updated.id ? { ...r, ...updated } : r)))
   const titleOf = (r: T) => [orderById.get(r.id), str(values(r).name) ?? str(values(r).title)].filter(Boolean).join(' - ')
   const setDrawn = (id: string, on: boolean) => setRemoved((ids) => (on ? ids.filter((x) => x !== id) : ids.includes(id) ? ids : [...ids, id]))
   const rfNodes: Node[] = drawnRows.map((record) => {
     const { id } = record
-    const n = pert.nodes[id]
+    const n = fig(id)
+    const local = pert.nodes[id]
+    const crit = classOf(id)
     const closed = values(record).closed === true
     const data: TaskBoxData = {
       record: values(record),
@@ -253,8 +282,14 @@ export function PertRenderer<T extends HasId>({
       colors: colors.get(id),
       relationLabel,
       onRemove: () => setDrawn(id, false),
-      badges: n.noEstimate ? <Chip size="small" color="warning" label={t('No estimate')} /> : undefined,
-      footer: pert.cycle ? undefined : (
+      badges:
+        local?.noEstimate || crit === 'critical' || crit === 'near' ? (
+          <>
+            {local?.noEstimate ? <Chip size="small" color="warning" label={t('No estimate')} /> : null}
+            <CriticalityBadge criticality={crit} />
+          </>
+        ) : undefined,
+      footer: cycle || !n ? undefined : (
         <Typography variant="caption" component="div" color="text.secondary" sx={{ mt: 0.5 }}>
           <div>{`${t('ES')} ${date(n.es)} · ${t('EF')} ${date(n.ef)}`}</div>
           <div>{`${t('LS')} ${date(n.ls)} · ${t('LF')} ${date(n.lf)}`}</div>
@@ -263,15 +298,16 @@ export function PertRenderer<T extends HasId>({
         </Typography>
       ),
     }
-    const critical = !pert.cycle && n.critical
+    const mark = crit && crit !== 'normal' ? taskClassMark(crit, theme, 'box', theme.palette.background.paper) : null
+    const dimmed = criticalDim && crit === 'normal'
     return {
       id,
       position: { x: 0, y: 0 },
       data,
-      className: [critical && 'critical', closed && 'closed'].filter(Boolean).join(' ') || undefined,
+      className: [crit === 'critical' && 'critical', crit === 'near' && 'near-critical', closed && 'closed'].filter(Boolean).join(' ') || undefined,
       style: {
-        ...(critical ? { outline: `${criticalBox.width}px solid ${criticalBox.outline}`, borderRadius: 4 } : {}),
-        ...(closed ? { opacity: closedOpacity } : {}),
+        ...(mark ? { outline: `${mark.width}px ${mark.dash ? 'dashed' : 'solid'} ${mark.outline}`, borderRadius: 4 } : {}),
+        ...(closed || dimmed ? { opacity: dimmed ? DIM_OPACITY : closedOpacity } : {}),
       },
     }
   })
@@ -279,7 +315,8 @@ export function PertRenderer<T extends HasId>({
   const edges: Edge[] = links
     .filter((l) => shown.has(l.from) && shown.has(l.to))
     .map((l) => {
-      const critical = pert.criticalLinks.has(`${l.from}->${l.to}`)
+      const lc = sched && criticalOn ? sched.links.get(`${l.from}->${l.to}`)?.criticality : undefined
+      const m = lc && lc !== 'normal' ? linkClassMark(lc, theme) : plainLink
       const text = linkLabel(l.type, l.lag)
       return {
         id: l.id,
@@ -289,38 +326,45 @@ export function PertRenderer<T extends HasId>({
         // FS with no lag is the default and stays unlabelled.
         ...(text ? { label: text, labelBgPadding: [4, 2] as [number, number], labelStyle: { fontSize: 10 } } : {}),
         ariaLabel: `${t(RELATION_LABELS[l.type] ?? RELATION_LABELS.fs)}${text && l.lag ? `, ${linkLabel('fs', l.lag)}` : ''}`,
-        className: critical ? 'critical' : undefined,
-        markerEnd: { type: 'arrowclosed' as MarkerType, color: (critical ? criticalLink : plainLink).color },
-        style: { stroke: (critical ? criticalLink : plainLink).color, strokeWidth: (critical ? criticalLink : plainLink).width },
+        className: lc === 'critical' ? 'critical' : lc === 'near' ? 'near-critical' : undefined,
+        markerEnd: { type: 'arrowclosed' as MarkerType, color: m.color },
+        style: {
+          stroke: m.color,
+          strokeWidth: m.width,
+          ...(m.dash ? { strokeDasharray: '6 4' } : {}),
+          ...(criticalDim && lc === 'normal' ? { opacity: DIM_OPACITY } : {}),
+        },
       }
     })
 
   // The legend lists what this view draws.
   const present = new Set<string>(drawnRows.length ? ['pert.task'] : [])
   for (const r of drawnRows) {
-    const n = pert.nodes[r.id]
-    if (!pert.cycle && n.critical) present.add('pert.critical')
-    if (n.noEstimate) present.add('pert.noEstimate')
+    if (pert.nodes[r.id]?.noEstimate) present.add('pert.noEstimate')
     if (values(r).closed === true) present.add('pert.closed')
   }
   for (const l of links) {
     if (!shown.has(l.from) || !shown.has(l.to)) continue
-    present.add(pert.criticalLinks.has(`${l.from}->${l.to}`) ? 'pert.criticalLink' : 'pert.link')
+    present.add('pert.link')
     if (l.type && l.type !== 'fs') present.add(`pert.link.${l.type}`)
     if (Number(l.lag)) present.add('pert.lag')
+  }
+  if (sched && criticalOn) {
+    const keys = criticalityPresent('pert', sched, drawnRows.map((r) => r.id).filter((id) => sched.tasks.get(id)?.summary === false), links.map((l) => `${l.from}->${l.to}`))
+    for (const k of keys) present.add(k)
   }
   const usedColors = new Set(drawnRows.flatMap((r) => colors.get(r.id) ?? []))
   // A zone surrounds the boxes whose earliest dates overlap it (none on a cycle: no dates).
   const dark = theme.palette.mode === 'dark'
   const zoneRegions: DiagramRegion[] = []
-  if (!pert.cycle && !zoneData.hidden) {
+  if (!cycle && !zoneData.hidden) {
     for (const z of zoneData.zones) {
       const after = z.end.getTime() + DAY_MS // the zone's last day is included
       const nodeIds = drawnRows
         .map((r) => r.id)
         .filter((id) => {
-          const n = pert.nodes[id]
-          return offsetToDate(pert.origin, n.es).getTime() < after && offsetToDate(pert.origin, n.ef).getTime() > z.start.getTime()
+          const n = fig(id)
+          return !!n && offsetToDate(origin, n.es).getTime() < after && offsetToDate(origin, n.ef).getTime() > z.start.getTime()
         })
       if (nodeIds.length) zoneRegions.push({ id: z.id, label: z.name, nodeIds, hex: z.hex, titleColor: ZONE_TEXT, fill: zoneBand(z, dark) })
     }
@@ -329,12 +373,13 @@ export function PertRenderer<T extends HasId>({
   const legend = {
     defs: PERT,
     present,
+    vars: criticalityVars(sched),
     extra: [...zoneLegendItems(regionZones, t, dark), ...colorGroupItems(new Map([...groups].filter(([c]) => usedColors.has(c))), t)],
   }
   const zoneToggle = zoneData.zones.length ? (
     <ToolButton icon="layer-group" label={t('Zones')} aria-pressed={!zoneData.hidden} onClick={() => setZonesHidden(!zoneData.hidden)} />
   ) : null
-  const criticalLegend = { defs: PERT, present: ['pert.critical', 'pert.criticalLink'] }
+  const criticalLegend = { defs: PERT, present: ['pert.crit.critical', 'pert.crit.link.critical', `pert.crit.mode.${sched?.mode ?? 'constrained'}`], vars: criticalityVars(sched) }
 
   // A drawn link is finish-to-start with no lag; an undone delete re-creates the link it removed.
   const relationBody = (v: DependencyValue) => ({
@@ -408,7 +453,7 @@ export function PertRenderer<T extends HasId>({
   return (
     <>
       <ErrorAlert error={error ?? (loaded.error ? { code: 'INTERNAL_ERROR', message: loaded.error } : null)} />
-      <ViewBanner open={!!pert.cycle} status="warning">{t('Dependency cycle: critical path not computed')}</ViewBanner>
+      <ViewBanner open={cycle} status="warning">{t('Dependency cycle: critical path not computed')}</ViewBanner>
       {showCritical ? (
         <DiagramCanvas
           // Its own canvas: the user's PERT layout is neither read nor saved from here.
@@ -419,7 +464,7 @@ export function PertRenderer<T extends HasId>({
           nodes={rfNodes
             .filter((n) => criticalPositions[n.id])
             .map((n) => ({ ...n, data: { ...(n.data as TaskBoxData), editable: false, onRemove: undefined } }))}
-          edges={edges.filter((e) => e.className === 'critical' && criticalPositions[e.source] && criticalPositions[e.target])}
+          edges={edges.filter((e) => sched?.links.get(`${e.source}->${e.target}`)?.criticality === 'critical' && criticalPositions[e.source] && criticalPositions[e.target])}
           autoLayout={() => criticalPositions}
           positions={criticalPositions}
           readOnly
@@ -467,7 +512,15 @@ export function PertRenderer<T extends HasId>({
                 setPicker({ anchor: e.currentTarget, ids: missing.map((r) => r.id) })
               }}
             />
+            {schedulePin ? <ToolButton icon="route" label={t('Critical path')} aria-pressed={criticalOn} onClick={() => setCriticalPath({ show: !criticalOn })} /> : null}
+            {schedulePin && criticalOn ? (
+              <>
+                <ToolButton icon="eye-slash" label={t('Dim tasks off the path')} aria-pressed={criticalDim} onClick={() => setCriticalPath({ dim: !criticalDim })} />
+                <CriticalPathSettings pin={schedulePin} schedule={server} onSaved={() => setSettingsVersion((v) => v + 1)} onError={(m) => setError({ code: 'VALIDATION_ERROR', message: m })} />
+              </>
+            ) : null}
             <ToolButton icon="route" label={t('Critical path only')} aria-pressed={false} disabled={!criticalIds.length} onClick={() => setCriticalOnly(true)} />
+            {sched && criticalOn ? <CriticalPathSummary schedule={sched} /> : null}
             {pert.hiddenLinks > 0 ? <Chip size="small" label={pert.hiddenLinks === 1 ? t('1 hidden link') : t('{n} hidden links').replace('{n}', String(pert.hiddenLinks))} /> : null}
             {exchangeMenu}
           </>

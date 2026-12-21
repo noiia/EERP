@@ -1,5 +1,6 @@
 import { alpha, type Theme } from '@mui/material/styles'
 import type { DisplayMode } from '../../api/view-fields'
+import { criticalityEncodings, slackPattern } from '../criticality'
 
 // Diagram legends, generated from the same encodings the diagrams draw with: a renderer
 // reads a mark's color, width and dash from these definitions (never a literal of its own),
@@ -68,10 +69,11 @@ function linkTypes(prefix: string, color: (th: Theme) => string): Encodings {
 /** Gantt timeline and roadmap. */
 export const GANTT = {
   'gantt.task': { label: 'Task', reason: 'From its start date to its end date', mark: (th) => ({ shape: 'bar', color: th.palette.primary.main }) },
-  'gantt.critical': {
-    label: 'Critical task',
-    reason: 'On the critical path: zero total slack, so any delay moves the finish',
-    mark: (th) => ({ shape: 'bar', color: th.palette.primary.main, outline: th.palette.error.main, width: 2 }),
+  ...criticalityEncodings('gantt', 'bar', (th) => th.palette.primary.main),
+  'gantt.slack': {
+    label: 'Slack',
+    reason: 'How far the task can slip before it moves the finish (hatched, after its bar)',
+    mark: (th) => ({ shape: 'box', color: 'transparent', outline: th.palette.text.secondary, width: 1, pattern: slackPattern(th.palette.text.secondary) }),
   },
   'gantt.baseline': { label: 'Baseline', reason: 'The dates saved in the selected baseline', mark: (th) => ({ shape: 'bar', color: th.palette.action.disabled, width: 6 }) },
   'gantt.today': { label: 'Today', mark: (th) => ({ shape: 'line', color: th.palette.error.main, width: 2 }) },
@@ -90,16 +92,7 @@ export const GANTT = {
 /** PERT network. */
 export const PERT = {
   'pert.task': { label: 'Task', reason: 'Its earliest/latest start and finish and its slack', mark: (th) => ({ shape: 'box', color: th.palette.background.paper, outline: th.palette.divider }) },
-  'pert.critical': {
-    label: 'Critical task',
-    reason: 'Zero total slack: any delay moves the project end',
-    mark: (th) => ({ shape: 'box', color: th.palette.background.paper, outline: th.palette.error.main, width: 2 }),
-  },
-  'pert.criticalLink': {
-    label: 'Critical path',
-    reason: 'Links between critical tasks with zero slack',
-    mark: (th) => ({ shape: 'line', color: th.palette.error.main, width: 2, arrow: true }),
-  },
+  ...criticalityEncodings('pert', 'box', (th) => th.palette.background.paper),
   'pert.link': { label: 'Other dependencies', reason: 'Links with slack to spare', mark: (th) => ({ shape: 'line', color: th.palette.text.secondary, width: 1, arrow: true }) },
   ...linkTypes('pert', (th) => th.palette.text.secondary),
   'pert.noEstimate': { label: 'No estimate', reason: 'No planned hours: the task counts as zero days', mark: (th) => ({ shape: 'box', color: th.palette.warning.main }) },
@@ -113,6 +106,7 @@ const MILESTONE_TILE = '#fbc02d'
 /** WBS tree. */
 export const WBS = {
   'wbs.task': { label: 'Task', mark: (th) => ({ shape: 'box', color: th.palette.background.paper, outline: th.palette.divider }) },
+  ...criticalityEncodings('wbs', 'box', (th) => th.palette.background.paper, false),
   'wbs.group': { label: 'Group', reason: 'Tasks grouped by the group field', mark: (th) => ({ shape: 'box', color: th.palette.action.hover, outline: th.palette.divider }) },
   'wbs.link': { label: 'Subtask', reason: 'From a task to its subtasks', mark: (th) => ({ shape: 'line', color: th.palette.text.secondary }) },
   'wbs.folded': { label: 'Folded branch', reason: 'Its subtasks are hidden: their count and hours', mark: () => ({ shape: 'text', color: '#ed6c02', text: '+3' }) },

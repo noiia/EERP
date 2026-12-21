@@ -387,6 +387,9 @@ func (h *Handler) check(ctx context.Context, ex orm.Executor, table string, o op
 // ── Rules per table ──────────────────────────────────────────────────────────
 
 func projectRules(r *request) error {
+	if err := scheduleFieldRules(r); err != nil {
+		return err
+	}
 	// a restore keeps its stored company, even one deleted since: the user couldn't clear it
 	if r.changed("company_id") && (r.op != opCreate || r.id == uuid.Nil) {
 		id, err := r.ref("company_id")
@@ -421,6 +424,33 @@ func projectRules(r *request) error {
 		}
 	}
 	return r.requireManage(r.id) // edit, delete, restore
+}
+
+// scheduleFieldRules checks a project's critical path settings: the mode is
+// constrained, logical or null, the threshold a number >= 0 or null.
+func scheduleFieldRules(r *request) error {
+	if v, ok := r.body["critical_path_mode"]; ok && v != nil {
+		if m, _ := v.(string); !validMode(m) {
+			return invalid("critical_path_mode", "critical_path_mode must be constrained or logical")
+		}
+	}
+	if v, ok := r.body["near_critical_threshold_days"]; ok && v != nil {
+		if n, isNum := v.(float64); !isNum || n < 0 || math.IsInf(n, 0) || math.IsNaN(n) {
+			return invalid("near_critical_threshold_days", "near_critical_threshold_days must be a number >= 0")
+		}
+	}
+	return nil
+}
+
+// nonNegativeOrNull refuses a body value of k that is neither null nor a
+// finite number >= 0 (0 reads as not filled, like planned_hours).
+func nonNegativeOrNull(r *request, k string) error {
+	if v, ok := r.body[k]; ok && v != nil {
+		if n, isNum := v.(float64); !isNum || n < 0 || math.IsInf(n, 0) || math.IsNaN(n) {
+			return invalid(k, k+" must be a number >= 0")
+		}
+	}
+	return nil
 }
 
 // visibleWhenDeleted: the deleted project $1 of tenant $2 was visible to $3,
@@ -483,6 +513,9 @@ func taskRules(r *request) error {
 	delete(r.body, "wbs_number") // trigger-maintained: a typed one becomes parent_id + sequence
 	if code = strings.TrimSpace(code); code != "" {
 		r.body["wbs_number"] = code
+	}
+	if err := nonNegativeOrNull(r, "duration_days"); err != nil {
+		return err
 	}
 	pid, err := r.visibleRef("project", "project_id", true)
 	if err != nil {

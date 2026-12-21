@@ -581,3 +581,18 @@ msgstr ""
 msgid "Unavailability"
 msgstr ""
 
+
+msgid "Critical path mode"
+msgstr ""
+
+msgid "Constrained mode"
+msgstr ""
+
+msgid "Logical mode"
+msgstr ""
+
+msgid "Near-critical within (days)"
+msgstr ""
+
+msgid "Duration (days)"
+msgstr ""

@@ -426,4 +426,62 @@ func TestSchedule_EndpointDirectionAndMilestone(t *testing.T) {
 	if code, _ := f.get(m, path+"?milestone=nope"); code != http.StatusBadRequest {
 		t.Errorf("malformed milestone: %d, want 400", code)
 	}
+
+	// The additive fields, untouched settings: constrained, threshold
+	// round(12 / 10) = 1, the pinned task alone on the path.
+	_, body = f.get(m, path)
+	rows = byID(body)
+	if body["mode"] != "constrained" || body["threshold_days"] != float64(1) || body["margin_days"] != nil {
+		t.Errorf("mode %v threshold %v margin %v, want constrained 1 null", body["mode"], body["threshold_days"], body["margin_days"])
+	}
+	if cp := body["critical_path"].([]any); len(cp) != 1 || cp[0] != long.String() ||
+		body["critical_path_days"] != float64(10) || body["critical_path_hours"] != float64(80) {
+		t.Errorf("path %v %v d %v h, want [long] 10 80", cp, body["critical_path_days"], body["critical_path_hours"])
+	}
+	if rows[long.String()]["criticality"] != "critical" || rows[first.String()]["criticality"] != "normal" {
+		t.Errorf("classes: long %v first %v", rows[long.String()]["criticality"], rows[first.String()]["criticality"])
+	}
+	if ls := body["links"].([]any); len(ls) != 1 || ls[0].(map[string]any)["criticality"] != "normal" ||
+		ls[0].(map[string]any)["slack"] != float64(10) || ls[0].(map[string]any)["from"] != first.String() {
+		t.Errorf("links %v, want first -> second, normal, slack 10", ls)
+	}
+
+	// Project settings: logical mode drops long's date (finish 10), a
+	// 9-day threshold makes the chain first -> second near-critical, and
+	// date_end gives the margin.
+	if code, b := f.do(m, http.MethodPut, "project/"+p.String(), map[string]any{"critical_path_mode": "logical",
+		"near_critical_threshold_days": 9}); code != http.StatusOK {
+		t.Fatalf("settings: %d %v", code, b)
+	}
+	f.exec(`UPDATE project SET date_end = '2026-01-20' WHERE id = $1`, p)
+	_, body = f.get(m, path)
+	rows = byID(body)
+	if body["mode"] != "logical" || body["finish_days"] != float64(10) || body["margin_days"] != float64(5) ||
+		rows[first.String()]["criticality"] != "near" || body["near_count"] != float64(2) || body["critical_count"] != float64(1) {
+		t.Errorf("logical: mode %v finish %v margin %v first %v near %v critical %v", body["mode"], body["finish_days"],
+			body["margin_days"], rows[first.String()]["criticality"], body["near_count"], body["critical_count"])
+	}
+	if _, body = f.get(m, path+"?mode=constrained"); body["mode"] != "constrained" || body["finish_days"] != float64(12) {
+		t.Errorf("?mode=constrained: %v %v", body["mode"], body["finish_days"])
+	}
+	if code, _ := f.get(m, path+"?mode=nope"); code != http.StatusBadRequest {
+		t.Errorf("bad mode: %d, want 400", code)
+	}
+	for _, bad := range []map[string]any{{"critical_path_mode": "strict"}, {"near_critical_threshold_days": -1}} {
+		if code, _ := f.do(m, http.MethodPut, "project/"+p.String(), bad); code != http.StatusUnprocessableEntity {
+			t.Errorf("PUT %v: %d, want 422", bad, code)
+		}
+	}
+	for _, bad := range []any{-2, "x"} {
+		if code, _ := f.do(m, http.MethodPut, "project_task/"+first.String(), map[string]any{"duration_days": bad}); code != http.StatusUnprocessableEntity {
+			t.Errorf("duration_days %v: %d, want 422", bad, code)
+		}
+	}
+	// duration_days beats planned hours: first now lasts 3 days.
+	if code, b := f.do(m, http.MethodPut, "project_task/"+first.String(), map[string]any{"duration_days": 3}); code != http.StatusOK {
+		t.Fatalf("duration_days: %d %v", code, b)
+	}
+	if _, body = f.get(m, path); byID(body)[second.String()]["early_start"] != float64(3) {
+		t.Errorf("second starts %v, want 3", byID(body)[second.String()]["early_start"])
+	}
 }

@@ -4290,3 +4290,96 @@ msgstr "Turquoise"
 msgid "Stone"
 msgstr "Pierre"
 
+
+msgid "On the critical path: zero slack, so any delay moves the finish"
+msgstr "Sur le chemin critique : aucune marge, tout retard décale la fin"
+
+msgid "Near-critical task"
+msgstr "Tâche quasi critique"
+
+msgid "Slack of {n} days or less"
+msgstr "Marge de {n} jours ou moins"
+
+msgid "Other task"
+msgstr "Autre tâche"
+
+msgid "More than {n} days of slack"
+msgstr "Plus de {n} jours de marge"
+
+msgid "Critical link"
+msgstr "Lien critique"
+
+msgid "Drives its successor with zero slack"
+msgstr "Détermine son successeur sans marge"
+
+msgid "Near-critical link"
+msgstr "Lien quasi critique"
+
+msgid "Constrained mode"
+msgstr "Mode contraint"
+
+msgid "Start dates hold tasks back: a task pinned by its date can drive the finish"
+msgstr "Les dates de début retiennent les tâches : une tâche fixée par sa date peut déterminer la fin"
+
+msgid "Logical mode"
+msgstr "Mode logique"
+
+msgid "Dependencies only: start dates are ignored, the path is the longest chain of links"
+msgstr "Dépendances seules : les dates de début sont ignorées, le chemin est la plus longue chaîne de liens"
+
+msgid "How far the task can slip before it moves the finish (hatched, after its bar)"
+msgstr "De combien la tâche peut glisser avant de décaler la fin (hachuré, après sa barre)"
+
+msgid "On the path to the chosen milestone"
+msgstr "Sur le chemin vers le jalon choisi"
+
+msgid "Critical: zero slack, any delay moves the finish"
+msgstr "Critique : aucune marge, tout retard décale la fin"
+
+msgid "Near-critical: slack within {n} days"
+msgstr "Quasi critique : marge de {n} jours au plus"
+
+msgid "Slack above {n} days"
+msgstr "Marge de plus de {n} jours"
+
+msgid "Critical path mode"
+msgstr "Mode du chemin critique"
+
+msgid "Near-critical within (days)"
+msgstr "Quasi critique sous (jours)"
+
+msgid "Show tasks"
+msgstr "Tâches affichées"
+
+msgid "All tasks"
+msgstr "Toutes les tâches"
+
+msgid "Critical only"
+msgstr "Critiques seulement"
+
+msgid "Critical and near-critical"
+msgstr "Critiques et quasi critiques"
+
+msgid "Critical path: {d} d ({h} h)"
+msgstr "Chemin critique : {d} j ({h} h)"
+
+msgid "No project end date"
+msgstr "Pas de date de fin de projet"
+
+msgid "{n} d late"
+msgstr "{n} j de retard"
+
+msgid "Margin: {n} d"
+msgstr "Marge : {n} j"
+
+msgid "{c} critical, {n} near-critical"
+msgstr "{c} critiques, {n} quasi critiques"
+
+msgid "Critical"
+msgstr "Critique"
+
+msgid "Near-critical"
+msgstr "Quasi critique"
+
+msgid "Dim tasks off the path"
+msgstr "Estomper les tâches hors du chemin"

@@ -55,6 +55,14 @@ const projectFormFields: Fields = [
   { name: 'company_id', label: 'Company', type: 'relation', relation: company },
   { name: 'date_start', label: 'Start date', type: 'date' },
   { name: 'date_end', label: 'End date', type: 'date' },
+  // The critical path settings (ADR-041 § Critical path classes), also set from the Gantt/PERT toolbar.
+  {
+    name: 'critical_path_mode',
+    label: 'Critical path mode',
+    type: 'selection',
+    selection: { options: ['constrained', 'logical'], labels: { constrained: 'Constrained mode', logical: 'Logical mode' } },
+  },
+  { name: 'near_critical_threshold_days', label: 'Near-critical within (days)', type: 'number', default: null },
   { name: 'description', label: 'Description', type: 'text', widget: 'long' },
   {
     name: 'members',
@@ -188,6 +196,8 @@ const taskListFields: Fields = [
   { name: 'deadline', label: 'Deadline', type: 'date' },
   { name: 'priority', label: 'Priority', type: 'boolean', widget: 'stars' },
   { name: 'planned_hours', label: 'Planned hours', type: 'number' },
+  // Elapsed days, beats planned hours in the schedule; empty or 0 = derived (hours, then dates).
+  { name: 'duration_days', label: 'Duration (days)', type: 'number', default: null },
   { name: 'spent_hours', label: 'Spent hours', type: 'number', readOnly: true },
   { name: 'blocked', label: 'Blocked', type: 'boolean', readOnly: true },
   // When the task moved into a closed stage (Go's trigger; ADR-041).

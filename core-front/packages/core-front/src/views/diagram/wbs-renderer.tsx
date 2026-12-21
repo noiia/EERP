@@ -10,7 +10,12 @@ import { useTheme } from '@mui/material/styles'
 import { MarkerType, Position, type Connection, type Edge, type Node } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { serializeError, toApiError, type SerializedError } from '../../api/errors'
-import { pinnedId, type GanttExchangeConfig, type WbsDeliverablesConfig } from '../../api/view-fields'
+import { pinnedId, type GanttExchangeConfig, type GanttScheduleConfig, type WbsDeliverablesConfig } from '../../api/view-fields'
+import { useUiStore } from '../ui-store'
+import { criticalityPresent, criticalityVars, round1, scheduleDate, scheduleSummary, taskClassMark } from '../criticality'
+import { useSchedule } from '../use-schedule'
+import { CriticalFilterSelect, CriticalityBadge, passesFilter } from '../critical-path-controls'
+import { DIM_OPACITY } from '../highlight'
 import type { EntityListOptions } from '../../api/list-options'
 import { usePermission } from '../../auth/Can'
 import { useT } from '../../i18n/translate'
@@ -79,6 +84,9 @@ export interface WbsRendererProps<T extends HasId> {
   exchange?: GanttExchangeConfig
   /** ViewModeDefaults.colorTagsField: each box shows its color groups as a bar along its top. */
   colorTagsField?: string
+  /** Set ⇒ the pinned scope's schedule (criticality.ts): a class badge, outline and slack
+   * on each task box, and the "critical only" filter. */
+  schedule?: GanttScheduleConfig
 }
 
 export function WbsRenderer<T extends HasId>({
@@ -95,9 +103,16 @@ export function WbsRenderer<T extends HasId>({
   serverOptions,
   exchange,
   colorTagsField,
+  schedule: scheduleConfig,
 }: WbsRendererProps<T>) {
   const t = useT()
   const theme = useTheme()
+  const schedulePin = scheduleConfig ? pinnedId(serverOptions, scheduleConfig.scopeField) : null
+  const criticalOn = useUiStore((s) => s.criticalPath.show)
+  const criticalFilter = useUiStore((s) => s.criticalPath.filter)
+  const setCriticalPath = useUiStore((s) => s.setCriticalPath)
+  const server = useSchedule(scheduleConfig, schedulePin, { enabled: criticalOn })
+  const sched = criticalOn && server && !server.cycle ? server : null
   const linkColor = markOf(WBS, 'wbs.link', theme).color
   const router = useRouter()
   const { format } = useNumberFormat()
@@ -304,6 +319,10 @@ export function WbsRenderer<T extends HasId>({
       return { id, type: 'label', position: { x: 0, y: 0 }, width: LABEL_BOX_SIZE.w, height: LABEL_BOX_SIZE.h, data }
     }
     const record = byId.get(id)!
+    const task = sched?.tasks.get(id)
+    const mark = task && task.criticality !== 'normal' ? taskClassMark(task.criticality, theme, 'box', theme.palette.background.paper) : null
+    // The "critical only" filter fades the others instead of removing them: the tree stays whole.
+    const filteredOut = sched && !passesFilter(task?.criticality, criticalFilter)
     const data: TaskBoxData = {
       record: values(record),
       title: titleOf(record),
@@ -319,11 +338,29 @@ export function WbsRenderer<T extends HasId>({
         if (formPath) router.push(erpPath(formPath.replace(':id', id)))
       },
       chevron: chevron(id),
-      footer: footer(id),
+      footer: task ? (
+        <>
+          {footer(id)}
+          <Typography variant="caption" component="div" color="text.secondary" title={scheduleSummary(task, sched!, t, (d) => scheduleDate(sched!, d).toLocaleDateString())}>
+            {t('Slack: {n} d').replace('{n}', String(round1(task.slack)))}
+          </Typography>
+        </>
+      ) : (
+        footer(id)
+      ),
+      badges: task ? <CriticalityBadge criticality={task.criticality} /> : undefined,
       colors: colors.get(id),
       relationLabel,
     }
-    return { id, position: { x: 0, y: 0 }, data, ...(stacked(id) ? { targetPosition: Position.Left } : {}) }
+    return {
+      id,
+      position: { x: 0, y: 0 },
+      data,
+      ...(mark || filteredOut
+        ? { style: { ...(mark ? { outline: `${mark.width}px ${mark.dash ? 'dashed' : 'solid'} ${mark.outline}`, borderRadius: 4 } : {}), ...(filteredOut ? { opacity: DIM_OPACITY } : {}) } }
+        : {}),
+      ...(stacked(id) ? { targetPosition: Position.Left } : {}),
+    }
   })
   const edges: Edge[] = [...deliverableEdges, ...visible.flatMap((id) => {
     const p = nodes[id].parentId
@@ -343,8 +380,9 @@ export function WbsRenderer<T extends HasId>({
     if (nodes[id].parentId && shown.has(nodes[id].parentId!)) present.add('wbs.link')
     if (deliverablesReady && (tiled(id) || isTopTask(id))) present.add(deliverableById.has(deliverableOf(id) ?? '') ? 'wbs.deliverable' : 'wbs.deliverableEmpty')
   }
+  if (sched) for (const k of criticalityPresent('wbs', sched, visible.filter((id) => nodes[id].kind !== 'group'))) present.add(k)
   const usedColors = new Set(visible.flatMap((id) => colors.get(id) ?? []))
-  const legend = { defs: WBS, present, extra: colorGroupItems(new Map([...groups].filter(([c]) => usedColors.has(c))), t) }
+  const legend = { defs: WBS, present, vars: criticalityVars(sched), extra: colorGroupItems(new Map([...groups].filter(([c]) => usedColors.has(c))), t) }
 
   const groupOf = (target: string) =>
     target.startsWith(GROUP) ? target.slice(GROUP.length) : str(values(byId.get(target)!)[groupField!])
@@ -486,6 +524,8 @@ export function WbsRenderer<T extends HasId>({
             {layers.length ? (
               <ToolButton icon="layer-group" label={t('Layers')} aria-haspopup="menu" onClick={(e) => setLayersAnchor(e.currentTarget)} />
             ) : null}
+            {schedulePin ? <ToolButton icon="route" label={t('Critical path')} aria-pressed={criticalOn} onClick={() => setCriticalPath({ show: !criticalOn })} /> : null}
+            {sched ? <CriticalFilterSelect value={criticalFilter} onChange={(filter) => setCriticalPath({ filter })} /> : null}
             {exchangeMenu}
           </>
         }

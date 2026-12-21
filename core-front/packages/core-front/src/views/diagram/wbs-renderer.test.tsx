@@ -77,6 +77,7 @@ import type { EntityActions } from '../stores'
 import { useSessionStore } from '../session-store'
 import { moduleRegistry } from '../../registry'
 import { setViewportWidth } from '../../test/viewport'
+import { useUiStore } from '../ui-store'
 
 type Task = { id: string; name: string; parent_id: string | null; project_id: string; planned_hours: number }
 const descriptor: ViewDescriptor = {
@@ -646,5 +647,46 @@ describe('WBS plan exchange', () => {
     setup(undefined, true, { exchange })
     await act(async () => {})
     expect(screen.queryByRole('button', { name: 'Plan file' })).toBeNull()
+  })
+})
+
+describe('WbsRenderer critical path', () => {
+  const body = {
+    id: 'p1/schedule', start: '2026-01-05', finish_days: 4, cycle: false, mode: 'constrained', threshold_days: 1,
+    tasks: [
+      { id: 'A', early_start: 0, early_finish: 4, late_start: 0, late_finish: 4, slack: 0, free_slack: 0, drag: null, critical: false, summary: true, criticality: 'critical' },
+      { id: 'B', early_start: 0, early_finish: 4, late_start: 0, late_finish: 4, slack: 0, free_slack: 0, drag: 4, critical: true, summary: false, criticality: 'critical' },
+      { id: 'D', early_start: 0, early_finish: 3.5, late_start: 0.5, late_finish: 4, slack: 0.5, free_slack: 0.5, drag: null, critical: false, summary: false, criticality: 'near' },
+    ],
+    links: [], critical_path: ['B'], critical_path_days: 4, critical_path_hours: 32, margin_days: null, critical_count: 1, near_count: 1,
+  }
+  afterEach(() => useUiStore.setState({ criticalPath: { show: false, dim: false, filter: 'all' } }))
+
+  it('badges, outlines and filters the tasks of a pinned project from its schedule', async () => {
+    useUiStore.setState({ criticalPath: { show: true, dim: false, filter: 'all' } })
+    const get = vi.fn(async () => body)
+    const listPage = vi.fn(async () => ({ records: rows().filter((r) => r.project_id === 'p1'), total: 3 }))
+    setup(undefined, true, { serverOptions: { filter: { project_id: 'p1' } }, schedule: { scopeField: 'project_id', scopeEntity: 'project', path: 'schedule' } }, { get, listPage } as never)
+    await waitFor(() => expect(screen.getAllByTestId('criticality-critical')).toHaveLength(2))
+    expect(get).toHaveBeenCalledWith('project', 'p1/schedule')
+    expect(screen.getAllByTestId('criticality-near')).toHaveLength(1)
+    expect(screen.getAllByText('Slack: 0.5 d').length).toBe(1)
+    const style = (id: string) => (rf.props.nodes.find((n) => n.id === id) as unknown as { style?: Record<string, unknown> }).style ?? {}
+    expect(style('B').outline).toMatch(/^3px solid/)
+    expect(style('D').outline).toMatch(/^2px dashed/)
+    // Critical only: the near-critical box fades, the tree stays whole.
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Show tasks' }))
+    fireEvent.click(await screen.findByRole('option', { name: 'Critical only' }))
+    await waitFor(() => expect(style('D').opacity).toBe(0.25))
+    expect(style('B').opacity).toBeUndefined()
+    expect(rf.props.nodes.map((n) => n.id)).toEqual(expect.arrayContaining(['A', 'B', 'D']))
+  })
+
+  it('offers nothing unpinned', async () => {
+    useUiStore.setState({ criticalPath: { show: true, dim: false, filter: 'all' } })
+    setup(undefined, true, { schedule: { scopeField: 'project_id', scopeEntity: 'project', path: 'schedule' } })
+    await act(async () => {})
+    expect(screen.queryByRole('button', { name: 'Critical path' })).toBeNull()
+    expect(screen.queryByTestId('criticality-critical')).toBeNull()
   })
 })

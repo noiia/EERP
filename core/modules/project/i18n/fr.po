@@ -582,3 +582,18 @@ msgstr "Phase"
 msgid "Unavailability"
 msgstr "Indisponibilité"
 
+
+msgid "Critical path mode"
+msgstr "Mode du chemin critique"
+
+msgid "Constrained mode"
+msgstr "Mode contraint"
+
+msgid "Logical mode"
+msgstr "Mode logique"
+
+msgid "Near-critical within (days)"
+msgstr "Quasi critique sous (jours)"
+
+msgid "Duration (days)"
+msgstr "Durée (jours)"

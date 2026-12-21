@@ -1402,6 +1402,7 @@ describe('GanttRenderer', () => {
   })
 
   describe('critical path and baselines', () => {
+    beforeEach(() => useUiStore.setState({ criticalPath: { show: false, dim: false, filter: 'all' } }))
     const scheduleCfg: GanttScheduleConfig = { scopeField: 'project_id', scopeEntity: 'project', path: 'schedule' }
     const baselineCfg: GanttBaselineConfig = {
       entity: 'project_baseline',
@@ -1463,13 +1464,49 @@ describe('GanttRenderer', () => {
       pinnedRender(listPage, get)
       fireEvent.click(screen.getByRole('button', { name: 'Critical path' }))
       const bar1 = await screen.findByTestId('gantt-bar-1')
-      await waitFor(() => expect(bar1.style.outlineWidth).toBe('2px'))
+      await waitFor(() => expect(bar1.style.outlineWidth).toBe('3px'))
       expect(bar1.style.outlineStyle).toBe('solid')
       expect(bar1.style.outlineColor).toBe('rgb(255, 0, 0)')
       const bar2 = screen.getByTestId('gantt-bar-2')
-      await waitFor(() => expect(bar2).toHaveAccessibleName(/, slack 3 d, free slack 2 d$/))
-      expect(bar1).toHaveAccessibleName(/, slack 0 d, free slack 0 d, drag 6 d$/)
+      // Its figures and the reason for its class ride the label (and the tooltip).
+      await waitFor(() => expect(bar2).toHaveAccessibleName(/, ES .*, LF .*, Slack: 3 d, Free slack: 2 d, Slack above 0 days$/))
+      expect(bar1).toHaveAccessibleName(/, Slack: 0 d, Free slack: 0 d, Drag: 6 d, Critical: zero slack, any delay moves the finish$/)
+      expect(bar1.getAttribute('title')).toMatch(/Drag: 6 d/)
+      // Slack shows as a hatched tail after the bar, never after a zero-slack one.
+      expect(screen.getByTestId('gantt-slack-2')).toBeInTheDocument()
+      expect(screen.queryByTestId('gantt-slack-1')).toBeNull()
       expect(get).toHaveBeenCalledWith('project', 'p1/schedule')
+    })
+
+    it('draws near-critical bars dashed amber, shows the path summary and the threshold in the legend', async () => {
+      const listPage = taskListPage([t1, t2])
+      const get = vi.fn(async (_e: string, path: string) =>
+        path.endsWith('can_manage')
+          ? { id: 'p1/can_manage', can_manage: false }
+          : {
+              id: 'p1/schedule', start: '2026-03-02', finish_days: 6, cycle: false, mode: 'logical', threshold_days: 4,
+              tasks: [
+                { id: '1', early_start: 0, early_finish: 6, late_start: 0, late_finish: 6, slack: 0, free_slack: 0, drag: 6, critical: true, criticality: 'critical' },
+                { id: '2', early_start: 1, early_finish: 4, late_start: 4, late_finish: 7, slack: 3, free_slack: 2, drag: null, critical: false, criticality: 'near' },
+              ],
+              links: [], critical_path: ['1'], critical_path_days: 6, critical_path_hours: 48, margin_days: -2, critical_count: 1, near_count: 1,
+            },
+      )
+      pinnedRender(listPage, get)
+      fireEvent.click(screen.getByRole('button', { name: 'Critical path' }))
+      const bar2 = await screen.findByTestId('gantt-bar-2')
+      await waitFor(() => expect(bar2.style.outlineStyle).toBe('dashed'))
+      expect(bar2.style.outlineWidth).toBe('2px')
+      expect(bar2).toHaveAttribute('data-criticality', 'near')
+      expect(bar2).toHaveAccessibleName(/Near-critical: slack within 4 days$/)
+      expect(screen.getByTestId('critical-path-summary').textContent).toBe('Critical path: 6 d (48 h) · 2 d late · 1 critical, 1 near-critical · Logical mode')
+      expect(screen.getAllByText('Slack of 4 days or less').length).toBeGreaterThan(0)
+      // Not the project's manager: the mode and the threshold are read-only.
+      await waitFor(() => expect(screen.getByRole('combobox', { name: 'Critical path mode' })).toHaveAttribute('aria-disabled', 'true'))
+      // Dim the rest: the near-critical bar stays, a normal one would fade.
+      fireEvent.click(screen.getByRole('button', { name: 'Dim tasks off the path' }))
+      expect(useUiStore.getState().criticalPath.dim).toBe(true)
+      expect(bar2.style.opacity === '' || bar2.style.opacity === '1').toBe(true)
     })
 
     it('never outlines a summary bar: only the leaf tasks are on the path', async () => {
@@ -1485,7 +1522,7 @@ describe('GanttRenderer', () => {
       pinnedRender(listPage, get)
       fireEvent.click(screen.getByRole('button', { name: 'Critical path' }))
       const bar2 = await screen.findByTestId('gantt-bar-2')
-      await waitFor(() => expect(bar2.style.outlineWidth).toBe('2px'))
+      await waitFor(() => expect(bar2.style.outlineWidth).toBe('3px'))
       const bar1 = screen.getByTestId('gantt-bar-1')
       expect(bar1.style.outlineWidth).toBe('')
       expect(bar1).not.toHaveAccessibleName(/slack/)
@@ -1520,7 +1557,7 @@ describe('GanttRenderer', () => {
       fireEvent.mouseDown(await screen.findByRole('combobox', { name: 'Critical path to' }))
       fireEvent.click(await screen.findByRole('option', { name: 'Launch' }))
       await waitFor(() => expect(get).toHaveBeenLastCalledWith('project', 'p1/schedule?milestone=m1'))
-      await waitFor(() => expect(screen.getByTestId('gantt-bar-2').style.outlineWidth).toBe('2px'))
+      await waitFor(() => expect(screen.getByTestId('gantt-bar-2').style.outlineWidth).toBe('3px'))
     })
 
     it('hides the critical path toggle when the list is not pinned', () => {
@@ -1603,18 +1640,16 @@ describe('GanttRenderer', () => {
       expect(ghost).toBe(true)
     })
 
-    it('keeps the toggle state per entity for the tab session', async () => {
+    it('keeps the toggle per user, every diagram alike (useUiStore)', async () => {
       const listPage = vi.fn<ListPage>(async () => ({ records: [], total: 0 }))
       const get = vi.fn(async () => ({ id: 'p1/schedule', cycle: false, tasks: [] }))
       pinnedRender(listPage, get)
       fireEvent.click(screen.getByRole('button', { name: 'Critical path' }))
       expect(screen.getByRole('button', { name: 'Critical path' })).toHaveAttribute('aria-pressed', 'true')
-      cleanup()
-      pinnedRender(listPage, get)
-      expect(screen.getByRole('button', { name: 'Critical path' })).toHaveAttribute('aria-pressed', 'true')
+      expect(useUiStore.getState().criticalPath.show).toBe(true)
       cleanup()
       pinnedRender(listPage, get, { ...descriptor, entity: 'other' })
-      expect(screen.getByRole('button', { name: 'Critical path' })).toHaveAttribute('aria-pressed', 'false')
+      expect(screen.getByRole('button', { name: 'Critical path' })).toHaveAttribute('aria-pressed', 'true')
       // The pending reads (server load, schedule) settle after the sync body: flush inside act.
       await act(async () => {})
     })
@@ -1642,7 +1677,7 @@ describe('GanttRenderer', () => {
       fireEvent.click(screen.getByRole('button', { name: 'More' }))
       fireEvent.click(await screen.findByRole('menuitem', { name: 'Critical path' }))
       const bar1 = await screen.findByTestId('gantt-bar-1')
-      await waitFor(() => expect(bar1.style.outlineWidth).toBe('2px'))
+      await waitFor(() => expect(bar1.style.outlineWidth).toBe('3px'))
       // Ghost bars still draw: pick the baseline from the same menu.
       fireEvent.click(screen.getByRole('button', { name: 'More' }))
       fireEvent.click(await screen.findByRole('menuitem', { name: 'Old' }))

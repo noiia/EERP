@@ -1313,6 +1313,7 @@ function TreeRenderer<T extends HasId>({
         onRecordsChange={setLiveRecords as (r: HasId[]) => void}
         colorTagsField={effective.colorTagsField ?? undefined}
         exchange={effective.ganttExchange ?? undefined}
+        schedule={effective.ganttSchedule ?? undefined}
         serverOptions={serverPaged ? (baseOptions ?? {}) : undefined}
       />
     )
@@ -1333,6 +1334,7 @@ function TreeRenderer<T extends HasId>({
         colorTagsField={effective.colorTagsField ?? undefined}
         exchange={effective.ganttExchange ?? undefined}
         zones={effective.zones ?? undefined}
+        schedule={effective.ganttSchedule ?? undefined}
         serverOptions={serverPaged ? (baseOptions ?? {}) : undefined}
       />
     )

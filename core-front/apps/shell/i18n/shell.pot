@@ -4179,3 +4179,96 @@ msgstr ""
 msgid "Stone"
 msgstr ""
 
+
+msgid "On the critical path: zero slack, so any delay moves the finish"
+msgstr ""
+
+msgid "Near-critical task"
+msgstr ""
+
+msgid "Slack of {n} days or less"
+msgstr ""
+
+msgid "Other task"
+msgstr ""
+
+msgid "More than {n} days of slack"
+msgstr ""
+
+msgid "Critical link"
+msgstr ""
+
+msgid "Drives its successor with zero slack"
+msgstr ""
+
+msgid "Near-critical link"
+msgstr ""
+
+msgid "Constrained mode"
+msgstr ""
+
+msgid "Start dates hold tasks back: a task pinned by its date can drive the finish"
+msgstr ""
+
+msgid "Logical mode"
+msgstr ""
+
+msgid "Dependencies only: start dates are ignored, the path is the longest chain of links"
+msgstr ""
+
+msgid "How far the task can slip before it moves the finish (hatched, after its bar)"
+msgstr ""
+
+msgid "On the path to the chosen milestone"
+msgstr ""
+
+msgid "Critical: zero slack, any delay moves the finish"
+msgstr ""
+
+msgid "Near-critical: slack within {n} days"
+msgstr ""
+
+msgid "Slack above {n} days"
+msgstr ""
+
+msgid "Critical path mode"
+msgstr ""
+
+msgid "Near-critical within (days)"
+msgstr ""
+
+msgid "Show tasks"
+msgstr ""
+
+msgid "All tasks"
+msgstr ""
+
+msgid "Critical only"
+msgstr ""
+
+msgid "Critical and near-critical"
+msgstr ""
+
+msgid "Critical path: {d} d ({h} h)"
+msgstr ""
+
+msgid "No project end date"
+msgstr ""
+
+msgid "{n} d late"
+msgstr ""
+
+msgid "Margin: {n} d"
+msgstr ""
+
+msgid "{c} critical, {n} near-critical"
+msgstr ""
+
+msgid "Critical"
+msgstr ""
+
+msgid "Near-critical"
+msgstr ""
+
+msgid "Dim tasks off the path"
+msgstr ""

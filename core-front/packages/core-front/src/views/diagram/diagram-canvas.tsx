@@ -31,7 +31,7 @@ import { useT } from '../../i18n/translate'
 import type { Encodings, LegendItem } from '../legend/legend'
 import { LegendBlock, LegendPanel, useLegend } from '../legend/legend-view'
 
-export interface LegendSpec { defs: Encodings; present?: Iterable<string>; extra?: LegendItem[] }
+export interface LegendSpec { defs: Encodings; present?: Iterable<string>; extra?: LegendItem[]; vars?: Record<string, string | number> }
 import { ErrorAlert } from '../error-alert'
 import { useFillHeight, usePhone } from '../use-phone'
 import { byPrefixAndName, FontAwesomeIcon } from '../icons'

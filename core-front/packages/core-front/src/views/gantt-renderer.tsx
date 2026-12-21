@@ -40,6 +40,9 @@ import { byPrefixAndName, FontAwesomeIcon } from './icons'
 import { ExportMenu, ToolButton } from './diagram/toolbar'
 import { orderedFields, orderLabel } from './layout-fields'
 import { useRelationOps } from './relation-ops'
+import { criticalityPresent, criticalityVars, linkClassMark, scheduleDate, scheduleSummary, slackPattern, taskClassMark } from './criticality'
+import { useSchedule } from './use-schedule'
+import { CriticalPathSettings, CriticalPathSummary } from './critical-path-controls'
 import { DependencyWizard, linkLabel, RELATION_LABELS, suggestType, typeFromEdges, type RelationType, type WizardRole, type WizardValue } from './dependency-wizard'
 import { RelationProposal } from './relation-proposal'
 import { historyKey, useUndoHistory } from './diagram/history'
@@ -88,30 +91,6 @@ function writeZoom(entity: string, zoom: Zoom) {
   }
 }
 
-// The Critical-path toggle is kept per entity for the browser tab's session, the
-// zoom's pattern: leaving the Gantt and coming back keeps the overlay the user asked for.
-/** One task's figures from the project schedule (days). drag is set on zero-float critical tasks only. */
-interface ScheduleFigures { slack: number; freeSlack: number; drag: number | null; critical: boolean }
-const round1 = (n: number) => Math.round(n * 10) / 10
-const scheduleLabel = (s: ScheduleFigures) =>
-  `, slack ${round1(s.slack)} d, free slack ${round1(s.freeSlack)} d${s.drag != null ? `, drag ${round1(s.drag)} d` : ''}`
-
-const criticalKey = (entity: string) => `eerp.gantt.critical.${entity}`
-function readCritical(entity: string): boolean {
-  try {
-    return sessionStorage.getItem(criticalKey(entity)) === '1'
-  } catch {
-    // no storage: default below
-  }
-  return false
-}
-function writeCritical(entity: string, on: boolean) {
-  try {
-    sessionStorage.setItem(criticalKey(entity), on ? '1' : '0')
-  } catch {
-    // not persisted, still applied
-  }
-}
 
 // Timeline or Roadmap (the pinned scope's milestones on one line), kept per entity like the zoom.
 const roadmapKey = (entity: string) => `eerp.gantt.roadmap.${entity}`
@@ -383,7 +362,8 @@ export function GanttRenderer<T extends HasId>({
   const theme = useTheme()
   // Every mark the timeline draws, from the encodings its legend lists.
   const taskMark = markOf(GANTT, 'gantt.task', theme)
-  const criticalMark = markOf(GANTT, 'gantt.critical', theme)
+  const slackMark = markOf(GANTT, 'gantt.slack', theme)
+  const criticalDim = useUiStore((st) => st.criticalPath.dim)
   const baselineMark = markOf(GANTT, 'gantt.baseline', theme)
   const todayMark = markOf(GANTT, 'gantt.today', theme)
   const plainLink = markOf(GANTT, 'gantt.link', theme)
@@ -852,59 +832,22 @@ export function GanttRenderer<T extends HasId>({
   const schedulePin = schedule && relationOps?.get ? pinnedId(serverOptions, schedule.scopeField) : null
   const baselinePin = baseline && relationOps?.listPage ? pinnedId(serverOptions, baseline.scopeField) : null
 
-  // The Critical-path toggle, kept per entity for the tab session (the zoom's pattern).
-  const [criticalOn, setCriticalOn] = useState(() => readCritical(descriptor.entity))
-  const onCriticalToggle = () => {
-    const next = !criticalOn
-    setCriticalOn(next)
-    writeCritical(descriptor.entity, next)
-  }
+  // The critical path overlay, shown or not per user (useUiStore.criticalPath).
+  const criticalOn = useUiStore((st) => st.criticalPath.show)
+  const setCriticalPath = useUiStore((st) => st.setCriticalPath)
+  const onCriticalToggle = () => setCriticalPath({ show: !criticalOn })
   // The critical path's end point: '' = the project finish, else a milestone whose tasks' longest path is traced.
   const [endPoint, setEndPoint] = useState('')
   useEffect(() => {
     setEndPoint('')
   }, [schedulePin])
 
-  // The pinned project's schedule (WP3), read once per pinned id and toggle state,
-  // so a bar move never refetches it.
-  const [scheduleData, setScheduleData] = useState<{ cycle: boolean; tasks: Map<string, ScheduleFigures> } | null>(null)
-  // Bumped by a link edit: the schedule is read again with the new relation.
+  // Bumped by a link edit or a settings save: the schedule is read again.
   const [linkVersion, setLinkVersion] = useState(0)
-  const scheduleKey = schedulePin && schedule ? JSON.stringify(schedule) : null
-  useEffect(() => {
-    if (scheduleKey == null || !schedulePin || !criticalOn || !relationOps?.get) {
-      setScheduleData(null)
-      return
-    }
-    const cfg = JSON.parse(scheduleKey) as GanttScheduleConfig
-    let cancelled = false
-    relationOps
-      .get(cfg.scopeEntity, `${schedulePin}/${cfg.path}${endPoint ? `?milestone=${encodeURIComponent(endPoint)}` : ''}`)
-      .then((res) => {
-        if (cancelled) return
-        // The relation op returns a record; a host (or a test double) may hand the payload back bare.
-        const body = (res as { body?: unknown }).body ?? res
-        const payload = body as { cycle?: boolean; tasks?: { id: string | number; slack: number; free_slack?: number; drag?: number | null; critical: boolean; summary?: boolean }[] } | null
-        const tasks = new Map<string, ScheduleFigures>()
-        // Only the leaves are activities: a summary bar spans its chapter and is never outlined.
-        for (const task of payload?.tasks ?? []) {
-          if (task.summary) continue
-          tasks.set(String(task.id), {
-            slack: Number(task.slack),
-            freeSlack: Number(task.free_slack ?? 0),
-            drag: task.drag == null ? null : Number(task.drag),
-            critical: Boolean(task.critical),
-          })
-        }
-        setScheduleData({ cycle: Boolean(payload?.cycle), tasks })
-      })
-      .catch(() => {
-        if (!cancelled) setScheduleData(null)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [scheduleKey, schedulePin, criticalOn, endPoint, linkVersion])
+  // The pinned project's schedule (criticality.ts), read once per pin, toggle, end point
+  // and version, so a bar move never refetches it.
+  const scheduleData = useSchedule(schedule, schedulePin, { enabled: criticalOn, milestone: endPoint, version: linkVersion })
+  const [settingsError, setSettingsError] = useState<string | null>(null)
 
   // The pinned project's baselines, newest first (the server caps them: one page).
   const [baselines, setBaselines] = useState<{ id: string; name: string }[]>([])
@@ -1115,6 +1058,23 @@ export function GanttRenderer<T extends HasId>({
     )
   }
 
+  // The slack after a scheduled bar: a hatched tail as long as its total slack (days).
+  function slackTail(row: { record: T; e: number }) {
+    const sched = criticalOn && scheduleData && !scheduleData.cycle ? scheduleData.tasks.get(row.record.id) : undefined
+    if (!sched || sched.summary || sched.slack < 0.05) return null
+    const left = Math.max(row.e + 1, 0)
+    const right = Math.min(row.e + 1 + sched.slack, totalDays)
+    if (right <= left) return null
+    return (
+      <Box
+        data-testid={`gantt-slack-${row.record.id}`}
+        aria-hidden
+        sx={{ position: 'absolute', top: 8, bottom: 8, borderRadius: 0.5, pointerEvents: 'none', backgroundImage: slackPattern(slackMark.color), border: 1, borderColor: slackMark.color }}
+        style={{ left: pct(left), width: pct(right - left) }}
+      />
+    )
+  }
+
   function bar(row: { record: T; s: number; e: number }) {
     const { record, s, e } = row
     let [bs, be] = [s, e]
@@ -1126,16 +1086,21 @@ export function GanttRenderer<T extends HasId>({
     const left = Math.max(bs, 0)
     const right = Math.min(be + 1, totalDays)
     if (right <= left) return null
-    // The schedule overlay (toggle on): critical bars get the error outline, and every
-    // scheduled bar its slack in the label — a non-color cue as well as the color one.
-    const sched = criticalOn ? scheduleData?.tasks.get(record.id) : undefined
+    // The schedule overlay (toggle on): the bar takes its class's outline (criticality.ts:
+    // thick solid red, dashed amber), and its figures and reason ride the label and tooltip —
+    // a non-color cue as well as the color one.
+    const sched = criticalOn && scheduleData && !scheduleData.cycle ? scheduleData.tasks.get(record.id) : undefined
+    const classMark = sched && !sched.summary ? taskClassMark(sched.criticality, theme, 'bar', taskMark.color) : null
+    const summary = sched && !sched.summary && scheduleData ? scheduleSummary(sched, scheduleData, t, (d) => scheduleDate(scheduleData, d).toLocaleDateString()) : ''
+    const dimmed = criticalDim && sched && sched.criticality === 'normal' 
     return (
       <Box
         data-testid={`gantt-bar-${record.id}`}
-        title={label(record)}
+        title={summary ? `${label(record)}\n${summary}` : label(record)}
         role="button"
         tabIndex={0}
-        aria-label={`${label(record)}: ${addDays(range.start, s).toLocaleDateString()} – ${addDays(range.start, e).toLocaleDateString()}${sched ? scheduleLabel(sched) : ''}`}
+        data-criticality={sched?.criticality}
+        aria-label={`${label(record)}: ${addDays(range.start, s).toLocaleDateString()} – ${addDays(range.start, e).toLocaleDateString()}${summary ? `, ${summary}` : ''}`}
         data-gantt-bar={record.id}
         onPointerEnter={() => setHovered(record.id)}
         onPointerLeave={() => setHovered(null)}
@@ -1161,13 +1126,15 @@ export function GanttRenderer<T extends HasId>({
           borderRadius: 1,
           cursor: canWrite ? 'grab' : formPath ? 'pointer' : 'default',
           touchAction: 'none',
-          opacity: drag?.id === record.id ? 0.8 : lit && !lit.has(record.id) ? DIM_OPACITY : 1,
+          opacity: drag?.id === record.id ? 0.8 : (lit && !lit.has(record.id)) || dimmed ? DIM_OPACITY : 1,
           transition: 'opacity 120ms',
         }}
         style={{
           left: pct(left),
           width: pct(right - left),
-          ...(sched?.critical ? { outlineWidth: `${criticalMark.width}px`, outlineStyle: 'solid', outlineColor: criticalMark.outline } : {}),
+          ...(classMark && sched?.criticality !== 'normal'
+            ? { outlineWidth: `${classMark.width}px`, outlineStyle: classMark.dash ? 'dashed' : 'solid', outlineColor: classMark.outline }
+            : {}),
           ...(colors.get(record.id) ? { background: colorStripes(colors.get(record.id)!, 'to bottom') } : {}),
         }}
       >
@@ -1456,8 +1423,12 @@ export function GanttRenderer<T extends HasId>({
   if (rows.length) present.add('gantt.task')
   if (todayIdx >= 0 && todayIdx < totalDays) present.add('gantt.today')
   for (const r of rows) {
-    if (criticalOn && scheduleData?.tasks.get(r.record.id)?.critical) present.add('gantt.critical')
     if (baselineBars.has(r.record.id)) present.add('gantt.baseline')
+  }
+  if (criticalOn && scheduleData && !scheduleData.cycle) {
+    const leafIds = rows.map((r) => r.record.id).filter((id) => scheduleData.tasks.get(id)?.summary === false)
+    for (const k of criticalityPresent('gantt', scheduleData, leafIds, arrows.map((a) => `${a.from.id}->${a.to.id}`))) present.add(k)
+    if (leafIds.some((id) => (scheduleData.tasks.get(id)?.slack ?? 0) >= 0.05)) present.add('gantt.slack')
   }
   for (const a of arrows) {
     present.add(a.violated ? 'gantt.violated' : 'gantt.link')
@@ -1471,7 +1442,7 @@ export function GanttRenderer<T extends HasId>({
   if (roadmapOn) for (const k of [...present]) if (!k.startsWith('gantt.milestone.') && k !== 'gantt.today') present.delete(k)
   const usedColors = new Set(roadmapOn ? [] : rows.flatMap((r) => colors.get(r.record.id) ?? []))
   const zoneItems = zoneLegendItems(zonesHidden ? [] : roadmapOn ? zoneRows : shownZones, t, theme.palette.mode === 'dark')
-  const legend = useLegend(GANTT, { present, extra: [...zoneItems, ...colorGroupItems(new Map([...colorGroups].filter(([c]) => usedColors.has(c))), t)] })
+  const legend = useLegend(GANTT, { present, vars: criticalityVars(scheduleData), extra: [...zoneItems, ...colorGroupItems(new Map([...colorGroups].filter(([c]) => usedColors.has(c))), t)] })
   const zoneToggle = zoneRows.length ? (
     <ToolButton icon="layer-group" label={t('Zones')} aria-pressed={!zonesHidden} onClick={() => setZonesHidden(!zonesHidden)} />
   ) : null
@@ -1561,6 +1532,12 @@ export function GanttRenderer<T extends HasId>({
               <ToolButton icon="route" label={t('Critical path')} aria-pressed={criticalOn} onClick={onCriticalToggle} />
             ) : null}
             {zoneToggle}
+            {!phone && schedulePin && criticalOn ? (
+              <>
+                <ToolButton icon="eye-slash" label={t('Dim tasks off the path')} aria-pressed={criticalDim} onClick={() => setCriticalPath({ dim: !criticalDim })} />
+                <CriticalPathSettings pin={schedulePin} schedule={scheduleData} onSaved={() => { setSettingsError(null); setLinkVersion((v) => v + 1) }} onError={setSettingsError} />
+              </>
+            ) : null}
             {!phone && schedulePin && criticalOn && milestoneRows.length ? (
               <Select size="small" aria-label={t('Critical path to')} value={endPoint} displayEmpty onChange={(e) => setEndPoint(e.target.value)}>
                 <MenuItem value="">{t('Project end')}</MenuItem>
@@ -1615,6 +1592,12 @@ export function GanttRenderer<T extends HasId>({
             {server?.capped ? (
               <Typography variant="caption" color="text.secondary">
                 {GANTT_RECORD_CAP} {t('records shown — narrow the range or the filters to see the rest')}
+              </Typography>
+            ) : null}
+            {criticalOn && scheduleData ? <CriticalPathSummary schedule={scheduleData} /> : null}
+            {settingsError ? (
+              <Typography variant="caption" color="error" role="alert">
+                {settingsError}
               </Typography>
             ) : null}
             {criticalOn && scheduleData?.cycle ? (
@@ -1799,6 +1782,7 @@ export function GanttRenderer<T extends HasId>({
                 >
                   {/* The baseline snapshot under the live bar, so the bar stacks on top. */}
                   {ghostBar(row)}
+                  {slackTail(row)}
                   {bar(row)}
                 </Box>
               </Box>
@@ -1841,7 +1825,9 @@ export function GanttRenderer<T extends HasId>({
                 const xm = clampDays(a.type === 'ss' ? Math.min(a.x1, a.x2) - 0.5 : a.type === 'ff' ? Math.max(a.x1, a.x2) + 0.5 : (a.x1 + a.x2) / 2)
                 const right = x2 >= xm
                 // Color and dash from the Gantt encodings (legend/legend.ts): a broken link is dashed too.
-                const m = a.violated ? brokenLink : plainLink
+                const linkClass = criticalOn && scheduleData && !scheduleData.cycle ? scheduleData.links.get(`${a.from.id}->${a.to.id}`)?.criticality : undefined
+                const m = a.violated ? brokenLink : linkClass && linkClass !== 'normal' ? linkClassMark(linkClass, theme) : plainLink
+                const stroke = Math.max(ARROW_STROKE, m.width ?? ARROW_STROKE)
                 const fill = (dir: string): SxProps<Theme> =>
                   m.dash ? { position: 'absolute', bgcolor: 'transparent', backgroundImage: `repeating-linear-gradient(${dir}, ${m.color} 0 4px, transparent 4px 7px)` } : { position: 'absolute', bgcolor: m.color }
                 // The line itself opens the link too, through an invisible 10px-wide hit zone (the
@@ -1854,11 +1840,11 @@ export function GanttRenderer<T extends HasId>({
                 const text = linkLabel(a.type, a.lag)
                 const name = `${label(a.from)} → ${label(a.to)}`
                 return (
-                  <Box key={a.id} sx={{ position: 'absolute', inset: 0, transition: 'opacity 120ms' }} style={lit && !(lit.has(a.from.id) && lit.has(a.to.id)) ? { opacity: DIM_OPACITY } : undefined}>
-                    <Box data-testid={`gantt-arrow-${a.id}`} data-violated={a.violated || undefined} aria-hidden sx={{ position: 'absolute', inset: 0 }}>
-                      <Box data-testid={`gantt-arrow-line-${a.id}`} sx={line} onClick={openLink} style={{ left: pct(Math.min(x1, xm)), width: pct(Math.abs(xm - x1)), top: a.y1 - ARROW_STROKE / 2, height: ARROW_STROKE }} />
-                      <Box sx={vline} onClick={openLink} style={{ left: pct(xm), marginLeft: -ARROW_STROKE / 2, width: ARROW_STROKE, top: Math.min(a.y1, a.y2), height: Math.abs(a.y2 - a.y1) }} />
-                      <Box sx={line} onClick={openLink} style={{ left: pct(Math.min(xm, x2)), width: pct(Math.abs(x2 - xm)), top: a.y2 - ARROW_STROKE / 2, height: ARROW_STROKE }} />
+                  <Box key={a.id} sx={{ position: 'absolute', inset: 0, transition: 'opacity 120ms' }} style={(lit && !(lit.has(a.from.id) && lit.has(a.to.id))) || (criticalDim && linkClass === 'normal') ? { opacity: DIM_OPACITY } : undefined}>
+                    <Box data-testid={`gantt-arrow-${a.id}`} data-violated={a.violated || undefined} data-criticality={linkClass} aria-hidden sx={{ position: 'absolute', inset: 0 }}>
+                      <Box data-testid={`gantt-arrow-line-${a.id}`} sx={line} onClick={openLink} style={{ left: pct(Math.min(x1, xm)), width: pct(Math.abs(xm - x1)), top: a.y1 - stroke / 2, height: stroke }} />
+                      <Box sx={vline} onClick={openLink} style={{ left: pct(xm), marginLeft: -stroke / 2, width: stroke, top: Math.min(a.y1, a.y2), height: Math.abs(a.y2 - a.y1) }} />
+                      <Box sx={line} onClick={openLink} style={{ left: pct(Math.min(xm, x2)), width: pct(Math.abs(x2 - xm)), top: a.y2 - stroke / 2, height: stroke }} />
                       <Box
                         data-testid={`gantt-arrow-head-${a.id}`}
                         sx={{ ...head, [right ? 'borderLeftColor' : 'borderRightColor']: m.color }}
@@ -1869,7 +1855,7 @@ export function GanttRenderer<T extends HasId>({
                       <ButtonBase
                         data-testid={`gantt-arrow-label-${a.id}`}
                         disabled={!canEditLinks}
-                        aria-label={`${t('Edit dependency')} ${name}, ${t(RELATION_LABELS[a.type] ?? RELATION_LABELS.fs)}${a.lag ? `, ${text}` : ''}${a.violated ? `, ${t('broken by the planned dates')}` : ''}`}
+                        aria-label={`${t('Edit dependency')} ${name}, ${t(RELATION_LABELS[a.type] ?? RELATION_LABELS.fs)}${a.lag ? `, ${text}` : ''}${a.violated ? `, ${t('broken by the planned dates')}` : ''}${linkClass === 'critical' ? `, ${t('Critical link')}` : linkClass === 'near' ? `, ${t('Near-critical link')}` : ''}`}
                         onClick={() => setWizard({ mode: 'edit', arrow: a })}
                         sx={{
                           position: 'absolute',

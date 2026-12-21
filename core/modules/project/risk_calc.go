@@ -10,6 +10,7 @@ import (
 type calcTask struct {
 	ID                  uuid.UUID
 	PlannedHours        float64
+	DurationDays        *float64 // elapsed duration, set by hand; nil = derived
 	DateStart, Deadline *time.Time
 	Closed              bool
 	// ParentID and MilestoneID feed the schedule only (summary tasks, end points).
@@ -58,8 +59,14 @@ func linkLateFinish(typ string, lag, succLS, succLF, predDur float64) float64 {
 
 const hoursPerDay = 8 // PERT convention, same as pert.ts HOURS_PER_DAY
 
-// taskDays mirrors pert.ts taskDuration: hours, else date span, else 1 day.
+// taskDays is a task's duration in days: its duration_days, else its effort
+// (planned hours / 8, 0 = not filled), else its date span, else 1 day. Before
+// duration_days existed the rule was the same minus its first step, so a task
+// without one schedules as it always did. Mirrored by pert.ts taskDuration.
 func taskDays(t calcTask) float64 {
+	if t.DurationDays != nil && *t.DurationDays > 0 {
+		return *t.DurationDays
+	}
 	if t.PlannedHours > 0 {
 		return t.PlannedHours / hoursPerDay
 	}

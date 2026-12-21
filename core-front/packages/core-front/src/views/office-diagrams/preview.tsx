@@ -183,7 +183,7 @@ function graph(data: DiagramData, source: DiagramSource, spec: DiagramSpec, t: T
           const a = positions[e.from],
             b = positions[e.to]
           if (!a || !b) return null
-          const critical = pert?.criticalLinks.has(`${e.from}->${e.to}`)
+          const linkClass = data.schedule?.links.get(`${e.from}->${e.to}`)?.criticality
           const d = pert
             ? `M${a.x + size.w},${a.y + size.h / 2} C${a.x + size.w + 50},${a.y + size.h / 2} ${b.x - 50},${b.y + size.h / 2} ${b.x},${b.y + size.h / 2}`
             : `M${a.x + size.w / 2},${a.y + size.h} V${(a.y + size.h + b.y) / 2} H${b.x + size.w / 2} V${b.y}`
@@ -192,8 +192,9 @@ function graph(data: DiagramData, source: DiagramSource, spec: DiagramSpec, t: T
               key={i}
               d={d}
               fill="none"
-              stroke={critical ? '#dc2626' : line}
-              strokeWidth={2}
+              stroke={linkClass === 'critical' ? '#dc2626' : linkClass === 'near' ? '#b45309' : line}
+              strokeWidth={linkClass === 'critical' ? 3 : 2}
+              strokeDasharray={linkClass === 'near' ? '6 4' : undefined}
               markerEnd="url(#office-arrow)"
             />
           )
@@ -201,6 +202,9 @@ function graph(data: DiagramData, source: DiagramSource, spec: DiagramSpec, t: T
         {rows.map((r) => {
           const p = positions[r.id],
             n = pert?.nodes[r.id]
+          // Classes and slack from the server's schedule; the local figures only lay out durations.
+          const sched = data.schedule && !data.schedule.cycle ? data.schedule.tasks.get(r.id) : undefined
+          const crit = sched?.criticality
           if (!p) return null
           return (
             <g key={r.id} transform={`translate(${p.x},${p.y})`}>
@@ -208,8 +212,10 @@ function graph(data: DiagramData, source: DiagramSource, spec: DiagramSpec, t: T
                 width={size.w}
                 height={size.h}
                 rx={10}
-                fill={n?.critical ? '#fff1f2' : '#f8fafc'}
-                stroke={n?.critical ? '#e11d48' : line}
+                fill={crit === 'critical' ? '#fff1f2' : crit === 'near' ? '#fffbeb' : '#f8fafc'}
+                stroke={crit === 'critical' ? '#e11d48' : crit === 'near' ? '#b45309' : line}
+                strokeWidth={crit === 'critical' ? 3 : 1}
+                strokeDasharray={crit === 'near' ? '6 4' : undefined}
               />
               <rect
                 width={4}
@@ -217,7 +223,7 @@ function graph(data: DiagramData, source: DiagramSource, spec: DiagramSpec, t: T
                 x={0}
                 y={10}
                 rx={2}
-                fill={n?.critical ? '#e11d48' : blue}
+                fill={crit === 'critical' ? '#e11d48' : crit === 'near' ? '#b45309' : blue}
               />
               {lines(text(r.name) || text(r.text) || '—').map((s, i) => (
                 <text key={i} x={14} y={25 + i * 19} fontSize={14} fill={ink} fontWeight={600}>
@@ -228,7 +234,7 @@ function graph(data: DiagramData, source: DiagramSource, spec: DiagramSpec, t: T
                 ? label(
                     14,
                     86,
-                    `${n.duration.toFixed(1)} ${t('days')} · ${t('Slack')}: ${n.slack.toFixed(1)}${n.noEstimate ? ' *' : ''}`,
+                    `${n.duration.toFixed(1)} ${t('days')} · ${t('Slack')}: ${(sched?.slack ?? n.slack).toFixed(1)}${n.noEstimate ? ' *' : ''}`,
                     11,
                     muted,
                   )

@@ -177,10 +177,12 @@ is no project to compute them for, and the controls stay hidden:
 
 ### Critical path method (2026-12-17)
 
-`GET /api/v1/project/:id/schedule` and the PERT diagram compute the critical
-path the same way: Go's `schedule` (`core/modules/project/schedule.go`) and
-the engine's `computePert` (`views/diagram/pert.ts`) both run
-`core/modules/project/testdata/cpm_fixture.json`, so they cannot drift. Why:
+`GET /api/v1/project/:id/schedule` computes the critical path: Go's
+`schedule` (`core/modules/project/schedule.go`). Since 2026-12-21 it is the
+only place criticality is decided (see *Critical path classes* below); the
+engine's `computePert` (`views/diagram/pert.ts`) still runs
+`core/modules/project/testdata/cpm_fixture.json` for the durations and dates
+an unpinned PERT diagram shows, but no diagram reads its `critical` flags. Why:
 "zero slack" alone missed how planners read a schedule (a path can be the
 longest one and still have float), ignored the planned start dates, and
 counted a summary task as an activity of its own.
@@ -254,9 +256,87 @@ flowchart LR
   `task_id`. The schedule read them the other way round before this change,
   which gave the right critical tasks but mirrored early/late dates.
 
-Not covered: near-critical path listing, a status date (scheduling the
-remaining work from today), resource leveling and finish constraints such as
-the project's `date_end`.
+Not covered: a status date (scheduling the remaining work from today),
+resource leveling and finish constraints such as the project's `date_end`.
+
+### Critical path classes (2026-12-21)
+
+**Why.** With the method above, one task pinned late by its `date_start`
+became the only critical task, and the rest of the plan showed 15–100 days of
+float: the path was "the wait for a date", not the work. Effort
+(`planned_hours`) also stood in for elapsed time, distorting slack. And each
+diagram colored criticality its own way (the PERT recomputed it in the
+browser), so the views could disagree.
+
+**What changed.**
+
+- **Mode** — `project.critical_path_mode`: `constrained` (NULL, the default,
+  the method above unchanged) or `logical`: every `date_start` constraint is
+  dropped, so the path is the longest chain of dependencies. `?mode=` on the
+  schedule overrides it for one read (400 on another value). The `deadline`
+  is a constraint in neither mode. Indicators follow the project's mode.
+- **Duration precedence** — `project_task.duration_days` (nullable, elapsed
+  days). A task lasts its `duration_days` when > 0, else `planned_hours / 8`
+  when > 0 (0 = not filled), else its `deadline − date_start` span in calendar
+  days, else 1 day. Before, the rule was the same without the first step, so a
+  task with no `duration_days` schedules exactly as it did: existing projects
+  are unchanged until someone fills the field. No data migration: the column
+  is added empty by the boot migration.
+- **Classes** — `critical` (on the traced path), `near` (off it, total slack
+  above 0 and at most the threshold) and `normal`. A summary task takes its
+  worst leaf's class (its own `critical` flag stays false). Off a milestone's
+  path, a zero-slack task is `normal`: it matters to the finish, not to that
+  milestone. The threshold is `project.near_critical_threshold_days`, else
+  10% of the project's span (its finish, in days), rounded.
+- **Links** get their own slack: `linkLateFinish(...) − EF(pred)`, the room the
+  predecessor's finish has before this link alone pushes its successor past
+  its late dates. A link is `critical` only when it **drives** its successor
+  (its bound equals the successor's early start) and both ends are on the
+  path — two critical tasks joined by a link with slack are not enough. A
+  link on a summary task covers its leaves: least slack, worst class.
+
+**The answer** (additive; every field above is kept):
+
+| Field | Meaning |
+|---|---|
+| `mode`, `threshold_days` | what was applied |
+| `tasks[].criticality` | `critical` / `near` / `normal` |
+| `links[]` | `{from, to, type, lag, slack, criticality}`, one per dependency |
+| `critical_path` | the critical leaf tasks, by early start then early finish |
+| `critical_path_days`, `critical_path_hours` | first start to last finish of that path (8 h a day) |
+| `margin_days` | project `date_end` − finish (negative = late), null without one |
+| `critical_count`, `near_count` | leaf tasks per class |
+
+```mermaid
+flowchart LR
+    S[schedule endpoint] -->|parseSchedule| M[criticality.ts]
+    M --> G[Gantt]
+    M --> P[PERT]
+    M --> W[WBS]
+    M --> O[Office PERT preview]
+    M --> L[Legend entries]
+```
+
+**Frontend.** `views/criticality.ts` is the one encoding module: it parses the
+answer and maps a class to its marks — critical a 3 px solid `error` outline or
+line, near a 2 px dashed `warning` one, normal the plain divider — plus the
+legend entries (`criticalityEncodings(prefix, …)`, `{n}` = the threshold, and
+the active mode with its one-line explanation) and the tooltip text
+(`scheduleSummary`: ES/EF/LS/LF, total and free slack, drag, then the reason
+for the class). Width and dash carry the class as well as color, so it is
+never color-only. `use-schedule.ts` reads the pinned project's schedule;
+`critical-path-controls.tsx` holds the mode select and threshold input (saved
+on the project: manager or admin, disabled otherwise), the path summary line,
+the class badge and the "critical only / critical and near-critical" filter.
+Show, dim-off-path and the filter are per user (`useUiStore.criticalPath`).
+The Gantt adds a hatched slack tail after each scheduled bar.
+
+**Pitfalls.** Criticality exists only for a pinned project: an unpinned PERT
+shows its local durations and slack but no class. The PERT reads the schedule
+of the whole project, so a box taken off the diagram still counts. The task
+list (DataGrid) has no slack column yet. Non-working periods are not modelled;
+a calendar would plug into `taskDays` and the link lags, the only places that
+turn days into offsets.
 
 ### Matrices mode: Eisenhower, RACI and dependency matrix (WP8)
 

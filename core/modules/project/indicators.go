@@ -95,7 +95,7 @@ func (h *Handler) projectIndicators(ctx context.Context, tenant, id uuid.UUID, n
 	out["time_elapsed_pct"] = elapsed
 
 	// The critical path, in days and hours (8 h a day); null on a cycle. The
-	// same schedule as the Gantt's (leaf tasks only, date_start constraints,
+	// same schedule as the Gantt's (leaf tasks only, the project's mode,
 	// from the schedule's origin), so the tile reads the Gantt's finish.
 	tasks, links, err := h.scheduleInput(ctx, tenant, id)
 	if err != nil {
@@ -105,8 +105,12 @@ func (h *Handler) projectIndicators(ctx context.Context, tenant, id uuid.UUID, n
 	if err != nil {
 		return nil, err
 	}
+	set, err := h.scheduleSettings(ctx, tenant, id)
+	if err != nil {
+		return nil, err
+	}
 	out["critical_path_days"], out["critical_path_hours"] = nil, nil
-	if _, finish, ok := schedule(tasks, links, &origin, nil); ok {
+	if _, finish, ok := schedule(tasks, links, modeOrigin(set.mode, &origin), nil); ok {
 		out["critical_path_days"] = finish
 		out["critical_path_hours"] = finish * hoursPerDay
 	}

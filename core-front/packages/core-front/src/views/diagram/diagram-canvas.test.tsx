@@ -140,7 +140,7 @@ function setup(over: Partial<DiagramCanvasProps> = {}, layout: ViewLayout = { po
     nodes: [node('a'), node('b')],
     edges: [],
     autoLayout: () => ({ a: at(0, 0), b: at(500, 500) }),
-    legend: { defs: PERT, present: ['pert.criticalLink'] },
+    legend: { defs: PERT, present: ['pert.crit.link.critical'] },
     ...over,
   }
   render(
@@ -602,7 +602,7 @@ describe('DiagramCanvas', () => {
   it('exports, fits the view and shows the legend', async () => {
     setup()
     await flush()
-    expect(screen.getByText('Critical path')).toBeInTheDocument()
+    expect(screen.getByText('Critical link')).toBeInTheDocument()
     const fitView = vi.fn()
     act(() => rf.props.onInit!({ fitView, getNodes: () => [] }))
     fireEvent.click(screen.getByRole('button', { name: 'Fit view' }))
@@ -897,7 +897,7 @@ describe('DiagramCanvas full screen and phone toolbar', () => {
       const history = useUndoHistory()
       return (
         <DiagramCanvas entity="project_task" mode="pert" title="Plan" nodes={[node('a')]} edges={[]} notes
-          autoLayout={() => ({ a: at(0, 0) })} legend={{ defs: PERT, present: ['pert.criticalLink'] }} history={history} />
+          autoLayout={() => ({ a: at(0, 0) })} legend={{ defs: PERT, present: ['pert.crit.link.critical'] }} history={history} />
       )
     }
     render(<RelationOpsProvider ops={ops}><WithHistory /></RelationOpsProvider>)
@@ -909,7 +909,7 @@ describe('DiagramCanvas full screen and phone toolbar', () => {
       expect(button).toHaveStyle({ minWidth: '40px', minHeight: '40px' })
     }
     expect(screen.queryByRole('button', { name: 'More' })).toBeNull()
-    expect(within(screen.getByTestId('diagram-legend')).getByText('Critical path')).toBeInTheDocument()
+    expect(within(screen.getByTestId('diagram-legend')).getByText('Critical link')).toBeInTheDocument()
     act(() => fireEvent.click(screen.getByRole('button', { name: 'Export' })))
     for (const name of ['Export PNG', 'Export SVG', 'Export PDF']) expect(screen.getByRole('menuitem', { name })).toBeInTheDocument()
     act(() => fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' }))

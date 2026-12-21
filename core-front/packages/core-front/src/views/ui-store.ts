@@ -44,6 +44,10 @@ export interface UiState {
   /** Project zones (ADR-050) hidden from the Gantt, roadmap and PERT. */
   zonesHidden: boolean
   setZonesHidden: (hidden: boolean) => void
+  /** The critical path overlay (Gantt, PERT, WBS, PBS): shown, everything off the path
+   * dimmed, and which tasks the lists keep. Per user, every project alike. */
+  criticalPath: CriticalPathPrefs
+  setCriticalPath: (patch: Partial<CriticalPathPrefs>) => void
   setTheme: (theme: ThemeMode) => void
   setUiStyle: (uiStyle: UiStyle) => void
   /** Override a single brand color (live theming). */
@@ -62,6 +66,10 @@ export interface UiState {
   setRaciColumnWidth: (userId: string, width: number | null) => void
 }
 
+/** all = every task; critical = critical only; near = critical and near-critical. */
+export type CriticalFilter = 'all' | 'critical' | 'near'
+export interface CriticalPathPrefs { show: boolean; dim: boolean; filter: CriticalFilter }
+
 export const useUiStore = create<UiState>()(
   persist(
     (set) => ({
@@ -78,6 +86,8 @@ export const useUiStore = create<UiState>()(
       setLegend: (patch) => set((state) => ({ legend: { ...state.legend, ...patch } })),
       zonesHidden: false,
       setZonesHidden: (zonesHidden) => set({ zonesHidden }),
+      criticalPath: { show: false, dim: false, filter: 'all' },
+      setCriticalPath: (patch) => set((state) => ({ criticalPath: { ...state.criticalPath, ...patch } })),
       setTheme: (theme) => set({ theme }),
       setUiStyle: (uiStyle) => set({ uiStyle }),
       setPaletteColor: (key, value) =>
@@ -118,6 +128,7 @@ export const useUiStore = create<UiState>()(
           ...current,
           ...saved,
           legend: { ...current.legend, ...(saved.legend ?? {}) },
+          criticalPath: { ...current.criticalPath, ...(saved.criticalPath ?? {}) },
           palette: keepsLegacyDefault ? DEFAULT_PALETTE : { ...DEFAULT_PALETTE, ...(saved.palette ?? {}) },
         }
       },

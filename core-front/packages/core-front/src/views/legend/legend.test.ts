@@ -4,6 +4,7 @@ import { createTheme } from '@mui/material/styles'
 import { describe, expect, it } from 'vitest'
 import { DISPLAY_MODES } from '../../api/view-fields'
 import { colorGroupItems, GANTT, LEGENDS, legendItems, markOf, PERT, RISK, type Encodings } from './legend'
+import { linkClassMark } from '../criticality'
 
 const light = createTheme()
 const dark = createTheme({ palette: { mode: 'dark' } })
@@ -53,12 +54,13 @@ describe('LEGENDS registry', () => {
 
 describe('legendItems', () => {
   it('lists only the present keys, in definition order, translated', () => {
-    const items = legendItems(PERT, light, t, { present: ['pert.link', 'pert.criticalLink'] })
-    expect(items.map((i) => i.key)).toEqual(['pert.criticalLink', 'pert.link'])
-    expect(items[0]).toMatchObject({ label: '<Critical path>', reason: '<Links between critical tasks with zero slack>' })
-    // The mark is the one the PERT renderer draws its critical links with.
-    expect(items[0].mark).toEqual(markOf(PERT, 'pert.criticalLink', light))
-    expect(items[0].mark).toMatchObject({ shape: 'line', color: light.palette.error.main, width: 2 })
+    const items = legendItems(PERT, light, t, { present: ['pert.link', 'pert.crit.link.critical'] })
+    expect(items.map((i) => i.key)).toEqual(['pert.crit.link.critical', 'pert.link'])
+    expect(items[0]).toMatchObject({ label: '<Critical link>', reason: '<Drives its successor with zero slack>' })
+    // The mark is the one the PERT renderer draws its critical links with (criticality.ts).
+    expect(items[0].mark).toEqual(linkClassMark('critical', light))
+    expect(items[0].mark).toMatchObject({ shape: 'line', color: light.palette.error.main, width: 3 })
+    expect(markOf(PERT, 'pert.link', light).width).toBe(1)
   })
 
   it('lists every entry with showAll, and every entry when no presence is given', () => {
@@ -79,8 +81,9 @@ describe('legendItems', () => {
   })
 
   it('explains the critical path with its criterion and gives a broken link a dash, not only a color', () => {
-    const items = legendItems(GANTT, light, (s) => s, { present: ['gantt.critical', 'gantt.violated'] })
-    expect(items[0].reason).toMatch(/zero total slack/)
+    const items = legendItems(GANTT, light, (s) => s, { present: ['gantt.crit.critical', 'gantt.violated'] })
+    expect(items[0].reason).toMatch(/zero slack/)
+    expect(items[0].mark).toMatchObject({ outline: light.palette.error.main, width: 3 })
     expect(items[1].mark).toMatchObject({ dash: true, color: light.palette.warning.main })
   })
 })

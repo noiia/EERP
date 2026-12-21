@@ -1,9 +1,11 @@
 package project
 
 import (
+	"cmp"
 	"context"
 	"math"
 	"net/http"
+	"slices"
 	"time"
 
 	"core/orm"
@@ -72,6 +74,43 @@ func forwardPass(tasks []calcTask, links []calcLink, extra map[uuid.UUID]float64
 	return es, ef, finish, order, seen == len(dur)
 }
 
+// leafIndex indexes a task list: the tasks by id, each task's children, and
+// leaves(id, 0), the leaf tasks under id (itself when it has no children) — a
+// link to or from a summary task applies to each of them.
+func leafIndex(tasks []calcTask) (known map[uuid.UUID]calcTask, children map[uuid.UUID][]uuid.UUID, leaves func(uuid.UUID, int) []uuid.UUID) {
+	known = make(map[uuid.UUID]calcTask, len(tasks))
+	for _, t := range tasks {
+		known[t.ID] = t
+	}
+	children = map[uuid.UUID][]uuid.UUID{}
+	for _, t := range tasks {
+		if t.ParentID != nil {
+			if _, in := known[*t.ParentID]; in {
+				children[*t.ParentID] = append(children[*t.ParentID], t.ID)
+			}
+		}
+	}
+	leafMemo := map[uuid.UUID][]uuid.UUID{}
+	var rec func(id uuid.UUID, depth int) []uuid.UUID
+	rec = func(id uuid.UUID, depth int) []uuid.UUID {
+		if l, done := leafMemo[id]; done {
+			return l
+		}
+		kids := children[id]
+		if len(kids) == 0 || depth > len(tasks) { // depth guards a parent loop
+			leafMemo[id] = []uuid.UUID{id}
+			return leafMemo[id]
+		}
+		var out []uuid.UUID
+		for _, k := range kids {
+			out = append(out, rec(k, depth+1)...)
+		}
+		leafMemo[id] = out
+		return out
+	}
+	return known, children, rec
+}
+
 // scheduleRow is one task's critical-path figures, in day offsets from the
 // schedule's start. FreeSlack is how far the task can slip without moving a
 // successor; Drag (critical activities only, else nil) is how much the
@@ -120,36 +159,7 @@ const cpmEps = 1e-6
 // empty.
 func schedule(tasks []calcTask, links []calcLink, origin *time.Time, end map[uuid.UUID]bool) (rows []scheduleRow, finish float64, ok bool) {
 	rows = make([]scheduleRow, 0, len(tasks))
-	known := make(map[uuid.UUID]calcTask, len(tasks))
-	for _, t := range tasks {
-		known[t.ID] = t
-	}
-	children := map[uuid.UUID][]uuid.UUID{}
-	for _, t := range tasks {
-		if t.ParentID != nil {
-			if _, in := known[*t.ParentID]; in {
-				children[*t.ParentID] = append(children[*t.ParentID], t.ID)
-			}
-		}
-	}
-	leafMemo := map[uuid.UUID][]uuid.UUID{}
-	var leaves func(id uuid.UUID, depth int) []uuid.UUID
-	leaves = func(id uuid.UUID, depth int) []uuid.UUID {
-		if l, done := leafMemo[id]; done {
-			return l
-		}
-		kids := children[id]
-		if len(kids) == 0 || depth > len(tasks) { // depth guards a parent loop
-			leafMemo[id] = []uuid.UUID{id}
-			return leafMemo[id]
-		}
-		var out []uuid.UUID
-		for _, k := range kids {
-			out = append(out, leaves(k, depth+1)...)
-		}
-		leafMemo[id] = out
-		return out
-	}
+	known, children, leaves := leafIndex(tasks)
 
 	var acts []uuid.UUID
 	dur := map[uuid.UUID]float64{}
@@ -338,6 +348,92 @@ func schedule(tasks []calcTask, links []calcLink, origin *time.Time, end map[uui
 	return rows, finish, true
 }
 
+// Criticality classes (ADR-041 § Critical path classes): critical = on the
+// traced longest path; near = off it with a total slack above 0 and at most
+// the project's threshold; normal = the rest (including a zero-slack task off
+// a milestone's path: it is critical to the finish, not to that milestone).
+const (
+	classCritical = "critical"
+	classNear     = "near"
+	classNormal   = "normal"
+)
+
+func classOf(critical bool, slack, threshold float64) string {
+	switch {
+	case critical:
+		return classCritical
+	case slack > cpmEps && slack <= threshold+cpmEps:
+		return classNear
+	}
+	return classNormal
+}
+
+var classRank = map[string]int{classNormal: 0, classNear: 1, classCritical: 2}
+
+// linkRow is one dependency's figures. Slack is the link's own total float:
+// how far its predecessor's finish can move before this link alone pushes the
+// successor past its late dates (linkLateFinish - EF). Binding: the link sets
+// its successor's early start (zero link free float). A link is critical when
+// it binds and both ends are on the path — two critical tasks joined by a
+// link that doesn't drive the successor are not enough. A link to or from a
+// summary task covers its leaves: the least slack, the worst class.
+type linkRow struct {
+	From, To uuid.UUID
+	Type     string
+	Lag      float64
+	Slack    float64
+	Class    string
+}
+
+// scheduleLinks classifies every input link from the schedule's leaf rows.
+// Links to unknown tasks or between a task and itself (after expansion) are
+// left out.
+func scheduleLinks(tasks []calcTask, links []calcLink, rows []scheduleRow, threshold float64) []linkRow {
+	known, _, leaves := leafIndex(tasks)
+	byID := make(map[uuid.UUID]scheduleRow, len(rows))
+	for _, r := range rows {
+		byID[r.ID] = r
+	}
+	out := make([]linkRow, 0, len(links))
+	for _, l := range links {
+		if _, a := known[l.From]; !a {
+			continue
+		}
+		if _, b := known[l.To]; !b {
+			continue
+		}
+		if l.Type == "" {
+			l.Type = "fs"
+		}
+		row, found := linkRow{From: l.From, To: l.To, Type: l.Type, Lag: l.Lag, Slack: math.Inf(1), Class: classNormal}, false
+		for _, a := range leaves(l.From, 0) {
+			for _, b := range leaves(l.To, 0) {
+				if a == b {
+					continue
+				}
+				p, q := byID[a], byID[b]
+				pd, qd := p.EarlyFinish-p.EarlyStart, q.EarlyFinish-q.EarlyStart
+				slack := math.Max(0, linkLateFinish(l.Type, l.Lag, q.LateStart, q.LateFinish, pd)-p.EarlyFinish)
+				binds := math.Abs(linkBound(l.Type, l.Lag, p.EarlyStart, p.EarlyFinish, qd)-q.EarlyStart) < cpmEps
+				class := classOf(p.Critical && q.Critical && binds, slack, threshold)
+				found = true
+				row.Slack = math.Min(row.Slack, slack)
+				if classRank[class] > classRank[row.Class] {
+					row.Class = class
+				}
+			}
+		}
+		if found {
+			out = append(out, row)
+		}
+	}
+	return out
+}
+
+// defaultThreshold is the near-critical threshold when the project sets none:
+// 10% of the project's span (its finish, in days), rounded.
+func defaultThreshold(finish float64) float64 { return math.Round(finish / 10) }
+
 // scheduleTask is one task of the schedule answer (day offsets from start).
 type scheduleTask struct {
 	ID          uuid.UUID `json:"id"`
@@ -350,6 +446,19 @@ type scheduleTask struct {
 	Drag        *float64  `json:"drag"`
 	Critical    bool      `json:"critical"`
 	Summary     bool      `json:"summary"`
+	// Criticality: critical | near | normal. A summary task takes its worst
+	// leaf's class (it is never critical itself, but it holds critical work).
+	Criticality string `json:"criticality"`
+}
+
+// scheduleLink is one dependency of the schedule answer (see linkRow).
+type scheduleLink struct {
+	From        uuid.UUID `json:"from"`
+	To          uuid.UUID `json:"to"`
+	Type        string    `json:"type"`
+	Lag         float64   `json:"lag"`
+	Slack       float64   `json:"slack"`
+	Criticality string    `json:"criticality"`
 }
 
 // scheduleResponse is GET /api/v1/project/:id/schedule.
@@ -358,6 +467,22 @@ type scheduleResponse struct {
 	FinishDays float64        `json:"finish_days"`
 	Cycle      bool           `json:"cycle"`
 	Tasks      []scheduleTask `json:"tasks"`
+	// Mode is the critical path mode applied (constrained | logical);
+	// ThresholdDays the near-critical threshold applied.
+	Mode          string         `json:"mode"`
+	ThresholdDays float64        `json:"threshold_days"`
+	Links         []scheduleLink `json:"links"`
+	// CriticalPath: the critical leaf tasks in path order (early start, then
+	// early finish); its length runs from the first one's start to the last
+	// one's finish, in days and in hours (8 a day).
+	CriticalPath      []uuid.UUID `json:"critical_path"`
+	CriticalPathDays  float64     `json:"critical_path_days"`
+	CriticalPathHours float64     `json:"critical_path_hours"`
+	// MarginDays: the project's date_end minus the finish, in days (negative
+	// = late); null when the project has no date_end.
+	MarginDays    *float64 `json:"margin_days"`
+	CriticalCount int      `json:"critical_count"`
+	NearCount     int      `json:"near_count"`
 }
 
 // Schedule handles GET /api/v1/project/:id/schedule: the project's critical
@@ -365,9 +490,10 @@ type scheduleResponse struct {
 // date_start, else today; the day offsets run from it. A dependency cycle
 // answers cycle: true with an empty task list. ?milestone=<id> makes that
 // milestone's tasks the end point the longest path is traced to (a malformed
-// id is a 400). An invisible project is a
-// 404, so its series and task ids never reach an outsider or a mere task
-// assignee.
+// id is a 400). ?mode=constrained|logical overrides the project's
+// critical_path_mode for this read (another value is a 400). An invisible
+// project is a 404, so its series and task ids never reach an outsider or a
+// mere task assignee.
 func (h *Handler) Schedule(c *echo.Context) error {
 	ctx := c.Request().Context()
 	tenant, _ := access.TenantFromContext(ctx)
@@ -383,6 +509,10 @@ func (h *Handler) Schedule(c *echo.Context) error {
 		}
 		milestone = &m
 	}
+	mode := c.QueryParam("mode")
+	if mode != "" && !validMode(mode) {
+		return echo.NewHTTPError(http.StatusBadRequest, "mode must be constrained or logical")
+	}
 	visible, err := orm.CanSeeRecord(ctx, h.db, "project", id)
 	if err != nil {
 		return err
@@ -394,13 +524,19 @@ func (h *Handler) Schedule(c *echo.Context) error {
 	if err != nil {
 		return err
 	}
+	set, err := h.scheduleSettings(ctx, tenant, id)
+	if err != nil {
+		return err
+	}
+	if mode == "" {
+		mode = set.mode
+	}
 
 	tasks, links, err := h.scheduleInput(ctx, tenant, id)
 	if err != nil {
 		return err
 	}
 
-	resp := scheduleResponse{Start: start.Format("2006-01-02"), Tasks: []scheduleTask{}}
 	var end map[uuid.UUID]bool
 	if milestone != nil {
 		end = map[uuid.UUID]bool{}
@@ -410,17 +546,117 @@ func (h *Handler) Schedule(c *echo.Context) error {
 			}
 		}
 	}
-	sched, finish, ok := schedule(tasks, links, &start, end)
+	set.mode = mode
+	return c.JSON(http.StatusOK, buildSchedule(tasks, links, start, end, set))
+}
+
+// buildSchedule is the schedule answer for tasks and links from start, traced
+// to end (nil = the project finish), under set's mode, threshold and date_end.
+func buildSchedule(tasks []calcTask, links []calcLink, start time.Time, end map[uuid.UUID]bool, set scheduleConfig) scheduleResponse {
+	resp := scheduleResponse{Start: start.Format("2006-01-02"), Mode: set.mode, Tasks: []scheduleTask{},
+		Links: []scheduleLink{}, CriticalPath: []uuid.UUID{}}
+	sched, finish, ok := schedule(tasks, links, modeOrigin(set.mode, &start), end)
 	if !ok {
 		resp.Cycle = true
-		return c.JSON(http.StatusOK, resp)
+		return resp
 	}
 	resp.FinishDays = finish
-	for _, r := range sched {
-		resp.Tasks = append(resp.Tasks, scheduleTask{ID: r.ID, EarlyStart: r.EarlyStart, EarlyFinish: r.EarlyFinish,
-			LateStart: r.LateStart, LateFinish: r.LateFinish, Slack: r.Slack, FreeSlack: r.FreeSlack, Drag: r.Drag, Critical: r.Critical, Summary: r.Summary})
+	resp.ThresholdDays = defaultThreshold(finish)
+	if set.threshold != nil {
+		resp.ThresholdDays = *set.threshold
 	}
-	return c.JSON(http.StatusOK, resp)
+	if set.dateEnd != nil {
+		m := set.dateEnd.Sub(start).Hours()/24 - finish
+		resp.MarginDays = &m
+	}
+	fillClasses(&resp, tasks, links, sched)
+	return resp
+}
+
+func validMode(m string) bool { return m == modeConstrained || m == modeLogical }
+
+const (
+	modeConstrained = "constrained"
+	modeLogical     = "logical"
+)
+
+// modeOrigin is the origin schedule gets: in logical mode none, which drops
+// every date_start "start no earlier than" constraint, so the path is the
+// longest chain of dependencies alone.
+func modeOrigin(mode string, start *time.Time) *time.Time {
+	if mode == modeLogical {
+		return nil
+	}
+	return start
+}
+
+// fillClasses adds the tasks, their classes, the links and the path summary
+// to resp, whose ThresholdDays is set.
+func fillClasses(resp *scheduleResponse, tasks []calcTask, links []calcLink, sched []scheduleRow) {
+	_, _, leaves := leafIndex(tasks)
+	class := map[uuid.UUID]string{}
+	var path []scheduleRow
+	for _, r := range sched {
+		if r.Summary {
+			continue
+		}
+		class[r.ID] = classOf(r.Critical, r.Slack, resp.ThresholdDays)
+		switch class[r.ID] {
+		case classCritical:
+			resp.CriticalCount++
+			path = append(path, r)
+		case classNear:
+			resp.NearCount++
+		}
+	}
+	for _, r := range sched {
+		c := class[r.ID]
+		if r.Summary { // its worst leaf
+			c = classNormal
+			for _, l := range leaves(r.ID, 0) {
+				if classRank[class[l]] > classRank[c] {
+					c = class[l]
+				}
+			}
+		}
+		resp.Tasks = append(resp.Tasks, scheduleTask{ID: r.ID, EarlyStart: r.EarlyStart, EarlyFinish: r.EarlyFinish,
+			LateStart: r.LateStart, LateFinish: r.LateFinish, Slack: r.Slack, FreeSlack: r.FreeSlack, Drag: r.Drag,
+			Critical: r.Critical, Summary: r.Summary, Criticality: c})
+	}
+	for _, l := range scheduleLinks(tasks, links, sched, resp.ThresholdDays) {
+		resp.Links = append(resp.Links, scheduleLink{From: l.From, To: l.To, Type: l.Type, Lag: l.Lag, Slack: l.Slack, Criticality: l.Class})
+	}
+	slices.SortStableFunc(path, func(a, b scheduleRow) int {
+		return cmp.Or(cmp.Compare(a.EarlyStart, b.EarlyStart), cmp.Compare(a.EarlyFinish, b.EarlyFinish))
+	})
+	if len(path) > 0 {
+		first, last := path[0].EarlyStart, path[0].EarlyFinish
+		for _, r := range path {
+			resp.CriticalPath = append(resp.CriticalPath, r.ID)
+			first, last = math.Min(first, r.EarlyStart), math.Max(last, r.EarlyFinish)
+		}
+		resp.CriticalPathDays = last - first
+		resp.CriticalPathHours = resp.CriticalPathDays * hoursPerDay
+	}
+}
+
+// scheduleConfig is a project's critical path settings.
+type scheduleConfig struct {
+	mode      string
+	threshold *float64
+	dateEnd   *time.Time
+}
+
+func (h *Handler) scheduleSettings(ctx context.Context, tenant, id uuid.UUID) (scheduleConfig, error) {
+	var set scheduleConfig
+	var mode *string
+	err := h.db.QueryRow(ctx, `SELECT critical_path_mode, near_critical_threshold_days, date_end
+		FROM project WHERE id = $1 AND tenant_id = $2`, id, tenant).Scan(&mode, &set.threshold, &set.dateEnd)
+	set.mode = modeConstrained
+	if mode != nil && validMode(*mode) {
+		set.mode = *mode
+	}
+	return set, err
 }
 
 // scheduleOrigin is day 0 of a project's schedule: its date_start, else the
@@ -442,7 +678,7 @@ func (h *Handler) scheduleOrigin(ctx context.Context, tenant, id uuid.UUID) (tim
 // scheduleInput reads a project's live tasks and dependency links, the
 // schedule's input (tenant-pinned).
 func (h *Handler) scheduleInput(ctx context.Context, tenant, id uuid.UUID) ([]calcTask, []calcLink, error) {
-	rows, err := h.db.Query(ctx, `SELECT id, planned_hours, date_start, deadline, parent_id, milestone_id FROM project_task
+	rows, err := h.db.Query(ctx, `SELECT id, planned_hours, duration_days, date_start, deadline, parent_id, milestone_id FROM project_task
 		WHERE project_id = $1 AND tenant_id = $2 AND deleted_at IS NULL`, id, tenant)
 	if err != nil {
 		return nil, nil, err
@@ -451,7 +687,7 @@ func (h *Handler) scheduleInput(ctx context.Context, tenant, id uuid.UUID) ([]ca
 	var tasks []calcTask
 	for rows.Next() {
 		var t calcTask
-		if err := rows.Scan(&t.ID, &t.PlannedHours, &t.DateStart, &t.Deadline, &t.ParentID, &t.MilestoneID); err != nil {
+		if err := rows.Scan(&t.ID, &t.PlannedHours, &t.DurationDays, &t.DateStart, &t.Deadline, &t.ParentID, &t.MilestoneID); err != nil {
 			return nil, nil, err
 		}
 		tasks = append(tasks, t)

@@ -3,6 +3,7 @@ import type { ViewModeDefaults } from '../../api/view-fields'
 import type { EntityListOptions } from '../../api/list-options'
 import type { RelationOps, RelationRecord } from '../relation-ops'
 import { hasPermission } from '../../auth/permissions'
+import { parseSchedule, type Schedule } from '../criticality'
 
 export const diagramKinds = ['gantt', 'wbs', 'pert', 'pbs', 'obs', 'risk', 'ishikawa', 'register'] as const
 export type DiagramKind = (typeof diagramKinds)[number]
@@ -42,6 +43,9 @@ export interface DiagramData {
   project: string
   loadedAt: Date
   truncated: boolean
+  /** The project's schedule (PERT only, when the source declares one): the classes the
+   * preview colors, from the server like every diagram (criticality.ts). */
+  schedule?: Schedule | null
 }
 export const RECORD_LIMIT = 200
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -194,6 +198,13 @@ export async function loadDiagram(
       }))
       .filter((l) => known.has(l.from) && known.has(l.to))
     data.truncated ||= found.truncated
+  }
+  if (spec.kind === 'pert' && m.ganttSchedule) {
+    const sched = m.ganttSchedule
+    data.schedule = await ops
+      .get(sched.scopeEntity, `${spec.projectId}/${sched.path}`)
+      .then((res) => parseSchedule((res as { body?: unknown }).body ?? res))
+      .catch(() => null)
   }
   if ((spec.kind === 'ishikawa' || spec.kind === 'register') && m.risk) {
     const categories = [...new Set(result.rows.map((r) => text(r.category_id)).filter(Boolean))]

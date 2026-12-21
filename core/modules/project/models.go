@@ -28,6 +28,11 @@ type Project struct {
 	TaskCount    int        `db:"task_count" json:"task_count"`
 	PlannedHours float64    `db:"planned_hours" json:"planned_hours"`
 	SpentHours   float64    `db:"spent_hours" json:"spent_hours"`
+	// The critical path settings (schedule.go): mode "constrained" (NULL, the
+	// default: date_start holds a task back) or "logical" (dependencies only);
+	// the near-critical threshold in days (NULL = 10% of the finish, rounded).
+	CriticalPathMode          *string  `db:"critical_path_mode" json:"critical_path_mode"`
+	NearCriticalThresholdDays *float64 `db:"near_critical_threshold_days" json:"near_critical_threshold_days"`
 }
 
 // ProjectMember makes a user see a members-only project. Unique live pair.
@@ -64,8 +69,9 @@ type ProjectTask struct {
 	DateStart        *time.Time `db:"date_start" json:"date_start"`
 	Deadline         *time.Time `db:"deadline" json:"deadline"`
 	PlannedHours     float64    `db:"planned_hours" json:"planned_hours"`
-	Sequence         int        `db:"sequence" json:"sequence"`     // position among its siblings, kept 1..n by trigger
-	WbsNumber        *string    `db:"wbs_number" json:"wbs_number"` // order number, "3.1.2"; trigger-maintained
+	DurationDays     *float64   `db:"duration_days" json:"duration_days"` // elapsed days, beats planned_hours in the schedule
+	Sequence         int        `db:"sequence" json:"sequence"`           // position among its siblings, kept 1..n by trigger
+	WbsNumber        *string    `db:"wbs_number" json:"wbs_number"`       // order number, "3.1.2"; trigger-maintained
 	SpentHours       float64    `db:"spent_hours" json:"spent_hours"`
 	SubtaskHours     float64    `db:"subtask_hours" json:"subtask_hours"`
 	SubtaskCount     int        `db:"subtask_count" json:"subtask_count"`
