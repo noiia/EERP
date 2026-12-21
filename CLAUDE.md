@@ -335,6 +335,7 @@ set, since setting it names real intent (see `internal/reports/` above and
 - A change to the extract/backup zip format (`dump.dump`, `manifest.json`, `s3/`, `version.json`), to `dbmanage`'s dump/restore, to the Postgres major version or to the boot sequence (`module.Registry.Boot`, provisioning) MUST update the tool and its README in the same change.
 - Any schema change MUST be followed by `make test-upgrade` before pushing (`make test-upgrade-docker` on a host without pg 18 client tools — a missing `pg_dump` is never a reason to skip it); a red run is fixed in the tool, never by loosening its schema verification.
 - Every PR states whether the tool needed a step and why (e.g. "new nullable column, created by the boot migration: no step").
+- **Every summary an AI agent gives after modifying code ends with the direct-start floor**: the oldest release a running instance can be on and still pull this code and start it with no `eerp-upgrade` run, e.g. `Direct-start floor: v0.108.0 (no upgrade step; older instances: use eerp-upgrade)`. It is the newest `Release` in `tools/eerp-upgrade/internal/steps/steps.go` — the change's own new step included —, or `v0.108.0` (the tool's own floor) while that list is empty, since below a step's release its data fix must run first, and above it the boot migration is cumulative. Say why when the change moves it.
 
 Pitfall: `make test` does not run it, and CI only runs it when `tools/eerp-upgrade/` changes — a schema change elsewhere is caught only if you run it.
 
