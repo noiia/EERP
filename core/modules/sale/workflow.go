@@ -84,6 +84,8 @@ func init() {
 type PDFSource interface {
 	Render(ctx context.Context, identity auth.Identity, name, recordID string) ([]byte, error)
 	Record(ctx context.Context, ex orm.Executor, identity auth.Identity, name, recordID string, pdf []byte, sentTo []string) (string, error)
+	// Announce: after the commit, the issuer's open chatters re-read (websocket).
+	Announce(identity auth.Identity)
 }
 
 // docKind describes one document type for the shared workflow code.
@@ -407,6 +409,9 @@ func (h *WorkflowHandler) send(c *echo.Context, k docKind) error {
 	})
 	if err != nil {
 		return reply(c, err)
+	}
+	if pdf != nil {
+		h.pdfs.Announce(identity)
 	}
 	return h.answer(c, k, identity.TenantID, id, map[string]any{"sent_to": emails})
 }

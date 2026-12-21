@@ -24,11 +24,14 @@ import (
 )
 
 type fakePDFs struct {
-	pdf      []byte
-	err      error
-	calls    []string
-	recorded []string // name/id -> sent to
+	pdf       []byte
+	err       error
+	calls     []string
+	recorded  []string // name/id -> sent to
+	announced int
 }
+
+func (f *fakePDFs) Announce(auth.Identity) { f.announced++ }
 
 func (f *fakePDFs) Record(_ context.Context, _ orm.Executor, _ auth.Identity, name, id string, _ []byte, sentTo []string) (string, error) {
 	f.recorded = append(f.recorded, name+"/"+id+" -> "+strings.Join(sentTo, ","))
@@ -220,6 +223,9 @@ func TestSendQuote_EmailsCustomerAndRecipientsWithThePDF(t *testing.T) {
 	}
 	if want := "sale.quote/" + q.ID.String() + " -> ada@example.test,bob@example.test"; len(f.pdfs.recorded) != 1 || f.pdfs.recorded[0] != want {
 		t.Errorf("recorded %v, want %q", f.pdfs.recorded, want)
+	}
+	if f.pdfs.announced != 1 {
+		t.Errorf("announced %d times, want 1 (after the commit)", f.pdfs.announced)
 	}
 	mails := f.outbox(t)
 	if len(mails) != 2 {

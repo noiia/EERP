@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { handleChatFrame } from './chat-frames'
+import { CHATTER_REFRESH, useEntityRefreshStore } from './entity-refresh-store'
 import { handleNotificationFrame, notifyLiveReconnect } from './notification-store'
 
 // Live user presence — online/absent/offline/busy/do_not_disturb — pushed
@@ -82,7 +83,10 @@ export function connectPresenceSocket(): void {
     if (handleNotificationFrame(msg as Parameters<typeof handleNotificationFrame>[0])) return
     if (handleChatFrame(msg as { type?: string })) return
     const m = msg as { type?: string; users?: { user_id: string; status: PresenceStatus }[]; user_id?: string; status?: PresenceStatus }
-    if (m.type === 'snapshot' && m.users) {
+    // Go posted to a chatter for this user (a generated report PDF): open panels re-read.
+    if (m.type === 'chatter_refresh') {
+      useEntityRefreshStore.getState().bump(CHATTER_REFRESH)
+    } else if (m.type === 'snapshot' && m.users) {
       usePresenceStore.getState().setSnapshot(m.users)
     } else if (m.type === 'update' && m.user_id && m.status) {
       usePresenceStore.getState().setOne(m.user_id, m.status)

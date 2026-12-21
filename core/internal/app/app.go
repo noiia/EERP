@@ -650,6 +650,10 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	// Read cache rules and counters (ADR-022); cache:stats:read from the route.
 	srv.Echo().GET("/api/v1/cache/stats", cacheStatsHandler(a.cache, app.DB.Name), jwtMw, permMw)
 
+	// The presence socket's hub: every live frame (notifications, chat, the
+	// reports' chatter refresh) goes through it, so it exists before any producer.
+	presenceHub := presence.NewHub()
+
 	// Set when report generation is configured; sale's quote/invoice Send
 	// attaches the rendered PDF through it.
 	var reportsHandler *reports.Handler
@@ -676,7 +680,7 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 			tokenSvc,
 			permRepo,
 			configContent.FrontendBaseURL,
-		).WithArchive(app.DB)
+		).WithArchive(app.DB).WithLive(presenceHub)
 		reportsGroup := srv.Echo().Group("/api/v1/reports", jwtMw)
 		reportsGroup.POST("/:name/:id/pdf", reportsHandler.GeneratePDF)
 		reportsGroup.GET("/pdf", reportsHandler.DownloadPDF, permMw)
@@ -740,7 +744,6 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	// any producer) to exactly the users allowed to see each one: notify
 	// computes the audience, the hub only routes. JWT only — both routes act
 	// on the caller's own feed, never another user's.
-	presenceHub := presence.NewHub()
 	notifySvc := notify.NewService(notify.NewRepository(app.DB), presenceHub)
 	a.notify = notifySvc
 	notifyHandler := notify.NewHandler(notifySvc)

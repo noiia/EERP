@@ -212,6 +212,13 @@ describe('proxy (session refresh ahead of RSC render)', () => {
     expect(csp1).not.toBe(csp2) // a fresh nonce per request, never reused
   })
 
+  it('lets only the report PDF route be framed, by the same origin (the chatter preview)', async () => {
+    const pdf = await proxy(request('', 'http://localhost/api/reports/outputs/abc'))
+    const page = await proxy(request(''))
+    expect(pdf.headers.get('Content-Security-Policy')).toContain("frame-ancestors 'self'")
+    expect(page.headers.get('Content-Security-Policy')).toContain("frame-ancestors 'none'")
+  })
+
   it('rotates the session when the access cookie is gone but a refresh token remains', async () => {
     vi.stubGlobal('fetch', go({ other: () => refreshResponse('new-access', 'new-refresh') }))
 

@@ -57,4 +57,11 @@ flowchart LR
 - MCP: `GET /reports/outputs/:id` is admitted with the `reports` root, like `/reports/pdf`; the
   chatter list gains an additive `report` field. `report_archive` stays excluded.
 - The frontend draws the first page with pdf.js (`pdfjs-dist`, loaded only when a thumbnail
-  mounts) and previews the whole PDF in the browser's own viewer.
+  mounts) and previews the whole PDF in the browser's own viewer, in an iframe. That route
+  (`/api/reports/outputs/`) is the only one EERP lets a same-origin page frame: `proxy.ts`'s
+  CSP answers `frame-ancestors 'self'` and the gateway `X-Frame-Options: SAMEORIGIN` there,
+  `'none'`/`DENY` everywhere else. Pitfall: a new framed route needs both changes.
+- Once the output's transaction commits, Go sends the issuer a `{"type":"chatter_refresh"}`
+  frame over the presence socket (`Handler.Announce`, `WithLive(hub)`), so their open chatter
+  panels re-read, whichever tab generated it. The frame names no record. Other users see the
+  entry on their next read.

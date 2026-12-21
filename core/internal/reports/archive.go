@@ -110,6 +110,29 @@ func (h *Handler) WithArchive(db *orm.DB) *Handler {
 	return h
 }
 
+// liveSender routes a frame to some users' open sockets (*presence.Hub).
+type liveSender interface {
+	SendToUsers(tenantID uuid.UUID, userIDs []uuid.UUID, payload []byte)
+}
+
+// WithLive lets Announce reach the issuer's open tabs over the presence socket.
+func (h *Handler) WithLive(l liveSender) *Handler {
+	h.live = l
+	return h
+}
+
+var chatterRefreshFrame = []byte(`{"type":"chatter_refresh"}`)
+
+// Announce tells the issuer's open tabs to re-read their chatter panels. Call
+// it once the transaction that ran Record has committed (earlier, a re-read
+// would miss the entry). Only the issuer: the frame names no record, and other
+// viewers see the entry on their next read.
+func (h *Handler) Announce(identity auth.Identity) {
+	if h.live != nil && h.db != nil {
+		h.live.SendToUsers(identity.TenantID, []uuid.UUID{identity.UserID}, chatterRefreshFrame)
+	}
+}
+
 func pdfKey(tenant uuid.UUID, name, recordID string) string {
 	// Nanoseconds: two outputs in one second must never share (overwrite) a key.
 	return fmt.Sprintf("reports/%s/%s/%s/%d.pdf", tenant, name, recordID, time.Now().UTC().UnixNano())
@@ -182,6 +205,9 @@ func (h *Handler) keep(ctx context.Context, identity auth.Identity, name, record
 		key, err = h.Record(ctx, tx, identity, name, recordID, pdf, nil)
 		return err
 	})
+	if err == nil {
+		h.Announce(identity)
+	}
 	return key, err
 }
 

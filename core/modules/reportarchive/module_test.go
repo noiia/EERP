@@ -60,6 +60,14 @@ const testReport = "reportarchive_test.doc"
 // Every output is recorded and shown in the chatter of the record and of
 // each extra anchor, append-only; its PDF is then served to a caller with the
 // report permission, and to no one else.
+type liveRec struct{ sent []string }
+
+func (l *liveRec) SendToUsers(tenant uuid.UUID, users []uuid.UUID, payload []byte) {
+	for _, u := range users {
+		l.sent = append(l.sent, tenant.String()+"/"+u.String()+" "+string(payload))
+	}
+}
+
 func TestRecord_ChatterAndOutput(t *testing.T) {
 	app := testdb.Open(t)
 	testdb.MigrateModules(t, app, "auth", "chatter", "reportarchive")
@@ -99,6 +107,12 @@ func TestRecord_ChatterAndOutput(t *testing.T) {
 		}); err != nil {
 			t.Fatalf("record: %v", err)
 		}
+	}
+
+	live := &liveRec{}
+	h.WithLive(live).Announce(who)
+	if len(live.sent) != 1 || live.sent[0] != tenant.String()+"/"+user.String()+` {"type":"chatter_refresh"}` {
+		t.Fatalf("announce frames = %v, want one chatter_refresh to the issuer", live.sent)
 	}
 
 	rows, err := orm.MustRepo[reports.ReportArchive](app.DB).FindAll(ctx, orm.Cond("tenant_id = $1", tenant))

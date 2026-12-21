@@ -6,6 +6,7 @@ import {
   usePresenceStore,
 } from './presence-store'
 import { onLiveReconnect, useNotificationStore } from './notification-store'
+import { CHATTER_REFRESH, useEntityRefreshStore } from './entity-refresh-store'
 
 class MockWebSocket {
   static instances: MockWebSocket[] = []
@@ -75,6 +76,13 @@ describe('connectPresenceSocket', () => {
     const ws = MockWebSocket.instances[0]!
     ws.onmessage?.({ data: JSON.stringify({ type: 'update', user_id: 'u2', status: 'do_not_disturb' }) })
     expect(usePresenceStore.getState().statuses.u2).toBe('do_not_disturb')
+  })
+
+  it('re-reads open chatters on a chatter_refresh frame', () => {
+    connectPresenceSocket()
+    const before = useEntityRefreshStore.getState().bumps[CHATTER_REFRESH] ?? 0
+    MockWebSocket.instances[0]!.onmessage?.({ data: JSON.stringify({ type: 'chatter_refresh' }) })
+    expect(useEntityRefreshStore.getState().bumps[CHATTER_REFRESH]).toBe(before + 1)
   })
 
   it('routes notification frames to the notification store, not presence', () => {

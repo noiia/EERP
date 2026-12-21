@@ -47,6 +47,7 @@ type Handler struct {
 	db       *orm.DB
 	outputs  *orm.Repository[ReportArchive]
 	messages *orm.Repository[chatter.ChatterMessage]
+	live     liveSender // set by WithLive (archive.go)
 }
 
 // NewHandler constructs the reports Handler. frontendBase is core-front's
