@@ -26,6 +26,7 @@ import {
 import { setMyMenuOrder } from '@/lib/preferences'
 import { titleize } from '@/lib/titleize'
 import { useReorder } from '@/lib/use-reorder'
+import type { HomeSearchEntry } from './home-search'
 
 // The landing menu: one square tile per installed application. A Client Component
 // because each tile uses MUI's `component={IntentLink}` (a function prop MUI can't receive
@@ -52,6 +53,9 @@ export interface MenuProps {
   /** The caller's saved tile order (`menu_order`, module names, `settings` for the
    * Settings tile); empty or absent = module order. */
   order?: string[]
+  /** Serializable home-search index built server-side (`page.tsx`); consumed by
+   * the search Autocomplete. */
+  searchEntries?: HomeSearchEntry[]
 }
 
 /** Tiles in the saved order: listed ids first in list order, then the others in their
@@ -173,8 +177,16 @@ function MenuTile({
 // Stable defaults: a fresh `{}`/`[]` per render would rebuild the tiles and reset the list forever.
 const NO_ICONS: Record<string, IconDefinition> = {}
 const NO_ORDER: string[] = []
+const NO_SEARCH_ENTRIES: HomeSearchEntry[] = []
 
-export default function Menu({ menu, icons = NO_ICONS, order = NO_ORDER }: MenuProps) {
+export default function Menu({
+  menu,
+  icons = NO_ICONS,
+  order = NO_ORDER,
+  searchEntries = NO_SEARCH_ENTRIES,
+}: MenuProps) {
+  // Placeholder until the search Autocomplete lands: accepted, not yet rendered.
+  void searchEntries
   // Tile labels are the module's display_name (module.json), falling back to a
   // titleized module name when absent — either way a msgid like any other
   // string, so a module can localize its tile by translating it in its .po.
