@@ -12,6 +12,7 @@ import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
 import useMediaQuery from '@mui/material/useMediaQuery'
 import { T, useT } from '@eerp/core-front'
+import { fold } from '@/lib/fold'
 import type { WireLine } from '../chain'
 import { buildLine, unitPrice } from '../pricing'
 import { money } from '../printer/ticket'
@@ -24,8 +25,7 @@ const LONG_PRESS_MS = 500
 /** Products rendered per step: the grid grows by this much each time its end scrolls into view. */
 export const PAGE = 40
 
-/** Case- and accent-insensitive: "miel" finds "Miel", "creme" finds "Crème". */
-export const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+export { fold }
 
 export function basketLines(basket: BasketItem[], included: boolean): WireLine[] {
   return basket.map((b) => ({

@@ -24,6 +24,7 @@ import {
   type MenuModule,
 } from '@eerp/core-front'
 import { setMyMenuOrder } from '@/lib/preferences'
+import { titleize } from '@/lib/titleize'
 import { useReorder } from '@/lib/use-reorder'
 
 // The landing menu: one square tile per installed application. A Client Component
@@ -91,15 +92,6 @@ export function menuIconColor(
   let hash = 0
   for (const ch of name) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0
   return palette[hash % palette.length]!
-}
-
-/** "crm" -> "Crm" — a readable label from a slug. */
-function titleize(slug: string): string {
-  return slug
-    .split(/[-_\s]+/)
-    .filter(Boolean)
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-    .join(' ')
 }
 
 /**
