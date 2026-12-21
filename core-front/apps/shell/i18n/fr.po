@@ -2608,6 +2608,15 @@ msgstr "Saisissez au moins 2 caractères"
 msgid "No results"
 msgstr "Aucun résultat"
 
+msgid "Search applications and pages…"
+msgstr "Rechercher des applications et des pages…"
+
+msgid "Applications"
+msgstr "Applications"
+
+msgid "Pages"
+msgstr "Pages"
+
 msgid "Searching…"
 msgstr "Recherche…"
 

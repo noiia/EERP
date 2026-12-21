@@ -2473,6 +2473,15 @@ msgstr ""
 msgid "No results"
 msgstr ""
 
+msgid "Search applications and pages…"
+msgstr ""
+
+msgid "Applications"
+msgstr ""
+
+msgid "Pages"
+msgstr ""
+
 msgid "Searching…"
 msgstr ""
 
