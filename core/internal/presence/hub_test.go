@@ -119,3 +119,86 @@ func TestHub_CloseUser(t *testing.T) {
 		}
 	}
 }
+
+// SendToWatchers reaches only the tenant's tabs whose chatter shows that record.
+func TestHub_SendToWatchers(t *testing.T) {
+	h := NewHub()
+	tenant, other := uuid.New(), uuid.New()
+	rec, rec2 := uuid.New(), uuid.New()
+	mk := func(tn uuid.UUID, table string, id uuid.UUID) *client {
+		c := &client{tenantID: tn, userID: uuid.New(), send: make(chan []byte, 4)}
+		h.register(c)
+		h.watch(c, table, id)
+		return c
+	}
+	viewer, viewer2 := mk(tenant, "invoice", rec), mk(tenant, "invoice", rec)
+	otherRecord, otherTable := mk(tenant, "invoice", rec2), mk(tenant, "quote", rec)
+	otherTenant, idle := mk(other, "invoice", rec), mk(tenant, "", uuid.Nil)
+
+	h.SendToWatchers(tenant, "invoice", rec, []byte("x"))
+	for name, tc := range map[string]struct {
+		c    *client
+		want int
+	}{
+		"viewer": {viewer, 1}, "second viewer": {viewer2, 1}, "other record": {otherRecord, 0},
+		"other table": {otherTable, 0}, "other tenant": {otherTenant, 0}, "no chatter open": {idle, 0},
+	} {
+		if got := len(tc.c.send); got != tc.want {
+			t.Errorf("%s: %d frames, want %d", name, got, tc.want)
+		}
+	}
+}
+
+// readPump applies "watch" frames; a malformed one clears the previous watch.
+func TestReadPump_Watch(t *testing.T) {
+	h := NewHandler(nil, NewHub())
+	serverConn := make(chan *websocket.Conn, 1)
+	upgrader := websocket.Upgrader{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		serverConn <- conn
+	}))
+	defer srv.Close()
+	peer, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = peer.Close() }()
+	cl := &client{conn: <-serverConn, tenantID: uuid.New(), userID: uuid.New(), send: make(chan []byte, 1)}
+	h.hub.register(cl)
+	go h.readPump(t.Context(), cl)
+
+	watched := func() (string, uuid.UUID) {
+		h.hub.mu.Lock()
+		defer h.hub.mu.Unlock()
+		return cl.watchTable, cl.watchID
+	}
+	waitFor := func(table string, id uuid.UUID) {
+		t.Helper()
+		for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+			if gt, gid := watched(); gt == table && gid == id {
+				return
+			}
+		}
+		gt, gid := watched()
+		t.Fatalf("watching %q %s, want %q %s", gt, gid, table, id)
+	}
+	rec := uuid.New()
+	send := func(s string) {
+		if err := peer.WriteMessage(websocket.TextMessage, []byte(s)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	send(`{"type":"watch","table":"invoice","record":"` + rec.String() + `"}`)
+	waitFor("invoice", rec)
+	send(`{"type":"watch","table":"Bad;Table","record":"` + rec.String() + `"}`)
+	waitFor("", uuid.Nil)
+	send(`{"type":"watch","table":"invoice","record":"` + rec.String() + `"}`)
+	waitFor("invoice", rec)
+	send(`{"type":"watch"}`)
+	waitFor("", uuid.Nil)
+}

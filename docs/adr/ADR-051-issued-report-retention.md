@@ -61,7 +61,12 @@ flowchart LR
   (`/api/reports/outputs/`) is the only one EERP lets a same-origin page frame: `proxy.ts`'s
   CSP answers `frame-ancestors 'self'` and the gateway `X-Frame-Options: SAMEORIGIN` there,
   `'none'`/`DENY` everywhere else. Pitfall: a new framed route needs both changes.
-- Once the output's transaction commits, Go sends the issuer a `{"type":"chatter_refresh"}`
-  frame over the presence socket (`Handler.Announce`, `WithLive(hub)`), so their open chatter
-  panels re-read, whichever tab generated it. The frame names no record. Other users see the
-  entry on their next read.
+- Every open tab showing one of the output's anchors re-reads its chatter live. The chatter
+  panel tells the presence socket which record it shows (`{"type":"watch","table","record"}`,
+  sent again on every reconnect, empty table = none); Go keeps it only when the caller's row
+  scope shows the record (`orm.CanSeeRecord`). Once the output's transaction commits,
+  `Handler.Announce` (`WithLive(hub)`; sale's Send calls it too) sends
+  `{"type":"chatter_refresh","table","record_id"}` to the sockets watching each anchor
+  (`Hub.SendToWatchers`). Pitfalls: the hub is per process (ADR-019), so with several
+  `core-back` replicas only the tabs on the replica that made the PDF refresh; a frame sent
+  during a socket drop is lost until the next read.

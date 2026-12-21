@@ -31,7 +31,7 @@ type fakePDFs struct {
 	announced int
 }
 
-func (f *fakePDFs) Announce(auth.Identity) { f.announced++ }
+func (f *fakePDFs) Announce(context.Context, auth.Identity, string, string) { f.announced++ }
 
 func (f *fakePDFs) Record(_ context.Context, _ orm.Executor, _ auth.Identity, name, id string, _ []byte, sentTo []string) (string, error) {
 	f.recorded = append(f.recorded, name+"/"+id+" -> "+strings.Join(sentTo, ","))

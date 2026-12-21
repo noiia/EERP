@@ -94,6 +94,7 @@ export function connectPresenceSocket(): void {
   }
   // Frames sent while the socket was down aren't replayed: re-read the feed.
   ws.onopen = () => {
+    sendWatch() // a new socket knows nothing of the chatter this tab shows
     openedAt = Date.now()
     if (everOpened) notifyLiveReconnect()
     everOpened = true
@@ -115,6 +116,29 @@ function scheduleReconnect() {
     reconnectTimer = null
     connectPresenceSocket()
   }, delay)
+}
+
+// The record this tab's chatter panel shows: Go sends it a chatter_refresh frame
+// when it posts a report PDF to that chatter (ADR-051).
+let watching: { table: string; record: string } | null = null
+
+function sendWatch() {
+  if (socket?.readyState !== WebSocket.OPEN) return
+  socket.send(JSON.stringify({ type: 'watch', table: watching?.table ?? '', record: watching?.record ?? '' }))
+}
+
+/** Tells Go this tab's chatter shows (table, record) — sent again on every
+ * reconnect. Returns the cleanup, which stops watching unless another record
+ * was watched since. */
+export function watchRecord(table: string, record: string): () => void {
+  const mine = { table, record }
+  watching = mine
+  sendWatch()
+  return () => {
+    if (watching !== mine) return
+    watching = null
+    sendWatch()
+  }
 }
 
 /** Stops the socket and any pending reconnect — call on logout/unmount. */

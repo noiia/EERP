@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -110,9 +111,10 @@ func (h *Handler) WithArchive(db *orm.DB) *Handler {
 	return h
 }
 
-// liveSender routes a frame to some users' open sockets (*presence.Hub).
+// liveSender routes a frame to the sockets whose chatter panel shows a
+// record (*presence.Hub).
 type liveSender interface {
-	SendToUsers(tenantID uuid.UUID, userIDs []uuid.UUID, payload []byte)
+	SendToWatchers(tenantID uuid.UUID, table string, id uuid.UUID, payload []byte)
 }
 
 // WithLive lets Announce reach the issuer's open tabs over the presence socket.
@@ -121,16 +123,44 @@ func (h *Handler) WithLive(l liveSender) *Handler {
 	return h
 }
 
-var chatterRefreshFrame = []byte(`{"type":"chatter_refresh"}`)
-
-// Announce tells the issuer's open tabs to re-read their chatter panels. Call
-// it once the transaction that ran Record has committed (earlier, a re-read
-// would miss the entry). Only the issuer: the frame names no record, and other
-// viewers see the entry on their next read.
-func (h *Handler) Announce(identity auth.Identity) {
-	if h.live != nil && h.db != nil {
-		h.live.SendToUsers(identity.TenantID, []uuid.UUID{identity.UserID}, chatterRefreshFrame)
+// Announce tells every open tab showing one of the output's anchors to re-read
+// its chatter panel ({"type":"chatter_refresh","table","record_id"} over the
+// presence socket). Call it once the transaction that ran Record has
+// committed: earlier, a re-read would miss the entry. Best effort: a failed
+// anchor lookup only means no live refresh.
+func (h *Handler) Announce(ctx context.Context, identity auth.Identity, name, recordID string) {
+	if h.live == nil || h.db == nil {
+		return
 	}
+	anchors, err := anchorsOf(ctx, h.db, identity.TenantID, name, recordID)
+	if err != nil {
+		return
+	}
+	for _, a := range anchors {
+		frame, err := json.Marshal(map[string]string{"type": "chatter_refresh", "table": a.Table, "record_id": a.ID.String()})
+		if err == nil {
+			h.live.SendToWatchers(identity.TenantID, a.Table, a.ID, frame)
+		}
+	}
+}
+
+// anchorsOf lists the records whose chatter shows name's output for recordID
+// (none without a target or for a non-uuid id).
+func anchorsOf(ctx context.Context, ex orm.Executor, tenant uuid.UUID, name, recordID string) ([]Anchor, error) {
+	target, ok := targetOf(name)
+	id, err := uuid.Parse(recordID)
+	if !ok || err != nil {
+		return nil, nil
+	}
+	anchors := []Anchor{{Table: target.Table, ID: id}}
+	if target.Also != nil {
+		more, err := target.Also(ctx, ex, tenant, id)
+		if err != nil {
+			return nil, fmt.Errorf("reports: resolve chatter anchors: %w", err)
+		}
+		anchors = append(anchors, more...)
+	}
+	return anchors, nil
 }
 
 func pdfKey(tenant uuid.UUID, name, recordID string) string {
@@ -151,7 +181,7 @@ func (h *Handler) Record(ctx context.Context, ex orm.Executor, identity auth.Ide
 	if h.db == nil {
 		return key, nil
 	}
-	target, hasTarget := targetOf(name)
+	target, _ := targetOf(name)
 	sum := sha256.Sum256(pdf)
 	row, err := h.outputs.WithTx(ex).Create(ctx, ReportArchive{
 		TenantID: identity.TenantID, Report: name, TableName: target.Table, RecordID: recordID,
@@ -161,20 +191,12 @@ func (h *Handler) Record(ctx context.Context, ex orm.Executor, identity auth.Ide
 	if err != nil {
 		return "", fmt.Errorf("reports: archive pdf: %w", err)
 	}
-	if !hasTarget {
-		return key, nil
-	}
-	id, err := uuid.Parse(recordID)
+	anchors, err := anchorsOf(ctx, ex, identity.TenantID, name, recordID)
 	if err != nil {
-		return key, nil // not a record id: nothing to anchor on
+		return "", err
 	}
-	anchors := []Anchor{{Table: target.Table, ID: id}}
-	if target.Also != nil {
-		more, err := target.Also(ctx, ex, identity.TenantID, id)
-		if err != nil {
-			return "", fmt.Errorf("reports: resolve chatter anchors: %w", err)
-		}
-		anchors = append(anchors, more...)
+	if len(anchors) == 0 {
+		return key, nil
 	}
 	var email string
 	if err := ex.QueryRow(ctx, `SELECT email FROM users WHERE id = $1`, identity.UserID).Scan(&email); err != nil {
@@ -206,7 +228,7 @@ func (h *Handler) keep(ctx context.Context, identity auth.Identity, name, record
 		return err
 	})
 	if err == nil {
-		h.Announce(identity)
+		h.Announce(ctx, identity, name, recordID)
 	}
 	return key, err
 }

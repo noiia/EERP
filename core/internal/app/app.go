@@ -651,7 +651,7 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	srv.Echo().GET("/api/v1/cache/stats", cacheStatsHandler(a.cache, app.DB.Name), jwtMw, permMw)
 
 	// The presence socket's hub: every live frame (notifications, chat, the
-	// reports' chatter refresh) goes through it, so it exists before any producer.
+	// chatter refresh to the tabs watching a record) goes through it, so it exists before any producer.
 	presenceHub := presence.NewHub()
 
 	// Set when report generation is configured; sale's quote/invoice Send
@@ -823,7 +823,7 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	// here the way modules' PUT/reload are. A role with zero role_permissions
 	// grants (any freshly created custom role, admin_handler.go's CreateRole)
 	// must still get this like every other identity.
-	presenceHandler := presence.NewHandler(presence.NewRepository(app.DB), presenceHub)
+	presenceHandler := presence.NewHandler(presence.NewRepository(app.DB), presenceHub).WithRowScope(app.DB)
 	presenceAuthMw := authmw.JWTOrCookieMiddleware(tokenSvc, "eerp_access")
 	presenceGroup := srv.Echo().Group("/api/v1/presence", presenceAuthMw)
 	presenceGroup.GET("", presenceHandler.Get)

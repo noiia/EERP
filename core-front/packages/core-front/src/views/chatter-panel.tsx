@@ -14,6 +14,7 @@ import { AvatarWithPresence } from './presence-bubble'
 import { layout } from './tokens'
 import { useUiStore } from './ui-store'
 import { CHATTER_REFRESH, useEntityRefreshStore } from './entity-refresh-store'
+import { watchRecord } from './presence-store'
 import { ReportChatterEntry } from './report-chatter-entry'
 
 // The form chatter panel: a per-record activity feed — user-posted messages
@@ -155,8 +156,8 @@ export function ChatterPanel({ entity, recordId }: { entity: string; recordId?: 
   const [messages, setMessages] = useState<ChatterMessageRecord[]>([])
   const [draft, setDraft] = useState('')
   const [posting, setPosting] = useState(false)
-  // Bumped when a report PDF was generated or a server step ran (Go then
-  // posts to the chatter itself): re-read the feed.
+  // Bumped when a report PDF was generated (here, or by anyone: the socket's
+  // chatter_refresh frame) or a server step ran: re-read the feed.
   const refresh = useEntityRefreshStore((s) => s.bumps[CHATTER_REFRESH] ?? 0)
 
   useEffect(() => {
@@ -174,6 +175,9 @@ export function ChatterPanel({ entity, recordId }: { entity: string; recordId?: 
       cancelled = true
     }
   }, [ops, entity, recordId, refresh])
+
+  // Anyone generating a PDF of this record makes Go send this tab a chatter_refresh frame.
+  useEffect(() => (ops && recordId ? watchRecord(entity, recordId) : undefined), [ops, entity, recordId])
 
   if (!ops) return null
 
