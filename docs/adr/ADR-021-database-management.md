@@ -130,9 +130,10 @@ deployment, a locked-out admin), so it cannot ride the normal JWT session model.
   table the database doesn't have is skipped). A module that stores objects under a table of its
   own must be added to that list, or its files silently miss from extractions — this is what scopes an extraction to exactly that database's own objects out of
   a bucket potentially shared by several EERP databases on the same instance. Generated report
-  PDFs (`internal/reports`) are deliberately never included: that package persists no DB row for
-  its own S3 key at all, and a report is always regeneratable on demand from the underlying
-  invoice/quote/receipt data, which the SQL dump already carries.
+  PDFs (`internal/reports`) are included only for the reports listed in
+  `reports.PersistedReports` (invoices), whose every output is recorded in the append-only
+  `report_archive` table ([ADR-051](ADR-051-issued-report-retention.md)); the others have no DB
+  row and are regeneratable on demand from the data the SQL dump already carries.
 - **Dump/restore shells out to `pg_dump`/`pg_restore`** (PGDG apt repo in `core/Dockerfile`'s
   runtime stage, pinned to the server's own Postgres 18 major version) rather than reimplementing
   the dump format. `extract.go` streams a zip directly into the HTTP response via `archive/zip`

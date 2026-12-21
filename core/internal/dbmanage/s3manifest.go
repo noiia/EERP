@@ -30,14 +30,15 @@ var manifestSources = []struct {
 	{"attachment", false},
 	{"chat_attachment", true}, // Teams: files of direct conversations
 	{"team_file", true},       // Teams: folder files, channel uploads included
+	{"report_archive", false}, // issued PDFs kept as output (reports.PersistedReports)
 }
 
 // BuildManifest queries dbName itself (not necessarily the currently active
 // database) for every S3 object it references. Deliberately scoped to the
-// rows of manifestSources — generated report PDFs (internal/reports) have no
-// durable DB row for their own S3 key at all, so they can never be
-// discovered this way; they're always regeneratable on demand from the
-// underlying invoice/quote/receipt data, which IS in the SQL dump. Bundling
+// rows of manifestSources — a generated report PDF has a DB row only when
+// its report is in reports.PersistedReports (report_archive: invoices, kept
+// as issued); the others are regeneratable on demand from the underlying
+// quote/receipt data, which IS in the SQL dump. Bundling
 // only what a DB-side manifest can actually describe (rather than trying to
 // enumerate the whole bucket) is what keeps an extraction scoped to exactly
 // this database's own objects out of a bucket potentially shared by several

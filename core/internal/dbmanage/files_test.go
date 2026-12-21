@@ -17,7 +17,9 @@ import (
 	_ "core/modules/attachments"
 	_ "core/modules/auth"
 	_ "core/modules/pictures"
+	_ "core/modules/reportarchive"
 	_ "core/modules/teams"
+	"core/orm"
 
 	"github.com/google/uuid"
 )
@@ -62,25 +64,33 @@ func TestPersistDBName(t *testing.T) {
 	}
 }
 
-// BuildManifest lists every picture, attachment and live Teams file object of
+// BuildManifest lists every picture, attachment, archived report PDF and live Teams file object of
 // one database, and is never nil — an empty database encodes as [].
 func TestBuildManifest(t *testing.T) {
 	ctx := context.Background()
 	cfg := testdb.Config(t)
 	app := testdb.Open(t)
-	testdb.MigrateModules(t, app, "pictures", "attachments", "auth", "teams")
+	testdb.MigrateModules(t, app, "pictures", "attachments", "auth", "teams", "reportarchive")
 	tenant := uuid.New()
 	t.Cleanup(func() {
 		_, _ = app.DB.Exec(ctx, `DELETE FROM picture WHERE tenant_id = $1`, tenant)
 		_, _ = app.DB.Exec(ctx, `DELETE FROM attachment WHERE tenant_id = $1`, tenant)
 		_, _ = app.DB.Exec(ctx, `DELETE FROM chat_attachment WHERE tenant_id = $1`, tenant)
 		_, _ = app.DB.Exec(ctx, `DELETE FROM team_file WHERE tenant_id = $1`, tenant)
+		// report_archive refuses deletes; replica mode skips its trigger here only.
+		_ = orm.Transact(ctx, app.DB, func(tx *orm.Tx) error {
+			_, _ = tx.Exec(ctx, `SET LOCAL session_replication_role = replica`)
+			_, err := tx.Exec(ctx, `DELETE FROM report_archive WHERE tenant_id = $1`, tenant)
+			return err
+		})
 	})
 	for _, q := range []string{
 		`INSERT INTO chat_attachment (tenant_id, message_id, filename, mime, size, object_key) VALUES ($1, $2, 'a.png', 'image/png', 3, 'k/chat')`,
 		`INSERT INTO team_file (tenant_id, team_id, name, mime, size, object_key, uploaded_by) VALUES ($1, $2, 'b.png', 'image/png', 3, 'k/file', $2)`,
 		// A deleted Teams file's object is gone: never listed.
 		`INSERT INTO team_file (tenant_id, team_id, name, mime, size, object_key, uploaded_by, deleted_at) VALUES ($1, $2, 'c.png', 'image/png', 3, 'k/gone', $2, now())`,
+		// An issued invoice PDF kept as output (reports.PersistedReports).
+		`INSERT INTO report_archive (tenant_id, report, record_id, user_id, object_key, mime, size, sha256) VALUES ($1, 'sale.invoice', 'rec', $2, 'k/inv', 'application/pdf', 3, 'h')`,
 	} {
 		if _, err := app.DB.Exec(ctx, q, tenant, uuid.New()); err != nil {
 			t.Fatal(err)
@@ -109,7 +119,7 @@ func TestBuildManifest(t *testing.T) {
 			found[e.Table] = e.ObjectKey
 		}
 	}
-	want := map[string]string{"picture": "k/pic", "attachment": "k/doc", "chat_attachment": "k/chat", "team_file": "k/file"}
+	want := map[string]string{"picture": "k/pic", "attachment": "k/doc", "chat_attachment": "k/chat", "team_file": "k/file", "report_archive": "k/inv"}
 	if fmt.Sprint(found) != fmt.Sprint(want) {
 		t.Errorf("manifest entries for the tenant = %v, want %v", found, want)
 	}

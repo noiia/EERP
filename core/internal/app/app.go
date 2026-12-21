@@ -676,7 +676,7 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 			tokenSvc,
 			permRepo,
 			configContent.FrontendBaseURL,
-		)
+		).WithArchive(app.DB)
 		reportsGroup := srv.Echo().Group("/api/v1/reports", jwtMw)
 		reportsGroup.POST("/:name/:id/pdf", reportsHandler.GeneratePDF)
 		reportsGroup.GET("/pdf", reportsHandler.DownloadPDF, permMw)

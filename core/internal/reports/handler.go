@@ -1,7 +1,6 @@
 package reports
 
 import (
-	"bytes"
 	"context"
 	"core/internal/httperr"
 	"errors"
@@ -13,6 +12,7 @@ import (
 
 	"core/internal/auth"
 	"core/internal/pictures"
+	"core/orm"
 
 	"github.com/labstack/echo/v5"
 )
@@ -42,6 +42,7 @@ type Handler struct {
 	tokens       tokenIssuer
 	permissions  permissionSource
 	frontendBase string
+	archive      *orm.Repository[ReportArchive] // nil = no archiving (WithArchive)
 }
 
 // NewHandler constructs the reports Handler. frontendBase is core-front's
@@ -76,7 +77,7 @@ func (h *Handler) GeneratePDF(c *echo.Context) error {
 		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "name and id are required.")
 	}
 
-	pdf, err := h.Render(ctx, identity, name, recordID)
+	pdf, err := h.render(ctx, identity, name, recordID)
 	if errors.Is(err, ErrForbidden) {
 		return httperr.Write(c, http.StatusForbidden, "FORBIDDEN", "Insufficient permissions.")
 	}
@@ -87,9 +88,9 @@ func (h *Handler) GeneratePDF(c *echo.Context) error {
 		return err
 	}
 
-	key := fmt.Sprintf("reports/%s/%s/%s/%d.pdf", identity.TenantID, name, recordID, time.Now().UTC().Unix())
-	if err := h.objects.Put(ctx, key, "application/pdf", int64(len(pdf)), bytes.NewReader(pdf)); err != nil {
-		return fmt.Errorf("reports: store pdf: %w", err)
+	key, err := h.keep(ctx, identity.TenantID, identity.UserID, name, recordID, pdf)
+	if err != nil {
+		return err
 	}
 
 	return c.JSON(http.StatusCreated, map[string]string{
@@ -105,9 +106,21 @@ var ErrRenderFailed = errors.New("reports: render failed")
 
 // Render renders one record's report to PDF bytes as identity — the same
 // report:<name>:read check and short-lived print token GeneratePDF uses, but
-// nothing stored: for a backend flow that needs the bytes themselves (e.g.
-// sale's quote/invoice Send, which attaches the PDF to an email).
+// nothing stored — unless name is in PersistedReports, whose every output is
+// archived: for a backend flow that needs the bytes themselves (e.g. sale's
+// quote/invoice Send, which attaches the PDF to an email).
 func (h *Handler) Render(ctx context.Context, identity auth.Identity, name, recordID string) ([]byte, error) {
+	pdf, err := h.render(ctx, identity, name, recordID)
+	if err != nil || h.archive == nil || !PersistedReports[name] {
+		return pdf, err
+	}
+	if _, err := h.keep(ctx, identity.TenantID, identity.UserID, name, recordID, pdf); err != nil {
+		return nil, err
+	}
+	return pdf, nil
+}
+
+func (h *Handler) render(ctx context.Context, identity auth.Identity, name, recordID string) ([]byte, error) {
 	required := "report:" + name + ":read"
 	allowed, err := h.permissions.Has(ctx, identity.Roles, required)
 	if err != nil {
