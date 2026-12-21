@@ -1,6 +1,7 @@
 'use client'
 import { useMemo, useState, type ReactNode } from 'react'
 import Alert from '@mui/material/Alert'
+import Autocomplete from '@mui/material/Autocomplete'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import Card from '@mui/material/Card'
@@ -11,6 +12,7 @@ import List from '@mui/material/List'
 import ListItem from '@mui/material/ListItem'
 import ListItemText from '@mui/material/ListItemText'
 import Stack from '@mui/material/Stack'
+import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
 import {
   byPrefixAndName,
@@ -23,10 +25,11 @@ import {
   type IconDefinition,
   type MenuModule,
 } from '@eerp/core-front'
+import { useRouter } from 'next/navigation'
 import { setMyMenuOrder } from '@/lib/preferences'
 import { titleize } from '@/lib/titleize'
 import { useReorder } from '@/lib/use-reorder'
-import type { HomeSearchEntry } from './home-search'
+import { searchHome, type HomeSearchEntry } from './home-search'
 
 // The landing menu: one square tile per installed application. A Client Component
 // because each tile uses MUI's `component={IntentLink}` (a function prop MUI can't receive
@@ -185,8 +188,8 @@ export default function Menu({
   order = NO_ORDER,
   searchEntries = NO_SEARCH_ENTRIES,
 }: MenuProps) {
-  // Placeholder until the search Autocomplete lands: accepted, not yet rendered.
-  void searchEntries
+  const [inputValue, setInputValue] = useState('')
+  const router = useRouter()
   // Tile labels are the module's display_name (module.json), falling back to a
   // titleized module name when absent — either way a msgid like any other
   // string, so a module can localize its tile by translating it in its .po.
@@ -256,6 +259,51 @@ export default function Menu({
             {reordering ? t('Done') : t('Reorder')}
           </Button>
         </Stack>
+      )}
+
+      {!reordering && searchEntries.length > 0 && (
+        <Box sx={{ maxWidth: 480, mx: 'auto', mb: 3 }}>
+          <Autocomplete
+            options={searchHome(inputValue, searchEntries, t)}
+            filterOptions={(o) => o}
+            autoHighlight
+            clearOnEscape
+            value={null}
+            inputValue={inputValue}
+            onInputChange={(_, v) => setInputValue(v)}
+            onChange={(_, option) => {
+              if (option) {
+                router.push(erpPath(option.href))
+                setInputValue('')
+              }
+            }}
+            groupBy={(o) => (o.kind === 'module' ? t('Applications') : t('Pages'))}
+            getOptionLabel={(o) => t(o.label)}
+            isOptionEqualToValue={(a, b) => a.id === b.id}
+            noOptionsText={t('No results')}
+            renderOption={(props, option) => (
+              <li {...props} key={option.id}>
+                <ListItemText
+                  primary={t(option.label)}
+                  secondary={option.kind === 'page' ? t(option.moduleLabel) : undefined}
+                />
+              </li>
+            )}
+            renderInput={(params) => (
+              <TextField
+                {...params}
+                placeholder={t('Search applications and pages…')}
+                slotProps={{
+                  ...params.slotProps,
+                  htmlInput: {
+                    ...params.slotProps?.htmlInput,
+                    'aria-label': t('Search applications and pages…'),
+                  },
+                }}
+              />
+            )}
+          />
+        </Box>
       )}
 
       {reordering ? (

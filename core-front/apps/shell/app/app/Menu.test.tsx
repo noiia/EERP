@@ -1,14 +1,53 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import Menu, { menuIconColor } from './Menu'
 import { CATEGORICAL_LIGHT } from '@eerp/core-front'
 import type { IconDefinition, MenuModule } from '@eerp/core-front'
+import type { HomeSearchEntry } from './home-search'
+
+const { push } = vi.hoisted(() => ({ push: vi.fn() }))
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }))
 
 const handshake = {
   prefix: 'fas',
   iconName: 'handshake',
   icon: [512, 512, [], '', 'M0 0h512v512H0z'],
 } as IconDefinition
+
+const searchEntries: HomeSearchEntry[] = [
+  {
+    id: 'module:crm',
+    kind: 'module',
+    label: 'Crm',
+    moduleName: 'crm',
+    moduleLabel: 'Crm',
+    href: '/crm/contacts',
+  },
+  {
+    id: 'module:sale',
+    kind: 'module',
+    label: 'Sale',
+    moduleName: 'sale',
+    moduleLabel: 'Sale',
+    href: '/sale',
+  },
+  {
+    id: 'page:crm:/crm/dashboard',
+    kind: 'page',
+    label: 'Dashboard',
+    moduleName: 'crm',
+    moduleLabel: 'Crm',
+    href: '/crm/dashboard',
+  },
+  {
+    id: 'page:sale:/sale/taxes',
+    kind: 'page',
+    label: 'Taxes',
+    moduleName: 'sale',
+    moduleLabel: 'Sale',
+    href: '/sale/taxes',
+  },
+]
 
 const descriptor = { entity: 'x', viewType: 'tree', fields: [] }
 const menu = [
@@ -20,6 +59,7 @@ describe('Menu', () => {
   let errorSpy: ReturnType<typeof vi.spyOn>
 
   beforeEach(() => {
+    push.mockReset()
     errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
   })
   afterEach(() => {
@@ -122,5 +162,41 @@ describe('Menu', () => {
     render(<Menu menu={[]} />)
     expect(screen.getByText('No applications are available for your account.')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /settings/i })).toHaveAttribute('href', '/app/settings')
+  })
+
+  it('typing a query lists applications before pages, with the application as a page secondary label', () => {
+    render(<Menu menu={menu} searchEntries={searchEntries} />)
+    const input = screen.getByLabelText(/search applications and pages/i)
+    fireEvent.focus(input)
+    fireEvent.change(input, { target: { value: 'crm' } })
+    const options = screen.getAllByRole('option')
+    expect(options).toHaveLength(2)
+    expect(options[0]).toHaveTextContent('Crm')
+    expect(options[0]).not.toHaveTextContent('Dashboard')
+    expect(options[1]).toHaveTextContent('Dashboard')
+    expect(options[1]).toHaveTextContent('Crm')
+  })
+
+  it('choosing a page navigates once to its erpPath and clears the input', () => {
+    render(<Menu menu={menu} searchEntries={searchEntries} />)
+    const input = screen.getByLabelText(/search applications and pages/i)
+    fireEvent.focus(input)
+    fireEvent.change(input, { target: { value: 'taxes' } })
+    fireEvent.click(screen.getByRole('option', { name: /taxes/i }))
+    expect(push).toHaveBeenCalledTimes(1)
+    expect(push).toHaveBeenCalledWith('/app/sale/taxes')
+    expect(input).toHaveValue('')
+  })
+
+  it('renders no search input without searchEntries', () => {
+    render(<Menu menu={menu} />)
+    expect(screen.queryByLabelText(/search applications and pages/i)).not.toBeInTheDocument()
+  })
+
+  it('hides the search input while reordering', () => {
+    render(<Menu menu={menu} searchEntries={searchEntries} />)
+    expect(screen.getByLabelText(/search applications and pages/i)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Reorder' }))
+    expect(screen.queryByLabelText(/search applications and pages/i)).not.toBeInTheDocument()
   })
 })
