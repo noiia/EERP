@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { MenuModule } from '@eerp/core-front'
+import type { ModuleHeaderMenus } from '@eerp/core-front/server'
+import { buildHomeSearchIndex } from './home-search-index'
 const setMyMenuOrder = vi.fn()
 vi.mock('@/lib/preferences', () => ({ setMyMenuOrder: (o: string[]) => setMyMenuOrder(o) }))
 
@@ -122,5 +124,115 @@ describe('Menu order', () => {
     expect(setMyMenuOrder).toHaveBeenCalledWith([])
     await waitFor(() => expect(tileNames()).toEqual(['crm', 'sale', 'settings']))
     expect(screen.queryByRole('button', { name: 'Reset order' })).not.toBeInTheDocument()
+  })
+})
+
+const searchMenu = [
+  { name: 'crm', displayName: 'CRM', routes: [{ path: '/crm/contacts', descriptor }] },
+  { name: 'sale', routes: [{ path: '/sale/quotes', descriptor, navQuery: undefined }] },
+] as unknown as MenuModule[]
+
+const searchHeaderMenus = [
+  {
+    module: 'crm',
+    menus: [
+      {
+        name: '/crm/contacts',
+        label: 'Contacts',
+        entries: [
+          { kind: 'line', label: 'Contacts', path: '/crm/contacts' },
+          { kind: 'line', label: 'Secret', path: '/crm/secret', permission: 'crm:secret:read' },
+          { kind: 'line', label: 'One contact', path: '/crm/contacts/:id' },
+          {
+            kind: 'group',
+            label: 'More',
+            children: [
+              { kind: 'line', label: 'Reports', path: '/crm/reports' },
+              { kind: 'line', label: 'Hidden report', path: '/crm/hidden', permission: 'crm:hidden:read' },
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  {
+    module: 'stock',
+    menus: [{ name: 'x', label: 'X', entries: [{ kind: 'line', label: 'Stock', path: '/stock' }] }],
+  },
+] as unknown as ModuleHeaderMenus[]
+
+describe('buildHomeSearchIndex', () => {
+  it('emits a module entry per module plus the Settings entry', () => {
+    const entries = buildHomeSearchIndex(searchMenu, searchHeaderMenus, ['crm:contacts:read'])
+
+    const crm = entries.find((entry) => entry.id === 'module:crm')
+    expect(crm).toMatchObject({
+      kind: 'module',
+      label: 'CRM',
+      moduleName: 'crm',
+      moduleLabel: 'CRM',
+      href: '/crm/contacts',
+    })
+    const sale = entries.find((entry) => entry.id === 'module:sale')
+    expect(sale).toMatchObject({
+      kind: 'module',
+      label: 'Sale',
+      moduleName: 'sale',
+      moduleLabel: 'Sale',
+      href: '/sale/quotes',
+    })
+    expect(entries.find((entry) => entry.id === 'module:settings')).toMatchObject({
+      kind: 'module',
+      label: 'Settings',
+      moduleName: 'settings',
+      moduleLabel: 'Settings',
+      href: '/settings',
+    })
+  })
+
+  it('omits header menus for modules absent from the menu', () => {
+    const entries = buildHomeSearchIndex(searchMenu, searchHeaderMenus, ['crm:contacts:read'])
+    expect(entries.some((entry) => entry.moduleName === 'stock')).toBe(false)
+    expect(entries.map((entry) => entry.label)).not.toContain('Stock')
+  })
+
+  it('drops permission-gated page lines while group siblings survive', () => {
+    const entries = buildHomeSearchIndex(searchMenu, searchHeaderMenus, ['crm:contacts:read'])
+    expect(entries.map((entry) => entry.label)).not.toContain('Secret')
+    expect(entries.map((entry) => entry.label)).not.toContain('Hidden report')
+    expect(entries.find((entry) => entry.label === 'Reports')).toMatchObject({
+      kind: 'page',
+      moduleName: 'crm',
+      moduleLabel: 'CRM',
+      href: '/crm/reports',
+    })
+  })
+
+  it('drops parameterised paths', () => {
+    const entries = buildHomeSearchIndex(searchMenu, searchHeaderMenus, ['crm:contacts:read'])
+    expect(entries.map((entry) => entry.label)).not.toContain('One contact')
+    expect(entries.some((entry) => entry.href.includes(':'))).toBe(false)
+  })
+
+  it('does not offer a page twice when its href duplicates a module href', () => {
+    const entries = buildHomeSearchIndex(searchMenu, searchHeaderMenus, ['crm:contacts:read'])
+    const duplicates = entries.filter((entry) => entry.href === '/crm/contacts')
+    expect(duplicates).toHaveLength(1)
+    expect(duplicates[0]).toMatchObject({ kind: 'module', id: 'module:crm' })
+  })
+
+  it('appends a first-route navQuery to the module href', () => {
+    const navQueryMenu = [
+      {
+        name: 'sale',
+        routes: [
+          { path: '/sale/quotes', descriptor: { ...descriptor, navQuery: '?filter[active]=true' } },
+        ],
+      },
+    ] as unknown as MenuModule[]
+    const entries = buildHomeSearchIndex(navQueryMenu, [], [])
+    expect(entries.find((entry) => entry.id === 'module:sale')).toMatchObject({
+      href: '/sale/quotes?filter[active]=true',
+    })
   })
 })
