@@ -1,11 +1,51 @@
-// Mirrors sale's computeLineTotal/resolveUnitPrice/variantRate/percentageRate, pinned by
+// Mirrors sale's ComputeLineTotal/resolveUnitPrice/variantRate/effectiveRate, pinned by
 // core/modules/pos/testdata/pricing_fixture.json. Same IEEE-754 float arithmetic as Go.
 import type { WireLine } from './chain'
 
-export interface PosTax { kind: 'percentage' | 'fixed'; rate: number; amount: number }
+export interface PosTax { kind: 'percentage' | 'fixed'; rate: number; amount: number; rank?: number }
 
 /** Round half away from zero, like Go's math.Round (Math.round rounds -0.5 up). */
 export const roundHalfAway = (x: number): number => Math.sign(x) * Math.round(Math.abs(x))
+
+// DefaultTaxRank: the level of every tax created before ranks existed; a
+// missing rank (old cached catalog) means 0.
+const DefaultTaxRank = 0
+
+interface TaxLevel { rank: number; rate: number; fixed: number }
+
+function taxLevels(legacyRate: number, taxes: PosTax[]): TaxLevel[] {
+  const byRank = new Map<number, TaxLevel>()
+  const level = (rank: number): TaxLevel => {
+    let l = byRank.get(rank)
+    if (!l) {
+      l = { rank, rate: 0, fixed: 0 }
+      byRank.set(rank, l)
+    }
+    return l
+  }
+  if (legacyRate !== 0) level(DefaultTaxRank).rate += legacyRate
+  for (const t of taxes) {
+    const l = level(t.rank ?? DefaultTaxRank)
+    if (t.kind === 'fixed') l.fixed += t.amount
+    else l.rate += t.rate
+  }
+  return [...byRank.values()].sort((a, b) => a.rank - b.rank)
+}
+
+function percentageRate(taxes: PosTax[]): number {
+  let rate = 0
+  for (const t of taxes) if (t.kind !== 'fixed') rate += t.rate
+  return rate
+}
+
+function effectiveRate(legacyRate: number, taxes: PosTax[]): number {
+  const levels = taxLevels(legacyRate, taxes).filter((l) => l.rate !== 0)
+  if (levels.length === 0) return 0
+  if (levels.length === 1) return percentageRate(taxes) + legacyRate
+  let f = 1.0
+  for (const l of levels) f *= 1 + l.rate
+  return f - 1
+}
 
 function compute(
   p: { unit_price: number; taxes: PosTax[] },
@@ -14,16 +54,22 @@ function compute(
 ) {
   const base = v?.unit_price ?? p.unit_price
   const legacy = v?.tax_rate ?? 0
-  let rate = legacy
-  let pct = 0
-  let fixed = 0
-  for (const t of p.taxes) {
-    if (t.kind === 'fixed') fixed += t.amount
-    else { rate += t.rate; pct += t.rate }
+  const levels = taxLevels(legacy, p.taxes)
+  let subtotal: number
+  let total: number
+  if (included) {
+    subtotal = base
+    for (let i = levels.length - 1; i >= 0; i--) {
+      subtotal = (subtotal - levels[i].fixed) / (1 + levels[i].rate)
+    }
+    total = base
+  } else {
+    let acc = base
+    for (const l of levels) acc = acc + acc * l.rate + l.fixed
+    subtotal = base
+    total = acc
   }
-  const subtotal = included ? (base - fixed) / (1 + rate) : base
-  const total = included ? base : base + base * rate + fixed
-  return { total, subtotal, rate_bp: roundHalfAway((legacy + pct) * 10000) }
+  return { total, subtotal, rate_bp: roundHalfAway(effectiveRate(legacy, p.taxes) * 10000) }
 }
 
 export function unitPrice(
