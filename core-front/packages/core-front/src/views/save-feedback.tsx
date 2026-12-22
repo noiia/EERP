@@ -18,7 +18,10 @@ interface SaveFeedbackStore {
 export const useSaveFeedbackStore = create<SaveFeedbackStore>((set) => ({
   pending: 0,
   savedAt: null,
-  begin: () => set((s) => ({ pending: s.pending + 1 })),
+  begin: () =>
+    set((s) =>
+      s.pending === 0 ? { pending: 1, savedAt: null } : { pending: s.pending + 1 },
+    ),
   end: (ok) =>
     set((s) => {
       const pending = Math.max(0, s.pending - 1)
@@ -52,9 +55,17 @@ export function SaveFeedbackHost() {
   const savedAt = useSaveFeedbackStore((s) => s.savedAt)
   const [dismissedSavedAt, setDismissedSavedAt] = useState<number | null>(null)
   const open = pending > 0 || (savedAt !== null && savedAt !== dismissedSavedAt)
+  // Remount on the Saving… -> Saved transition so the Saved display gets its own
+  // autoHide window instead of inheriting the one started by the first begin().
+  const snackbarKey = pending > 0
+    ? 'saving'
+    : savedAt !== null
+      ? `saved-${savedAt}`
+      : 'idle'
 
   return (
     <Snackbar
+      key={snackbarKey}
       open={open}
       autoHideDuration={2000}
       anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}

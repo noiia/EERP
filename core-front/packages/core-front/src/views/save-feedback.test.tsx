@@ -32,6 +32,21 @@ describe('useSaveFeedbackStore', () => {
     expect(useSaveFeedbackStore.getState().savedAt).toBeNull()
   })
 
+  it('begin from pending 0 invalidates a previous savedAt so a later failure shows nothing', () => {
+    const { begin, end } = useSaveFeedbackStore.getState()
+    begin()
+    end(true)
+    expect(typeof useSaveFeedbackStore.getState().savedAt).toBe('number')
+
+    begin()
+    expect(useSaveFeedbackStore.getState().pending).toBe(1)
+    expect(useSaveFeedbackStore.getState().savedAt).toBeNull()
+
+    end(false)
+    expect(useSaveFeedbackStore.getState().pending).toBe(0)
+    expect(useSaveFeedbackStore.getState().savedAt).toBeNull()
+  })
+
   it('end at pending 0 leaves pending at 0 and does not set savedAt on failure', () => {
     useSaveFeedbackStore.getState().end(false)
     expect(useSaveFeedbackStore.getState().pending).toBe(0)
@@ -177,6 +192,58 @@ describe('SaveFeedbackHost', () => {
       useSaveFeedbackStore.getState().end(true)
     })
     expect(await screen.findByText('Saved')).toBeInTheDocument()
+  })
+
+  it('a failed save after a previous Saved removes the stale Saved and shows nothing', async () => {
+    render(<SaveFeedbackHost />)
+    await act(async () => {
+      await trackSave(async () => ({ ok: true as const }))
+    })
+    expect(await screen.findByText('Saved')).toBeInTheDocument()
+
+    await act(async () => {
+      await trackSave(async () => ({ ok: false, message: 'no' }))
+    })
+
+    expect(screen.queryByText('Saved')).not.toBeInTheDocument()
+    expect(screen.queryByText('Saving…')).not.toBeInTheDocument()
+  })
+
+  it('Saved appears only after the last of overlapping saves and gets its own 2000 ms window', async () => {
+    vi.useFakeTimers()
+    render(<SaveFeedbackHost />)
+    act(() => {
+      useSaveFeedbackStore.getState().begin()
+      useSaveFeedbackStore.getState().begin()
+    })
+    expect(screen.getByText('Saving…')).toBeInTheDocument()
+
+    // Long write: the initial Saving… auto-hide window elapses before the saves end.
+    act(() => {
+      vi.advanceTimersByTime(1500)
+    })
+    act(() => useSaveFeedbackStore.getState().end(true))
+    expect(useSaveFeedbackStore.getState().pending).toBe(1)
+    expect(useSaveFeedbackStore.getState().savedAt).toBeNull()
+    expect(screen.queryByText('Saved')).not.toBeInTheDocument()
+    expect(screen.getByText('Saving…')).toBeInTheDocument()
+
+    act(() => {
+      vi.advanceTimersByTime(600)
+    })
+    act(() => useSaveFeedbackStore.getState().end(true))
+    expect(screen.getByText('Saved')).toBeInTheDocument()
+
+    // The Saved window starts at the Saving… -> Saved transition, not at the first begin().
+    act(() => {
+      vi.advanceTimersByTime(1999)
+    })
+    expect(screen.getByText('Saved')).toBeInTheDocument()
+
+    act(() => {
+      vi.advanceTimersByTime(1)
+    })
+    expect(screen.queryByText('Saved')).not.toBeInTheDocument()
   })
 
   it('hides Saved after 2000 ms', async () => {
