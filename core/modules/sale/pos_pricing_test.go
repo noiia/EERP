@@ -40,7 +40,7 @@ func TestPOSPricingFixture(t *testing.T) {
 			variant := warehouse.ProductVariant{UnitPrice: c.VariantPrice, TaxRate: c.VariantRate}
 			price := resolveUnitPrice(product, variant)
 			rate := variantRate(variant) + percentageRate(c.Taxes)
-			subtotal, total := computeLineTotal(price, variantRate(variant), c.Taxes, c.Included)
+			subtotal, total := ComputeLineTotal(price, variantRate(variant), c.Taxes, c.Included)
 			gotTTC := int64(math.Round(total * 100))
 			gotTax := int64(math.Round((total - subtotal) * 100))
 			gotBP := int64(math.Round(rate * 10000))

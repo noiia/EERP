@@ -522,7 +522,7 @@ func convertQuote(ctx context.Context, tx *orm.Tx, q Quote, lines []QuoteLine, c
 			PriceListID: l.PriceListID, PriceLocked: &locked,
 
 			TenantID: q.TenantID}
-		sl.Subtotal, sl.Total = computeLineTotal(l.Quantity*l.UnitPrice, l.TaxRate, nil, taxIncluded)
+		sl.Subtotal, sl.Total = ComputeLineTotal(l.Quantity*l.UnitPrice, l.TaxRate, nil, taxIncluded)
 		saleLines[i] = sl
 	}
 	subtotal, taxAmount, total := sumLines(saleLines)

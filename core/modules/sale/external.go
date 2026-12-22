@@ -118,7 +118,7 @@ func CreateInvoice(ctx context.Context, ex orm.Executor, req InvoiceRequest) (In
 	if err != nil {
 		return Invoice{}, err
 	}
-	subtotal, total := computeLineTotal(req.Quantity*price, rate, taxes, included)
+	subtotal, total := ComputeLineTotal(req.Quantity*price, rate, taxes, included)
 	tax := total - subtotal
 	inv := Invoice{Number: number, IssueDate: &now, Subject: req.Subject, CustomerID: req.CustomerID,
 		CustomerName: req.CustomerName, CustomerEmail: req.CustomerEmail, Status: "sent",
@@ -173,7 +173,7 @@ func VariantPricing(ctx context.Context, ex orm.Executor, tenant, variantID uuid
 	}
 	rate := variantRate(variant)
 	return resolveUnitPrice(product, variant), func(unit float64) float64 {
-		_, total := computeLineTotal(unit, rate, taxes, included)
+		_, total := ComputeLineTotal(unit, rate, taxes, included)
 		return total
 	}, nil
 }

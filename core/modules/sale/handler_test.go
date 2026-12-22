@@ -166,14 +166,77 @@ func TestComputeLineTotal(t *testing.T) {
 			true,
 			105.0 / 1.3, 110,
 		},
+		// Ranked cascade (issue #145), base 10.00.
+		{"ranked: VAT 20% rank 0 only", 10, 0,
+			[]SaleTax{{Kind: "percentage", Rate: 0.2, Rank: 0}}, false, 10, 12},
+		{"ranked: fixed 0.50 rank -1 before VAT 20% rank 0", 10, 0,
+			[]SaleTax{{Kind: "fixed", Amount: 0.5, Rank: -1}, {Kind: "percentage", Rate: 0.2, Rank: 0}}, false, 10, 12.6},
+		{"ranked: 10% rank 0 then 5% rank 1", 10, 0,
+			[]SaleTax{{Kind: "percentage", Rate: 0.1, Rank: 0}, {Kind: "percentage", Rate: 0.05, Rank: 1}}, false, 10, 11.55},
+		{"ranked: 10% and 5% both rank 0 summed", 10, 0,
+			[]SaleTax{{Kind: "percentage", Rate: 0.1, Rank: 0}, {Kind: "percentage", Rate: 0.05, Rank: 0}}, false, 10, 11.5},
+		{"ranked included: fixed 0.50 rank -1, VAT 20% rank 0, final 12.60", 12.6, 0,
+			[]SaleTax{{Kind: "fixed", Amount: 0.5, Rank: -1}, {Kind: "percentage", Rate: 0.2, Rank: 0}}, true, 10, 12.6},
+		{"ranked: legacy rate joins rank 0", 10, 0.1,
+			[]SaleTax{{Kind: "percentage", Rate: 0.1, Rank: 0}}, false, 10, 12},
+		{"ranked: negative rank alone", 10, 0,
+			[]SaleTax{{Kind: "percentage", Rate: 0.1, Rank: -2}}, false, 10, 11},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			gotSubtotal, gotTotal := computeLineTotal(tt.base, tt.legacyRate, tt.taxes, tt.included)
+			gotSubtotal, gotTotal := ComputeLineTotal(tt.base, tt.legacyRate, tt.taxes, tt.included)
 			if !almostEqual(gotSubtotal, tt.wantSubtotal) || !almostEqual(gotTotal, tt.wantTotal) {
-				t.Errorf("computeLineTotal() = (%v, %v), want (%v, %v)", gotSubtotal, gotTotal, tt.wantSubtotal, tt.wantTotal)
+				t.Errorf("ComputeLineTotal() = (%v, %v), want (%v, %v)", gotSubtotal, gotTotal, tt.wantSubtotal, tt.wantTotal)
 			}
 		})
+	}
+}
+
+// Included-mode round trip: solving the subtotal backwards then
+// recomputing excluded from it must reproduce the original final price.
+func TestComputeLineTotal_RoundTrip(t *testing.T) {
+	cases := []struct {
+		name   string
+		base   float64
+		legacy float64
+		taxes  []SaleTax
+	}{
+		{"fixed then VAT", 12.6, 0, []SaleTax{{Kind: "fixed", Amount: 0.5, Rank: -1}, {Kind: "percentage", Rate: 0.2, Rank: 0}}},
+		{"two percentage ranks", 11.55, 0, []SaleTax{{Kind: "percentage", Rate: 0.1, Rank: 0}, {Kind: "percentage", Rate: 0.05, Rank: 1}}},
+		{"legacy + ranked fixed + percentage", 100, 0.1, []SaleTax{{Kind: "fixed", Amount: 2, Rank: 0}, {Kind: "percentage", Rate: 0.2, Rank: 1}}},
+		{"same rank summed", 11.5, 0, []SaleTax{{Kind: "percentage", Rate: 0.1, Rank: 0}, {Kind: "percentage", Rate: 0.05, Rank: 0}}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			subtotal, total := ComputeLineTotal(tc.base, tc.legacy, tc.taxes, true)
+			if !almostEqual(total, tc.base) {
+				t.Fatalf("included total = %v, want %v", total, tc.base)
+			}
+			_, got := ComputeLineTotal(subtotal, tc.legacy, tc.taxes, false)
+			if !almostEqual(got, tc.base) {
+				t.Errorf("round-trip total = %v, want %v (subtotal %v)", got, tc.base, subtotal)
+			}
+		})
+	}
+}
+
+func TestEffectiveRate(t *testing.T) {
+	if got := effectiveRate(0, nil); got != 0 {
+		t.Errorf("effectiveRate(no taxes) = %v, want 0", got)
+	}
+	// One rate-bearing level: plain sum, identical to percentageRate + legacy.
+	taxes := []SaleTax{{Kind: "percentage", Rate: 0.1, Rank: 0}, {Kind: "fixed", Amount: 5, Rank: 0}}
+	if got, want := effectiveRate(0.1, taxes), percentageRate(taxes)+0.1; !almostEqual(got, want) {
+		t.Errorf("effectiveRate(one level) = %v, want %v", got, want)
+	}
+	// Two levels: compounded.
+	two := []SaleTax{{Kind: "percentage", Rate: 0.1, Rank: 0}, {Kind: "percentage", Rate: 0.05, Rank: 1}}
+	if got, want := effectiveRate(0, two), 1.10*1.05-1; !almostEqual(got, want) {
+		t.Errorf("effectiveRate(two levels) = %v, want %v", got, want)
+	}
+	// Fixed-only taxes contribute no rate.
+	if got := effectiveRate(0, []SaleTax{{Kind: "fixed", Amount: 5, Rank: 0}}); got != 0 {
+		t.Errorf("effectiveRate(fixed only) = %v, want 0", got)
 	}
 }
 
