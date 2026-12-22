@@ -237,6 +237,9 @@ msgstr ""
 msgid "Saving…"
 msgstr ""
 
+msgid "Saved"
+msgstr ""
+
 #: @eerp/core-front renderers (collection views' create affordance)
 msgid "Create"
 msgstr ""

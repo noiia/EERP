@@ -185,6 +185,9 @@ msgstr "Enregistrer"
 msgid "Saving…"
 msgstr "Enregistrement…"
 
+msgid "Saved"
+msgstr "Enregistré"
+
 msgid "Create"
 msgstr "Créer"
 
