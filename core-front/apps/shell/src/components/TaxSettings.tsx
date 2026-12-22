@@ -6,7 +6,7 @@ import Radio from '@mui/material/Radio'
 import RadioGroup from '@mui/material/RadioGroup'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
-import { useT, ViewBanner } from '@eerp/core-front'
+import { trackSave, useT, ViewBanner } from '@eerp/core-front'
 import { setTaxSettings, type TaxPriceMode, type TaxSettings } from '@/lib/tax-settings'
 
 // Settings -> Global settings -> Tax: the workspace-wide switch deciding
@@ -31,7 +31,7 @@ export default function TaxSettings({
   async function save(next: TaxPriceMode) {
     setError(null)
     setSaving(true)
-    const result = await setTaxSettings({ price_mode: next })
+    const result = await trackSave(() => setTaxSettings({ price_mode: next }))
     setSaving(false)
     if (!result.ok) setError(result.message)
   }

@@ -4,7 +4,7 @@ import FormControlLabel from '@mui/material/FormControlLabel'
 import Stack from '@mui/material/Stack'
 import Switch from '@mui/material/Switch'
 import Typography from '@mui/material/Typography'
-import { type ChatterVisibilityConfig, effectiveChatterVisible, useT, ViewBanner } from '@eerp/core-front'
+import { type ChatterVisibilityConfig, effectiveChatterVisible, trackSave, useT, ViewBanner } from '@eerp/core-front'
 import { setEntityChatterVisibility } from '@/lib/chatter-visibility'
 
 // Settings -> Apps -> :module: whether each of this app's forms renders the
@@ -39,7 +39,7 @@ export default function ChatterSettings({
     const previous = rows
     setError(null)
     setRows((rs) => rs.map((r) => (r.entity === entity ? { ...r, config: { enabled } } : r)))
-    const result = await setEntityChatterVisibility(entity, enabled)
+    const result = await trackSave(() => setEntityChatterVisibility(entity, enabled))
     if (!result.ok) {
       setRows(previous)
       setError(result.message)

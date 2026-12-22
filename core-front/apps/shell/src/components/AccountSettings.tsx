@@ -7,7 +7,7 @@ import MenuItem from '@mui/material/MenuItem'
 import Select from '@mui/material/Select'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
-import { localeDisplayName, translationRegistry, useI18nStore, useT, ViewBanner } from '@eerp/core-front'
+import { localeDisplayName, trackSave, translationRegistry, useI18nStore, useT, ViewBanner } from '@eerp/core-front'
 // Catalogs register as an import side effect; the selector needs the pool populated.
 import '@/generated/generated-translations'
 import { resolveEffectiveLocale, SOURCE_PREFERENCE, type LocalePreferences } from '@/lib/locale'
@@ -54,7 +54,7 @@ export default function AccountSettings({
     const previous = preferred
     setPreferred(next)
     setSaving(true)
-    const result = await setMyPreferredLocale(next)
+    const result = await trackSave(() => setMyPreferredLocale(next))
     setSaving(false)
     if (!result.ok) {
       setPreferred(previous)

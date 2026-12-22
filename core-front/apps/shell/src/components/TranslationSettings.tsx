@@ -18,6 +18,7 @@ import {
   localeDisplayName,
   type LocaleInfo,
   renderModulePo,
+  trackSave,
   translationRegistry,
   useI18nStore,
   useT,
@@ -220,7 +221,7 @@ function DefaultLanguageSection({
     const previous = saved
     setSaved(next)
     setSaving(true)
-    const result = await saveDefaultLocale(next)
+    const result = await trackSave(() => saveDefaultLocale(next))
     setSaving(false)
     if (!result.ok) {
       setSaved(previous)

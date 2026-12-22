@@ -21,6 +21,7 @@ import {
   FontAwesomeIcon,
   IntentLink,
   layout,
+  trackSave,
   useGraphPalette,
   useT,
   type IconDefinition,
@@ -254,7 +255,7 @@ export default function Menu({
     return orderTiles(all, base)
   }, [menu, icons, base, t, palette])
   const save = async (ids: string[]) => {
-    const result = await setMyMenuOrder(ids)
+    const result = await trackSave(() => setMyMenuOrder(ids))
     if (!result.ok) throw new Error(result.message)
     setError('')
     setCustom(ids.length > 0)
