@@ -2608,9 +2608,6 @@ msgstr "Saisissez au moins 2 caractères"
 msgid "No results"
 msgstr "Aucun résultat"
 
-msgid "Search applications and pages…"
-msgstr "Rechercher des applications et des pages…"
-
 msgid "Applications"
 msgstr "Applications"
 
@@ -4401,3 +4398,63 @@ msgstr "Relevé"
 
 msgid "You don't have access to this document."
 msgstr "Vous n'avez pas accès à ce document."
+
+msgid "Company"
+msgstr "Société"
+
+msgid "The companies hosted on this workspace and their profiles."
+msgstr "Les sociétés hébergées sur cet espace de travail et leurs profils."
+
+msgid "Global settings"
+msgstr "Paramètres généraux"
+
+msgid "Colors, PDF report layout, and more."
+msgstr "Couleurs, mise en page des rapports PDF, et plus."
+
+msgid "Apps"
+msgstr "Applications"
+
+msgid "Installed applications and their settings."
+msgstr "Les applications installées et leurs paramètres."
+
+msgid "Rights"
+msgstr "Droits"
+
+msgid "Base"
+msgstr "Base"
+
+msgid "Default settings every app inherits unless it overrides them."
+msgstr "Les paramètres par défaut dont chaque application hérite, sauf si elle les remplace."
+
+msgid "Colors"
+msgstr "Couleurs"
+
+msgid "Performance mode"
+msgstr "Mode performance"
+
+msgid "Page formats"
+msgstr "Formats de page"
+
+msgid "Integrations"
+msgstr "Intégrations"
+
+msgid "Tax"
+msgstr "Taxes"
+
+msgid "Units"
+msgstr "Unités"
+
+msgid "Accounts"
+msgstr "Comptes"
+
+msgid "Crons"
+msgstr "Tâches planifiées"
+
+msgid "Demo data"
+msgstr "Données de démonstration"
+
+msgid "Search applications, pages and settings…"
+msgstr "Rechercher des applications, des pages et des paramètres…"
+
+msgid "Type an application name followed by \":\" to search inside it."
+msgstr "Tapez le nom d’une application suivi de « : » pour chercher à l’intérieur."

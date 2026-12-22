@@ -3,6 +3,7 @@ import 'server-only'
 import { hasPermission, type MenuModule, type ModuleHeaderMenus } from '@eerp/core-front/server'
 import { titleize } from '@/lib/titleize'
 import type { HomeSearchEntry } from './home-search'
+import { settingsSearchEntries } from './settings-search'
 
 // Server-only builder for the home-page search index: `page.tsx` builds it once
 // from the already permission- and active-filtered menu plus the registry's
@@ -79,5 +80,6 @@ export function buildHomeSearchIndex(
     }
   }
 
+  entries.push(...settingsSearchEntries())
   return entries
 }

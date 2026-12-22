@@ -271,8 +271,11 @@ describe('buildHomeSearchIndex', () => {
     expect(() => buildHomeSearchIndex(routeLessMenu, [], [])).not.toThrow()
     const entries = buildHomeSearchIndex(routeLessMenu, [], [])
     expect(entries.find((entry) => entry.id === 'module:empty')).toBeUndefined()
-    expect(entries).toHaveLength(1)
-    expect(entries[0]).toMatchObject({ kind: 'module', id: 'module:settings', href: '/settings' })
+    const modules = entries.filter((entry) => entry.kind === 'module')
+    expect(modules).toHaveLength(1)
+    expect(modules[0]).toMatchObject({ kind: 'module', id: 'module:settings', href: '/settings' })
+    // The settings catalog follows, whatever the menu holds.
+    expect(entries.some((entry) => entry.kind === 'setting' && entry.label === 'Favicon')).toBe(true)
   })
 
   it('appends a first-route navQuery to the module href', () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { searchHome } from './home-search'
+import { completeHome, searchHome } from './home-search'
 import type { HomeSearchEntry } from './home-search'
 
 const identity = (s: string) => s
@@ -140,5 +140,85 @@ describe('searchHome', () => {
       'page:crm:dashboard',
     ])
     expect(searchHome('sale', entries, t)).toEqual([])
+  })
+
+  describe('settings', () => {
+    const withSettings: HomeSearchEntry[] = [
+      ...entries,
+      { id: 'module:settings', kind: 'module', label: 'Settings', moduleName: 'settings', moduleLabel: 'Settings', href: '/settings' },
+      { id: 'page:crm:settings', kind: 'page', label: 'Settings', moduleName: 'crm', moduleLabel: 'Crm', href: '/settings/apps/crm' },
+      { id: 'setting:favicon', kind: 'setting', label: 'Favicon', moduleName: 'settings', moduleLabel: 'Global settings', href: '/settings/appearance' },
+      { id: 'setting:account', kind: 'setting', label: 'Account', moduleName: 'settings', moduleLabel: 'Settings', href: '/settings/account', keywords: 'Your personal preferences, like the display language.' },
+    ]
+
+    it('finds a panel by its label and by the page it sits on, after modules and pages', () => {
+      expect(ids(searchHome('favicon', withSettings, identity))).toEqual(['setting:favicon'])
+      expect(ids(searchHome('global', withSettings, identity))).toEqual(['setting:favicon'])
+      expect(ids(searchHome('dashboard', [...withSettings, { id: 'setting:dash', kind: 'setting', label: 'Dashboard look', moduleName: 'settings', moduleLabel: 'Settings', href: '/settings/x' }], identity))).toEqual([
+        'page:sale:dashboard',
+        'page:crm:dashboard',
+        'setting:dash',
+      ])
+    })
+
+    it('matches a setting by its keywords, translated', () => {
+      expect(ids(searchHome('language', withSettings, identity))).toEqual(['setting:account'])
+      const t = (s: string) => (s.startsWith('Your personal') ? 'Vos préférences, comme la langue' : s)
+      expect(ids(searchHome('langue', withSettings, t))).toEqual(['setting:account'])
+    })
+  })
+
+  describe('module scope ("module:")', () => {
+    const scoped: HomeSearchEntry[] = [
+      ...entries,
+      { id: 'page:crm:settings', kind: 'page', label: 'Settings', moduleName: 'crm', moduleLabel: 'Crm', href: '/settings/apps/crm' },
+      { id: 'module:settings', kind: 'module', label: 'Settings', moduleName: 'settings', moduleLabel: 'Settings', href: '/settings' },
+      { id: 'setting:favicon', kind: 'setting', label: 'Favicon', moduleName: 'settings', moduleLabel: 'Global settings', href: '/settings/appearance' },
+    ]
+
+    it('lists only the module content, without the module itself', () => {
+      expect(ids(searchHome('sale:', scoped, identity))).toEqual(['page:sale:dashboard', 'page:sale:taxes'])
+      expect(ids(searchHome('sale: tax', scoped, identity))).toEqual(['page:sale:taxes'])
+      expect(ids(searchHome('crm:dash', scoped, identity))).toEqual(['page:crm:dashboard'])
+    })
+
+    it('ignores the module label inside the scope', () => {
+      expect(searchHome('sale: sale', scoped, identity)).toEqual([])
+    })
+
+    it('resolves the scope by translated label, technical name or a prefix, accents and case ignored', () => {
+      const t = (s: string) => (s === 'Sale' ? 'Ventes' : s)
+      expect(ids(searchHome('VENTES: tax', scoped, t))).toEqual(['page:sale:taxes'])
+      expect(ids(searchHome('sale: tax', scoped, t))).toEqual(['page:sale:taxes'])
+      expect(ids(searchHome('vén: tax', scoped, t))).toEqual(['page:sale:taxes'])
+    })
+
+    it('settings: covers every settings entry, app settings included', () => {
+      expect(ids(searchHome('settings:', scoped, identity))).toEqual(['page:crm:settings', 'setting:favicon'])
+    })
+
+    it('searches the whole query when no module matches the prefix', () => {
+      const withColon: HomeSearchEntry[] = [
+        ...entries,
+        { id: 'page:sale:ratio', kind: 'page', label: 'Ratio 1:2', moduleName: 'sale', moduleLabel: 'Sale', href: '/sale/ratio' },
+      ]
+      expect(ids(searchHome('ratio 1:2', withColon, identity))).toEqual(['page:sale:ratio'])
+      expect(searchHome(':', entries, identity)).toEqual([])
+    })
+  })
+
+  describe('completeHome', () => {
+    const [crm, , taxes] = entries
+    const t = (s: string) => (s === 'Taxes' ? 'Taxes FR' : s === 'Crm' ? 'Contacts' : s)
+
+    it('completes an application into its scope, by translated label', () => {
+      expect(completeHome('cr', crm, entries, t)).toBe('Contacts: ')
+    })
+
+    it('completes a page to its translated label, keeping the scope typed', () => {
+      expect(completeHome('ta', taxes, entries, t)).toBe('Taxes FR')
+      expect(completeHome('sale:ta', taxes, entries, t)).toBe('sale: Taxes FR')
+      expect(completeHome('nope: ta', taxes, entries, t)).toBe('Taxes FR')
+    })
   })
 })

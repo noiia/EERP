@@ -2473,9 +2473,6 @@ msgstr ""
 msgid "No results"
 msgstr ""
 
-msgid "Search applications and pages…"
-msgstr ""
-
 msgid "Applications"
 msgstr ""
 
@@ -4289,4 +4286,64 @@ msgid "Statement"
 msgstr ""
 
 msgid "You don't have access to this document."
+msgstr ""
+
+msgid "Company"
+msgstr ""
+
+msgid "The companies hosted on this workspace and their profiles."
+msgstr ""
+
+msgid "Global settings"
+msgstr ""
+
+msgid "Colors, PDF report layout, and more."
+msgstr ""
+
+msgid "Apps"
+msgstr ""
+
+msgid "Installed applications and their settings."
+msgstr ""
+
+msgid "Rights"
+msgstr ""
+
+msgid "Base"
+msgstr ""
+
+msgid "Default settings every app inherits unless it overrides them."
+msgstr ""
+
+msgid "Colors"
+msgstr ""
+
+msgid "Performance mode"
+msgstr ""
+
+msgid "Page formats"
+msgstr ""
+
+msgid "Integrations"
+msgstr ""
+
+msgid "Tax"
+msgstr ""
+
+msgid "Units"
+msgstr ""
+
+msgid "Accounts"
+msgstr ""
+
+msgid "Crons"
+msgstr ""
+
+msgid "Demo data"
+msgstr ""
+
+msgid "Search applications, pages and settings…"
+msgstr ""
+
+msgid "Type an application name followed by \":\" to search inside it."
 msgstr ""

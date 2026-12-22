@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import Menu, { menuIconColor } from './Menu'
 import { CATEGORICAL_LIGHT } from '@eerp/core-front'
 import type { IconDefinition, MenuModule } from '@eerp/core-front'
@@ -164,10 +164,30 @@ describe('Menu', () => {
     expect(screen.getByRole('link', { name: /settings/i })).toHaveAttribute('href', '/app/settings')
   })
 
+  const openSearch = (key: string) => fireEvent.keyDown(document.body, { key })
+
+  it('shows no search bar until the user types, then opens it seeded with the key', () => {
+    render(<Menu menu={menu} searchEntries={searchEntries} />)
+    expect(screen.queryByLabelText(/search applications, pages and settings/i)).not.toBeInTheDocument()
+    openSearch('c')
+    expect(screen.getByLabelText(/search applications, pages and settings/i)).toHaveValue('c')
+  })
+
+  it('ignores modifier shortcuts and keys typed into a field', () => {
+    render(<Menu menu={menu} searchEntries={searchEntries} />)
+    fireEvent.keyDown(document.body, { key: 'c', ctrlKey: true })
+    fireEvent.keyDown(document.body, { key: 'Shift' })
+    const field = document.createElement('input')
+    document.body.appendChild(field)
+    fireEvent.keyDown(field, { key: 'c' })
+    field.remove()
+    expect(screen.queryByLabelText(/search applications, pages and settings/i)).not.toBeInTheDocument()
+  })
+
   it('typing a query lists applications before pages, with the application as a page secondary label', () => {
     render(<Menu menu={menu} searchEntries={searchEntries} />)
-    const input = screen.getByLabelText(/search applications and pages/i)
-    fireEvent.focus(input)
+    openSearch('c')
+    const input = screen.getByLabelText(/search applications, pages and settings/i)
     fireEvent.change(input, { target: { value: 'crm' } })
     const options = screen.getAllByRole('option')
     expect(options).toHaveLength(2)
@@ -179,26 +199,81 @@ describe('Menu', () => {
     expect(screen.getByText('Pages')).toBeInTheDocument()
   })
 
-  it('choosing a page navigates once to its erpPath and clears the input', () => {
+  it('choosing a page navigates once to its erpPath and closes the pop-up', async () => {
     render(<Menu menu={menu} searchEntries={searchEntries} />)
-    const input = screen.getByLabelText(/search applications and pages/i)
-    fireEvent.focus(input)
-    fireEvent.change(input, { target: { value: 'taxes' } })
+    openSearch('t')
+    fireEvent.change(screen.getByLabelText(/search applications, pages and settings/i), { target: { value: 'taxes' } })
     fireEvent.click(screen.getByRole('option', { name: /taxes/i }))
     expect(push).toHaveBeenCalledTimes(1)
     expect(push).toHaveBeenCalledWith('/app/sale/taxes')
-    expect(input).toHaveValue('')
+    await waitFor(() =>
+      expect(screen.queryByLabelText(/search applications, pages and settings/i)).not.toBeInTheDocument(),
+    )
   })
 
-  it('renders no search input without searchEntries', () => {
-    render(<Menu menu={menu} />)
-    expect(screen.queryByLabelText(/search applications and pages/i)).not.toBeInTheDocument()
-  })
-
-  it('hides the search input while reordering', () => {
+  it('Escape closes the pop-up', async () => {
     render(<Menu menu={menu} searchEntries={searchEntries} />)
-    expect(screen.getByLabelText(/search applications and pages/i)).toBeInTheDocument()
+    openSearch('c')
+    fireEvent.keyDown(screen.getByLabelText(/search applications, pages and settings/i), { key: 'Escape' })
+    await waitFor(() =>
+      expect(screen.queryByLabelText(/search applications, pages and settings/i)).not.toBeInTheDocument(),
+    )
+  })
+
+  it('typing opens nothing without searchEntries', () => {
+    render(<Menu menu={menu} />)
+    openSearch('c')
+    expect(screen.queryByLabelText(/search applications, pages and settings/i)).not.toBeInTheDocument()
+  })
+
+  it('typing opens nothing while reordering', () => {
+    render(<Menu menu={menu} searchEntries={searchEntries} />)
     fireEvent.click(screen.getByRole('button', { name: 'Reorder' }))
-    expect(screen.queryByLabelText(/search applications and pages/i)).not.toBeInTheDocument()
+    openSearch('c')
+    expect(screen.queryByLabelText(/search applications, pages and settings/i)).not.toBeInTheDocument()
+  })
+
+  it('lists settings under their own group with the page they sit on', () => {
+    const withSetting: HomeSearchEntry[] = [
+      ...searchEntries,
+      { id: 'setting:favicon', kind: 'setting', label: 'Favicon', moduleName: 'settings', moduleLabel: 'Global settings', href: '/settings/appearance' },
+    ]
+    render(<Menu menu={menu} searchEntries={withSetting} />)
+    openSearch('f')
+    fireEvent.change(screen.getByLabelText(/search applications, pages and settings/i), { target: { value: 'favicon' } })
+    const [option] = screen.getAllByRole('option')
+    expect(option).toHaveTextContent('Favicon')
+    expect(option).toHaveTextContent('Global settings')
+    expect(screen.getByText('Settings', { selector: '.MuiAutocomplete-groupLabel' })).toBeInTheDocument()
+  })
+
+  it('Tab completes the box from the highlighted result', () => {
+    render(<Menu menu={menu} searchEntries={searchEntries} />)
+    openSearch('t')
+    const input = screen.getByLabelText(/search applications, pages and settings/i)
+    fireEvent.change(input, { target: { value: 'tax' } })
+    fireEvent.keyDown(input, { key: 'Tab' })
+    expect(input).toHaveValue('Taxes')
+    expect(push).not.toHaveBeenCalled()
+  })
+
+  it('Tab on an application scopes the search into it', () => {
+    render(<Menu menu={menu} searchEntries={searchEntries} />)
+    openSearch('c')
+    const input = screen.getByLabelText(/search applications, pages and settings/i)
+    fireEvent.change(input, { target: { value: 'crm' } })
+    fireEvent.keyDown(input, { key: 'Tab' })
+    expect(input).toHaveValue('Crm: ')
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual([expect.stringContaining('Dashboard')])
+  })
+
+  it('Tab completes from the row picked with the arrow keys', () => {
+    render(<Menu menu={menu} searchEntries={searchEntries} />)
+    openSearch('d')
+    const input = screen.getByLabelText(/search applications, pages and settings/i)
+    fireEvent.change(input, { target: { value: 'crm' } })
+    fireEvent.keyDown(input, { key: 'ArrowDown' })
+    fireEvent.keyDown(input, { key: 'Tab' })
+    expect(input).toHaveValue('Dashboard')
   })
 })
