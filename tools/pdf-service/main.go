@@ -9,11 +9,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
+	"os/signal"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/nats-io/nats.go"
@@ -27,57 +30,75 @@ import (
 var version = "dev"
 
 func main() {
-	execPath := os.Getenv("CHROME_PATH")
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := run(ctx, os.Args[1:], os.Getenv); err != nil {
+		log.Fatalf("pdf-service: %v", err)
+	}
+}
+
+// run is main without the process around it (args, environment, exit), so the
+// whole boot is testable: it serves until ctx is cancelled, then shuts down.
+func run(ctx context.Context, args []string, getenv func(string) string) error {
+	execPath := getenv("CHROME_PATH")
 	if execPath == "" {
 		execPath = "/usr/bin/chromium"
 	}
-	addr := os.Getenv("LISTEN_ADDR")
+	addr := getenv("LISTEN_ADDR")
 	if addr == "" {
 		addr = ":8090"
 	}
 
 	// `pdf-service -healthcheck` is the container healthcheck: probing
 	// ourselves from the same binary means the image needs no curl.
-	if len(os.Args) > 1 && os.Args[1] == "-healthcheck" {
+	if len(args) > 0 && args[0] == "-healthcheck" {
 		if err := healthcheck(addr); err != nil {
-			log.Fatalf("pdf-service: healthcheck: %v", err)
+			return fmt.Errorf("healthcheck: %w", err)
 		}
-		return
+		return nil
 	}
 
 	// Default 4: enough to overlap one render's network wait with another's
 	// print, few enough that a burst can't OOM a small container.
-	maxConcurrent, _ := strconv.Atoi(os.Getenv("MAX_CONCURRENT_RENDERS"))
+	maxConcurrent, _ := strconv.Atoi(getenv("MAX_CONCURRENT_RENDERS"))
 	if maxConcurrent <= 0 {
 		maxConcurrent = 4
 	}
 
 	r, err := renderer.NewChromeRenderer(execPath, maxConcurrent)
 	if err != nil {
-		log.Fatalf("pdf-service: %v", err)
+		return err
 	}
 	defer r.Close()
 
 	// NATS worker mode (docs/roadmaps/pdf-reports.md Phase 5) — optional,
 	// coexists with the HTTP server below. NATS_URL unset (the default)
 	// means this replica only ever serves HTTP, unchanged from Phase 1.
-	if natsURL := os.Getenv("NATS_URL"); natsURL != "" {
+	if natsURL := getenv("NATS_URL"); natsURL != "" {
 		nc, err := nats.Connect(natsURL)
 		if err != nil {
-			log.Fatalf("pdf-service: connect nats %s: %v", natsURL, err)
+			return fmt.Errorf("connect nats %s: %w", natsURL, err)
 		}
 		defer nc.Close()
 		if _, err := runNATSWorker(nc, r); err != nil {
-			log.Fatalf("pdf-service: nats subscribe: %v", err)
+			return fmt.Errorf("nats subscribe: %w", err)
 		}
 		if _, err := answerVersion(nc); err != nil {
-			log.Fatalf("pdf-service: nats subscribe: %v", err)
+			return fmt.Errorf("nats subscribe: %w", err)
 		}
 		log.Printf("pdf-service subscribed to %q (queue %q) at %s", renderSubject, workerQueueGroup, natsURL)
 	}
 
+	srv := &http.Server{Addr: addr, Handler: newMux(r)}
+	go func() {
+		<-ctx.Done()
+		_ = srv.Shutdown(context.Background())
+	}()
 	log.Printf("pdf-service %s listening on %s (chrome: %s)", version, addr, execPath)
-	log.Fatal(http.ListenAndServe(addr, newMux(r)))
+	if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
 }
 
 func newMux(r renderer.Renderer) *http.ServeMux {
