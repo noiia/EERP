@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"core/internal/auth"
+	"core/internal/httperr"
 	"core/internal/payment"
 	"core/orm"
 	"core/orm/model"
@@ -41,6 +42,7 @@ func (h *Handler) Mount(e *echo.Echo, mw ...echo.MiddlewareFunc) {
 	g.GET("/markets/:id/bootstrap", h.Bootstrap)
 	g.POST("/devices", h.PostDevice)
 	g.PUT("/products/:id/visibility", h.SetVisibility)
+	g.PUT("/products/visibility", h.SetVisibilityBulk)
 	g.POST("/sync", h.Sync)
 	g.POST("/sessions/:id/close", h.CloseSession)
 	g.GET("/archive", h.Archive)
@@ -149,6 +151,57 @@ func (h *Handler) SetVisibility(c *echo.Context) error {
 		return errNotFound
 	}
 	return c.NoContent(http.StatusNoContent)
+}
+
+// SetVisibilityBulk hides or shows many products in one statement: by explicit
+// ids (1-500) or every live product of the tenant whose name contains search
+// (case-insensitive, wildcards escaped). Answers {"updated": rows affected}.
+func (h *Handler) SetVisibilityBulk(c *echo.Context) error {
+	var req struct {
+		Hidden bool     `json:"hidden"`
+		IDs    []string `json:"ids"`
+		All    *bool    `json:"all"`
+		Search string   `json:"search"`
+	}
+	if err := c.Bind(&req); err != nil {
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "malformed body")
+	}
+	all := req.All != nil && *req.All
+	if (req.IDs != nil && all) || (req.IDs == nil && !all) {
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "exactly one of ids or all must be given")
+	}
+	ctx, tenant := c.Request().Context(), tenantOf(c)
+	if req.IDs != nil {
+		if len(req.IDs) == 0 || len(req.IDs) > 500 {
+			return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "ids must hold 1 to 500 products")
+		}
+		ids := make([]uuid.UUID, len(req.IDs))
+		for i, s := range req.IDs {
+			id, err := uuid.Parse(s)
+			if err != nil {
+				return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "ids must be UUIDs")
+			}
+			ids[i] = id
+		}
+		tag, err := h.db.Exec(ctx, `UPDATE product SET pos_hidden=$1, updated_at=now() WHERE id = ANY($2) AND tenant_id=$3 AND deleted_at IS NULL`, req.Hidden, ids, tenant)
+		if err != nil {
+			return err
+		}
+		return c.JSON(http.StatusOK, map[string]any{"updated": tag.RowsAffected()})
+	}
+	if req.Search == "" {
+		tag, err := h.db.Exec(ctx, `UPDATE product SET pos_hidden=$1, updated_at=now() WHERE tenant_id=$2 AND deleted_at IS NULL`, req.Hidden, tenant)
+		if err != nil {
+			return err
+		}
+		return c.JSON(http.StatusOK, map[string]any{"updated": tag.RowsAffected()})
+	}
+	pattern := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(req.Search) + "%"
+	tag, err := h.db.Exec(ctx, `UPDATE product SET pos_hidden=$1, updated_at=now() WHERE tenant_id=$2 AND deleted_at IS NULL AND name ILIKE $3 ESCAPE '\'`, req.Hidden, tenant, pattern)
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, map[string]any{"updated": tag.RowsAffected()})
 }
 
 type bootTax struct {

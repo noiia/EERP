@@ -213,6 +213,164 @@ func TestVisibility(t *testing.T) {
 	}
 }
 
+func posHidden(t *testing.T, app *orm.App, id uuid.UUID) *bool {
+	t.Helper()
+	var h *bool
+	if err := app.DB.QueryRow(context.Background(), `SELECT pos_hidden FROM product WHERE id=$1`, id).Scan(&h); err != nil {
+		t.Fatal(err)
+	}
+	return h
+}
+
+func bulkCall(t *testing.T, app *orm.App, tenant uuid.UUID, body any) *httptest.ResponseRecorder {
+	t.Helper()
+	b, err := json.Marshal(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return call(t, app, tenant, "PUT", "/api/v1/pos/products/visibility", string(b))
+}
+
+func expectBulkUpdated(t *testing.T, rec *httptest.ResponseRecorder, want int) {
+	t.Helper()
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body)
+	}
+	var got struct {
+		Updated int `json:"updated"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Updated != want {
+		t.Errorf("updated = %d, want %d", got.Updated, want)
+	}
+}
+
+func TestSetVisibilityBulk_Ids(t *testing.T) {
+	app, tenant := setup(t)
+	a := seedProduct(t, app, tenant, "a", "NULL")
+	b := seedProduct(t, app, tenant, "b", "false")
+	expectBulkUpdated(t, bulkCall(t, app, tenant, map[string]any{"hidden": true, "ids": []string{a.String(), b.String()}}), 2)
+	if h := posHidden(t, app, a); h == nil || !*h {
+		t.Error("a must be hidden")
+	}
+	if h := posHidden(t, app, b); h == nil || !*h {
+		t.Error("b must be hidden")
+	}
+	expectBulkUpdated(t, bulkCall(t, app, tenant, map[string]any{"hidden": false, "ids": []string{a.String()}}), 1)
+	if h := posHidden(t, app, a); h == nil || *h {
+		t.Error("a must be shown again")
+	}
+
+	// A foreign tenant's id in the list is skipped, not counted.
+	other := uuid.New()
+	foreign := uuid.New()
+	if _, err := app.DB.Exec(context.Background(), `INSERT INTO product (id, tenant_id, name, unit_price, pos_hidden) VALUES ($1,$2,'foreign',10,NULL)`, foreign, other); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = app.DB.Exec(context.Background(), `DELETE FROM product WHERE id=$1`, foreign) })
+	expectBulkUpdated(t, bulkCall(t, app, tenant, map[string]any{"hidden": true, "ids": []string{b.String(), foreign.String()}}), 1)
+	if h := posHidden(t, app, foreign); h != nil {
+		t.Error("foreign tenant's product must stay untouched")
+	}
+}
+
+func TestSetVisibilityBulk_All(t *testing.T) {
+	app, tenant := setup(t)
+	apple := seedProduct(t, app, tenant, "Apple", "NULL")
+	apricot := seedProduct(t, app, tenant, "Apricot", "false")
+	banana := seedProduct(t, app, tenant, "Banana", "NULL")
+	expectBulkUpdated(t, bulkCall(t, app, tenant, map[string]any{"hidden": true, "all": true, "search": "ap"}), 2)
+	if h := posHidden(t, app, apple); h == nil || !*h {
+		t.Error("Apple must be hidden")
+	}
+	if h := posHidden(t, app, banana); h != nil {
+		t.Error("Banana must stay untouched")
+	}
+	// Case-insensitive, and empty search matches every live product.
+	expectBulkUpdated(t, bulkCall(t, app, tenant, map[string]any{"hidden": false, "all": true, "search": "AP"}), 2)
+	expectBulkUpdated(t, bulkCall(t, app, tenant, map[string]any{"hidden": true, "all": true, "search": ""}), 3)
+	expectBulkUpdated(t, bulkCall(t, app, tenant, map[string]any{"hidden": false, "all": true}), 3)
+	if h := posHidden(t, app, apricot); h == nil || *h {
+		t.Error("Apricot must be shown again")
+	}
+
+	// Wildcards in the search text are literals, not ILIKE patterns.
+	pct := seedProduct(t, app, tenant, "100% Juice", "NULL")
+	thousand := seedProduct(t, app, tenant, "1000 Juice", "NULL")
+	expectBulkUpdated(t, bulkCall(t, app, tenant, map[string]any{"hidden": true, "all": true, "search": "100%"}), 1)
+	if h := posHidden(t, app, pct); h == nil || !*h {
+		t.Error("100% Juice must be hidden")
+	}
+	if h := posHidden(t, app, thousand); h != nil {
+		t.Error("1000 Juice must stay untouched")
+	}
+	under := seedProduct(t, app, tenant, "a_b", "NULL")
+	axb := seedProduct(t, app, tenant, "axb", "NULL")
+	expectBulkUpdated(t, bulkCall(t, app, tenant, map[string]any{"hidden": true, "all": true, "search": "a_b"}), 1)
+	if h := posHidden(t, app, under); h == nil || !*h {
+		t.Error("a_b must be hidden")
+	}
+	if h := posHidden(t, app, axb); h != nil {
+		t.Error("axb must stay untouched")
+	}
+	slash := seedProduct(t, app, tenant, `back\slash`, "NULL")
+	plain := seedProduct(t, app, tenant, "backslash", "NULL")
+	expectBulkUpdated(t, bulkCall(t, app, tenant, map[string]any{"hidden": true, "all": true, "search": `back\slash`}), 1)
+	if h := posHidden(t, app, slash); h == nil || !*h {
+		t.Error("back\\slash must be hidden")
+	}
+	if h := posHidden(t, app, plain); h != nil {
+		t.Error("backslash must stay untouched")
+	}
+}
+
+func TestSetVisibilityBulk_SoftDeletedUntouched(t *testing.T) {
+	app, tenant := setup(t)
+	p := seedProduct(t, app, tenant, "gone", "false")
+	if _, err := app.DB.Exec(context.Background(), `UPDATE product SET deleted_at=now() WHERE id=$1`, p); err != nil {
+		t.Fatal(err)
+	}
+	expectBulkUpdated(t, bulkCall(t, app, tenant, map[string]any{"hidden": true, "ids": []string{p.String()}}), 0)
+	expectBulkUpdated(t, bulkCall(t, app, tenant, map[string]any{"hidden": true, "all": true, "search": "gone"}), 0)
+	if h := posHidden(t, app, p); h == nil || *h {
+		t.Error("soft-deleted product must stay shown")
+	}
+}
+
+func TestSetVisibilityBulk_Validation(t *testing.T) {
+	app, tenant := setup(t)
+	p := seedProduct(t, app, tenant, "p", "NULL")
+	tooMany := make([]string, 501)
+	for i := range tooMany {
+		tooMany[i] = uuid.NewString()
+	}
+	cases := map[string]string{
+		"empty ids":      `{"hidden":true,"ids":[]}`,
+		"too many ids":   `{"hidden":true,"ids":[` + strings.Join(quoted(tooMany), ",") + `]}`,
+		"both selectors": `{"hidden":true,"all":true,"ids":["` + p.String() + `"]}`,
+		"neither":        `{}`,
+		"no selector":    `{"hidden":true}`,
+		"all false":      `{"hidden":true,"all":false}`,
+		"malformed uuid": `{"hidden":true,"ids":["not-a-uuid"]}`,
+		"malformed json": `{`,
+	}
+	for name, body := range cases {
+		if rec := call(t, app, tenant, "PUT", "/api/v1/pos/products/visibility", body); rec.Code != http.StatusBadRequest {
+			t.Errorf("%s: status %d, want 400: %s", name, rec.Code, rec.Body)
+		}
+	}
+}
+
+func quoted(items []string) []string {
+	out := make([]string, len(items))
+	for i, s := range items {
+		out[i] = `"` + s + `"`
+	}
+	return out
+}
+
 func TestRefuseWrite(t *testing.T) {
 	e := echo.New()
 	rec := httptest.NewRecorder()
