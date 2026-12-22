@@ -5,6 +5,7 @@ import '@/generated/generated-modules'
 import { activeModuleNames } from '@/lib/module-state'
 import { getMyLocalePreferences } from '@/lib/preferences'
 import { requireAuth } from '@/lib/session'
+import { buildHomeSearchIndex } from './home-search-index'
 import Menu from './Menu'
 
 // Landing route. Anonymous users are redirected to /login (requireAuth). A signed-in
@@ -27,6 +28,7 @@ export default async function HomePage() {
   const identity = await requireAuth()
   const [active, prefs] = await Promise.all([activeModuleNames(), getMyLocalePreferences()])
   const menu = moduleRegistry.menu(identity.permissions).filter((m) => active.has(m.name))
+  const searchEntries = buildHomeSearchIndex(menu, moduleRegistry.headerMenus(), identity.permissions)
   // Tile icons are resolved here, on the server: a `menu_icon` may name any Solid
   // icon, and only these few definitions should reach the browser.
   const icons: Record<string, IconDefinition> = {}
@@ -34,5 +36,7 @@ export default async function HomePage() {
     const def = solidIcon(m.icon)
     if (def) icons[m.name] = def
   }
-  return <Menu menu={menu} icons={icons} order={prefs?.menu_order ?? []} />
+  return (
+    <Menu menu={menu} icons={icons} order={prefs?.menu_order ?? []} searchEntries={searchEntries} />
+  )
 }
