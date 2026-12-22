@@ -23,6 +23,7 @@ import {
   RelationOpsProvider,
   SavedFilterOpsProvider,
   UndoToastHost,
+  SaveFeedbackHost,
   layout,
 } from '@eerp/core-front'
 import { activeModuleNames } from '../../src/lib/module-state'
@@ -106,6 +107,7 @@ export default async function ErpLayout({ children }: { children: ReactNode }) {
           one instance app-wide, a plain Zustand store underneath so any
           component can trigger it without a context/provider. */}
       <UndoToastHost />
+      <SaveFeedbackHost />
       {/* Hidden when Chrome prints (tools/pdf-service's Page.printToPDF
           always applies @media print, docs/adr/ADR-010) — kept even though
           /print/report/... now sits outside this layout, so printing any
