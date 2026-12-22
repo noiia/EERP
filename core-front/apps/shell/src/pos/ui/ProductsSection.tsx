@@ -86,8 +86,7 @@ export function ProductsSection({
         else fail(e)
       })
     return () => { cancelled = true }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [page, pageSize, q, reload])
+  }, [page, pageSize, q, reload, t])
 
   async function toggle(p: ProductRow, onTill: boolean) {
     setError(null)
