@@ -219,6 +219,8 @@ SELECT row_number() OVER (ORDER BY is_default DESC, name) AS idx, name, address_
 FROM company WHERE tenant_id = $1 AND deleted_at IS NULL AND $2::int IS NOT NULL`},
 }, analyze("seed_companies", "company"), []step{
 
+	// Seeded taxes stay at rank 0 (the insert names no rank column): all
+	// taxes share one rank, so the seed's rate-sum formulas below stay exact.
 	{"sale_tax", `
 INSERT INTO sale_tax (tenant_id, name, kind, rate, amount)
 SELECT $1, v.name, v.kind, v.rate, v.amount
