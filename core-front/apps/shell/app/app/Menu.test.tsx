@@ -175,6 +175,8 @@ describe('Menu', () => {
     expect(options[0]).not.toHaveTextContent('Dashboard')
     expect(options[1]).toHaveTextContent('Dashboard')
     expect(options[1]).toHaveTextContent('Crm')
+    expect(screen.getByText('Applications')).toBeInTheDocument()
+    expect(screen.getByText('Pages')).toBeInTheDocument()
   })
 
   it('choosing a page navigates once to its erpPath and clears the input', () => {

@@ -120,12 +120,24 @@ describe('searchHome', () => {
   })
 
   it('matches and orders by translated labels', () => {
-    const translations: Record<string, string> = { Crm: 'Gestion des contacts', Sale: 'Ventes' }
+    // Page labels are translated too, inverting their raw order: raw
+    // Dashboard < Taxes, but translated Alpha (Taxes) < Zebra (Dashboard).
+    const translations: Record<string, string> = {
+      Crm: 'Gestion des contacts',
+      Sale: 'Ventes',
+      Dashboard: 'Zebra',
+      Taxes: 'Alpha',
+    }
     const t = (s: string) => translations[s] ?? s
     expect(ids(searchHome('ventes', entries, t))).toEqual([
       'module:sale',
-      'page:sale:dashboard',
       'page:sale:taxes',
+      'page:sale:dashboard',
+    ])
+    expect(ids(searchHome('alpha', entries, t))).toEqual(['page:sale:taxes'])
+    expect(ids(searchHome('zebra', entries, t))).toEqual([
+      'page:sale:dashboard',
+      'page:crm:dashboard',
     ])
     expect(searchHome('sale', entries, t)).toEqual([])
   })

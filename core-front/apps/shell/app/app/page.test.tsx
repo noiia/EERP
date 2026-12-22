@@ -221,6 +221,60 @@ describe('buildHomeSearchIndex', () => {
     expect(duplicates[0]).toMatchObject({ kind: 'module', id: 'module:crm' })
   })
 
+  it('emits a page only once when two page lines share the same path', () => {
+    const dupHeaderMenus = [
+      {
+        module: 'crm',
+        menus: [
+          {
+            name: '/crm/dup',
+            label: 'Dup',
+            entries: [
+              { kind: 'line', label: 'First Dup', path: '/crm/dup' },
+              { kind: 'line', label: 'Second Dup', path: '/crm/dup' },
+            ],
+          },
+        ],
+      },
+    ] as unknown as ModuleHeaderMenus[]
+    const entries = buildHomeSearchIndex(searchMenu, dupHeaderMenus, ['crm:contacts:read'])
+    const duplicates = entries.filter((entry) => entry.href === '/crm/dup')
+    expect(duplicates).toHaveLength(1)
+    expect(duplicates[0]).toMatchObject({ kind: 'page', label: 'First Dup', id: 'page:crm:/crm/dup' })
+    expect(entries.map((entry) => entry.label)).not.toContain('Second Dup')
+  })
+
+  it('does not offer a page whose path duplicates the Settings href', () => {
+    const settingsHeaderMenus = [
+      {
+        module: 'crm',
+        menus: [
+          {
+            name: '/settings',
+            label: 'Settings page',
+            entries: [{ kind: 'line', label: 'Settings Page', path: '/settings' }],
+          },
+        ],
+      },
+    ] as unknown as ModuleHeaderMenus[]
+    const entries = buildHomeSearchIndex(searchMenu, settingsHeaderMenus, ['crm:contacts:read'])
+    const duplicates = entries.filter((entry) => entry.href === '/settings')
+    expect(duplicates).toHaveLength(1)
+    expect(duplicates[0]).toMatchObject({ kind: 'module', id: 'module:settings', label: 'Settings' })
+    expect(entries.map((entry) => entry.label)).not.toContain('Settings Page')
+  })
+
+  it('skips a module with no routes instead of throwing', () => {
+    const routeLessMenu = [
+      { name: 'empty', displayName: 'Empty', routes: [] },
+    ] as unknown as MenuModule[]
+    expect(() => buildHomeSearchIndex(routeLessMenu, [], [])).not.toThrow()
+    const entries = buildHomeSearchIndex(routeLessMenu, [], [])
+    expect(entries.find((entry) => entry.id === 'module:empty')).toBeUndefined()
+    expect(entries).toHaveLength(1)
+    expect(entries[0]).toMatchObject({ kind: 'module', id: 'module:settings', href: '/settings' })
+  })
+
   it('appends a first-route navQuery to the module href', () => {
     const navQueryMenu = [
       {
