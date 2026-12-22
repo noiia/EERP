@@ -289,3 +289,6 @@ msgstr "Mettre à jour les prix"
 
 msgid "Active"
 msgstr "Active"
+
+msgid "Rank"
+msgstr "Rang"
