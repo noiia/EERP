@@ -4,7 +4,6 @@ import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import ButtonBase from '@mui/material/ButtonBase'
 import Dialog from '@mui/material/Dialog'
-import DialogTitle from '@mui/material/DialogTitle'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
 import { styled } from '@mui/material/styles'
@@ -13,6 +12,7 @@ import { useT } from '../i18n/translate'
 import type { ChatterMessageRecord } from './chatter-ops'
 import { byPrefixAndName, FontAwesomeIcon } from './icons'
 import { PdfThumbnail } from './pdf-thumbnail'
+import { AutoHideBar } from './auto-hide-bar'
 
 // A chatter "report" entry: a PDF Go recorded when a report was generated
 // (downloaded, or sent by email — then its body lists the recipients). The
@@ -87,20 +87,29 @@ export function ReportChatterEntry({ message }: { message: ChatterMessageRecord 
         )}
       </Box>
       <Dialog open={open} onClose={() => setOpen(false)} fullScreen aria-labelledby={`report-${report.id}`}>
-        <DialogTitle
-          id={`report-${report.id}`}
-          sx={{ display: 'flex', alignItems: 'center', gap: 1, py: 1 }}
-        >
-          <Box sx={{ flex: 1, minWidth: 0 }}>{label}</Box>
-          <Button component="a" href={reportOutputURL(report.id, true)} download>
-            {t('Download')}
-          </Button>
-          <Button onClick={() => setOpen(false)}>{t('Close')}</Button>
-        </DialogTitle>
-        {open ? (
-          <Frame src={url} title={label} />
-        ) : null}
+        {open ? <PreviewBody label={label} id={report.id} onClose={() => setOpen(false)} /> : null}
       </Dialog>
     </Stack>
+  )
+}
+
+// The document fills the screen; its bar (Euro-Office's, AutoHideBar) stays
+// while the PDF loads, then slides away until pointed at.
+function PreviewBody({ label, id, onClose }: { label: string; id: string; onClose: () => void }) {
+  const t = useT()
+  const [loaded, setLoaded] = useState(false)
+  return (
+    <Box sx={{ position: 'relative', flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+      <AutoHideBar pinned={!loaded}>
+        <Typography id={`report-${id}`} sx={{ flex: 1, minWidth: 0, fontWeight: 600 }} noWrap>
+          {label}
+        </Typography>
+        <Button component="a" href={reportOutputURL(id, true)} download>
+          {t('Download')}
+        </Button>
+        <Button onClick={onClose}>{t('Close')}</Button>
+      </AutoHideBar>
+      <Frame src={reportOutputURL(id)} title={label} onLoad={() => setLoaded(true)} />
+    </Box>
   )
 }

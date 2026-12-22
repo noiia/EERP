@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 
 vi.mock('./pdf-thumbnail', () => ({
   PdfThumbnail: ({ url }: { url: string }) => <span data-testid="thumb">{url}</span>,
@@ -50,6 +50,27 @@ describe('ReportChatterEntry', () => {
     expect(frame).toHaveAttribute('src', '/api/reports/outputs/o1')
     fireEvent.click(screen.getByRole('button', { name: 'Close' }))
     expect(screen.queryByTitle('Invoice')).toBeNull()
+  })
+
+  it("keeps the preview's bar while the PDF loads, then hides it until pointed at (like Euro-Office)", () => {
+    vi.useFakeTimers()
+    try {
+      render(<ReportChatterEntry message={entry} />)
+      fireEvent.click(screen.getByRole('button', { name: 'Preview: Invoice' }))
+      const bar = () => screen.getByRole('region', { name: 'Document bar' })
+      expect(bar()).toHaveAttribute('data-pinned', 'true')
+
+      fireEvent.load(screen.getByTitle('Invoice'))
+      expect(bar()).toHaveAttribute('data-pinned', 'false')
+      expect(bar()).toHaveAttribute('data-shown', 'true') // seen once, then slides away
+      act(() => vi.advanceTimersByTime(1500))
+      expect(bar()).toHaveAttribute('data-shown', 'false')
+
+      fireEvent.mouseEnter(screen.getByTestId('office-reveal-strip'))
+      expect(bar()).toHaveAttribute('data-shown', 'true')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('opens the preview from its button too, and shows no recipients for a download', () => {
