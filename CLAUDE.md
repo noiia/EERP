@@ -348,7 +348,7 @@ Nothing is pushed until the tests pass **and** every service still meets the cov
   | Service | Floor (source of truth) |
   |---|---|
   | core (Go) | total ≥ the `threshold.total` in `.github/.testcoverage.yml` (85%), via `go-test-coverage` |
-  | pdf-service (Go) | `.github/.testcoverage-pdf-service.yml` (no floor set yet) |
+  | pdf-service (Go) | total ≥ the `threshold.total` in `.github/.testcoverage-pdf-service.yml` (85%, same as core; its Chrome tests skip without a browser) |
   | frontend shell | `coverage.thresholds` in `core-front/apps/shell/vitest.config.ts` (80% statements, lines, functions and branches) |
   | frontend engine | `coverage.thresholds` in `core-front/packages/core-front/vitest.config.ts` (80% each) |
 

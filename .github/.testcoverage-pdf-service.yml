@@ -1,5 +1,12 @@
 profile: tools/pdf-service/cover.out
 
+# Same overall gate as core (.github/.testcoverage.yml). Measured at ~91.9%.
+# Pitfall: the renderer and boot tests need a real Chrome/Chromium (CHROME_PATH,
+# else /usr/bin/google-chrome|chromium) and skip without one, so a machine
+# without a browser measures far below the floor; GitHub's ubuntu runners ship Chrome.
+threshold:
+  total: 85
+
 # # Holds coverage thresholds percentages, values should be in range [0-100].
 # threshold:
 #   # (optional; default 0)
