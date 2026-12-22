@@ -35,6 +35,8 @@ export const posClient = {
   pairReader: (marketId: string, pairingCode: string, name: string) =>
     call<{ id: string; name: string; status: string }>('POST', `/markets/${id(marketId)}/readers`, { pairing_code: pairingCode, name }),
   setVisibility: (productId: string, hidden: boolean) => call<void>('PUT', `/products/${id(productId)}/visibility`, { hidden }),
+  setVisibilityBulk: (body: { hidden: boolean; ids?: string[]; all?: boolean; search?: string }) =>
+    call<{ updated: number }>('PUT', '/products/visibility', body),
   setPassword: (marketId: string, password: string) => call<void>('PUT', `/markets/${id(marketId)}/password`, { password }),
 }
 
