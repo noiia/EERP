@@ -4,8 +4,10 @@ import {
   disconnectPresenceSocket,
   presenceStatusOf,
   usePresenceStore,
+  watchRecord,
 } from './presence-store'
 import { onLiveReconnect, useNotificationStore } from './notification-store'
+import { CHATTER_REFRESH, useEntityRefreshStore } from './entity-refresh-store'
 
 class MockWebSocket {
   static instances: MockWebSocket[] = []
@@ -15,6 +17,10 @@ class MockWebSocket {
   onopen: (() => void) | null = null
   readyState = 0 // CONNECTING
   closed = false
+  sent: string[] = []
+  send(data: string) {
+    this.sent.push(data)
+  }
   constructor(public url: string) {
     MockWebSocket.instances.push(this)
   }
@@ -75,6 +81,29 @@ describe('connectPresenceSocket', () => {
     const ws = MockWebSocket.instances[0]!
     ws.onmessage?.({ data: JSON.stringify({ type: 'update', user_id: 'u2', status: 'do_not_disturb' }) })
     expect(usePresenceStore.getState().statuses.u2).toBe('do_not_disturb')
+  })
+
+  it('re-reads open chatters on a chatter_refresh frame', () => {
+    connectPresenceSocket()
+    const before = useEntityRefreshStore.getState().bumps[CHATTER_REFRESH] ?? 0
+    MockWebSocket.instances[0]!.onmessage?.({ data: JSON.stringify({ type: 'chatter_refresh' }) })
+    expect(useEntityRefreshStore.getState().bumps[CHATTER_REFRESH]).toBe(before + 1)
+  })
+
+  it('sends the watched record on open and on change, and clears it on cleanup', () => {
+    const stop = watchRecord('invoice', 'r1') // before the socket: sent once it opens
+    connectPresenceSocket()
+    const ws = MockWebSocket.instances[0]!
+    ws.readyState = 1
+    ws.onopen?.()
+    const stop2 = watchRecord('quote', 'r2')
+    stop() // stale cleanup: r2 stays watched
+    stop2()
+    expect(ws.sent.map((d) => JSON.parse(d))).toEqual([
+      { type: 'watch', table: 'invoice', record: 'r1' },
+      { type: 'watch', table: 'quote', record: 'r2' },
+      { type: 'watch', table: '', record: '' },
+    ])
   })
 
   it('routes notification frames to the notification store, not presence', () => {

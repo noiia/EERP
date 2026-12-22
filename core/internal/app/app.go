@@ -650,6 +650,10 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	// Read cache rules and counters (ADR-022); cache:stats:read from the route.
 	srv.Echo().GET("/api/v1/cache/stats", cacheStatsHandler(a.cache, app.DB.Name), jwtMw, permMw)
 
+	// The presence socket's hub: every live frame (notifications, chat, the
+	// chatter refresh to the tabs watching a record) goes through it, so it exists before any producer.
+	presenceHub := presence.NewHub()
+
 	// Set when report generation is configured; sale's quote/invoice Send
 	// attaches the rendered PDF through it.
 	var reportsHandler *reports.Handler
@@ -676,10 +680,12 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 			tokenSvc,
 			permRepo,
 			configContent.FrontendBaseURL,
-		)
+		).WithArchive(app.DB).WithLive(presenceHub)
 		reportsGroup := srv.Echo().Group("/api/v1/reports", jwtMw)
 		reportsGroup.POST("/:name/:id/pdf", reportsHandler.GeneratePDF)
 		reportsGroup.GET("/pdf", reportsHandler.DownloadPDF, permMw)
+		// A recorded PDF (a chatter "report" entry); report:<name>:read checked inside.
+		reportsGroup.GET("/outputs/:id", reportsHandler.Output)
 	} else {
 		common.Logger.Warn("⚠️  s3_* / pdf_service_url|nats_url / frontend_base_url not configured — report generation disabled")
 	}
@@ -738,7 +744,6 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	// any producer) to exactly the users allowed to see each one: notify
 	// computes the audience, the hub only routes. JWT only — both routes act
 	// on the caller's own feed, never another user's.
-	presenceHub := presence.NewHub()
 	notifySvc := notify.NewService(notify.NewRepository(app.DB), presenceHub)
 	a.notify = notifySvc
 	notifyHandler := notify.NewHandler(notifySvc)
@@ -818,7 +823,7 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	// here the way modules' PUT/reload are. A role with zero role_permissions
 	// grants (any freshly created custom role, admin_handler.go's CreateRole)
 	// must still get this like every other identity.
-	presenceHandler := presence.NewHandler(presence.NewRepository(app.DB), presenceHub)
+	presenceHandler := presence.NewHandler(presence.NewRepository(app.DB), presenceHub).WithRowScope(app.DB)
 	presenceAuthMw := authmw.JWTOrCookieMiddleware(tokenSvc, "eerp_access")
 	presenceGroup := srv.Echo().Group("/api/v1/presence", presenceAuthMw)
 	presenceGroup.GET("", presenceHandler.Get)

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { exportReportPDF, fetchReportPDF } from './report-export'
+import { CHATTER_REFRESH, useEntityRefreshStore } from './entity-refresh-store'
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -18,9 +19,12 @@ describe('exportReportPDF', () => {
     const openMock = vi.fn()
     vi.stubGlobal('open', openMock)
 
+    const before = useEntityRefreshStore.getState().bumps[CHATTER_REFRESH] ?? 0
     await exportReportPDF('sale.invoice', 'r1')
 
     expect(fetchMock).toHaveBeenCalledWith('/api/reports/sale.invoice/r1', { method: 'POST' })
+    // Go recorded it in the chatter: open panels re-read their feed.
+    expect(useEntityRefreshStore.getState().bumps[CHATTER_REFRESH]).toBe(before + 1)
     expect(openMock).toHaveBeenCalledWith('/api/reports/pdf?key=x', '_blank')
   })
 

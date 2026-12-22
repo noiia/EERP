@@ -23,6 +23,9 @@ type client struct {
 	tenantID uuid.UUID
 	userID   uuid.UUID
 	send     chan []byte
+	// The record this tab's chatter shows (a "watch" frame), guarded by Hub.mu.
+	watchTable string
+	watchID    uuid.UUID
 }
 
 // Hub is the in-memory registry of live presence connections for this Go
@@ -166,6 +169,32 @@ func (h *Hub) SendToUsers(tenantID uuid.UUID, userIDs []uuid.UUID, payload []byt
 			if c.tenantID == tenantID {
 				targets = append(targets, c)
 			}
+		}
+	}
+	h.mu.Unlock()
+	for _, c := range targets {
+		select {
+		case c.send <- payload:
+		default:
+		}
+	}
+}
+
+// watch records the record c's chatter panel shows; an empty table clears it.
+func (h *Hub) watch(c *client, table string, id uuid.UUID) {
+	h.mu.Lock()
+	c.watchTable, c.watchID = table, id
+	h.mu.Unlock()
+}
+
+// SendToWatchers routes payload to the tenant's connections whose open
+// chatter panel shows (table, id): a report PDF just posted to that chatter.
+func (h *Hub) SendToWatchers(tenantID uuid.UUID, table string, id uuid.UUID, payload []byte) {
+	h.mu.Lock()
+	var targets []*client
+	for c := range h.byTenant[tenantID] {
+		if c.watchTable == table && c.watchID == id {
+			targets = append(targets, c)
 		}
 	}
 	h.mu.Unlock()

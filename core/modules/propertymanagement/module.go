@@ -13,14 +13,17 @@ package propertymanagement
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
 	"core/internal/module"
+	"core/internal/reports"
 	"core/orm"
 	"core/orm/model"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 func init() {
@@ -329,6 +332,11 @@ type propertyManagementModule struct{}
 func (m *propertyManagementModule) Name() string { return "propertymanagement" }
 
 func (m *propertyManagementModule) Register() error {
+	// A rent receipt PDF shows in the receipt's chatter and its property's.
+	reports.RegisterTarget("propertymanagement.rentReceipt", reports.Target{
+		Table: "property_management_rent_receipt",
+		Also:  receiptProperty,
+	})
 	if err := orm.Register[PropertyManagement](); err != nil {
 		return err
 	}
@@ -397,4 +405,22 @@ func (m *propertyManagementModule) Migrate(ctx context.Context, db *orm.DB) erro
 		return fmt.Errorf("propertymanagement: backfill generated_at: %w", err)
 	}
 	return nil
+}
+
+// receiptProperty is the property a rent receipt belongs to: a tenant's
+// receipt (child row) reaches it through its month's parent row.
+func receiptProperty(ctx context.Context, ex orm.Executor, tenant, id uuid.UUID) ([]reports.Anchor, error) {
+	var property *uuid.UUID
+	err := ex.QueryRow(ctx, `
+		SELECT COALESCE(r.property_management_id, p.property_management_id)
+		FROM property_management_rent_receipt r
+		LEFT JOIN property_management_rent_receipt p ON p.id = r.parent_id AND p.tenant_id = r.tenant_id
+		WHERE r.id = $1 AND r.tenant_id = $2`, id, tenant).Scan(&property)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && property == nil) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return []reports.Anchor{{Table: "property_management", ID: *property}}, nil
 }

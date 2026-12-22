@@ -26,6 +26,7 @@ import (
 	_ "core/modules/pos"
 	_ "core/modules/presence"
 	_ "core/modules/project"
+	_ "core/modules/reportarchive"
 	_ "core/modules/reportlayout"
 	_ "core/modules/sale"
 	_ "core/modules/savedfilter"

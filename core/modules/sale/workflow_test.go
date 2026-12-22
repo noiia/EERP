@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -23,9 +24,18 @@ import (
 )
 
 type fakePDFs struct {
-	pdf   []byte
-	err   error
-	calls []string
+	pdf       []byte
+	err       error
+	calls     []string
+	recorded  []string // name/id -> sent to
+	announced int
+}
+
+func (f *fakePDFs) Announce(context.Context, auth.Identity, string, string) { f.announced++ }
+
+func (f *fakePDFs) Record(_ context.Context, _ orm.Executor, _ auth.Identity, name, id string, _ []byte, sentTo []string) (string, error) {
+	f.recorded = append(f.recorded, name+"/"+id+" -> "+strings.Join(sentTo, ","))
+	return "key", nil
 }
 
 func (f *fakePDFs) Render(_ context.Context, _ auth.Identity, name, id string) ([]byte, error) {
@@ -210,6 +220,12 @@ func TestSendQuote_EmailsCustomerAndRecipientsWithThePDF(t *testing.T) {
 	}
 	if len(f.pdfs.calls) != 1 || f.pdfs.calls[0] != "sale.quote/"+q.ID.String() {
 		t.Errorf("rendered %v, want the quote report once", f.pdfs.calls)
+	}
+	if want := "sale.quote/" + q.ID.String() + " -> ada@example.test,bob@example.test"; len(f.pdfs.recorded) != 1 || f.pdfs.recorded[0] != want {
+		t.Errorf("recorded %v, want %q", f.pdfs.recorded, want)
+	}
+	if f.pdfs.announced != 1 {
+		t.Errorf("announced %d times, want 1 (after the commit)", f.pdfs.announced)
 	}
 	mails := f.outbox(t)
 	if len(mails) != 2 {

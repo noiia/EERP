@@ -26,6 +26,21 @@ beforeEach(() => {
 })
 
 describe('ActivateButton', () => {
+  it('compact: a disabled switch showing the state without modules:modules:write', () => {
+    render(<ActivateButton compact name="crm" displayName="CRM" active={true} />)
+    const sw = screen.getByRole('switch', { name: 'Active: CRM' })
+    expect(sw).toBeChecked()
+    expect(sw).toBeDisabled()
+  })
+
+  it('compact: the switch toggles the module', async () => {
+    useSessionStore.setState({ identity: identityWith(['modules:modules:write']) })
+    setModuleActiveMock.mockResolvedValue({ active: true })
+    render(<ActivateButton compact name="crm" displayName="CRM" active={false} />)
+    fireEvent.click(screen.getByRole('switch', { name: 'Active: CRM' }))
+    await waitFor(() => expect(setModuleActiveMock).toHaveBeenCalledWith('crm', true))
+  })
+
   it('renders nothing without modules:modules:write', () => {
     render(<ActivateButton name="crm" active={true} />)
     expect(screen.queryByRole('button')).not.toBeInTheDocument()

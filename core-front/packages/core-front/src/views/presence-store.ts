@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { handleChatFrame } from './chat-frames'
+import { CHATTER_REFRESH, useEntityRefreshStore } from './entity-refresh-store'
 import { handleNotificationFrame, notifyLiveReconnect } from './notification-store'
 
 // Live user presence — online/absent/offline/busy/do_not_disturb — pushed
@@ -82,7 +83,10 @@ export function connectPresenceSocket(): void {
     if (handleNotificationFrame(msg as Parameters<typeof handleNotificationFrame>[0])) return
     if (handleChatFrame(msg as { type?: string })) return
     const m = msg as { type?: string; users?: { user_id: string; status: PresenceStatus }[]; user_id?: string; status?: PresenceStatus }
-    if (m.type === 'snapshot' && m.users) {
+    // Go posted to a chatter for this user (a generated report PDF): open panels re-read.
+    if (m.type === 'chatter_refresh') {
+      useEntityRefreshStore.getState().bump(CHATTER_REFRESH)
+    } else if (m.type === 'snapshot' && m.users) {
       usePresenceStore.getState().setSnapshot(m.users)
     } else if (m.type === 'update' && m.user_id && m.status) {
       usePresenceStore.getState().setOne(m.user_id, m.status)
@@ -90,6 +94,7 @@ export function connectPresenceSocket(): void {
   }
   // Frames sent while the socket was down aren't replayed: re-read the feed.
   ws.onopen = () => {
+    sendWatch() // a new socket knows nothing of the chatter this tab shows
     openedAt = Date.now()
     if (everOpened) notifyLiveReconnect()
     everOpened = true
@@ -111,6 +116,29 @@ function scheduleReconnect() {
     reconnectTimer = null
     connectPresenceSocket()
   }, delay)
+}
+
+// The record this tab's chatter panel shows: Go sends it a chatter_refresh frame
+// when it posts a report PDF to that chatter (ADR-051).
+let watching: { table: string; record: string } | null = null
+
+function sendWatch() {
+  if (socket?.readyState !== WebSocket.OPEN) return
+  socket.send(JSON.stringify({ type: 'watch', table: watching?.table ?? '', record: watching?.record ?? '' }))
+}
+
+/** Tells Go this tab's chatter shows (table, record) — sent again on every
+ * reconnect. Returns the cleanup, which stops watching unless another record
+ * was watched since. */
+export function watchRecord(table: string, record: string): () => void {
+  const mine = { table, record }
+  watching = mine
+  sendWatch()
+  return () => {
+    if (watching !== mine) return
+    watching = null
+    sendWatch()
+  }
 }
 
 /** Stops the socket and any pending reconnect — call on logout/unmount. */

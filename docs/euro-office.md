@@ -26,7 +26,7 @@ when keyboard focus moves into it. It stays in place while the document opens an
 while an error is shown, so error messages and their Retry/Download buttons stay
 visible. The bar floats over the document instead of resizing it: the editor is an
 iframe whose pointer and touch events never reach EERP, which is why the edge and the
-tab are EERP's own elements laid over it (`useAutoHideHeader` in `views/office-header.ts`).
+tab are EERP's own elements laid over it (`AutoHideBar` in `views/auto-hide-bar.tsx`, over `useAutoHideHeader` in `views/office-header.ts`; the chatter's report PDF preview uses it too).
 
 The editor synchronizes changes to DocumentServer while users work. EERP receives
 the final file when the last editor closes the document. Closing while changes are

@@ -77,11 +77,15 @@ func init() {
 	})
 }
 
-// PDFSource renders a record's report to PDF as a user —
-// *reports.Handler satisfies it. Nil when report generation isn't
-// configured: Send then emails without the attachment.
+// PDFSource renders a record's report to PDF as a user, and records a sent
+// PDF (stored, archived, shown in the record's chatter with its recipients)
+// in the caller's transaction — *reports.Handler satisfies it. Nil when
+// report generation isn't configured: Send then emails without the attachment.
 type PDFSource interface {
 	Render(ctx context.Context, identity auth.Identity, name, recordID string) ([]byte, error)
+	Record(ctx context.Context, ex orm.Executor, identity auth.Identity, name, recordID string, pdf []byte, sentTo []string) (string, error)
+	// Announce: after the commit, every tab showing the record's chatter re-reads it (websocket).
+	Announce(ctx context.Context, identity auth.Identity, name, recordID string)
 }
 
 // docKind describes one document type for the shared workflow code.
@@ -359,11 +363,17 @@ func (h *WorkflowHandler) send(c *echo.Context, k docKind) error {
 		return fmt.Errorf("sale: resolve active company: %w", err)
 	}
 
+	emails := make([]string, len(to))
+	for i, r := range to {
+		emails[i] = r.email
+	}
+
 	// Rendered before the transaction: it takes seconds and reads the
 	// document back through the API.
 	var attachments []eerpmail.Attachment
+	var pdf []byte
 	if h.pdfs != nil {
-		pdf, err := h.pdfs.Render(ctx, identity, k.report, id.String())
+		pdf, err = h.pdfs.Render(ctx, identity, k.report, id.String())
 		if err != nil {
 			return reply(c, refuse(http.StatusBadGateway, "RENDER_FAILED", "Could not generate the "+k.label+" PDF; nothing was sent."))
 		}
@@ -390,14 +400,18 @@ func (h *WorkflowHandler) send(c *echo.Context, k docKind) error {
 				return err
 			}
 		}
+		if pdf != nil { // the sent PDF: kept and shown in the chatter with its recipients
+			if _, err := h.pdfs.Record(ctx, tx, identity, k.report, id.String(), pdf, emails); err != nil {
+				return err
+			}
+		}
 		return nil
 	})
 	if err != nil {
 		return reply(c, err)
 	}
-	emails := make([]string, len(to))
-	for i, r := range to {
-		emails[i] = r.email
+	if pdf != nil {
+		h.pdfs.Announce(ctx, identity, k.report, id.String())
 	}
 	return h.answer(c, k, identity.TenantID, id, map[string]any{"sent_to": emails})
 }

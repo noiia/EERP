@@ -3,11 +3,13 @@ import {
   ApiError,
   apiRequest,
   createServerApiClient,
+  isActionError,
   settleAction,
   type ActionError,
   type EntityListOptions,
 } from '@eerp/core-front/server'
 import type { RelationRecord, ViewLayout } from '@eerp/core-front'
+import { expireSiteTags } from '@/website/site-cache'
 
 // Entity-generic Server Actions backing the engine's RelationOps: how relation
 // widgets (client) query and link OTHER entities — autocomplete search, o2m
@@ -37,7 +39,9 @@ export async function createRelationRecord(
   entity: string,
   body: Record<string, unknown>,
 ): Promise<RelationRecord | ActionError> {
-  return settleAction(() => createServerApiClient().create<RelationRecord>(entity, body))
+  const result = await settleAction(() => createServerApiClient().create<RelationRecord>(entity, body))
+  if (!isActionError(result)) expireSiteTags(entity)
+  return result
 }
 
 export async function updateRelationRecord(
@@ -45,11 +49,15 @@ export async function updateRelationRecord(
   id: string,
   body: Record<string, unknown>,
 ): Promise<RelationRecord | ActionError> {
-  return settleAction(() => createServerApiClient().update<RelationRecord>(entity, id, body))
+  const result = await settleAction(() => createServerApiClient().update<RelationRecord>(entity, id, body))
+  if (!isActionError(result)) expireSiteTags(entity)
+  return result
 }
 
 export async function removeRelationRecord(entity: string, id: string): Promise<void | ActionError> {
-  return settleAction(() => createServerApiClient().remove(entity, id))
+  const result = await settleAction(() => createServerApiClient().remove(entity, id))
+  if (!isActionError(result)) expireSiteTags(entity)
+  return result
 }
 
 export async function distinctValues(

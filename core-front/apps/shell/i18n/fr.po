@@ -4392,3 +4392,12 @@ msgstr "Quasi critique"
 
 msgid "Dim tasks off the path"
 msgstr "Estomper les tâches hors du chemin"
+
+msgid "Sent to"
+msgstr "Envoyé à"
+
+msgid "Statement"
+msgstr "Relevé"
+
+msgid "You don't have access to this document."
+msgstr "Vous n'avez pas accès à ce document."
