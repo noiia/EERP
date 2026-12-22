@@ -29,6 +29,9 @@ msgstr "Accepter les chèques"
 msgid "Add one"
 msgstr "Ajouter un"
 
+msgid "All {n} products on this page are selected"
+msgstr "Tous les {n} produits de cette page sont sélectionnés"
+
 msgid "Amount (cents)"
 msgstr "Montant (centimes)"
 
@@ -94,6 +97,12 @@ msgstr "Monnaie rendue (centimes)"
 
 msgid "Check"
 msgstr "Chèque"
+
+msgid "Clear"
+msgstr "Effacer"
+
+msgid "Clear selection"
+msgstr "Effacer la sélection"
 
 msgid "Close"
 msgstr "Clôturer"
@@ -197,6 +206,9 @@ msgstr "Empreinte"
 msgid "Hidden from the till"
 msgstr "Masqué de la caisse"
 
+msgid "Hide from the till"
+msgstr "Masquer de la caisse"
+
 msgid "Home"
 msgstr "Accueil"
 
@@ -277,6 +289,9 @@ msgstr "Hors ligne"
 
 msgid "Offline: nothing was sent"
 msgstr "Hors ligne : rien n'a été envoyé"
+
+msgid "On the till"
+msgstr "Sur la caisse"
 
 msgid "Online"
 msgstr "En ligne"
@@ -362,6 +377,9 @@ msgstr "Quantité"
 msgid "Reader"
 msgstr "Lecteur"
 
+msgid "Reference"
+msgstr "Référence"
+
 msgid "Refunded in SumUp, discard"
 msgstr "Remboursé dans SumUp, écarter"
 
@@ -401,8 +419,26 @@ msgstr "Enregistrer"
 msgid "Saved printer"
 msgstr "Imprimante enregistrée"
 
+msgid "Search"
+msgstr "Recherche"
+
+msgid "Search by name"
+msgstr "Rechercher par nom"
+
 msgid "Search products…"
 msgstr "Rechercher des produits…"
+
+msgid "Select"
+msgstr "Sélectionner"
+
+msgid "Select all"
+msgstr "Tout sélectionner"
+
+msgid "Select all {total} products matching the search"
+msgstr "Sélectionner les {total} produits correspondant à la recherche"
+
+msgid "Select at most 500 products one by one, or use Select all matching"
+msgstr "Sélectionnez au plus 500 produits un par un, ou utilisez la sélection de toutes les correspondances"
 
 msgid "Sequence"
 msgstr "Séquence"
@@ -415,6 +451,9 @@ msgstr "Définir le mot de passe"
 
 msgid "Settings"
 msgstr "Réglages"
+
+msgid "Show on the till"
+msgstr "Afficher sur la caisse"
 
 msgid "Signature"
 msgstr "Signature"
@@ -451,6 +490,9 @@ msgstr "L'imprimante est injoignable : connectez-la à nouveau"
 
 msgid "The till forgets its device, sessions and saved printer. It registers again as a new device."
 msgstr "La caisse oublie son appareil, ses sessions et son imprimante. Elle s'enregistre à nouveau comme un nouvel appareil."
+
+msgid "This changes {total} products"
+msgstr "Cela modifie {total} produits"
 
 msgid "This session was already closed: its Z report is in the ERP"
 msgstr "Cette session est déjà clôturée : son ticket Z est dans l'ERP"
@@ -574,3 +616,9 @@ msgstr "Cet appareil n'est pas enregistré dans cette base de données : réinit
 
 msgid "This device's sales can't be sent to this database: contact your administrator"
 msgstr "Les ventes de cet appareil ne peuvent pas être envoyées à cette base de données : contactez votre administrateur"
+
+msgid "{count} products selected"
+msgstr "{count} produits sélectionnés"
+
+msgid "{updated} products updated"
+msgstr "{updated} produits mis à jour"

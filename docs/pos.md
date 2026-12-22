@@ -53,7 +53,7 @@ Derived from the routes (`module:resource:action`):
 | `pos:sync:write` | sync tickets and events |
 | `pos:sessions:write` | close a session (Z report) from the till |
 | `pos:card_payments:read`, `pos:card_payments:write` | start, poll and cancel card payments |
-| `pos:products:write` | show or hide products from Settings |
+| `pos:products:write` | show or hide products from Settings (one by one, or in bulk) |
 | `pos:archive:read` | fiscal archive download (managers) |
 | `product:product:read` | the Settings product list |
 | `pos_market:pos_market:read`, `pos_session:pos_session:read`, `pos_ticket:pos_ticket:read`, `pos_ticket_line:pos_ticket_line:read`, `pos_ticket_payment:pos_ticket_payment:read`, `pos_event:pos_event:read`, `pos_device:pos_device:read`, `pos_closure:pos_closure:read` | the ERP lists |
@@ -63,6 +63,17 @@ A role without `pos:markets:read` cannot open the till. Admins (`*:*:*`) have al
 Any user of the tenant holding `pos:sessions:write` can close **any** session of the
 tenant from a till, not only one their device opened; grant it to cashiers you trust
 with every till.
+
+## Products on the till
+
+Settings → *Products on the till* (online, `pos:products:write`) lists products
+server-paginated (10/25/50 per page), searchable by name, with a per-product
+*On the till* switch. Selection survives page changes: pick rows, then show or
+hide them in bulk (at most 500 selected ids at a time). When a whole page is
+selected and more products match, *Select all … products matching the search*
+switches to an all-matching selection: hiding or showing it asks for
+confirmation and updates every live product whose name contains the search
+text. Every change refreshes the till's catalog.
 
 ## Printers
 
