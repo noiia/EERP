@@ -81,9 +81,10 @@ describe('ProductsSection', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: 'Select all' }))
     expect(screen.getByRole('checkbox', { name: 'Select all' })).toBeChecked()
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Go to previous page' })) })
-    await screen.findByText('Product 1')
-    expect(screen.getByRole('checkbox', { name: 'Select Product 1' })).toBeChecked()
-    expect(screen.getByRole('checkbox', { name: 'Select Product 2' })).not.toBeChecked()
+    await waitFor(() => {
+      expect(screen.getByRole('checkbox', { name: 'Select Product 1' })).toBeChecked()
+      expect(screen.getByRole('checkbox', { name: 'Select Product 2' })).not.toBeChecked()
+    })
   })
 
   it('offers select-all-matching when the whole page is selected and total is larger', async () => {
