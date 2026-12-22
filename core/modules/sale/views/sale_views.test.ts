@@ -50,8 +50,8 @@ describe('sale FrontModule', () => {
   it('a user-chosen order overrides the tax list rank default', async () => {
     const { mergeListOptions } = await import('@eerp/core-front')
     const taxes = sale.routes.find((r) => r.path === '/sale/taxes')!
-    expect(mergeListOptions(taxes.descriptor.listFilter, { order: 'name' }).order).toBe('name')
-    expect(mergeListOptions(taxes.descriptor.listFilter, undefined).order).toBe('rank')
+    expect(mergeListOptions(taxes.descriptor.listFilter!, { order: 'name' })?.order).toBe('name')
+    expect(mergeListOptions(taxes.descriptor.listFilter!, undefined)?.order).toBe('rank')
   })
 
   it('registers a Taxes line in sale\'s own Configuration header menu', () => {
