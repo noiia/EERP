@@ -1,5 +1,6 @@
 'use server'
-import { createServerApiClient, settleAction, type ActionError } from '@eerp/core-front/server'
+import { createServerApiClient, isActionError, settleAction, type ActionError } from '@eerp/core-front/server'
+import { expireSiteTags } from '@/website/site-cache'
 
 // Generic entity Server Actions. Writes never go client -> Go; the client form store
 // invokes these (server-side), which call Go through the BFF ApiClient and revalidate
@@ -10,19 +11,27 @@ import { createServerApiClient, settleAction, type ActionError } from '@eerp/cor
 // thrown ApiError on the client (unwrapEntityActions).
 
 export async function createRecord(entity: string, body: unknown): Promise<unknown> {
-  return settleAction(() => createServerApiClient().create(entity, body))
+  const result = await settleAction(() => createServerApiClient().create(entity, body))
+  if (!isActionError(result)) expireSiteTags(entity)
+  return result
 }
 
 export async function updateRecord(entity: string, id: string, body: unknown): Promise<unknown> {
-  return settleAction(() => createServerApiClient().update(entity, id, body))
+  const result = await settleAction(() => createServerApiClient().update(entity, id, body))
+  if (!isActionError(result)) expireSiteTags(entity)
+  return result
 }
 
 export async function removeRecord(entity: string, id: string): Promise<void | ActionError> {
-  return settleAction(() => createServerApiClient().remove(entity, id))
+  const result = await settleAction(() => createServerApiClient().remove(entity, id))
+  if (!isActionError(result)) expireSiteTags(entity)
+  return result
 }
 
 export async function restoreRecord(entity: string, id: string): Promise<unknown> {
-  return settleAction(() => createServerApiClient().restore(entity, id))
+  const result = await settleAction(() => createServerApiClient().restore(entity, id))
+  if (!isActionError(result)) expireSiteTags(entity)
+  return result
 }
 
 // A record's server-side workflow step (POST /{entity}/{id}/{action}, e.g.
@@ -34,5 +43,7 @@ export async function recordAction(
   body?: unknown,
   revalidate?: string[],
 ): Promise<unknown> {
-  return settleAction(() => createServerApiClient().action(entity, id, action, body, revalidate))
+  const result = await settleAction(() => createServerApiClient().action(entity, id, action, body, revalidate))
+  if (!isActionError(result)) expireSiteTags(entity)
+  return result
 }
