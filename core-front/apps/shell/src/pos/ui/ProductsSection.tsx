@@ -17,7 +17,7 @@ import TablePagination from '@mui/material/TablePagination'
 import TableRow from '@mui/material/TableRow'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
-import { ErrorAlert, formatTotal, T, trackSave, unwrapActionResult, useT } from '@eerp/core-front'
+import { ApiError, ErrorAlert, formatTotal, T, trackSave, unwrapActionResult, useT } from '@eerp/core-front'
 import { listRecordsPage } from '@/lib/relation-actions'
 import type { PosClient } from '../client'
 import { TOUCH } from './Collection'
@@ -80,7 +80,11 @@ export function ProductsSection({
         setTotal(data.total)
         setTotalEstimated(Boolean(data.totalEstimated))
       })
-      .catch((e: unknown) => { if (!cancelled) fail(e) })
+      .catch((e: unknown) => {
+        if (cancelled) return
+        if (e instanceof ApiError && e.status === 403) setError({ code: 'FORBIDDEN', message: t("Can't read the product list (permission product read needed)") })
+        else fail(e)
+      })
     return () => { cancelled = true }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page, pageSize, q, reload])
