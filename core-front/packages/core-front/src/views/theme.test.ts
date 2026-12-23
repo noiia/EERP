@@ -14,7 +14,7 @@ import {
   type ThemePalette,
 } from './palette'
 import { buildAppTheme } from './theme'
-import { erpColors, neutral, radius, type ErpColors } from './tokens'
+import { erpColors, radius, type ErpColors } from './tokens'
 import { contrastRatio } from './zone-palette'
 
 describe('palette', () => {
@@ -318,8 +318,12 @@ describe('buildAppTheme', () => {
     for (const mode of ['light', 'dark'] as const) {
       const theme = buildAppTheme(DEFAULT_PALETTE, mode)
       const shadow = `0 8px 24px 0 ${erpColors[mode].shadow}`
-      const paper = (name: string) =>
-        theme.components?.[name as keyof typeof theme.components]?.styleOverrides?.paper as Record<string, unknown> | undefined
+      const paper = (name: string): Record<string, unknown> | undefined => {
+        const component = theme.components?.[name as keyof typeof theme.components] as
+          | { styleOverrides?: { paper?: Record<string, unknown> } }
+          | undefined
+        return component?.styleOverrides?.paper
+      }
       expect(paper('MuiMenu')).toMatchObject({ boxShadow: shadow })
       expect(paper('MuiPopover')).toMatchObject({ boxShadow: shadow })
       expect(paper('MuiDialog')).toMatchObject({ boxShadow: shadow })
