@@ -53,6 +53,16 @@ function Basket({ boot, basket, onChange, onPay }: { boot: Bootstrap; basket: Ba
   const total = lines.reduce((a, l) => a + l.total_ttc, 0)
   const [editing, setEditing] = useState<number | null>(null)
   const [qty, setQty] = useState('')
+  const qtyInput = useRef<HTMLInputElement>(null)
+  // MUI Dialog's focus trap leaves focus on the dialog container despite
+  // TextField autoFocus, so move it into the quantity input on open.
+  useEffect(() => {
+    if (editing === null) return
+    // Deferred: the dialog's focus trap re-asserts the container during its
+    // open transition, so a synchronous focus() is undone before it settles.
+    const id = setTimeout(() => qtyInput.current?.focus(), 150)
+    return () => clearTimeout(id)
+  }, [editing])
   const press = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const openEdit = (i: number) => { setQty(String(basket[i]!.quantity)); setEditing(i) }
   const longPress = (i: number) => ({
@@ -73,9 +83,9 @@ function Basket({ boot, basket, onChange, onPay }: { boot: Bootstrap; basket: Ba
               <Typography noWrap>{l.name}</Typography>
               <Typography variant="body2" color="text.secondary">{l.quantity} × {m(l.unit_ttc)} = {m(l.total_ttc)}</Typography>
             </Box>
-            <Button variant="outlined" aria-label={`${t('Edit quantity')} (${l.name})`} sx={{ minWidth: TOUCH, minHeight: TOUCH, fontSize: 24 }} onClick={() => openEdit(i)}>✎</Button>
-            <Button variant="outlined" aria-label={t('Remove one')} sx={{ minWidth: TOUCH, minHeight: TOUCH, fontSize: 24 }} onClick={() => onChange(setQuantity(basket, i, basket[i]!.quantity - 1))}>−</Button>
-            <Button variant="outlined" aria-label={t('Add one')} sx={{ minWidth: TOUCH, minHeight: TOUCH, fontSize: 24 }} onClick={() => onChange(setQuantity(basket, i, basket[i]!.quantity + 1))}>+</Button>
+            <Button variant="outlined" aria-label={`${t('Edit quantity')} (${l.name})`} sx={{ minWidth: 48, minHeight: TOUCH, px: 0, fontSize: 24 }} onClick={() => openEdit(i)}>✎</Button>
+            <Button variant="outlined" aria-label={t('Remove one')} sx={{ minWidth: 48, minHeight: TOUCH, px: 0, fontSize: 24 }} onClick={() => onChange(setQuantity(basket, i, basket[i]!.quantity - 1))}>−</Button>
+            <Button variant="outlined" aria-label={t('Add one')} sx={{ minWidth: 48, minHeight: TOUCH, px: 0, fontSize: 24 }} onClick={() => onChange(setQuantity(basket, i, basket[i]!.quantity + 1))}>+</Button>
           </Stack>
         ))}
       </Box>
@@ -87,7 +97,7 @@ function Basket({ boot, basket, onChange, onPay }: { boot: Bootstrap; basket: Ba
       <Dialog open={editing !== null} onClose={() => setEditing(null)}>
         <DialogTitle><T text="Quantity" /></DialogTitle>
         <DialogContent>
-          <TextField type="number" label={t('Quantity')} value={qty} autoFocus onChange={(e) => setQty(e.target.value)} slotProps={{ htmlInput: { min: 0, inputMode: 'numeric', style: { fontSize: 28 } } }} />
+          <TextField type="number" label={t('Quantity')} value={qty} autoFocus onChange={(e) => setQty(e.target.value)} slotProps={{ htmlInput: { ref: qtyInput, min: 0, inputMode: 'numeric', style: { fontSize: 28 } } }} />
         </DialogContent>
         <DialogActions>
           <Button sx={{ minHeight: TOUCH }} onClick={() => setEditing(null)}><T text="Cancel" /></Button>

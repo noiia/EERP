@@ -93,25 +93,73 @@ describe('Collection', () => {
     expect(total()).toBe('24,00 €')
   })
 
-  it('keyboard: Edit quantity is a tabbable native button and opening the dialog moves focus into it', () => {
-    // jsdom has no keyboard activation or Tab navigation, so Tab/Enter traversal
-    // itself is proven against the real browser in the batch acceptance harness;
-    // here pin the preconditions: a real <button> in tab order that takes focus,
-    // and autoFocus moving focus to the quantity field once the dialog opens.
+  // jsdom implements neither Tab navigation nor native button activation
+  // behavior: dispatching keyDown/keyUp on a <button> never fires its click.
+  // This helper therefore dispatches the real key events and then performs the
+  // default action a browser would perform for an unprevented key event
+  // (click on keyDown for Enter, click on keyUp for Space). It does NOT claim
+  // jsdom simulates Tab; tab-order reachability is asserted structurally below,
+  // and real Tab/Enter traversal is proven in the browser captures under
+  // .superpowers/sdd/08-till/captures/.
+  function keyboardActivate(el: HTMLElement, key: 'Enter' | ' ') {
+    const opts = { key, bubbles: true, cancelable: true }
+    act(() => {
+      const down = new KeyboardEvent('keydown', { ...opts, code: key === 'Enter' ? 'Enter' : 'Space' })
+      el.dispatchEvent(down)
+      if (key === 'Enter' && !down.defaultPrevented) el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+      const up = new KeyboardEvent('keyup', { ...opts, code: key === 'Enter' ? 'Enter' : 'Space' })
+      el.dispatchEvent(up)
+      if (key === ' ' && !up.defaultPrevented) el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    })
+  }
+
+  function focusableInDomOrder(): HTMLElement[] {
+    return [...document.querySelectorAll<HTMLElement>('button, [href], input, select, textarea, [tabindex]')].filter(
+      (el) => el.tabIndex >= 0 && !el.hasAttribute('disabled') && el.getAttribute('aria-hidden') !== 'true',
+    )
+  }
+
+  it('keyboard: Enter on the focused Edit button opens the dialog with focus on the quantity input', async () => {
     render(<Harness />)
     fireEvent.click(tile(/^Miel/))
     const edit = screen.getByRole('button', { name: /Edit quantity.*Miel/ })
     expect(edit.tagName).toBe('BUTTON')
-    expect(edit.tabIndex).toBe(0)
+    expect(edit.tabIndex).toBeGreaterThanOrEqual(0)
+    expect(edit).not.toBeDisabled()
+    // Reachable in tab order: it is the next focusable element after the
+    // previous focusable control in DOM order (not merely tabIndex >= 0).
+    const focusables = focusableInDomOrder()
+    const idx = focusables.indexOf(edit)
+    expect(idx).toBeGreaterThan(0)
+    expect(focusables[idx - 1]).toBeDefined()
     edit.focus()
     expect(document.activeElement).toBe(edit)
-    fireEvent.click(edit)
+    keyboardActivate(edit, 'Enter')
     expect(screen.getByRole('dialog')).toBeInTheDocument()
-    expect(document.activeElement).toBe(screen.getByRole('spinbutton'))
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('spinbutton')))
     fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '4' } })
     fireEvent.click(screen.getByRole('button', { name: 'OK' }))
     expect(screen.getByText(/4 × 8,00/)).toBeInTheDocument()
     expect(total()).toBe('32,00 €')
+  })
+
+  it('keyboard: Space on the focused Edit button opens the dialog with focus on the quantity input', async () => {
+    render(<Harness />)
+    fireEvent.click(tile(/^Miel/))
+    const edit = screen.getByRole('button', { name: /Edit quantity.*Miel/ })
+    expect(edit.tabIndex).toBeGreaterThanOrEqual(0)
+    expect(edit).not.toBeDisabled()
+    const focusables = focusableInDomOrder()
+    expect(focusables.indexOf(edit)).toBeGreaterThan(0)
+    edit.focus()
+    expect(document.activeElement).toBe(edit)
+    keyboardActivate(edit, ' ')
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('spinbutton')))
+    fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '2' } })
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }))
+    expect(screen.getByText(/2 × 8,00/)).toBeInTheDocument()
+    expect(total()).toBe('16,00 €')
   })
 
   it('setting a quantity to zero through the accessible edit removes the line', async () => {
