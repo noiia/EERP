@@ -674,6 +674,17 @@ export function KanbanRenderer<T extends HasId>({
                 fullWidth
                 aria-label={`${t('Add')} ${label}`}
                 onClick={() => openColumn(column)}
+                onKeyDown={(event) => {
+                  // A native button only activates on Enter/Space through
+                  // the browser default, which jsdom does not synthesize;
+                  // handle both keys explicitly through the same gated
+                  // callback. preventDefault stops the default activation
+                  // from firing onClick a second time in a real browser.
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault()
+                    openColumn(column)
+                  }
+                }}
                 sx={{ justifyContent: 'flex-start', mt: 1 }}
               >
                 + {t('Add')}

@@ -2409,6 +2409,16 @@ describe('EntityView', () => {
 
     it('draws the focused row with the list 2px inset focus outline', () => {
       render(<EntityView descriptor={treeDescriptor} initialData={hierarchy} actions={noopActions} />)
+      const root = screen.getByRole('treeitem', { name: 'Root' })
+      expect(root.querySelector('.MuiTreeItem-content')).not.toHaveAttribute('data-focused')
+      fireEvent.keyDown(root, { key: 'ArrowRight' })
+      fireEvent.keyDown(root, { key: 'ArrowDown' })
+      const beta = screen.getByRole('treeitem', { name: 'Beta' })
+      expect(document.activeElement).toBe(beta)
+      // The focus outline rule only bites when MUI X marks the focused
+      // row's content: assert the attribute, not just the generated rule.
+      expect(beta.querySelector('.MuiTreeItem-content')).toHaveAttribute('data-focused')
+      expect(root.querySelector('.MuiTreeItem-content')).not.toHaveAttribute('data-focused')
       const css = [...document.querySelectorAll('style')].map((s) => s.textContent ?? '').join('\n')
       expect(css).toContain('MuiTreeItem-content[data-focused]')
       expect(css).toContain('inset 0 0 0 2px')

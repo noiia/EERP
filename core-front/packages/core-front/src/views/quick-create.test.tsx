@@ -127,10 +127,31 @@ describe('quick create', () => {
         <KanbanRenderer descriptor={descriptor} initialData={[]} actions={actions} statusField="status" />
       </RelationOpsProvider>,
     )
-    fireEvent.click(screen.getByRole('button', { name: 'Add done' }))
+    const trigger = screen.getByRole('button', { name: 'Add done' })
+    trigger.focus()
+    expect(trigger).toHaveFocus()
+    fireEvent.keyDown(trigger, { key: 'Enter' })
     const [entity, body] = await fillAndCreate(ops)
     expect(entity).toBe('task')
     expect(body).toMatchObject({ name: 'Fresh', status: 'done' })
+    expect(await screen.findByText('Fresh')).toBeInTheDocument()
+  })
+
+  it('Kanban: the named keyboard trigger also activates with Space', async () => {
+    const ops = opsCreating()
+    render(
+      <RelationOpsProvider ops={ops}>
+        <KanbanRenderer descriptor={descriptor} initialData={[]} actions={actions} statusField="status" />
+      </RelationOpsProvider>,
+    )
+    const trigger = screen.getByRole('button', { name: 'Add open' })
+    trigger.focus()
+    expect(trigger).toHaveFocus()
+    fireEvent.keyDown(trigger, { key: ' ', code: 'Space' })
+    fireEvent.keyUp(trigger, { key: ' ', code: 'Space' })
+    const [entity, body] = await fillAndCreate(ops)
+    expect(entity).toBe('task')
+    expect(body).toMatchObject({ name: 'Fresh', status: 'open' })
     expect(await screen.findByText('Fresh')).toBeInTheDocument()
   })
 
