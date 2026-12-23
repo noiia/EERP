@@ -67,6 +67,40 @@ it('blocks contacts without an expiry, then saves once a future expiry is chosen
   expect(saveSecurityTxt).toHaveBeenCalledTimes(1)
 })
 
+it('accepts a mailto: contact on a dotless domain, as Go mail.ParseAddress does', async () => {
+  saveSecurityTxt.mockResolvedValue({ ok: true })
+  render(<SecurityTxtForm initial={empty} />)
+  fireEvent.change(screen.getByLabelText('Contacts (one per line)'), { target: { value: 'mailto:sec@localhost' } })
+  fireEvent.change(screen.getByLabelText('Expires'), { target: { value: futureLocal(30) } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(await screen.findByText('Saved.')).toBeTruthy()
+  expect(saveSecurityTxt).toHaveBeenCalledWith(expect.objectContaining({ contacts: ['mailto:sec@localhost'] }))
+})
+
+// Go allows expires up to now.AddDate(1, 0, 1): one year plus one day.
+const boundaryLocal = (extraDays: number) => {
+  const d = new Date()
+  d.setFullYear(d.getFullYear() + 1)
+  d.setDate(d.getDate() + 1 + extraDays)
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+it('accepts an expiry exactly a year and a day away, but blocks a day beyond', async () => {
+  saveSecurityTxt.mockResolvedValue({ ok: true })
+  render(<SecurityTxtForm initial={empty} />)
+  fireEvent.change(screen.getByLabelText('Contacts (one per line)'), { target: { value: 'mailto:sec@acme.fr' } })
+  fireEvent.change(screen.getByLabelText('Expires'), { target: { value: boundaryLocal(0) } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(await screen.findByText('Saved.')).toBeTruthy()
+  expect(saveSecurityTxt).toHaveBeenCalledTimes(1)
+
+  fireEvent.change(screen.getByLabelText('Expires'), { target: { value: boundaryLocal(1) } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(saveSecurityTxt).toHaveBeenCalledTimes(1)
+  expect(screen.getByLabelText('Expires')).toHaveAttribute('aria-invalid', 'true')
+})
+
 it('blocks a contact that is not a mailto:, tel: or https:// URI and a non-https URL', () => {
   saveSecurityTxt.mockResolvedValue({ ok: true })
   render(<SecurityTxtForm initial={{ ...empty, expires: '2027-01-01T00:00:00Z' }} />)

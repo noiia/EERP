@@ -47,9 +47,12 @@ export default function RoutingForm({ initial }: { initial: Routing }) {
       setErrors({})
     }
     setSaving(true)
-    const res = await saveRouting(r)
-    setSaving(false)
-    setMsg(res.ok ? { ok: true, text: t('Saved.') } : { ok: false, text: res.message || t('Could not save.') })
+    try {
+      const res = await saveRouting(r)
+      setMsg(res.ok ? { ok: true, text: t('Saved.') } : { ok: false, text: res.message || t('Could not save.') })
+    } finally {
+      setSaving(false)
+    }
   }
 
   const hostField = (key: 'site_host' | 'erp_host', label: string, placeholder: string, ref: typeof siteHostRef) => (

@@ -45,6 +45,17 @@ it('blocks an invalid email and an overlong field, then saves once corrected', a
   expect(saveLegal).toHaveBeenCalledWith(expect.objectContaining({ contact_email: 'legal@acme.fr', company_name: 'Acme' }))
 })
 
+it('counts runes, not UTF-16 units: 500 emoji in a short field still save', async () => {
+  saveLegal.mockResolvedValue({ ok: true })
+  render(<LegalForm initial={empty} />)
+  // '😀'.repeat(500) is 1000 UTF-16 units but 500 runes, as Go counts.
+  fireEvent.change(screen.getByLabelText('Company name'), { target: { value: '😀'.repeat(500) } })
+  fireEvent.change(screen.getByLabelText('Additional text (privacy, cookies, credits…)'), { target: { value: '😀'.repeat(20000) } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(await screen.findByText('Saved.')).toBeTruthy()
+  expect(saveLegal).toHaveBeenCalledTimes(1)
+})
+
 it('shows Go\'s refusal, else its own fallback', async () => {
   saveLegal.mockResolvedValueOnce({ ok: false, message: 'too long' }).mockResolvedValueOnce({ ok: false, message: '' })
   render(<LegalForm initial={empty} />)

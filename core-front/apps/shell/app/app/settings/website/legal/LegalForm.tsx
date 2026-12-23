@@ -46,21 +46,25 @@ export default function LegalForm({ initial }: { initial: LegalNotice }) {
     const next: typeof errors = {}
     for (const f of [...PUBLISHER, ...HOSTING]) {
       const value = l[f.key].trim()
-      if (value.length > MAX_FIELD) next[f.key] = 'length'
+      // [...value] counts code points, matching Go's utf8.RuneCountInString.
+      if ([...value].length > MAX_FIELD) next[f.key] = 'length'
       else if (f.key === 'contact_email' && value !== '' && !EMAIL.test(value)) next[f.key] = 'email'
     }
-    if (l.extra_text.trim().length > MAX_LONG_FIELD) next.extra_text = 'length'
+    if ([...l.extra_text.trim()].length > MAX_LONG_FIELD) next.extra_text = 'length'
     setErrors(next)
     const first = ([...PUBLISHER, ...HOSTING].map((f) => f.key) as (keyof LegalNotice)[]).find((k) => next[k]) ?? (next.extra_text ? 'extra_text' : undefined)
     if (first) { refs.current[first]?.focus(); return }
     setSaving(true)
-    const res = await saveLegal(l)
-    setSaving(false)
-    setMsg(
-      res.ok
-        ? { ok: true, text: t('Saved.') }
-        : { ok: false, text: res.message || t('Could not save.') },
-    )
+    try {
+      const res = await saveLegal(l)
+      setMsg(
+        res.ok
+          ? { ok: true, text: t('Saved.') }
+          : { ok: false, text: res.message || t('Could not save.') },
+      )
+    } finally {
+      setSaving(false)
+    }
   }
 
   const helper = (f: Field) => {

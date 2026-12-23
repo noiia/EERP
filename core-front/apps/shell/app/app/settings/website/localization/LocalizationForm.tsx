@@ -73,11 +73,14 @@ export default function LocalizationForm({ initial }: { initial: WebsiteLocaliza
     const first = l.currencies.find((c) => errors[c])
     if (first) { rateRefs.current[first]?.focus(); return }
     setSaving(true)
-    const res = await saveWebsiteLocalization({
-      default_locale: l.default_locale, default_currency: l.default_currency, currencies: l.currencies, overrides: l.overrides,
-    })
-    setSaving(false)
-    setMsg(res.ok ? { ok: true, text: t('Saved.') } : { ok: false, text: res.message || t('Could not save.') })
+    try {
+      const res = await saveWebsiteLocalization({
+        default_locale: l.default_locale, default_currency: l.default_currency, currencies: l.currencies, overrides: l.overrides,
+      })
+      setMsg(res.ok ? { ok: true, text: t('Saved.') } : { ok: false, text: res.message || t('Could not save.') })
+    } finally {
+      setSaving(false)
+    }
   }
 
   return (

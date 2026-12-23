@@ -26,20 +26,24 @@ export default function RobotsTxtForm({ initial }: { initial: string }) {
   }, [])
 
   async function save() {
-    if (extra.trim().length > MAX_EXTRA) {
+    // [...value] counts code points, matching Go's utf8.RuneCountInString.
+    if ([...extra.trim()].length > MAX_EXTRA) {
       setTooLong(true)
       inputRef.current?.focus()
       return
     }
     setSaving(true)
-    const res = await saveRobotsExtra(extra)
-    setSaving(false)
-    setMsg(
-      res.ok
-        ? { ok: true, text: t('Saved.') }
-        : { ok: false, text: res.message || t('Could not save.') },
-    )
-    if (res.ok) setPreview(await previewSiteFile('robots.txt'))
+    try {
+      const res = await saveRobotsExtra(extra)
+      setMsg(
+        res.ok
+          ? { ok: true, text: t('Saved.') }
+          : { ok: false, text: res.message || t('Could not save.') },
+      )
+      if (res.ok) setPreview(await previewSiteFile('robots.txt'))
+    } finally {
+      setSaving(false)
+    }
   }
 
   return (

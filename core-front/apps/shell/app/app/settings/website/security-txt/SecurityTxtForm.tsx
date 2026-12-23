@@ -21,7 +21,8 @@ function isContact(value: string): boolean {
   if (value.startsWith('https://')) return value.length > 'https://'.length && !/[\s\r\n]/.test(value)
   if (value.startsWith('mailto:')) {
     const rest = value.slice('mailto:'.length)
-    return !/[\s\r\n]/.test(rest) && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(rest)
+    // Go only runs mail.ParseAddress here, which accepts dotless domains.
+    return !/[\s\r\n]/.test(rest) && /^[^@\s]+@[^@\s]+$/.test(rest)
   }
   if (value.startsWith('tel:')) return value.length > 'tel:'.length && !/[\s\r\n]/.test(value)
   return false
@@ -38,6 +39,7 @@ function expiryError(rawLocal: string): boolean {
   if (isNaN(when.getTime())) return true
   const limit = new Date()
   limit.setFullYear(limit.getFullYear() + 1)
+  limit.setDate(limit.getDate() + 1)
   return !(when > new Date() && when <= limit)
 }
 
@@ -86,14 +88,17 @@ export default function SecurityTxtForm({ initial }: { initial: SecurityTxt }) {
       return
     }
     setSaving(true)
-    const res = await saveSecurityTxt(s)
-    setSaving(false)
-    setMsg(
-      res.ok
-        ? { ok: true, text: t('Saved.') }
-        : { ok: false, text: res.message || t('Could not save.') },
-    )
-    if (res.ok) setPreview(await previewSiteFile('security.txt'))
+    try {
+      const res = await saveSecurityTxt(s)
+      setMsg(
+        res.ok
+          ? { ok: true, text: t('Saved.') }
+          : { ok: false, text: res.message || t('Could not save.') },
+      )
+      if (res.ok) setPreview(await previewSiteFile('security.txt'))
+    } finally {
+      setSaving(false)
+    }
   }
 
   const clear = (key: keyof typeof errors) => setErrors((v) => ({ ...v, [key]: undefined }))
