@@ -7,6 +7,7 @@ import DialogActions from '@mui/material/DialogActions'
 import DialogContent from '@mui/material/DialogContent'
 import DialogTitle from '@mui/material/DialogTitle'
 import Drawer from '@mui/material/Drawer'
+import LinearProgress from '@mui/material/LinearProgress'
 import Stack from '@mui/material/Stack'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
@@ -17,6 +18,7 @@ import type { WireLine } from '../chain'
 import { buildLine, unitPrice } from '../pricing'
 import { money } from '../printer/ticket'
 import type { BasketItem, BootProduct, BootVariant, Bootstrap } from '../types'
+import { TilePicture } from './TilePicture'
 
 export type { BasketItem }
 
@@ -24,6 +26,7 @@ export const TOUCH = 56
 const LONG_PRESS_MS = 500
 /** Products rendered per step: the grid grows by this much each time its end scrolls into view. */
 export const PAGE = 40
+const SEARCH_MS = 300
 
 export { fold }
 
@@ -97,21 +100,41 @@ function Basket({ boot, basket, onChange, onPay }: { boot: Bootstrap; basket: Ba
 }
 
 /** New collection: product grid + search on the left, basket on the right (a bottom drawer below 900 px). */
-export function Collection({ boot, basket, onChange, onPay, header }: { boot: Bootstrap; basket: BasketItem[]; onChange: (b: BasketItem[]) => void; onPay: () => void; header?: ReactNode }) {
+export function Collection({ boot, basket, onChange, onPay, header, search }: {
+  boot: Bootstrap; basket: BasketItem[]; onChange: (b: BasketItem[]) => void; onPay: () => void; header?: ReactNode
+  /** Given while the catalog is still updating: asks the server for matching products, stored here or not. */
+  search?: (q: string) => Promise<BootProduct[]>
+}) {
   const t = useT()
   const narrow = useMediaQuery('(max-width:899.95px)')
   const [q, setQ] = useState('')
+  const [found, setFound] = useState<{ q: string; products: BootProduct[] } | null>(null)
   const [picking, setPicking] = useState<BootProduct | null>(null)
   const [drawer, setDrawer] = useState(false)
   const m = (c: number) => money(c, boot.currency)
   const shown = useMemo(() => {
     const f = fold(q.trim())
-    return f ? boot.products.filter((p) => fold(p.name).includes(f) || fold(p.reference).includes(f)) : boot.products
-  }, [q, boot.products])
+    if (!f) return boot.products
+    const local = boot.products.filter((p) => fold(p.name).includes(f) || fold(p.reference).includes(f))
+    if (!search || found?.q !== q.trim()) return local
+    const ids = new Set(found.products.map((p) => p.id)) // the server's copy is the newer one
+    return [...found.products, ...local.filter((p) => !ids.has(p.id))]
+  }, [q, boot.products, search, found])
+  const asking = Boolean(search && q.trim() && found?.q !== q.trim())
+  useEffect(() => {
+    const text = q.trim()
+    if (!search || !text) return
+    let live = true
+    const id = setTimeout(() => {
+      // A failed search leaves the stored products: the catalog update reports connection problems.
+      void search(text).catch(() => []).then((products) => { if (live) setFound({ q: text, products }) })
+    }, SEARCH_MS)
+    return () => { live = false; clearTimeout(id) }
+  }, [q, search])
   const [limit, setLimit] = useState(PAGE)
   const scroller = useRef<HTMLDivElement>(null)
   const sentinel = useRef<HTMLDivElement>(null)
-  useEffect(() => { setLimit(PAGE); scroller.current?.scrollTo?.({ top: 0 }) }, [shown])
+  useEffect(() => { setLimit(PAGE); scroller.current?.scrollTo?.({ top: 0 }) }, [q]) // not on `shown`: products arriving in the background must not move the grid
   useEffect(() => {
     const el = sentinel.current
     if (!el) return
@@ -132,20 +155,20 @@ export function Collection({ boot, basket, onChange, onPay, header }: { boot: Bo
         <TextField fullWidth placeholder={t('Search products…')} value={q} onChange={(e) => setQ(e.target.value)} slotProps={{ htmlInput: { 'aria-label': t('Search products…'), style: { fontSize: 20, height: TOUCH, boxSizing: 'border-box' } } }} />
         {header}
       </Stack>
+      {search && <LinearProgress aria-label={t('Updating the products')} />}
       <Stack direction="row" sx={{ flex: 1, minHeight: 0 }}>
         <Box ref={scroller} sx={{ flex: 1, overflowY: 'auto', p: 1, display: 'grid', gridTemplateColumns: { xs: 'repeat(2, 1fr)', sm: 'repeat(3, 1fr)', md: 'repeat(4, 1fr)', lg: 'repeat(5, 1fr)' }, gap: 1, alignContent: 'start' }}>
           {shown.slice(0, limit).map((p) => (
             <Button key={p.id} variant="outlined" onClick={() => tap(p)} sx={{ minHeight: 112, p: 0.5, flexDirection: 'column', justifyContent: 'flex-start', textTransform: 'none', overflow: 'hidden' }}>
               <Box sx={{ width: '100%', aspectRatio: '4 / 3', mb: 0.5, borderRadius: 1, bgcolor: 'action.hover', overflow: 'hidden' }}>
-                {/* The till's service worker keeps seen pictures, so they still show offline. */}
-                {p.picture_id && <Box component="img" src={`/api/pictures/${encodeURIComponent(p.picture_id)}`} alt="" loading="lazy" decoding="async" sx={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />}
+                {p.picture_id && <TilePicture id={p.picture_id} version={p.picture_version} />}
               </Box>
               <Typography sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{p.name}</Typography>
               <Typography variant="body2">{m(unitPrice(p, null, boot.tax_included).unit_ttc)}</Typography>
             </Button>
           ))}
           {limit < shown.length && <Box ref={sentinel} data-testid="more-products" sx={{ gridColumn: '1 / -1', height: 1 }} />}
-          {shown.length === 0 && <Typography color="text.secondary"><T text="No product matches." /></Typography>}
+          {shown.length === 0 && <Typography color="text.secondary"><T text={asking ? 'Searching…' : 'No product matches.'} /></Typography>}
         </Box>
         {!narrow && <Box sx={{ width: 380, borderLeft: 1, borderColor: 'divider' }}>{basketView}</Box>}
       </Stack>

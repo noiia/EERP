@@ -4,7 +4,7 @@ import type { Logo } from './printer/logo'
 // Mirrors core/modules/pos/handler.go Bootstrap.
 export interface BootTax { id?: string; kind: 'percentage' | 'fixed'; rate: number; amount: number; rank?: number }
 export interface BootVariant { id: string; name: string; unit_price: number | null; taxes?: BootTax[]; picture: boolean }
-export interface BootProduct { id: string; name: string; reference: string; picture: boolean; picture_id?: string | null; unit_price: number; uom: string; taxes: BootTax[]; variants: BootVariant[] }
+export interface BootProduct { id: string; name: string; reference: string; picture: boolean; picture_id?: string | null; picture_version?: string; unit_price: number; uom: string; taxes: BootTax[]; variants: BootVariant[] }
 export interface Bootstrap {
   market: { id: string; name: string; company_id: string | null; reader_id: string; header: string; footer: string; allow_cash: boolean; allow_card: boolean; allow_check: boolean }
   secret: { salt: string; iterations: number; hash: string }
@@ -18,8 +18,12 @@ export interface Bootstrap {
   products: BootProduct[]
   /** Asked with `since`: ids of the products to drop (deleted or hidden since then). */
   removed?: string[]
-  /** Server time of this answer: the `since` of the next catalog download. */
+  /** Server time of this answer: the `since` of the next catalog download. Unset in the stored catalog until its first download is complete. */
   synced_at?: string
+  /** Asked with `limit`: the `after` of the next page, null on the last. Kept in the stored catalog, so an interrupted download resumes there. */
+  next?: string | null
+  /** Added by the till while `next` is set: the first page's synced_at, which becomes synced_at once the last page is stored. */
+  pending_synced_at?: string
 }
 
 export interface BasketItem { product: BootProduct; variant: BootVariant | null; quantity: number }

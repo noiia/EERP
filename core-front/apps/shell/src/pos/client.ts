@@ -4,6 +4,7 @@ import { PosApiError, type Bootstrap, type SyncApi, type SyncBatch, type ZReport
 // failure stays a TypeError on purpose: sync.ts reads it as "offline".
 
 export interface Device { id: string; code: string; genesis: string }
+export interface CatalogQuery { after?: string; limit?: number; search?: string }
 export interface CardPayment { id: string; status: 'pending' | 'successful' | 'failed' | 'cancelled'; amount: number }
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -22,9 +23,12 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 const id = encodeURIComponent
 
 export const posClient = {
-  /** With `since` (a previous answer's synced_at), `products` holds only the changes and `removed` the dropped ids. */
-  bootstrap: (marketId: string, since?: string) =>
-    call<Bootstrap>('GET', `/markets/${id(marketId)}/bootstrap${since ? `?since=${id(since)}` : ''}`),
+  /** With `since` (a previous answer's synced_at), `products` holds only the changes and `removed` the dropped ids.
+   *  `limit` pages the answer (`next` = the following page's `after`); `search` answers only the matching products. */
+  bootstrap: (marketId: string, since?: string, page: CatalogQuery = {}) => {
+    const q = new URLSearchParams(Object.entries({ since, ...page }).filter(([, v]) => v !== undefined).map(([k, v]) => [k, String(v)])).toString()
+    return call<Bootstrap>('GET', `/markets/${id(marketId)}/bootstrap${q ? `?${q}` : ''}`)
+  },
   registerDevice: (name: string, publicKeyB64: string) => call<Device>('POST', '/devices', { name, public_key: publicKeyB64 }),
   sync: (batch: SyncBatch) => call<{ last_number: number; last_event_seq: number }>('POST', '/sync', batch),
   closeSession: (sessionId: string, body: { last_number: number; closing_count: number }) =>
@@ -35,6 +39,8 @@ export const posClient = {
   pairReader: (marketId: string, pairingCode: string, name: string) =>
     call<{ id: string; name: string; status: string }>('POST', `/markets/${id(marketId)}/readers`, { pairing_code: pairingCode, name }),
   setVisibility: (productId: string, hidden: boolean) => call<void>('PUT', `/products/${id(productId)}/visibility`, { hidden }),
+  setVisibilityBulk: (body: { hidden: boolean; ids?: string[]; all?: boolean; search?: string }) =>
+    call<{ updated: number }>('PUT', '/products/visibility', body),
   setPassword: (marketId: string, password: string) => call<void>('PUT', `/markets/${id(marketId)}/password`, { password }),
 }
 

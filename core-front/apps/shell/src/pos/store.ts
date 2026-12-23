@@ -1,4 +1,5 @@
 import { canonicalEvent, canonicalTicket, chainHash, signHash, type WireEvent, type WireTicket } from './chain'
+import type { PosClient } from './client'
 import type { SavedPrinter } from './printer/transports'
 import { loadLogo } from './printer/logo'
 import { SessionClosing, type Bootstrap, type CardSale, type SessionDraft, type ZReport } from './types'
@@ -34,17 +35,42 @@ export function mergeCatalog(cached: Bootstrap, delta: Bootstrap): Bootstrap {
   return { ...delta, products, removed: [] }
 }
 
-/** The market's catalog: downloaded whole when none is stored, else only the changes since the stored copy.
+/** The server answered from another database than the one this store belongs to: nothing was merged. */
+export class OtherDatabase extends Error {
+  constructor(public database: string) { super('The server runs another database: reload the till'); this.name = 'OtherDatabase' }
+}
+
+/** Products per download step. */
+export const CATALOG_PAGE = 2000
+type CatalogStore = Pick<PosStore, 'catalog' | 'saveCatalog'>
+const steps = new WeakMap<CatalogStore, Promise<unknown>>()
+
+/** One step of the catalog download, merged and stored: the next page of the whole catalog when it isn't stored yet,
+ *  else of the changes since the stored copy. Each step is stored with its cursor, so an interrupted download resumes.
+ *  Call it again while `more`: pages remain, or something may have changed while they were downloading.
+ *  Steps of one store run one after the other (Settings refreshes while the till still downloads).
  *  The company logo is converted for the printer once per picture version and kept with it. */
-export async function fetchCatalog(store: Pick<PosStore, 'catalog'>, bootstrap: (marketId: string, since?: string) => Promise<Bootstrap>, marketId: string, getLogo = loadLogo): Promise<Bootstrap> {
+export function fetchCatalog(store: CatalogStore, bootstrap: PosClient['bootstrap'], marketId: string, database = lastDatabase(), getLogo = loadLogo): Promise<{ boot: Bootstrap; more: boolean }> {
+  const step = (steps.get(store) ?? Promise.resolve()).then(() => catalogStep(store, bootstrap, marketId, database, getLogo))
+  steps.set(store, step.catch(() => undefined))
+  return step
+}
+
+async function catalogStep(store: CatalogStore, bootstrap: PosClient['bootstrap'], marketId: string, database: string | null, getLogo: typeof loadLogo): Promise<{ boot: Bootstrap; more: boolean }> {
   const cached = await store.catalog(marketId)
   const since = cached?.synced_at
-  const fresh = await bootstrap(marketId, since)
-  const b = cached && since ? mergeCatalog(cached, fresh) : fresh
+  const after = cached?.next ?? undefined
+  const fresh = await bootstrap(marketId, since, { after, limit: CATALOG_PAGE })
+  if (fresh.database && storeName(fresh.database) !== storeName(database)) throw new OtherDatabase(fresh.database)
+  const b = mergeCatalog(cached && (since || after) ? cached : { ...fresh, products: [] }, fresh)
+  const syncedAt = after ? cached?.pending_synced_at : fresh.synced_at
+  if (fresh.next) { b.synced_at = since; b.pending_synced_at = syncedAt } else b.synced_at = syncedAt
   const id = b.company.logo_id
   const key = id ? `${id}@${b.company.logo_version ?? ''}` : ''
   b.logo = !id ? null : cached?.logo?.key === key ? cached.logo : ((await getLogo(id, key)) ?? cached?.logo ?? null)
-  return b
+  await store.saveCatalog(b)
+  if (b.database) rememberDatabase(b.database)
+  return { boot: b, more: Boolean(fresh.next || after) }
 }
 
 export interface PosStore {

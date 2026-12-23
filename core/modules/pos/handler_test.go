@@ -8,8 +8,11 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -213,6 +216,164 @@ func TestVisibility(t *testing.T) {
 	}
 }
 
+func posHidden(t *testing.T, app *orm.App, id uuid.UUID) *bool {
+	t.Helper()
+	var h *bool
+	if err := app.DB.QueryRow(context.Background(), `SELECT pos_hidden FROM product WHERE id=$1`, id).Scan(&h); err != nil {
+		t.Fatal(err)
+	}
+	return h
+}
+
+func bulkCall(t *testing.T, app *orm.App, tenant uuid.UUID, body any) *httptest.ResponseRecorder {
+	t.Helper()
+	b, err := json.Marshal(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return call(t, app, tenant, "PUT", "/api/v1/pos/products/visibility", string(b))
+}
+
+func expectBulkUpdated(t *testing.T, rec *httptest.ResponseRecorder, want int) {
+	t.Helper()
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body)
+	}
+	var got struct {
+		Updated int `json:"updated"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Updated != want {
+		t.Errorf("updated = %d, want %d", got.Updated, want)
+	}
+}
+
+func TestSetVisibilityBulk_Ids(t *testing.T) {
+	app, tenant := setup(t)
+	a := seedProduct(t, app, tenant, "a", "NULL")
+	b := seedProduct(t, app, tenant, "b", "false")
+	expectBulkUpdated(t, bulkCall(t, app, tenant, map[string]any{"hidden": true, "ids": []string{a.String(), b.String()}}), 2)
+	if h := posHidden(t, app, a); h == nil || !*h {
+		t.Error("a must be hidden")
+	}
+	if h := posHidden(t, app, b); h == nil || !*h {
+		t.Error("b must be hidden")
+	}
+	expectBulkUpdated(t, bulkCall(t, app, tenant, map[string]any{"hidden": false, "ids": []string{a.String()}}), 1)
+	if h := posHidden(t, app, a); h == nil || *h {
+		t.Error("a must be shown again")
+	}
+
+	// A foreign tenant's id in the list is skipped, not counted.
+	other := uuid.New()
+	foreign := uuid.New()
+	if _, err := app.DB.Exec(context.Background(), `INSERT INTO product (id, tenant_id, name, unit_price, pos_hidden) VALUES ($1,$2,'foreign',10,NULL)`, foreign, other); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = app.DB.Exec(context.Background(), `DELETE FROM product WHERE id=$1`, foreign) })
+	expectBulkUpdated(t, bulkCall(t, app, tenant, map[string]any{"hidden": true, "ids": []string{b.String(), foreign.String()}}), 1)
+	if h := posHidden(t, app, foreign); h != nil {
+		t.Error("foreign tenant's product must stay untouched")
+	}
+}
+
+func TestSetVisibilityBulk_All(t *testing.T) {
+	app, tenant := setup(t)
+	apple := seedProduct(t, app, tenant, "Apple", "NULL")
+	apricot := seedProduct(t, app, tenant, "Apricot", "false")
+	banana := seedProduct(t, app, tenant, "Banana", "NULL")
+	expectBulkUpdated(t, bulkCall(t, app, tenant, map[string]any{"hidden": true, "all": true, "search": "ap"}), 2)
+	if h := posHidden(t, app, apple); h == nil || !*h {
+		t.Error("Apple must be hidden")
+	}
+	if h := posHidden(t, app, banana); h != nil {
+		t.Error("Banana must stay untouched")
+	}
+	// Case-insensitive, and empty search matches every live product.
+	expectBulkUpdated(t, bulkCall(t, app, tenant, map[string]any{"hidden": false, "all": true, "search": "AP"}), 2)
+	expectBulkUpdated(t, bulkCall(t, app, tenant, map[string]any{"hidden": true, "all": true, "search": ""}), 3)
+	expectBulkUpdated(t, bulkCall(t, app, tenant, map[string]any{"hidden": false, "all": true}), 3)
+	if h := posHidden(t, app, apricot); h == nil || *h {
+		t.Error("Apricot must be shown again")
+	}
+
+	// Wildcards in the search text are literals, not ILIKE patterns.
+	pct := seedProduct(t, app, tenant, "100% Juice", "NULL")
+	thousand := seedProduct(t, app, tenant, "1000 Juice", "NULL")
+	expectBulkUpdated(t, bulkCall(t, app, tenant, map[string]any{"hidden": true, "all": true, "search": "100%"}), 1)
+	if h := posHidden(t, app, pct); h == nil || !*h {
+		t.Error("100% Juice must be hidden")
+	}
+	if h := posHidden(t, app, thousand); h != nil {
+		t.Error("1000 Juice must stay untouched")
+	}
+	under := seedProduct(t, app, tenant, "a_b", "NULL")
+	axb := seedProduct(t, app, tenant, "axb", "NULL")
+	expectBulkUpdated(t, bulkCall(t, app, tenant, map[string]any{"hidden": true, "all": true, "search": "a_b"}), 1)
+	if h := posHidden(t, app, under); h == nil || !*h {
+		t.Error("a_b must be hidden")
+	}
+	if h := posHidden(t, app, axb); h != nil {
+		t.Error("axb must stay untouched")
+	}
+	slash := seedProduct(t, app, tenant, `back\slash`, "NULL")
+	plain := seedProduct(t, app, tenant, "backslash", "NULL")
+	expectBulkUpdated(t, bulkCall(t, app, tenant, map[string]any{"hidden": true, "all": true, "search": `back\slash`}), 1)
+	if h := posHidden(t, app, slash); h == nil || !*h {
+		t.Error("back\\slash must be hidden")
+	}
+	if h := posHidden(t, app, plain); h != nil {
+		t.Error("backslash must stay untouched")
+	}
+}
+
+func TestSetVisibilityBulk_SoftDeletedUntouched(t *testing.T) {
+	app, tenant := setup(t)
+	p := seedProduct(t, app, tenant, "gone", "false")
+	if _, err := app.DB.Exec(context.Background(), `UPDATE product SET deleted_at=now() WHERE id=$1`, p); err != nil {
+		t.Fatal(err)
+	}
+	expectBulkUpdated(t, bulkCall(t, app, tenant, map[string]any{"hidden": true, "ids": []string{p.String()}}), 0)
+	expectBulkUpdated(t, bulkCall(t, app, tenant, map[string]any{"hidden": true, "all": true, "search": "gone"}), 0)
+	if h := posHidden(t, app, p); h == nil || *h {
+		t.Error("soft-deleted product must stay shown")
+	}
+}
+
+func TestSetVisibilityBulk_Validation(t *testing.T) {
+	app, tenant := setup(t)
+	p := seedProduct(t, app, tenant, "p", "NULL")
+	tooMany := make([]string, 501)
+	for i := range tooMany {
+		tooMany[i] = uuid.NewString()
+	}
+	cases := map[string]string{
+		"empty ids":      `{"hidden":true,"ids":[]}`,
+		"too many ids":   `{"hidden":true,"ids":[` + strings.Join(quoted(tooMany), ",") + `]}`,
+		"both selectors": `{"hidden":true,"all":true,"ids":["` + p.String() + `"]}`,
+		"neither":        `{}`,
+		"no selector":    `{"hidden":true}`,
+		"all false":      `{"hidden":true,"all":false}`,
+		"malformed uuid": `{"hidden":true,"ids":["not-a-uuid"]}`,
+		"malformed json": `{`,
+	}
+	for name, body := range cases {
+		if rec := call(t, app, tenant, "PUT", "/api/v1/pos/products/visibility", body); rec.Code != http.StatusBadRequest {
+			t.Errorf("%s: status %d, want 400: %s", name, rec.Code, rec.Body)
+		}
+	}
+}
+
+func quoted(items []string) []string {
+	out := make([]string, len(items))
+	for i, s := range items {
+		out[i] = `"` + s + `"`
+	}
+	return out
+}
+
 func TestRefuseWrite(t *testing.T) {
 	e := echo.New()
 	rec := httptest.NewRecorder()
@@ -326,7 +487,7 @@ func TestBootstrap_Since(t *testing.T) {
 	m := seedMarket(t, app, tenant)
 	call(t, app, tenant, "PUT", "/api/v1/pos/markets/"+m.String()+"/password", `{"password":"1234"}`)
 	t.Cleanup(func() {
-		for _, tbl := range []string{"picture", "product_variant", "company"} {
+		for _, tbl := range []string{"picture", "product_tax", "variant_tax", "sale_tax", "product_variant", "product", "product_uoms", "company"} {
 			_, _ = app.DB.Exec(ctx, `DELETE FROM `+tbl+` WHERE tenant_id=$1`, tenant)
 		}
 	})
@@ -336,11 +497,30 @@ func TestBootstrap_Since(t *testing.T) {
 	gone := seedProduct(t, app, tenant, "gone", "NULL")
 	varied := seedProduct(t, app, tenant, "varied", "NULL")
 	pictured := seedProduct(t, app, tenant, "pictured", "NULL")
+	taxed := seedProduct(t, app, tenant, "taxed", "NULL")
+	measured := seedProduct(t, app, tenant, "measured", "NULL")
+	extra := seedProduct(t, app, tenant, "extra", "NULL")
+	tax, uom := uuid.New().String(), uuid.New().String()
+	extraTax, variant := uuid.New().String(), uuid.New().String()
+	for _, sql := range []string{
+		`INSERT INTO sale_tax (id, tenant_id, name, kind, rate, amount) VALUES ('` + tax + `','` + tenant.String() + `','VAT','percentage',0.2,0)`,
+		`INSERT INTO product_tax (tenant_id, product_id, sale_tax_id) VALUES ('` + tenant.String() + `','` + taxed.String() + `','` + tax + `')`,
+		`INSERT INTO product_uoms (id, tenant_id, name, type, symbol) VALUES ('` + uom + `','` + tenant.String() + `','Kilogram','weight','kg')`,
+		`UPDATE product SET uom_id='` + uom + `' WHERE id='` + measured.String() + `'`,
+		`INSERT INTO sale_tax (id, tenant_id, name, kind, rate, amount) VALUES ('` + extraTax + `','` + tenant.String() + `','Extra','percentage',0.1,0)`,
+		`INSERT INTO product_variant (id, tenant_id, product_id, name) VALUES ('` + variant + `','` + tenant.String() + `','` + extra.String() + `','Big')`,
+		`INSERT INTO variant_tax (tenant_id, variant_id, sale_tax_id) VALUES ('` + tenant.String() + `','` + variant + `','` + extraTax + `')`,
+	} {
+		if _, err := app.DB.Exec(ctx, sql); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
 
 	type answer struct {
 		Products []struct {
-			ID        uuid.UUID
-			PictureID *uuid.UUID `json:"picture_id"`
+			ID             uuid.UUID
+			PictureID      *uuid.UUID `json:"picture_id"`
+			PictureVersion string     `json:"picture_version"`
 		}
 		Removed  []uuid.UUID
 		SyncedAt string `json:"synced_at"`
@@ -358,7 +538,7 @@ func TestBootstrap_Since(t *testing.T) {
 		return a
 	}
 	full := get("")
-	if len(full.Products) != 6 || len(full.Removed) != 0 || full.SyncedAt == "" {
+	if len(full.Products) != 9 || len(full.Removed) != 0 || full.SyncedAt == "" {
 		t.Fatalf("full = %+v", full)
 	}
 
@@ -371,6 +551,9 @@ func TestBootstrap_Since(t *testing.T) {
 		`UPDATE product SET picture=true WHERE id='` + pictured.String() + `'`,
 		`INSERT INTO picture (id, tenant_id, table_name, record_id, field, object_key, mime, size)
 			VALUES ('` + pic.String() + `','` + tenant.String() + `','product','` + pictured.String() + `','picture','k','image/png',1)`,
+		`UPDATE sale_tax SET rate=0.1, updated_at=now() WHERE id='` + tax + `'`,
+		`UPDATE sale_tax SET rate=0.05, updated_at=now() WHERE id='` + extraTax + `'`,
+		`UPDATE product_uoms SET symbol='kilo', updated_at=now() WHERE id='` + uom + `'`,
 	} {
 		// The setup above ran in an earlier statement, so its timestamps are before synced_at.
 		if _, err := app.DB.Exec(ctx, sql); err != nil {
@@ -381,9 +564,12 @@ func TestBootstrap_Since(t *testing.T) {
 	ids := map[uuid.UUID]*uuid.UUID{}
 	for _, p := range delta.Products {
 		ids[p.ID] = p.PictureID
+		if (p.PictureVersion != "") != (p.PictureID != nil) {
+			t.Errorf("%s: picture %v, version %q", p.ID, p.PictureID, p.PictureVersion)
+		}
 	}
-	if _, ok := ids[same]; ok || len(ids) != 3 {
-		t.Errorf("changed = %v, want edited, varied, pictured", ids)
+	if _, ok := ids[same]; ok || len(ids) != 6 {
+		t.Errorf("changed = %v, want edited, varied, pictured, taxed, measured, extra", ids)
 	}
 	if p, ok := ids[pictured]; !ok || p == nil || *p != pic {
 		t.Errorf("picture_id = %v, want %s", p, pic)
@@ -398,7 +584,96 @@ func TestBootstrap_Since(t *testing.T) {
 	if again := get("?since=" + delta.SyncedAt); len(again.Products) != 0 || len(again.Removed) != 0 {
 		t.Errorf("nothing changed, got %+v", again)
 	}
-	if rec := call(t, app, tenant, "GET", "/api/v1/pos/markets/"+m.String()+"/bootstrap?since=yesterday", ""); rec.Code != 400 {
-		t.Errorf("bad since: %d", rec.Code)
+	for _, q := range []string{"since=yesterday", "limit=0", "limit=5001", "limit=x", "after=x"} {
+		if rec := call(t, app, tenant, "GET", "/api/v1/pos/markets/"+m.String()+"/bootstrap?"+q, ""); rec.Code != 400 {
+			t.Errorf("%s: %d", q, rec.Code)
+		}
+	}
+}
+
+func TestBootstrap_PagesAndSearch(t *testing.T) {
+	app, tenant := setup(t)
+	ctx := context.Background()
+	m := seedMarket(t, app, tenant)
+	call(t, app, tenant, "PUT", "/api/v1/pos/markets/"+m.String()+"/password", `{"password":"1234"}`)
+	want := map[uuid.UUID]bool{}
+	for _, n := range []string{"Miel", "Pain", "50% off", "500 off", "Cidre"} {
+		want[seedProduct(t, app, tenant, n, "NULL")] = true
+	}
+	seedProduct(t, app, tenant, "Miel hidden", "true")
+	other := uuid.New()
+	seedProduct(t, app, other, "Miel elsewhere", "NULL")
+	t.Cleanup(func() { _, _ = app.DB.Exec(ctx, `DELETE FROM product WHERE tenant_id=$1`, other) })
+
+	type answer struct {
+		Products []struct {
+			ID   uuid.UUID
+			Name string
+		}
+		Removed  []uuid.UUID
+		Next     *uuid.UUID
+		SyncedAt string `json:"synced_at"`
+	}
+	get := func(q url.Values) answer {
+		t.Helper()
+		rec := call(t, app, tenant, "GET", "/api/v1/pos/markets/"+m.String()+"/bootstrap?"+q.Encode(), "")
+		if rec.Code != 200 {
+			t.Fatalf("%v: %d %s", q, rec.Code, rec.Body)
+		}
+		var a answer
+		if err := json.Unmarshal(rec.Body.Bytes(), &a); err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	// walk follows next until the last page and returns every product and removed id once.
+	walk := func(q url.Values) (products, removed map[uuid.UUID]bool, first string) {
+		t.Helper()
+		products, removed = map[uuid.UUID]bool{}, map[uuid.UUID]bool{}
+		q.Set("limit", "2")
+		for range 10 {
+			a := get(q)
+			if first == "" {
+				first = a.SyncedAt
+			}
+			for _, p := range a.Products {
+				if products[p.ID] {
+					t.Errorf("%s sent twice", p.Name)
+				}
+				products[p.ID] = true
+			}
+			for _, id := range a.Removed {
+				removed[id] = true
+			}
+			if a.Next == nil {
+				return products, removed, first
+			}
+			q.Set("after", a.Next.String())
+		}
+		t.Fatal("the pages never end")
+		return
+	}
+	got, removed, since := walk(url.Values{})
+	if !maps.Equal(got, want) || len(removed) != 0 {
+		t.Errorf("pages = %v removed %v, want %v", got, removed, want)
+	}
+	if _, err := app.DB.Exec(ctx, `UPDATE product SET pos_hidden = (name = 'Pain' OR name = 'Miel hidden'), updated_at=now() WHERE tenant_id=$1`, tenant); err != nil {
+		t.Fatal(err)
+	}
+	if got, removed, _ = walk(url.Values{"since": {since}}); len(got) != 4 || len(removed) != 2 {
+		t.Errorf("paged changes = %v removed %v, want 4 and 2", got, removed)
+	}
+
+	for search, names := range map[string][]string{"MIEL": {"Miel"}, "0% o": {"50% off"}, "off": {"50% off", "500 off"}, "pain": nil, "zzz": nil} {
+		a := get(url.Values{"search": {search}, "limit": {"2"}})
+		var found []string
+		for _, p := range a.Products {
+			found = append(found, p.Name)
+		}
+		slices.Sort(found)
+		slices.Sort(names)
+		if !slices.Equal(found, names) || a.Next != nil {
+			t.Errorf("search %q = %v next %v, want %v", search, found, a.Next, names)
+		}
 	}
 }

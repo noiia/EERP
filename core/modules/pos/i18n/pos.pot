@@ -28,6 +28,9 @@ msgstr ""
 msgid "Add one"
 msgstr ""
 
+msgid "All {n} products on this page are selected"
+msgstr ""
+
 msgid "Amount (cents)"
 msgstr ""
 
@@ -92,6 +95,12 @@ msgid "Change (cents)"
 msgstr ""
 
 msgid "Check"
+msgstr ""
+
+msgid "Clear"
+msgstr ""
+
+msgid "Clear selection"
 msgstr ""
 
 msgid "Close"
@@ -196,6 +205,9 @@ msgstr ""
 msgid "Hidden from the till"
 msgstr ""
 
+msgid "Hide from the till"
+msgstr ""
+
 msgid "Home"
 msgstr ""
 
@@ -275,6 +287,9 @@ msgid "Offline"
 msgstr ""
 
 msgid "Offline: nothing was sent"
+msgstr ""
+
+msgid "On the till"
 msgstr ""
 
 msgid "Online"
@@ -361,6 +376,9 @@ msgstr ""
 msgid "Reader"
 msgstr ""
 
+msgid "Reference"
+msgstr ""
+
 msgid "Refunded in SumUp, discard"
 msgstr ""
 
@@ -400,7 +418,25 @@ msgstr ""
 msgid "Saved printer"
 msgstr ""
 
+msgid "Search"
+msgstr ""
+
+msgid "Search by name"
+msgstr ""
+
 msgid "Search products…"
+msgstr ""
+
+msgid "Select"
+msgstr ""
+
+msgid "Select all"
+msgstr ""
+
+msgid "Select all {total} products matching the search"
+msgstr ""
+
+msgid "Select at most 500 products one by one, or use Select all matching"
 msgstr ""
 
 msgid "Sequence"
@@ -413,6 +449,9 @@ msgid "Set password"
 msgstr ""
 
 msgid "Settings"
+msgstr ""
+
+msgid "Show on the till"
 msgstr ""
 
 msgid "Signature"
@@ -449,6 +488,9 @@ msgid "The printer is not reachable: connect it again"
 msgstr ""
 
 msgid "The till forgets its device, sessions and saved printer. It registers again as a new device."
+msgstr ""
+
+msgid "This changes {total} products"
 msgstr ""
 
 msgid "This session was already closed: its Z report is in the ERP"
@@ -572,4 +614,19 @@ msgid "This device isn't registered in this database: reset it in Settings"
 msgstr ""
 
 msgid "This device's sales can't be sent to this database: contact your administrator"
+msgstr ""
+
+msgid "{count} products selected"
+msgstr ""
+
+msgid "{updated} products updated"
+msgstr ""
+
+msgid "Updating the products"
+msgstr ""
+
+msgid "Searching…"
+msgstr ""
+
+msgid "The products could not be updated:"
 msgstr ""

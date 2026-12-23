@@ -13,6 +13,7 @@ const route = self.__route!
 describe('pos service worker routing', () => {
   it('never caches the till API', () => expect(route('https://h/api/pos/tickets', 'cors')).toBe('bypass'))
   it('serves static chunks cache-first', () => expect(route('https://h/_next/static/a.js', 'no-cors')).toBe('cache-first'))
+  it('serves versioned pictures cache-first', () => expect(route('https://h/api/pictures/x?v=1', 'no-cors')).toBe('cache-first'))
   it('serves pictures stale-while-revalidate', () => expect(route('https://h/api/pictures/x', 'no-cors')).toBe('swr'))
   it('serves till navigations network-first, ignoring the query', () => {
     expect(route('https://h/app/pos/till?market=a', 'navigate')).toBe('network-first')

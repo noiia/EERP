@@ -6,7 +6,7 @@ export type SyncResult = 'synced' | 'offline' | 'device_unknown' | { chainError:
 export interface SyncState { state: 'synced' | 'offline' | 'syncing' | 'error'; pending: number; chainError?: string; deviceUnknown?: boolean }
 
 const CHUNK = 200 // keeps a batch well under the server's 1 MB body limit; a 413 halves it
-const isOffline = (e: unknown) =>
+export const isOffline = (e: unknown) =>
   e instanceof TypeError ||
   (e instanceof DOMException && (e.name === 'AbortError' || e.name === 'TimeoutError')) ||
   (e instanceof PosApiError && [502, 503, 504].includes(e.status))

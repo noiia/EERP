@@ -47,13 +47,13 @@ Derived from the routes (`module:resource:action`):
 
 | Permission | Why |
 |---|---|
-| `pos:markets:read` | market bootstrap (catalog, taxes, company; after the first download a till asks only for the changes, `?since=`) |
+| `pos:markets:read` | market bootstrap (catalog, taxes, company; after the first download a till asks only for the changes, `?since=`; downloads are paged, `?limit=`/`?after=`, and `?search=` finds products not downloaded yet) |
 | `pos:markets:write` | pair the SumUp reader (and set the password) |
 | `pos:devices:write` | register the browser |
 | `pos:sync:write` | sync tickets and events |
 | `pos:sessions:write` | close a session (Z report) from the till |
 | `pos:card_payments:read`, `pos:card_payments:write` | start, poll and cancel card payments |
-| `pos:products:write` | show or hide products from Settings |
+| `pos:products:write` | show or hide products from Settings (one by one, or in bulk) |
 | `pos:archive:read` | fiscal archive download (managers) |
 | `product:product:read` | the Settings product list |
 | `pos_market:pos_market:read`, `pos_session:pos_session:read`, `pos_ticket:pos_ticket:read`, `pos_ticket_line:pos_ticket_line:read`, `pos_ticket_payment:pos_ticket_payment:read`, `pos_event:pos_event:read`, `pos_device:pos_device:read`, `pos_closure:pos_closure:read` | the ERP lists |
@@ -63,6 +63,39 @@ A role without `pos:markets:read` cannot open the till. Admins (`*:*:*`) have al
 Any user of the tenant holding `pos:sessions:write` can close **any** session of the
 tenant from a till, not only one their device opened; grant it to cashiers you trust
 with every till.
+
+## Products on the till
+
+Settings → *Products on the till* (online, `pos:products:write`) lists products
+server-paginated (10/25/50 per page), searchable by name, with a per-product
+*On the till* switch. Selection survives page changes: pick rows, then show or
+hide them in bulk (at most 500 selected ids at a time). When a whole page is
+selected and more products match, *Select all … products matching the search*
+switches to an all-matching selection: hiding or showing it asks for
+confirmation and updates every live product whose name contains the search
+text. Every change refreshes the till's catalog.
+
+### How products reach a till
+
+Opening the till never waits for the whole catalog. The first time, it opens on the first
+2000 products and downloads the others in the background; afterwards it opens at once on the
+products it stored and asks only for what changed since. A download cut short resumes where
+it stopped.
+
+```mermaid
+flowchart LR
+    Open[Open the till] --> Stored{Catalog stored?}
+    Stored -->|yes| Sell[Lock screen, sell]
+    Stored -->|no| First[First 2000 products] --> Sell
+    Sell -.->|background| Rest[Remaining pages or changes, stored page by page]
+    Rest -.-> Sell
+```
+
+While a bar shows under the search field, the products are still updating: a search then also
+asks the server, so a product not stored yet can be found and sold.
+
+Pitfall: until that update ends, a tile can show the price stored at the last opening, and a
+product already in the basket keeps the price it was added at.
 
 ## Printers
 
