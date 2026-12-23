@@ -104,6 +104,22 @@ func TestRegister_WithReadOnlyFields(t *testing.T) {
 	}
 }
 
+func TestRegister_WithDefaultedFields(t *testing.T) {
+	resetRegistry()
+	if err := registry.Register[product](registry.WithDefaultedFields("price")); err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+	meta, _ := registry.Get("product")
+	for _, f := range meta.Fields {
+		if f.Column == "price" && !f.Defaulted {
+			t.Error("field 'price' should be defaulted")
+		}
+		if f.Column == "name" && f.Defaulted {
+			t.Error("field 'name' should NOT be defaulted")
+		}
+	}
+}
+
 func TestRegister_WithExcludeFields(t *testing.T) {
 	resetRegistry()
 	if err := registry.Register[product](registry.WithExcludeFields("internal_cost")); err != nil {

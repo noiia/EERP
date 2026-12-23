@@ -392,7 +392,9 @@ func (m *saleModule) Register() error {
 	if err := orm.Register[SaleLine](orm.WithReadOnlyFields("price_list_id", "price_locked")); err != nil {
 		return err
 	}
-	if err := orm.Register[SaleTax](); err != nil {
+	// Rank's column is `INTEGER NOT NULL DEFAULT 0` (boot migration), so a
+	// create may omit it and land at DefaultTaxRank.
+	if err := orm.Register[SaleTax](orm.WithDefaultedFields("rank")); err != nil {
 		return err
 	}
 	if err := orm.Register[SaleLineTax](); err != nil {
