@@ -51,7 +51,7 @@ export function Ishikawa({ rows, categories, project, onOpen }: {
       width="100%"
       height="100%"
       preserveAspectRatio="xMidYMid meet"
-      role="img" aria-label={t('Ishikawa')} style={{ background: th.palette.background.paper, minWidth: width }}>
+      role="group" aria-label={t('Ishikawa')} style={{ background: th.palette.background.paper, minWidth: width }}>
       <line x1={PAD} y1={mid} x2={headX} y2={mid} stroke={stroke} strokeWidth={3} />
       <rect x={headX} y={mid - 24} width={HEAD_W} height={48} rx={6} fill={markOf(RISK, 'risk.effect', th).color} />
       <text x={headX + HEAD_W / 2} y={mid + 5} textAnchor="middle" fill={th.palette.primary.contrastText} fontWeight={700}>

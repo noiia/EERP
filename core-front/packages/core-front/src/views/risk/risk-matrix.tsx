@@ -48,8 +48,10 @@ const bandLabel = (tone: Band | null) => (tone === 'low' ? 'Low' : tone === 'med
 
 // A cell names its risks ("6 - Budget cut") and falls back to the bare criticity only
 // when the named chips overflow it; a resize re-measures from the full labels.
-// Clicking or keyboard-activating the cell selects it (aria-pressed, focus outline);
+// Clicking or keyboard-activating the cell selects it (data-selected, focus outline);
 // a selected cell is also marked by its stronger fill and border, never by color alone.
+// The cell is not a button: the chips inside it are the only buttons, so no interactive
+// role is nested inside another interactive element.
 function RiskCell({ id, tone, items, residual, phone, selected, onSelect, onOpen }: { id: string; tone: Band | null; items: RiskRow[]; residual: boolean; phone: boolean; selected: boolean; onSelect: () => void; onOpen: (id: string) => void }) {
   const t = useT()
   const [l, s] = id.split(':').map(Number)
@@ -74,8 +76,6 @@ function RiskCell({ id, tone, items, residual, phone, selected, onSelect, onOpen
       data-testid={`cell-${id}`}
       data-selected={selected || undefined}
       tabIndex={0}
-      role="button"
-      aria-pressed={selected}
       aria-label={`${t('Likelihood')} ${l}, ${t('Severity')} ${s}, ${t(bandLabel(tone))}`}
       onClick={onSelect}
       onKeyDown={(e) => {
