@@ -283,14 +283,50 @@ export function GeoPointWidget({ field, value, onChange, disabled, draft }: Widg
 
   const latRef = useRef<HTMLInputElement | null>(null)
   const lonRef = useRef<HTMLInputElement | null>(null)
+  // Last coordinates emitted through the inputs, so an Enter followed by
+  // the blur of the same edit emits once even before the parent re-renders.
+  const lastEmittedRef = useRef<string | null>(
+    point ? `${point[0]},${point[1]}` : null,
+  )
+  useEffect(() => {
+    lastEmittedRef.current = point ? `${point[0]},${point[1]}` : null
+  }, [point?.[0], point?.[1]])
+
+  /** Rewrite both uncontrolled inputs from the current point (clear when
+   * there is none), so a rejected edit never lingers in the fields. */
+  const syncInputsToPoint = () => {
+    if (latRef.current) latRef.current.value = point ? String(point[1]) : ''
+    if (lonRef.current) lonRef.current.value = point ? String(point[0]) : ''
+  }
+
   /** Keyboard equivalent of clicking/dragging on the map: commit the two
-   * coordinate inputs (both must parse and be in range) with no geocoding. */
+   * coordinate inputs (both must be non-empty, parse and be in range) with
+   * no geocoding. Rejected input is reset to the current point. */
   const commitCoordinates = () => {
-    const lat = Number(latRef.current?.value)
-    const lon = Number(lonRef.current?.value)
-    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return
-    if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return
-    if (point && point[0] === lon && point[1] === lat) return
+    const rawLat = latRef.current?.value ?? ''
+    const rawLon = lonRef.current?.value ?? ''
+    // Number('') and Number(' ') are 0: an empty field must never become 0.
+    if (rawLat.trim() === '' || rawLon.trim() === '') {
+      syncInputsToPoint()
+      return
+    }
+    const lat = Number(rawLat)
+    const lon = Number(rawLon)
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+      syncInputsToPoint()
+      return
+    }
+    if (lat < -90 || lat > 90 || lon < -180 || lon > 180) {
+      syncInputsToPoint()
+      return
+    }
+    const key = `${lon},${lat}`
+    if (lastEmittedRef.current === key) return
+    if (point && point[0] === lon && point[1] === lat) {
+      syncInputsToPoint()
+      return
+    }
+    lastEmittedRef.current = key
     set([lon, lat])
   }
 

@@ -491,6 +491,89 @@ describe('GeoPointWidget', () => {
     expect(onChange).toHaveBeenCalledWith({ type: 'Point', coordinates: [2.35, 49.1] })
   })
 
+  it('ignores an empty latitude instead of zeroing the point', async () => {
+    const onChange = vi.fn()
+    render(
+      <GeoPointWidget field={{ name: 'geo_location', type: 'geo' }} value={null} onChange={onChange} />,
+    )
+    await waitFor(() => expect(handlers.click).toBeDefined())
+    fireEvent.change(screen.getByLabelText('Longitude'), { target: { value: '2.35' } })
+    fireEvent.blur(screen.getByLabelText('Longitude'))
+    expect(onChange).not.toHaveBeenCalled()
+    expect((screen.getByLabelText('Latitude') as HTMLInputElement).value).toBe('')
+    expect((screen.getByLabelText('Longitude') as HTMLInputElement).value).toBe('')
+  })
+
+  it('ignores a whitespace-only longitude instead of zeroing the point', async () => {
+    const onChange = vi.fn()
+    render(
+      <GeoPointWidget
+        field={{ name: 'geo_location', type: 'geo' }}
+        value={{ type: 'Point', coordinates: [2.35, 48.85] }}
+        onChange={onChange}
+      />,
+    )
+    await waitFor(() => expect(handlers.click).toBeDefined())
+    fireEvent.change(screen.getByLabelText('Longitude'), { target: { value: ' ' } })
+    fireEvent.blur(screen.getByLabelText('Longitude'))
+    expect(onChange).not.toHaveBeenCalled()
+    expect((screen.getByLabelText('Latitude') as HTMLInputElement).value).toBe('48.85')
+    expect((screen.getByLabelText('Longitude') as HTMLInputElement).value).toBe('2.35')
+  })
+
+  it('restores the current point when a latitude is cleared', async () => {
+    const onChange = vi.fn()
+    render(
+      <GeoPointWidget
+        field={{ name: 'geo_location', type: 'geo' }}
+        value={{ type: 'Point', coordinates: [2.35, 48.85] }}
+        onChange={onChange}
+      />,
+    )
+    await waitFor(() => expect(handlers.click).toBeDefined())
+    const lat = screen.getByLabelText('Latitude') as HTMLInputElement
+    fireEvent.change(lat, { target: { value: '' } })
+    fireEvent.blur(lat)
+    expect(onChange).not.toHaveBeenCalled()
+    expect(lat.value).toBe('48.85')
+    expect((screen.getByLabelText('Longitude') as HTMLInputElement).value).toBe('2.35')
+  })
+
+  it('rejects out-of-range coordinates and restores the current point', async () => {
+    const onChange = vi.fn()
+    render(
+      <GeoPointWidget
+        field={{ name: 'geo_location', type: 'geo' }}
+        value={{ type: 'Point', coordinates: [2.35, 48.85] }}
+        onChange={onChange}
+      />,
+    )
+    await waitFor(() => expect(handlers.click).toBeDefined())
+    const lat = screen.getByLabelText('Latitude') as HTMLInputElement
+    fireEvent.change(lat, { target: { value: '91' } })
+    fireEvent.blur(lat)
+    const lon = screen.getByLabelText('Longitude') as HTMLInputElement
+    fireEvent.change(lon, { target: { value: '181' } })
+    fireEvent.blur(lon)
+    expect(onChange).not.toHaveBeenCalled()
+    expect(lat.value).toBe('48.85')
+    expect(lon.value).toBe('2.35')
+  })
+
+  it('emits only once when Enter is followed by blur on the same edit', async () => {
+    const onChange = vi.fn()
+    render(
+      <GeoPointWidget field={{ name: 'geo_location', type: 'geo' }} value={null} onChange={onChange} />,
+    )
+    await waitFor(() => expect(handlers.click).toBeDefined())
+    fireEvent.change(screen.getByLabelText('Latitude'), { target: { value: '48.85' } })
+    fireEvent.change(screen.getByLabelText('Longitude'), { target: { value: '2.35' } })
+    fireEvent.keyDown(screen.getByLabelText('Longitude'), { key: 'Enter' })
+    fireEvent.blur(screen.getByLabelText('Longitude'))
+    expect(onChange).toHaveBeenCalledTimes(1)
+    expect(onChange).toHaveBeenCalledWith({ type: 'Point', coordinates: [2.35, 48.85] })
+  })
+
   it('is inert when disabled', async () => {
     const onChange = vi.fn()
     render(
@@ -509,6 +592,19 @@ describe('GeoPointWidget', () => {
 })
 
 describe('GeoShapeWidget', () => {
+  it('contains the map inside its slot instead of overflowing', async () => {
+    render(
+      <GeoShapeWidget
+        field={{ name: 'service_zone', type: 'geo', widget: 'shape' }}
+        value={null}
+        onChange={vi.fn()}
+      />,
+    )
+    await waitFor(() => expect(handlers.click).toBeDefined())
+    const map = screen.getByTestId('geo-map')
+    expect(map).toHaveStyle({ minWidth: '0px', maxWidth: '100%', width: '100%', overflow: 'hidden' })
+  })
+
   it('adds vertices on click and emits a closed polygon from 3 vertices', async () => {
     const onChange = vi.fn()
     render(

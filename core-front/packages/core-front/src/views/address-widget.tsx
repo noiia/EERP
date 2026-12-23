@@ -129,6 +129,7 @@ function AddressSubField({
     <TextField
       label={t(label)}
       fullWidth
+      size="small"
       disabled={disabled}
       value={asText(value)}
       onChange={(e) => onChangeField?.(addressSubKey(prefix, suffix), e.target.value)}
@@ -214,6 +215,7 @@ export function AddressWidget({ field, draft, onChangeField, disabled }: WidgetP
           <TextField
             {...params}
             label={t('Number and street')}
+            size="small"
             error={Boolean(streetLineError)}
             helperText={streetLineError}
             sx={addressFieldSx}

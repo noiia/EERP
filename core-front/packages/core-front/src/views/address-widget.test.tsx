@@ -48,6 +48,14 @@ describe('type: address', () => {
     expect(screen.getByLabelText('Country')).toHaveValue('France')
   })
 
+  it('renders the number/street line and sub-fields at compact size', () => {
+    renderWidget({})
+    for (const label of ['Number and street', 'Complement', 'Zip code', 'City', 'State', 'Country']) {
+      const root = screen.getByLabelText(label).closest('.MuiOutlinedInput-root')
+      expect(root).toHaveClass('MuiInputBase-sizeSmall')
+    }
+  })
+
   it('renders blank sub-fields when no sibling columns are set yet (a brand-new record)', () => {
     renderWidget({})
     expect(screen.getByLabelText('Number and street')).toHaveValue('')
