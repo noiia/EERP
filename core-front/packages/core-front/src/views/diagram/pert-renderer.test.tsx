@@ -5,7 +5,7 @@ import type { GanttExchangeConfig, ZonesConfig } from '../../api/view-fields'
 import { useUiStore } from '../ui-store'
 
 // React Flow stubbed as in wbs-renderer.test.tsx: each node drawn through its nodeTypes component.
-type RfNode = { id: string; type: string; data: unknown; className?: string; position: { x: number; y: number } }
+type RfNode = { id: string; type: string; data: unknown; className?: string; style?: Record<string, unknown>; position: { x: number; y: number } }
 type RfEdge = { id: string; source: string; target: string; className?: string; markerEnd?: unknown; deletable?: boolean; label?: unknown }
 type RfProps = {
   onNodeDoubleClick?: (e: unknown, n: RfNode) => void
@@ -45,6 +45,7 @@ const push = vi.hoisted(() => vi.fn())
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }))
 
 import { PertRenderer } from './pert-renderer'
+import { DIAGRAM_DIM_OPACITY } from './diagram-canvas'
 import type { TaskBoxData } from './task-box'
 import { RelationOpsProvider, type RelationOps } from '../relation-ops'
 import { ApiError } from '../../api/errors'
@@ -261,6 +262,24 @@ describe('PertRenderer', () => {
     // Dim everything off the path: the normal link fades.
     fireEvent.click(screen.getByRole('button', { name: 'Dim tasks off the path' }))
     await waitFor(() => expect(edge('l2').style).toMatchObject({ opacity: 0.25 }))
+    useUiStore.setState({ criticalPath: { show: false, dim: false, filter: 'all' } })
+  })
+
+  it('dims off-path text-bearing boxes at the shared diagram dim, normal edges deeper', async () => {
+    // C is off the critical path as a normal task, so dimming reaches a text-bearing node.
+    const base = sched()
+    const normal = () => ({
+      ...base,
+      tasks: base.tasks.map((t) => (t.id === 'C' ? { ...t, criticality: 'normal', slack: 3, free_slack: 3, drag: null } : t)),
+    })
+    pinned(normal)
+    await waitFor(() => expect(screen.getAllByTestId('criticality-critical')).toHaveLength(3))
+    fireEvent.click(screen.getByRole('button', { name: 'Dim tasks off the path' }))
+    await waitFor(() => expect(node('C').style?.opacity).toBe(DIAGRAM_DIM_OPACITY))
+    expect(node('B').style?.opacity).toBeUndefined()
+    // l2 carries no label and no text: it keeps the deeper edge dim.
+    const edge = rf.props.edges.find((e) => e.id === 'l2') as unknown as { style: Record<string, unknown> }
+    expect(edge.style).toMatchObject({ opacity: 0.25 })
     useUiStore.setState({ criticalPath: { show: false, dim: false, filter: 'all' } })
   })
 

@@ -15,7 +15,6 @@ import { useUiStore } from '../ui-store'
 import { criticalityPresent, criticalityVars, round1, scheduleDate, scheduleSummary, taskClassMark } from '../criticality'
 import { useSchedule } from '../use-schedule'
 import { CriticalFilterSelect, CriticalityBadge, passesFilter } from '../critical-path-controls'
-import { DIM_OPACITY } from '../highlight'
 import type { EntityListOptions } from '../../api/list-options'
 import { usePermission } from '../../auth/Can'
 import { useT } from '../../i18n/translate'
@@ -28,7 +27,7 @@ import { useRelationLabels } from '../use-relation-labels'
 import { useRelationOps } from '../relation-ops'
 import { layoutWbs } from './auto-layout'
 import { DELIVERABLE_BOX_SIZE, type DeliverableBoxData } from './deliverable-box'
-import { DiagramCanvas, DiagramCapNotice, DiagramLoading, useDiagramRecords } from './diagram-canvas'
+import { DIAGRAM_DIM_OPACITY, DiagramCanvas, DiagramCapNotice, DiagramLoading, useDiagramRecords } from './diagram-canvas'
 import { ToolButton } from './toolbar'
 import { ExchangeMenu } from '../exchange/exchange-menu'
 import { useUndoHistory } from './history'
@@ -357,7 +356,7 @@ export function WbsRenderer<T extends HasId>({
       position: { x: 0, y: 0 },
       data,
       ...(mark || filteredOut
-        ? { style: { ...(mark ? { outline: `${mark.width}px ${mark.dash ? 'dashed' : 'solid'} ${mark.outline}`, borderRadius: 4 } : {}), ...(filteredOut ? { opacity: DIM_OPACITY } : {}) } }
+        ? { style: { ...(mark ? { outline: `${mark.width}px ${mark.dash ? 'dashed' : 'solid'} ${mark.outline}`, borderRadius: 4 } : {}), ...(filteredOut ? { opacity: DIAGRAM_DIM_OPACITY } : {}) } }
         : {}),
       ...(stacked(id) ? { targetPosition: Position.Left } : {}),
     }

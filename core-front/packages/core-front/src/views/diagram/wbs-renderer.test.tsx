@@ -68,6 +68,7 @@ const push = vi.hoisted(() => vi.fn())
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }))
 
 import { WbsRenderer, type WbsRendererProps } from './wbs-renderer'
+import { DIAGRAM_DIM_OPACITY } from './diagram-canvas'
 import { LABEL_BOX_SIZE, TASK_BOX_SIZE } from './task-box'
 import { DELIVERABLE_BOX_SIZE } from './deliverable-box'
 import { RelationOpsProvider, type RelationOps } from '../relation-ops'
@@ -677,7 +678,7 @@ describe('WbsRenderer critical path', () => {
     // Critical only: the near-critical box fades, the tree stays whole.
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Show tasks' }))
     fireEvent.click(await screen.findByRole('option', { name: 'Critical only' }))
-    await waitFor(() => expect(style('D').opacity).toBe(0.25))
+    await waitFor(() => expect(style('D').opacity).toBe(DIAGRAM_DIM_OPACITY))
     expect(style('B').opacity).toBeUndefined()
     expect(rf.props.nodes.map((n) => n.id)).toEqual(expect.arrayContaining(['A', 'B', 'D']))
   })

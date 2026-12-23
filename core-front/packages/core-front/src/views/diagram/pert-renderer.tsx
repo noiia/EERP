@@ -31,7 +31,7 @@ type DependencyValue = { type: string; lag: number; manual?: boolean }
 import { useRelationLabels } from '../use-relation-labels'
 import type { EntityActions, HasId } from '../stores'
 import { layoutPert, layoutRectangle } from './auto-layout'
-import { DiagramCanvas, DiagramCapNotice, DiagramLoading, useDiagramRecords, type DiagramRegion } from './diagram-canvas'
+import { DIAGRAM_DIM_OPACITY, DiagramCanvas, DiagramCapNotice, DiagramLoading, useDiagramRecords, type DiagramRegion } from './diagram-canvas'
 import { ToolButton } from './toolbar'
 import { ExchangeMenu } from '../exchange/exchange-menu'
 import { useUndoHistory } from './history'
@@ -307,7 +307,7 @@ export function PertRenderer<T extends HasId>({
       className: [crit === 'critical' && 'critical', crit === 'near' && 'near-critical', closed && 'closed'].filter(Boolean).join(' ') || undefined,
       style: {
         ...(mark ? { outline: `${mark.width}px ${mark.dash ? 'dashed' : 'solid'} ${mark.outline}`, borderRadius: 4 } : {}),
-        ...(closed || dimmed ? { opacity: dimmed ? DIM_OPACITY : closedOpacity } : {}),
+        ...(closed || dimmed ? { opacity: dimmed ? DIAGRAM_DIM_OPACITY : closedOpacity } : {}),
       },
     }
   })
