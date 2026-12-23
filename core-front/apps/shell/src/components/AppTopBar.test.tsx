@@ -84,6 +84,58 @@ describe('AppTopBar', () => {
     expect(screen.getByText('Contacts')).toBeInTheDocument()
   })
 
+  it('gives the current crumb stronger weight and a selected fill, unlike its ancestors', () => {
+    pathnameMock.mockReturnValue('/app/crm/list')
+    const { rerender } = render(<AppTopBar identity={identity} />)
+    pathnameMock.mockReturnValue('/app/crm/contacts')
+    rerender(<AppTopBar identity={identity} />)
+    const breadcrumb = within(screen.getByRole('navigation', { name: 'breadcrumb' }))
+    const current = breadcrumb.getByText('Contacts')
+    expect(current).toHaveStyle({ fontWeight: '700', backgroundColor: 'rgba(0, 0, 0, 0.08)' })
+    expect(breadcrumb.getByRole('link', { name: 'Crm - List' })).not.toHaveStyle({
+      fontWeight: '700',
+    })
+  })
+
+  it('renders a surface bar at 48 px with an equal flow spacer and the page inset per breakpoint', () => {
+    pathnameMock.mockReturnValue('/app/crm/contacts')
+    const { container } = render(<AppTopBar identity={identity} />)
+    const appBar = container.querySelector('.MuiAppBar-root') as HTMLElement
+    expect(appBar).toHaveStyle({ backgroundColor: 'rgb(255, 255, 255)', boxShadow: 'none' })
+    const toolbars = [...container.querySelectorAll('.MuiToolbar-root')] as HTMLElement[]
+    expect(toolbars).toHaveLength(2)
+    for (const toolbar of toolbars) {
+      expect(toolbar).toHaveStyle({ height: '48px', minHeight: '48px' })
+    }
+    // The responsive px rules (12 below 600, 16 from 600, 24 from 1200)
+    // live in @media blocks jsdom does not apply at its 1024 px viewport,
+    // so read them from the emitted CSS, as page.test.tsx does.
+    const paddingLefts = new Set<string>()
+    const collect = (rules: CSSRuleList) => {
+      for (const rule of rules) {
+        if (rule instanceof CSSMediaRule) collect(rule.cssRules)
+        else if (
+          rule instanceof CSSStyleRule &&
+          toolbars.some((t) => [...t.classList].some((c) => rule.selectorText.includes(c))) &&
+          rule.style.paddingLeft
+        ) {
+          paddingLefts.add(rule.style.paddingLeft)
+        }
+      }
+    }
+    for (const sheet of document.styleSheets) collect(sheet.cssRules)
+    expect(paddingLefts).toEqual(new Set(['12px', '16px', '24px']))
+  })
+
+  it('keeps the notification bell after the module menus and before the company switcher', () => {
+    pathnameMock.mockReturnValue('/app/crm/list')
+    render(<AppTopBar identity={identity} headerMenus={crmHeaderMenus} activeCompany={acme} companies={[acme]} />)
+    const nav = screen.getByRole('navigation', { name: /module pages/i })
+    const bell = screen.getByRole('button', { name: 'Notifications' })
+    expect(nav.compareDocumentPosition(bell) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(bell.nextElementSibling).toBe(screen.getByRole('button', { name: /acme corp/i }))
+  })
+
   it("shows the record's real name on a form route once record-label-store reports it, instead of the raw id", () => {
     pathnameMock.mockReturnValue('/app/crm/contacts/3fa85f64-5717-4562-b3fc-2c963f66afa6')
     useRecordLabelStore.getState().setLabel('3fa85f64-5717-4562-b3fc-2c963f66afa6', 'Ada Lovelace')
@@ -274,6 +326,26 @@ describe('AppTopBar', () => {
       pathnameMock.mockReturnValue('/app/crm/contacts')
       render(<AppTopBar identity={identity} activeCompany={acme} companies={[acme]} />)
       expect(screen.getByTestId('company-building-icon')).toHaveStyle({ fontSize: '20px' })
+    })
+
+    it('compacts breadcrumb and company below 768 independently of the 600 px phone switch', () => {
+      // Only the 768 px topBarCompactWidth query matches; the 599.95 px
+      // phone query does not, so the building icon stays at its wide size.
+      window.matchMedia = ((query: string) => ({
+        matches: query.includes('768'),
+        media: query,
+        onchange: null,
+        addListener: () => {},
+        removeListener: () => {},
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        dispatchEvent: () => false,
+      })) as typeof window.matchMedia
+      pathnameMock.mockReturnValue('/app/crm/contacts')
+      render(<AppTopBar identity={identity} activeCompany={acme} companies={[acme]} />)
+      expect(screen.getByRole('button', { name: /breadcrumb trail/i })).toBeInTheDocument()
+      expect(screen.queryByText('Acme Corp')).not.toBeInTheDocument()
+      expect(screen.getByTestId('company-building-icon')).toHaveStyle({ fontSize: '14px' })
     })
 
     it('drops the company-name text, keeping the building icon accessible via aria-label', () => {

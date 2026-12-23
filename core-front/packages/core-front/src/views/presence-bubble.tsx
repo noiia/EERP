@@ -1,6 +1,15 @@
 import Avatar from '@mui/material/Avatar'
 import Box from '@mui/material/Box'
+import { useT } from '../i18n/translate'
 import { usePresenceStore, type PresenceStatus } from './presence-store'
+
+const PRESENCE_LABELS: Record<PresenceStatus, string> = {
+  online: 'Online',
+  busy: 'Busy',
+  do_not_disturb: 'Do not disturb',
+  absent: 'Absent',
+  offline: 'Offline',
+}
 
 // The presence bubble: a small colored dot on an avatar's bottom-right
 // corner, Teams' own presence palette (reused verbatim per the feature
@@ -19,10 +28,22 @@ const PRESENCE_COLORS: Record<PresenceStatus, string> = {
   offline: '#8A8886',
 }
 
-export function PresenceDot({ status, size = 15 }: { status: PresenceStatus; size?: number }) {
+export function PresenceDot({
+  status,
+  size = 15,
+  decorative = false,
+}: {
+  status: PresenceStatus
+  size?: number
+  /** A neighbouring text label already names the status (account menu);
+   * hide the dot from assistive technology instead of doubling the name. */
+  decorative?: boolean
+}) {
+  const t = useT()
   const hollow = status === 'offline'
   return (
     <Box
+      {...(decorative ? { 'aria-hidden': true } : { role: 'img', 'aria-label': t(PRESENCE_LABELS[status]) })}
       sx={{
         width: size,
         height: size,

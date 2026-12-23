@@ -1,6 +1,6 @@
 'use client'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { useRouter } from 'next/navigation'
+import { usePathname, useRouter } from 'next/navigation'
 import { erpPath } from '../navigation'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
@@ -55,6 +55,25 @@ function permittedEntries(entries: HeaderMenuNode[], permissions: string[]): Hea
   return result
 }
 
+/** Entry paths are module-relative ('/sale/taxes'); the router pathname may
+ * carry the '/app' base and a query. Normalize both to the entry form. */
+function normalizePath(pathname: string): string {
+  const bare = pathname.split(/[?#]/)[0].replace(/^\/app(?=\/|$)/, '')
+  return bare || '/'
+}
+
+/** The DESIGN.md nav-current treatment: selected fill, on-selected text,
+ * 4 px radius. Falls back to the plain theme text when no ERP roles are set
+ * (plain createTheme themes, e.g. tests). */
+const selectedDestinationSx = (theme: {
+  palette: { action: { selected: string }; text: { primary: string } }
+  erp?: { 'on-selected': string }
+}) => ({
+  backgroundColor: theme.palette.action.selected,
+  color: theme.erp?.['on-selected'] ?? theme.palette.text.primary,
+  borderRadius: 4,
+})
+
 /** Flattens a menu's entries into MENU-DIRECT children (MenuItem/ListSubheader) — a
  * group's label renders as a non-interactive ListSubheader immediately followed by
  * its own lines, indented; never wrapped in an extra element, since MUI's Menu/
@@ -63,11 +82,18 @@ function renderMenuEntries(
   entries: HeaderMenuNode[],
   t: (s: string) => string,
   onNavigate: (path: string) => void,
+  currentPath = '',
 ) {
   return entries.flatMap((node) => {
     if (node.kind === 'line') {
+      const current = node.path === currentPath
       return [
-        <MenuItem key={node.path} onClick={() => onNavigate(node.path)}>
+        <MenuItem
+          key={node.path}
+          onClick={() => onNavigate(node.path)}
+          selected={current}
+          aria-current={current ? 'page' : undefined}
+        >
           {t(node.label)}
         </MenuItem>,
       ]
@@ -80,11 +106,20 @@ function renderMenuEntries(
       >
         {t(node.label)}
       </ListSubheader>,
-      ...node.children.map((child) => (
-        <MenuItem key={child.path} onClick={() => onNavigate(child.path)} sx={{ pl: 3 }}>
-          {t(child.label)}
-        </MenuItem>
-      )),
+      ...node.children.map((child) => {
+        const current = child.path === currentPath
+        return (
+          <MenuItem
+            key={child.path}
+            onClick={() => onNavigate(child.path)}
+            sx={{ pl: 3 }}
+            selected={current}
+            aria-current={current ? 'page' : undefined}
+          >
+            {t(child.label)}
+          </MenuItem>
+        )
+      }),
     ]
   })
 }
@@ -101,11 +136,15 @@ function renderMenuEntries(
 export function HeaderMenuButton({ menu }: { menu: HeaderMenu }) {
   const t = useT()
   const router = useRouter()
+  const currentPath = normalizePath(usePathname() ?? '/')
   const permissions = useSessionStore((s) => s.identity?.permissions ?? NO_PERMISSIONS)
   const entries = useMemo(
     () => permittedEntries(menu.entries, permissions),
     [menu.entries, permissions],
   )
+  const isCurrent = (node: HeaderMenuNode): boolean =>
+    node.kind === 'line' ? node.path === currentPath : node.children.some((c) => c.path === currentPath)
+  const current = entries.some(isCurrent)
   const buttonRef = useRef<HTMLButtonElement | null>(null)
   const [open, setOpen] = useState(false)
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -145,7 +184,14 @@ export function HeaderMenuButton({ menu }: { menu: HeaderMenu }) {
       <Button
         color="inherit"
         onClick={() => router.push(erpPath(onlyLine.path))}
-        sx={{ fontWeight: 700, textTransform: 'none', whiteSpace: 'nowrap' }}
+        aria-current={current ? 'page' : undefined}
+        sx={(theme) => ({
+          fontWeight: 700,
+          textTransform: 'none',
+          whiteSpace: 'nowrap',
+          borderRadius: 4,
+          ...(current ? selectedDestinationSx(theme) : {}),
+        })}
       >
         {t(menu.label)}
       </Button>
@@ -160,7 +206,14 @@ export function HeaderMenuButton({ menu }: { menu: HeaderMenu }) {
         onClick={() => setOpen((v) => !v)}
         aria-haspopup="true"
         aria-expanded={open}
-        sx={{ fontWeight: 700, textTransform: 'none', whiteSpace: 'nowrap' }}
+        aria-current={current ? 'page' : undefined}
+        sx={(theme) => ({
+          fontWeight: 700,
+          textTransform: 'none',
+          whiteSpace: 'nowrap',
+          borderRadius: 4,
+          ...(current ? selectedDestinationSx(theme) : {}),
+        })}
       >
         {t(menu.label)}
       </Button>
@@ -169,17 +222,14 @@ export function HeaderMenuButton({ menu }: { menu: HeaderMenu }) {
         open={open}
         onClose={close}
         disableRestoreFocus
-        // An explicit, slightly longer-than-default duration so hover-opening
-        // reads as a deliberate "drop" rather than an instant pop-in — MUI's
-        // Menu already animates via Grow (scales down from anchorOrigin, "top
-        // left" here) on every open/close, click or hover alike.
+        // Enter/exit follow the theme's Fade timing (160/120 ms, DESIGN.md
+        // motion); no per-menu timeout override.
         slotProps={{
           list: { onMouseEnter: cancelClose, onMouseLeave: scheduleClose, dense: true },
-          transition: { timeout: { enter: 220, exit: 150 } },
         }}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
       >
-        {renderMenuEntries(entries, t, navigate)}
+        {renderMenuEntries(entries, t, navigate, currentPath)}
       </Menu>
     </Box>
   )
@@ -219,6 +269,7 @@ function ButtonProbe({ label }: { label: string }) {
 export function AppHeaderMenuBar({ menus }: { menus: HeaderMenu[] }) {
   const t = useT()
   const router = useRouter()
+  const currentPath = normalizePath(usePathname() ?? '/')
   const permissions = useSessionStore((s) => s.identity?.permissions ?? NO_PERMISSIONS)
   const visibleMenus = useMemo(
     () => menus.filter((m) => permittedEntries(m.entries, permissions).length > 0),
@@ -325,13 +376,30 @@ export function AppHeaderMenuBar({ menus }: { menus: HeaderMenu[] }) {
                     <ListItemText>{t('Back')}</ListItemText>
                   </MenuItem>,
                   <Divider key="__divider" />,
-                  ...renderMenuEntries(permittedEntries(selected.entries, permissions), t, navigate),
+                  ...renderMenuEntries(
+                    permittedEntries(selected.entries, permissions),
+                    t,
+                    navigate,
+                    currentPath,
+                  ),
                 ]
-              : visibleMenus.map((m) => (
-                  <MenuItem key={m.name} onClick={() => pick(m)}>
-                    {t(m.label)}
-                  </MenuItem>
-                ))}
+              : visibleMenus.map((m) => {
+                  const current = permittedEntries(m.entries, permissions).some((node) =>
+                    node.kind === 'line'
+                      ? node.path === currentPath
+                      : node.children.some((c) => c.path === currentPath),
+                  )
+                  return (
+                    <MenuItem
+                      key={m.name}
+                      onClick={() => pick(m)}
+                      selected={current}
+                      aria-current={current ? 'page' : undefined}
+                    >
+                      {t(m.label)}
+                    </MenuItem>
+                  )
+                })}
           </Menu>
         </>
       ) : (

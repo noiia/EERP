@@ -5,8 +5,10 @@ import type { HeaderMenu } from './header-menu-registry'
 import { useSessionStore, type Identity } from './session-store'
 
 const pushMock = vi.fn()
+const pathnameMock = vi.fn<() => string>(() => '/')
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: pushMock }),
+  usePathname: () => pathnameMock(),
 }))
 
 // Defaults to a wide, non-collapsing container — RTL's own cleanup can
@@ -28,6 +30,7 @@ function setIdentity(permissions: string[]) {
 
 afterEach(() => {
   pushMock.mockClear()
+  pathnameMock.mockReturnValue('/')
   useContainerWidthMock.mockClear()
   useSessionStore.getState().clear()
 })
@@ -113,6 +116,32 @@ describe('HeaderMenuButton', () => {
       />,
     )
     expect(container).toBeEmptyDOMElement()
+  })
+
+  it('marks the current destination with a selected fill and aria-current', () => {
+    setIdentity([])
+    pathnameMock.mockReturnValue('/app/sale/products')
+    const button = render(<HeaderMenuButton menu={productsMenu} />).container.querySelector('button')!
+    expect(button).toHaveAttribute('aria-current', 'page')
+    expect(button).toHaveStyle({ backgroundColor: 'rgba(0, 0, 0, 0.08)' })
+  })
+
+  it('does not mark a menu current when another destination is active', () => {
+    setIdentity([])
+    pathnameMock.mockReturnValue('/app/sale/other')
+    render(<HeaderMenuButton menu={productsMenu} />)
+    expect(screen.getByRole('button', { name: 'Products' })).not.toHaveAttribute('aria-current')
+  })
+
+  it('marks the current line in a dropdown with a selected fill and aria-current', () => {
+    setIdentity([])
+    pathnameMock.mockReturnValue('/app/sale/taxes')
+    render(<HeaderMenuButton menu={configurationMenu} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Configuration' }))
+    const taxes = screen.getByRole('menuitem', { name: 'Taxes' })
+    expect(taxes).toHaveAttribute('aria-current', 'page')
+    expect(taxes).toHaveClass('Mui-selected')
+    expect(screen.getByRole('menuitem', { name: 'Settings' })).not.toHaveAttribute('aria-current')
   })
 })
 
@@ -254,5 +283,27 @@ describe('AppHeaderMenuBar', () => {
     expect(await screen.findByRole('menuitem', { name: 'Products' })).toBeInTheDocument()
     expect(screen.getByRole('menuitem', { name: 'Configuration' })).toBeInTheDocument()
     expect(pushMock).not.toHaveBeenCalled()
+  })
+
+  it('marks the collapsed overview entry of the current destination', async () => {
+    setIdentity([])
+    pathnameMock.mockReturnValue('/app/settings/apps/sale')
+    useContainerWidthMock.mockReturnValue({
+      width: 1000,
+      containerRef: { current: null },
+      mounted: true,
+    })
+    const { container, rerender } = render(
+      <AppHeaderMenuBar menus={[productsMenu, configurationMenu]} />,
+    )
+    collapse(container)
+    rerender(<AppHeaderMenuBar menus={[productsMenu, configurationMenu]} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'App menus' }))
+    expect(await screen.findByRole('menuitem', { name: 'Configuration' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    )
+    expect(screen.getByRole('menuitem', { name: 'Products' })).not.toHaveAttribute('aria-current')
   })
 })

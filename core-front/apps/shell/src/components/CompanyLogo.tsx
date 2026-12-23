@@ -38,8 +38,11 @@ export function CompanyLogo({ companyId }: { companyId: string }) {
   }
 
   if (!src && !canEdit) return null
-  const img = src && <Box component="img" src={src} alt={t('Company logo')} sx={{ height: 28, maxWidth: 120, objectFit: 'contain', display: 'block' }} />
-  if (!canEdit) return <Box sx={{ mr: 1.5 }}>{img}</Box>
+  // 32 px tall so the real logo sits inside the 48 px bar without shrinking
+  // the bar or competing with the breadcrumb; flexShrink keeps it from
+  // pushing the notification bell and company controls off the row.
+  const img = src && <Box component="img" src={src} alt={t('Company logo')} sx={{ height: 32, maxWidth: 120, objectFit: 'contain', display: 'block', flexShrink: 0 }} />
+  if (!canEdit) return <Box sx={{ mr: 1.5, display: 'flex', alignItems: 'center', flexShrink: 0 }}>{img}</Box>
   return (
     <>
       <Tooltip title={t(src ? 'Change the company logo' : 'Add the company logo')}>

@@ -14,6 +14,13 @@ describe('PresenceDot', () => {
     expect(dot).toHaveStyle({ backgroundColor: 'rgb(108, 187, 88)' })
   })
 
+  it('exposes the presence status as a localized label, not colour alone', () => {
+    render(<PresenceDot status="busy" />)
+    expect(screen.getByRole('img', { name: 'Busy' })).toBeInTheDocument()
+    render(<PresenceDot status="do_not_disturb" />)
+    expect(screen.getByRole('img', { name: 'Do not disturb' })).toBeInTheDocument()
+  })
+
   it('renders a white bar for do_not_disturb, unlike plain busy', () => {
     const { container: dnd } = render(<PresenceDot status="do_not_disturb" />)
     const { container: busy } = render(<PresenceDot status="busy" />)
@@ -39,6 +46,11 @@ describe('AvatarWithPresence', () => {
     const { container } = render(<AvatarWithPresence userId="unknown-user" label="x" />)
     // offline renders hollow (transparent-ish) rather than one of the filled colors.
     expect(container.innerHTML).not.toContain('rgb(108, 187, 88)') // not online-green
+  })
+
+  it('labels an unknown user Offline through the presence bubble', () => {
+    render(<AvatarWithPresence userId="unknown-user" label="x" />)
+    expect(screen.getByRole('img', { name: 'Offline' })).toBeInTheDocument()
   })
 
   it('re-renders when the store pushes a status update for this user', () => {
