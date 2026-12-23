@@ -1,0 +1,69 @@
+name: Docs site sync
+
+# Runs only after a validated merge: Test & Build must have succeeded on a
+# push to dev (workflow_run, not a raw push, so PR runs never trigger it).
+# A documentation-only merge since the wiki's last checkpoint is skipped
+# by tools/docs-pipeline/sync.py; a technical one opens a sync PR in
+# noiia/EERP-Documentation-Wiki (see docs/superpowers/specs/2026-12-23-docs-pipeline-design.md).
+on:
+  workflow_run:
+    workflows: ["Test & Build"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "EERP dev commit to sync (defaults to the dev branch tip)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  sync-wiki:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'dev')
+    runs-on: ubuntu-latest
+    concurrency:
+      group: docs-sync-${{ github.event_name == 'workflow_dispatch' && (inputs.sha || 'dev') || github.event.workflow_run.head_sha }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && (inputs.sha || 'dev') || github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+      - name: require DOCS_WIKI_TOKEN
+        env:
+          DOCS_WIKI_TOKEN: ${{ secrets.DOCS_WIKI_TOKEN }}
+        run: |
+          if [ -z "$DOCS_WIKI_TOKEN" ]; then
+            echo "::error::DOCS_WIKI_TOKEN secret is not set: the docs pipeline cannot open wiki sync PRs. Add a fine-grained PAT (Contents + Pull requests, write) scoped to noiia/EERP-Documentation-Wiki only."
+            exit 1
+          fi
+      - name: read the wiki checkpoint
+        id: checkpoint
+        env:
+          GH_TOKEN: ${{ secrets.DOCS_WIKI_TOKEN }}
+        run: |
+          previous="$(gh api repos/noiia/EERP-Documentation-Wiki/contents/.docs-sync.json --jq .content | base64 -d)"
+          echo "previous_sha=$(printf '%s' "$previous" | python3 -c 'import json,sys; print(json.load(sys.stdin)["eerp_dev_commit"])')" >> "$GITHUB_OUTPUT"
+      - name: changed files since the checkpoint
+        id: changed
+        run: |
+          git diff --name-only "${{ steps.checkpoint.outputs.previous_sha }}..HEAD" > changed.txt
+          echo "count=$(wc -l < changed.txt)" >> "$GITHUB_OUTPUT"
+          cat changed.txt
+      - name: open the wiki sync PR (skips docs-only and already-synced)
+        env:
+          DOCS_WIKI_TOKEN: ${{ secrets.DOCS_WIKI_TOKEN }}
+        run: |
+          python3 tools/docs-pipeline/sync.py \
+            --repo noiia/EERP-Documentation-Wiki \
+            --head-sha "$GITHUB_SHA" \
+            --head-date "$(git log -1 --format=%cI HEAD)" \
+            --head-subject "$(git log -1 --format=%s HEAD)" \
+            --base-sha "${{ steps.checkpoint.outputs.previous_sha }}" \
+            --changed-files changed.txt
