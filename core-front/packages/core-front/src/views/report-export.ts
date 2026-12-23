@@ -19,10 +19,31 @@ async function requestReportDownloadURL(reportName: string, recordId: string): P
   return body.download_url
 }
 
-/** Generate a report and open its PDF in a new tab — the form actions menu's
- * Print entry point (ADR-011). */
-export async function exportReportPDF(reportName: string, recordId: string): Promise<void> {
-  window.open(await requestReportDownloadURL(reportName, recordId), '_blank')
+/** The name a printed PDF is saved under: `<number>.pdf`, else
+ * `<report>-<record label>.pdf` (its name, else its id); path characters dropped. */
+export function reportFileName(reportName: string, recordId: string, record?: Record<string, unknown>): string {
+  const clean = (s: string) => s.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '-').trim()
+  const number = typeof record?.number === 'string' ? clean(record.number) : ''
+  if (number) return `${number}.pdf`
+  const label = typeof record?.name === 'string' && clean(record.name) ? clean(record.name) : recordId
+  return `${clean(reportName)}-${label}.pdf`
+}
+
+/** Generate a report, open its PDF in a new tab and save a copy named by
+ * `reportFileName` — the form actions menu's Print entry point (ADR-011). */
+export async function exportReportPDF(
+  reportName: string,
+  recordId: string,
+  record?: Record<string, unknown>,
+): Promise<void> {
+  const url = await requestReportDownloadURL(reportName, recordId)
+  window.open(url, '_blank')
+  const link = document.createElement('a')
+  link.href = url
+  link.download = reportFileName(reportName, recordId, record)
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
 }
 
 /**

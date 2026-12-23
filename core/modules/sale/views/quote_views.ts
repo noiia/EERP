@@ -151,7 +151,7 @@ registerHeaderButtonAction({
 registerMenuAction({
   entity: 'quote',
   name: 'sale.printQuote',
-  handler: ({ recordId }) => exportReportPDF('sale.quote', recordId),
+  handler: ({ recordId, draft }) => exportReportPDF('sale.quote', recordId, draft),
 })
 
 const quoteFormActions: MenuNode[] = [

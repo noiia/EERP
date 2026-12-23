@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { exportReportPDF, fetchReportPDF } from './report-export'
+import { exportReportPDF, fetchReportPDF, reportFileName } from './report-export'
 import { CHATTER_REFRESH, useEntityRefreshStore } from './entity-refresh-store'
 
 afterEach(() => {
@@ -26,6 +26,23 @@ describe('exportReportPDF', () => {
     // Go recorded it in the chatter: open panels re-read their feed.
     expect(useEntityRefreshStore.getState().bumps[CHATTER_REFRESH]).toBe(before + 1)
     expect(openMock).toHaveBeenCalledWith('/api/reports/pdf?key=x', '_blank')
+  })
+
+  it('also saves the PDF under the record number', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify({ download_url: '/api/reports/pdf?key=x' }), { status: 201 })),
+    )
+    vi.stubGlobal('open', vi.fn())
+    const clicked: HTMLAnchorElement[] = []
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      clicked.push(this)
+    })
+    await exportReportPDF('sale.invoice', 'r1', { number: 'INV-2026-0001' })
+    expect(clicked).toHaveLength(1)
+    expect(clicked[0].download).toBe('INV-2026-0001.pdf')
+    expect(clicked[0].getAttribute('href')).toBe('/api/reports/pdf?key=x')
+    expect(clicked[0].isConnected).toBe(false)
   })
 
   it('throws when the BFF route fails', async () => {
@@ -70,5 +87,14 @@ describe('fetchReportPDF', () => {
     )
     vi.stubGlobal('fetch', fetchMock)
     await expect(fetchReportPDF('sale.invoice', 'r1')).rejects.toThrow('report download failed')
+  })
+})
+
+describe('reportFileName', () => {
+  it('names the file by number, else report and label, else id, without path characters', () => {
+    expect(reportFileName('sale.quote', 'r1', { number: 'Q-2026-0001', name: 'X' })).toBe('Q-2026-0001.pdf')
+    expect(reportFileName('pm.receipt', 'r1', { number: '', name: 'Flat 3/B' })).toBe('pm.receipt-Flat 3-B.pdf')
+    expect(reportFileName('pm.receipt', 'r1', { name: '  ' })).toBe('pm.receipt-r1.pdf')
+    expect(reportFileName('pm.receipt', 'r1')).toBe('pm.receipt-r1.pdf')
   })
 })

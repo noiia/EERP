@@ -85,7 +85,7 @@ registerFieldFunction({
 registerMenuAction({
   entity: 'invoice',
   name: 'sale.printInvoice',
-  handler: ({ recordId }) => exportReportPDF('sale.invoice', recordId),
+  handler: ({ recordId, draft }) => exportReportPDF('sale.invoice', recordId, draft),
 })
 
 // Invoice workflow: draft -> confirmed -> sent -> paid. Confirm and Send are
