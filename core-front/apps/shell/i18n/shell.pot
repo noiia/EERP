@@ -4350,3 +4350,24 @@ msgstr ""
 
 msgid "Taxes are computed by ascending rank: each rank applies to the base plus the taxes of the previous ranks, and taxes sharing a rank share the same base."
 msgstr ""
+
+msgid "Decrease"
+msgstr ""
+
+msgid "Increase"
+msgstr ""
+
+msgid "records"
+msgstr ""
+
+msgid "Not saved"
+msgstr ""
+
+msgid "One value for all"
+msgstr ""
+
+msgid "One value per record"
+msgstr ""
+
+msgid "Each value shifted by"
+msgstr ""

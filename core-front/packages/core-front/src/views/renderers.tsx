@@ -66,6 +66,7 @@ import { LayoutForm } from './layout-renderer'
 import { orderLabel } from './layout-fields'
 import { useListNavStore, type ListNav } from './list-nav-store'
 import { SelectionBar } from './list-selection'
+import { BulkEditDialog } from './bulk-edit'
 import { PictureSizeProvider } from './picture-widgets'
 import { AvatarWithPresence } from './presence-bubble'
 import { useRecordLabelStore } from './record-label-store'
@@ -1241,6 +1242,7 @@ function TreeRenderer<T extends HasId>({
   // liveRecords/selectedIds have moved on by the time a promise resolves.
   const canDelete = usePermission(`${descriptor.entity}:${descriptor.entity}:delete`)
   const canWrite = usePermission(`${descriptor.entity}:${descriptor.entity}:write`)
+  const [bulkEditIds, setBulkEditIds] = useState<string[] | null>(null)
   const [inlineEditError, setInlineEditError] = useState<SerializedError | null>(null)
   const [bulkDeleteError, setBulkDeleteError] = useState<string | null>(null)
   const handleBulkDelete = (ids: string[]) => {
@@ -1555,8 +1557,24 @@ function TreeRenderer<T extends HasId>({
         totalLoaded={liveRecords.length}
         onSelectAll={toggleSelectAll}
         onDelete={canDelete && !descriptor.readOnly && actions.remove ? handleBulkDelete : undefined}
+        onEdit={canWrite && !descriptor.readOnly ? setBulkEditIds : undefined}
       />
     ) : null
+  const bulkEditRows = bulkEditIds
+    ? liveRecords.filter((r) => bulkEditIds.includes(String(r.id)))
+    : []
+  const bulkEdit = bulkEditIds ? (
+    <BulkEditDialog
+      descriptor={descriptor as unknown as ViewDescriptor}
+      rows={bulkEditRows as unknown as (Record<string, unknown> & { id: string })[]}
+      update={(id, patch) => actions.update(id, patch as Partial<T>) as unknown as Promise<Record<string, unknown> & { id: string }>}
+      onClose={() => setBulkEditIds(null)}
+      onSaved={(saved) => {
+        const byId = new Map(saved.map((r) => [r.id, r]))
+        setLiveRecords((prev) => prev.map((r) => (byId.has(String(r.id)) ? (byId.get(String(r.id)) as unknown as T) : r)))
+      }}
+    />
+  ) : null
   const searchRow = (
     <Stack direction="row" spacing={2} sx={{ alignItems: 'center', justifyContent: 'center', ...(phone && { width: '100%' }) }}>
       {searchBar}
@@ -1568,6 +1586,7 @@ function TreeRenderer<T extends HasId>({
     // Kanban/Calendar moves or Graph show between the search row and the list.
     <BannerScope>
     <Box>
+      {bulkEdit}
       {title != null ? (
         // Phone: title and Create share line 1, the search bar wraps to its own line.
         <Box data-testid="list-title-row" sx={{ display: 'flex', alignItems: 'flex-start', gap: 2, ...(phone && { flexWrap: 'wrap' }) }}>

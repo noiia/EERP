@@ -4461,3 +4461,24 @@ msgstr "Tapez le nom d’une application suivi de « : » pour chercher à l’i
 
 msgid "Taxes are computed by ascending rank: each rank applies to the base plus the taxes of the previous ranks, and taxes sharing a rank share the same base."
 msgstr "Les taxes sont calculées par rang croissant : chaque rang s’applique à la base augmentée des taxes des rangs précédents, et les taxes partageant un rang partagent la même base."
+
+msgid "Decrease"
+msgstr "Diminuer"
+
+msgid "Increase"
+msgstr "Augmenter"
+
+msgid "records"
+msgstr "enregistrements"
+
+msgid "Not saved"
+msgstr "Non enregistrés"
+
+msgid "One value for all"
+msgstr "Une valeur pour tous"
+
+msgid "One value per record"
+msgstr "Une valeur par enregistrement"
+
+msgid "Each value shifted by"
+msgstr "Chaque valeur décalée de"
