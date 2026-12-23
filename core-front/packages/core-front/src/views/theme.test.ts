@@ -83,7 +83,8 @@ describe('palette', () => {
     })
 
     it('does not upgrade a historical palette missing a key: the gap takes the new default', () => {
-      const { successGreen: _omitted, ...partial } = LEGACY_DEFAULT_PALETTE
+      const { successGreen, ...partial } = LEGACY_DEFAULT_PALETTE
+      expect(successGreen).toBe('#10B981')
       expect(normalizePalette(partial)).toEqual({ ...DEFAULT_PALETTE, ...partial })
     })
 

@@ -454,9 +454,7 @@ describe('GeoPointWidget', () => {
   })
 
   it('places the point from keyboard-editable latitude/longitude without geocoding', async () => {
-    const fetchMock = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) =>
-      new Response(JSON.stringify({ results: [] })),
-    )
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ results: [] })))
     vi.stubGlobal('fetch', fetchMock)
     const onChange = vi.fn()
     render(

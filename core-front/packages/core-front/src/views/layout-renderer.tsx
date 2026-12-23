@@ -217,7 +217,6 @@ function LayoutFormInner<T>({
     focusNearestAlert(rootRef.current)
     // `nodes` is recomputed per render from the descriptor; the error
     // identity is the only trigger.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [feedback.error])
 
   return (
@@ -496,7 +495,6 @@ function NotebookNode({
     return true
     // `pages`/`pageShown`/`active` are re-derived each render; the
     // registration effect below re-registers whenever this changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pages, pageShown, active])
 
   useEffect(() => {
@@ -524,7 +522,6 @@ function NotebookNode({
     setPendingPages(rest)
     if (rest.length > 0) setActive(rest[0])
     else focusNearestAlert(rootRef.current)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingPages, active, feedback.error])
 
   const ops = useNotebookOps()
