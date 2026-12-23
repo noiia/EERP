@@ -67,6 +67,21 @@ describe('ShareDialog', () => {
     expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument()
   })
 
+  it('clears a refused save error and re-preselects shares when reopened after cancel', async () => {
+    setShares.mockRejectedValueOnce(new Error('Sharing is not allowed for this file.'))
+    const onClose = vi.fn()
+    const { rerender } = render(<ShareDialog open fileId="f1" onClose={onClose} onSaved={vi.fn()} />)
+    await screen.findByText('1 selected person')
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Sharing is not allowed for this file.')
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(onClose).toHaveBeenCalled()
+    rerender(<ShareDialog open={false} fileId="f1" onClose={onClose} onSaved={vi.fn()} />)
+    rerender(<ShareDialog open fileId="f1" onClose={onClose} onSaved={vi.fn()} />)
+    expect(await screen.findByText('1 selected person')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
   it('defaults the link expiry to 7 days, at most 90', async () => {
     render(<ShareDialog open fileId="f1" onClose={vi.fn()} onSaved={vi.fn()} />)
     const date = (await screen.findByLabelText('Expires on')) as HTMLInputElement

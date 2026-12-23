@@ -190,6 +190,30 @@ describe('TodoPane', () => {
     )
   })
 
+  it('navigates home to the team route when a team list is deleted', async () => {
+    api.deleteTodoList.mockResolvedValue(undefined)
+    push.mockClear()
+    renderPane()
+    await screen.findByText('Write')
+    fireEvent.click(screen.getByRole('button', { name: /list options/i }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: /delete list/i }))
+    fireEvent.click(await screen.findByRole('button', { name: /confirm/i }))
+    await waitFor(() => expect(api.deleteTodoList).toHaveBeenCalledWith('l1'))
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/app/teams/t1'))
+  })
+
+  it('navigates home to the personal route when a personal list is deleted', async () => {
+    api.deleteTodoList.mockResolvedValue(undefined)
+    push.mockClear()
+    renderPane('owner', { ...list, team_id: null })
+    await screen.findByText('Write')
+    fireEvent.click(screen.getByRole('button', { name: /list options/i }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: /delete list/i }))
+    fireEvent.click(await screen.findByRole('button', { name: /confirm/i }))
+    await waitFor(() => expect(api.deleteTodoList).toHaveBeenCalledWith('l1'))
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/app/teams/todo'))
+  })
+
   it('lets only the creator or a team owner rename the list', async () => {
     const { unmount } = renderPane('member', { ...list, owner_id: 'u9' })
     await screen.findByText('Write')

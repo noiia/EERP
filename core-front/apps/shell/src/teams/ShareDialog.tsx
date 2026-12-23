@@ -72,6 +72,7 @@ export function ShareDialog({ open, fileId, onClose, onSaved }: { open: boolean;
     directory().then(setUsers).catch(() => setUsers([]))
     getShares(fileId).then((s) => setPicked(s.map((x) => ({ id: x.user_id, display_name: x.display_name, email: x.email })))).catch(() => setPicked([]))
     getLinks(fileId).then(setLinks).catch(() => setLinks([]))
+    setError('')
     setCreated('')
     setLinkError('')
     setIsPublic(false)
