@@ -15,15 +15,29 @@ describe('CalcFieldsPanel', () => {
     expect(screen.queryByText('Variables')).toBeNull()
   })
 
-  it('edits a field from the keyboard: the row is focusable and Enter/Space open it', () => {
+  it('edits a field from the keyboard: the label is focusable and Enter/Space open it', () => {
     const onEdit = vi.fn()
     render(<CalcFieldsPanel fields={[field]} onAddWidget={vi.fn()} onAdd={vi.fn()} onEdit={onEdit} onDelete={vi.fn()} />)
-    const row = screen.getByTestId('graph-calc-field-calc_margin_ab12')
-    expect(row).toHaveAttribute('tabindex', '0')
-    fireEvent.keyDown(row, { key: 'Enter' })
+    const label = screen.getByRole('button', { name: 'Margin' })
+    expect(label).toHaveAttribute('tabindex', '0')
+    fireEvent.keyDown(label, { key: 'Enter' })
     expect(onEdit).toHaveBeenCalledWith(field)
-    fireEvent.keyDown(row, { key: ' ' })
+    fireEvent.keyDown(label, { key: ' ' })
     expect(onEdit).toHaveBeenCalledTimes(2)
+  })
+
+  it('keying the delete button does not edit the field', () => {
+    const onEdit = vi.fn()
+    const onDelete = vi.fn()
+    render(<CalcFieldsPanel fields={[field]} onAddWidget={vi.fn()} onAdd={vi.fn()} onEdit={onEdit} onDelete={onDelete} />)
+    const deleteButton = screen.getByLabelText('Delete field')
+    fireEvent.keyDown(deleteButton, { key: 'Enter' })
+    fireEvent.keyDown(deleteButton, { key: ' ' })
+    expect(onEdit).not.toHaveBeenCalled()
+    // The button itself still deletes on activation (its click).
+    fireEvent.click(deleteButton)
+    expect(onDelete).toHaveBeenCalledWith(field)
+    expect(onEdit).not.toHaveBeenCalled()
   })
 
   it('lists the fields: a click edits one, its × deletes it without editing', () => {
@@ -33,7 +47,7 @@ describe('CalcFieldsPanel', () => {
     render(<CalcFieldsPanel fields={[field]} onAddWidget={vi.fn()} onAdd={onAdd} onEdit={onEdit} onDelete={onDelete} />)
     fireEvent.click(screen.getByRole('button', { name: '+ Add field' }))
     expect(onAdd).toHaveBeenCalled()
-    expect(screen.getByTestId('graph-calc-field-calc_margin_ab12').getAttribute('title')).toBe('price - cost')
+    expect(screen.getByRole('button', { name: 'Margin' }).getAttribute('title')).toBe('price - cost')
     fireEvent.click(screen.getByText('Margin'))
     expect(onEdit).toHaveBeenCalledWith(field)
     fireEvent.click(screen.getByLabelText('Delete field')) // shown on hover only

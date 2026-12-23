@@ -28,9 +28,10 @@ import { CALC_KEY_PREFIX } from './graph-aggregate'
 /**
  * Edit-mode left column: "+ Add widget" on top, then the Variables bloc —
  * "+ Add field" first, then one sub-bloc per calculated field, its × visible
- * while hovering or keyboard-focusing that sub-bloc. Rows are keyboard
- * operable (Enter/Space edits), and the delete button stays in the tab order
- * (opacity, not visibility) so Tab can reach it too.
+ * while hovering or keyboard-focusing that sub-bloc. The field label is
+ * keyboard operable (Enter/Space edits) and the delete button stays in the
+ * tab order (opacity, not visibility) so Tab can reach it too. The two are
+ * siblings, not nested interactives: keying the × must not edit.
  */
 export function CalcFieldsPanel({
   fields,
@@ -65,17 +66,6 @@ export function CalcFieldsPanel({
               <Box
                 key={f.id}
                 data-testid={`graph-calc-field-${f.key}`}
-                title={f.formula}
-                role="button"
-                tabIndex={0}
-                aria-label={f.label}
-                onClick={() => onEdit(f)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault()
-                    onEdit(f)
-                  }
-                }}
                 sx={{
                   display: 'flex',
                   alignItems: 'center',
@@ -83,20 +73,46 @@ export function CalcFieldsPanel({
                   borderColor: 'divider',
                   borderRadius: 1,
                   pl: 1,
-                  cursor: 'pointer',
                   minHeight: 32,
                   '& .calc-delete': { opacity: 0, pointerEvents: 'none' },
                   '&:hover .calc-delete, &:focus-within .calc-delete': { opacity: 1, pointerEvents: 'auto' },
-                  '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 1 },
                 }}
               >
-                <Typography variant="body2" noWrap sx={{ flex: 1, minWidth: 0 }}>
-                  {f.label}
-                </Typography>
-                <IconButton className="calc-delete" size="small" aria-label={t('Delete field')} onClick={(e) => {
+                <Box
+                  role="button"
+                  tabIndex={0}
+                  aria-label={f.label}
+                  title={f.formula}
+                  onClick={() => onEdit(f)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      onEdit(f)
+                    }
+                  }}
+                  sx={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    flex: 1,
+                    minWidth: 0,
+                    cursor: 'pointer',
+                    '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 1 },
+                  }}
+                >
+                  <Typography variant="body2" noWrap sx={{ flex: 1, minWidth: 0 }}>
+                    {f.label}
+                  </Typography>
+                </Box>
+                <IconButton
+                  className="calc-delete"
+                  size="small"
+                  aria-label={t('Delete field')}
+                  onKeyDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
                     e.stopPropagation()
                     onDelete(f)
-                  }}>
+                  }}
+                >
                   ×
                 </IconButton>
               </Box>
