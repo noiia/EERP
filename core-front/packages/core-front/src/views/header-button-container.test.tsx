@@ -120,6 +120,70 @@ describe('HeaderButtonContainer', () => {
     expect(screen.queryByRole('button', { name: 'Confirm' })).not.toBeInTheDocument()
   })
 
+  describe('save/workflow priority', () => {
+    const validateButton: HeaderButtonDescriptor = { name: 'warehouse.validateMove', label: 'Validate' }
+    const confirmButton2: HeaderButtonDescriptor = { name: 'warehouse.confirmMove', label: 'Confirm move' }
+    const cancelButton: HeaderButtonDescriptor = {
+      name: 'warehouse.cancelMove',
+      label: 'Cancel',
+      variant: 'secondary',
+    }
+    const renderPriority = (props: {
+      buttons: HeaderButtonDescriptor[]
+      saveHasPriority?: boolean
+      handlers?: Record<string, () => void>
+    }) => {
+      for (const name of ['warehouse.validateMove', 'warehouse.confirmMove', 'warehouse.cancelMove']) {
+        registerHeaderButtonAction({ entity: 'stock_move', name, handler: props.handlers?.[name] ?? (() => undefined) })
+      }
+      return render(
+        <HeaderButtonContainer
+          entity="stock_move"
+          buttons={props.buttons}
+          recordId="m1"
+          draft={{ status: 'planned' }}
+          onFieldsCommit={vi.fn()}
+          saveHasPriority={props.saveHasPriority}
+        />,
+      )
+    }
+
+    it('emphasizes only the first visible primary workflow action by default', () => {
+      renderPriority({ buttons: [validateButton, confirmButton2, cancelButton] })
+      expect(screen.getByRole('button', { name: 'Validate' }).className).toContain('contained')
+      expect(screen.getByRole('button', { name: 'Confirm move' }).className).toContain('outlined')
+      expect(screen.getByRole('button', { name: 'Cancel' }).className).toContain('outlined')
+    })
+
+    it('emphasizes the first primary even when a secondary button comes first', () => {
+      renderPriority({ buttons: [cancelButton, validateButton, confirmButton2] })
+      expect(screen.getByRole('button', { name: 'Validate' }).className).toContain('contained')
+      expect(screen.getByRole('button', { name: 'Confirm move' }).className).toContain('outlined')
+      expect(screen.getByRole('button', { name: 'Cancel' }).className).toContain('outlined')
+    })
+
+    it('demotes every workflow button to outlined when Save has priority, without disabling it', async () => {
+      const handler = vi.fn()
+      renderPriority({
+        buttons: [validateButton, confirmButton2, cancelButton],
+        saveHasPriority: true,
+        handlers: { 'warehouse.validateMove': handler },
+      })
+      const validate = screen.getByRole('button', { name: 'Validate' })
+      expect(validate.className).toContain('outlined')
+      expect(screen.getByRole('button', { name: 'Confirm move' }).className).toContain('outlined')
+      expect(validate).toBeEnabled()
+      fireEvent.click(validate)
+      await waitFor(() => expect(handler).toHaveBeenCalledTimes(1))
+    })
+
+    it('keeps the first primary contained when saveHasPriority is explicitly false', () => {
+      renderPriority({ buttons: [validateButton, confirmButton2], saveHasPriority: false })
+      expect(screen.getByRole('button', { name: 'Validate' }).className).toContain('contained')
+      expect(screen.getByRole('button', { name: 'Confirm move' }).className).toContain('outlined')
+    })
+  })
+
   it('runs the registered handler with entity, recordId, draft, setFieldAndCommit and relationOps', async () => {
     let received: HeaderButtonContext | null = null
     registerHeaderButtonAction({

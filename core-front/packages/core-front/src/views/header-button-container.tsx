@@ -41,6 +41,14 @@ export interface HeaderButtonContainerProps {
   onRunAction?: HeaderButtonContext['runAction']
   /** HeaderButtonContext.navigate. */
   onNavigate?: HeaderButtonContext['navigate']
+  /**
+   * True when the form's Save button leads (a dirty, writable record): the
+   * Save button is the single filled priority action, so every workflow
+   * button here renders outlined. Otherwise the first visible primary
+   * workflow button is the filled one. Visual priority only — never gates
+   * visibility, permissions, readOnly or busy state. Defaults to false.
+   */
+  saveHasPriority?: boolean
 }
 
 export function HeaderButtonContainer({
@@ -51,6 +59,7 @@ export function HeaderButtonContainer({
   onFieldsCommit,
   onRunAction,
   onNavigate,
+  saveHasPriority = false,
 }: HeaderButtonContainerProps) {
   const t = useT()
   const relationOps = useRelationOps()
@@ -67,6 +76,10 @@ export function HeaderButtonContainer({
       (b.states?.visible ? evaluateCondition(b.states.visible, draft) : true),
   )
   if (visible.length === 0) return null
+
+  // The single filled workflow action when Save does not lead: the first
+  // visible primary (non-secondary) button, in descriptor order.
+  const firstPrimaryIndex = visible.findIndex((b) => b.variant !== 'secondary')
 
   const run = (name: string) => {
     const registered = headerButtonRegistry.get(name)
@@ -96,15 +109,18 @@ export function HeaderButtonContainer({
       <ViewBanner status="error" open={Boolean(error)}>
         {error}
       </ViewBanner>
-      {visible.map((button) => {
+      {visible.map((button, index) => {
         // readOnly renders DISABLED, not omitted — unlike visible, which
         // unmounts. "Already generated this month" should still be seen,
         // just not clickable, until the condition clears on its own.
         const readOnly = button.states?.readOnly ? evaluateCondition(button.states.readOnly, draft) : false
+        // Priority changes fill only: a demoted primary stays enabled and
+        // clickable, and a secondary stays outlined either way.
+        const emphasized = !saveHasPriority && button.variant !== 'secondary' && index === firstPrimaryIndex
         return (
           <Button
             key={button.name}
-            variant={button.variant === 'secondary' ? 'outlined' : 'contained'}
+            variant={emphasized ? 'contained' : 'outlined'}
             disabled={runningName !== null || readOnly}
             onClick={() => (button.confirm ? setAsking(button) : run(button.name))}
             sx={{ display: 'flex', alignItems: 'center', gap: 1 }}

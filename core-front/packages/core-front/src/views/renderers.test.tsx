@@ -180,6 +180,75 @@ describe('FormRenderer status breadcrumb', () => {
   })
 })
 
+describe('stock movement toolbar priority', () => {
+  interface StockMove {
+    id: string
+    note: string
+    status: string
+  }
+  const planned = { visible: { field: 'status', op: 'eq', value: 'planned' } } as const
+  const moveForm: ViewDescriptor<StockMove> = {
+    entity: 'stock_move',
+    viewType: 'form',
+    fields: [
+      { name: 'note', label: 'Note', type: 'text' },
+      { name: 'status', label: 'Status', type: 'text' },
+    ],
+    headerButtons: [
+      { name: 'warehouse.validateMove', label: 'Validate', states: planned },
+      { name: 'warehouse.cancelMove', label: 'Cancel', variant: 'secondary', states: planned },
+    ],
+  }
+  const move: StockMove = { id: 'm1', note: 'First', status: 'planned' }
+  const moveActions = () => ({
+    create: vi.fn(async (b: Partial<StockMove>) => ({ id: 'new', note: '', status: 'planned', ...b }) as StockMove),
+    update: vi.fn(async (id: string, b: Partial<StockMove>) => ({ ...move, ...b, id }) as StockMove),
+  })
+
+  it('keeps Validate enabled and emphasized on a clean persisted planned movement', () => {
+    useSessionStore.setState({ identity: identityWith(['stock_move:stock_move:write']) })
+    render(<EntityView descriptor={moveForm} initialData={[move]} actions={moveActions()} />)
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+    const validate = screen.getByRole('button', { name: 'Validate' })
+    expect(validate).toBeEnabled()
+    expect(validate.className).toContain('contained')
+    expect(screen.getByRole('button', { name: 'Cancel' }).className).toContain('outlined')
+    expect(screen.getByRole('button', { name: 'Options' })).toBeDisabled()
+  })
+
+  it('keeps Validate enabled but demotes it to outlined after a draft edit, and restores emphasis on Reset', () => {
+    useSessionStore.setState({ identity: identityWith(['stock_move:stock_move:write']) })
+    render(<EntityView descriptor={moveForm} initialData={[move]} actions={moveActions()} />)
+    fireEvent.change(screen.getByPlaceholderText('Note'), { target: { value: 'Edited' } })
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
+    const validate = screen.getByRole('button', { name: 'Validate' })
+    expect(validate).toBeEnabled()
+    expect(validate.className).toContain('outlined')
+    fireEvent.click(screen.getByRole('button', { name: 'Reset' }))
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Validate' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Validate' }).className).toContain('contained')
+  })
+
+  it('saves exactly once and restores workflow emphasis once the save settles', async () => {
+    useSessionStore.setState({ identity: identityWith(['stock_move:stock_move:write']) })
+    const actions = moveActions()
+    render(<EntityView descriptor={moveForm} initialData={[move]} actions={actions} />)
+    fireEvent.change(screen.getByPlaceholderText('Note'), { target: { value: 'Edited' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(actions.update).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled())
+    expect(screen.getByRole('button', { name: 'Validate' }).className).toContain('contained')
+  })
+
+  it('does not pass Save priority on a read-only descriptor', () => {
+    useSessionStore.setState({ identity: identityWith(['stock_move:stock_move:write']) })
+    render(<EntityView descriptor={{ ...moveForm, readOnly: true }} initialData={[move]} actions={moveActions()} />)
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Validate' }).className).toContain('contained')
+  })
+})
+
 describe('form context (ViewDescriptor.formContext)', () => {
   const descriptor: ViewDescriptor<Contact> = {
     entity: 'product',

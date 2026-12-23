@@ -742,6 +742,7 @@ function FormRenderer<T extends HasId>({
           onFieldsCommit={onHeaderButtonCommit}
           onRunAction={onHeaderButtonAction}
           onNavigate={(path) => router.push(erpPath(path))}
+          saveHasPriority={dirty && !descriptor.readOnly}
         />
         {statusBar && (
           <StatusBar
