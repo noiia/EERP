@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { vi } from 'vitest'
 import type { FieldDescriptor } from './descriptor'
 import { StatusBar } from './status-bar'
+import { StatusBadge, statusTone } from './status-badge'
 
 const statusField: FieldDescriptor = {
   name: 'status',
@@ -78,6 +79,25 @@ describe('StatusBar', () => {
     expect(onSelect).toHaveBeenCalledWith('overdue')
   })
 
+  it('keeps earlier steps quiet: no completion check or success tone inferred from order', () => {
+    render(<StatusBar field={statusField} value="sent" />)
+    const draft = screen.getByText('draft').closest('.MuiChip-root')!
+    const sent = screen.getByText('sent').closest('.MuiChip-root')!
+    expect(draft).not.toHaveClass(/MuiChip-colorSuccess/)
+    expect(draft.querySelector('svg[data-icon="check"]')).toBeNull()
+    expect(draft).not.toHaveAttribute('aria-current')
+    expect(sent).toHaveAttribute('aria-current', 'step')
+    expect(sent).toHaveClass(/MuiChip-colorPrimary/)
+  })
+
+  it('picking the current step in the menu commits nothing', () => {
+    const onSelect = vi.fn()
+    render(<StatusBar field={statusField} value="sent" onSelect={onSelect} />)
+    fireEvent.click(screen.getByRole('button', { name: 'sent' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'sent' }))
+    expect(onSelect).not.toHaveBeenCalled()
+  })
+
   it('disabled keeps the steps but makes them inert', () => {
     const onSelect = vi.fn()
     render(<StatusBar field={statusField} value="sent" onSelect={onSelect} disabled />)
@@ -85,5 +105,65 @@ describe('StatusBar', () => {
     fireEvent.click(screen.getByRole('button', { name: 'sent', hidden: true }))
     expect(onSelect).not.toHaveBeenCalled()
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  })
+})
+
+describe('statusTone', () => {
+  it.each([
+    ['invoice', 'draft', 'neutral'],
+    ['invoice', 'cancelled', 'neutral'],
+    ['invoice', 'confirmed', 'info'],
+    ['invoice', 'sent', 'info'],
+    ['invoice', 'paid', 'success'],
+    ['invoice', 'overdue', 'warning'],
+    ['quote', 'draft', 'neutral'],
+    ['quote', 'declined', 'neutral'],
+    ['quote', 'confirmed', 'info'],
+    ['quote', 'sent', 'info'],
+    ['quote', 'accepted', 'success'],
+    ['quote', 'expired', 'warning'],
+    ['stock_move', 'cancelled', 'neutral'],
+    ['stock_move', 'planned', 'info'],
+    ['stock_move', 'done', 'success'],
+    ['crm', 'closed', 'neutral'],
+    ['crm', 'lost', 'neutral'],
+    ['crm', 'incoming', 'info'],
+    ['crm', 'running', 'info'],
+    ['crm', 'won', 'success'],
+  ] as const)('maps %s/%s to %s', (entity, value, tone) => {
+    expect(statusTone(entity, value)).toBe(tone)
+  })
+
+  it('keeps overdue distinct from cancelled and unknown values stay neutral', () => {
+    expect(statusTone('invoice', 'overdue')).toBe('warning')
+    expect(statusTone('invoice', 'cancelled')).toBe('neutral')
+    expect(statusTone('stock_move', 'done')).toBe('success')
+    expect(statusTone('other', 'paid')).toBe('neutral')
+    expect(statusTone('invoice', 'not-a-status')).toBe('neutral')
+    expect(statusTone('invoice', '')).toBe('neutral')
+    // No cross-entity leakage: a tone for one entity never implies another.
+    expect(statusTone('quote', 'paid')).toBe('neutral')
+    expect(statusTone('stock_move', 'overdue')).toBe('neutral')
+    expect(statusTone('crm', 'done')).toBe('neutral')
+  })
+})
+
+describe('StatusBadge', () => {
+  it('renders the localized value with the mapped tone', () => {
+    const { rerender } = render(<StatusBadge entity="invoice" value="overdue" />)
+    const badge = screen.getByText('overdue').closest('[data-tone]')!
+    expect(badge).toHaveAttribute('data-tone', 'warning')
+    rerender(<StatusBadge entity="stock_move" value="done" />)
+    expect(screen.getByText('done').closest('[data-tone]')).toHaveAttribute('data-tone', 'success')
+    rerender(<StatusBadge entity="invoice" value="cancelled" />)
+    expect(screen.getByText('cancelled').closest('[data-tone]')).toHaveAttribute('data-tone', 'neutral')
+  })
+
+  it('renders unknown values neutrally and missing values as nothing', () => {
+    const { container } = render(<StatusBadge entity="invoice" value="not-a-status" />)
+    expect(screen.getByText('not-a-status').closest('[data-tone]')).toHaveAttribute('data-tone', 'neutral')
+    const { container: empty } = render(<StatusBadge entity="invoice" value="" />)
+    expect(empty).toBeEmptyDOMElement()
+    expect(container).not.toBeEmptyDOMElement()
   })
 })

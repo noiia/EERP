@@ -126,6 +126,15 @@ describe('FormRenderer status breadcrumb', () => {
     await waitFor(() => expect(screen.getByText('won').closest('[aria-current="step"]')).not.toBeNull())
   })
 
+  it('commits exactly once when a permitted CRM step is picked', async () => {
+    useSessionStore.setState({ identity: identityWith(['crm:crm:write']) })
+    const actions = leadActions()
+    render(<EntityView descriptor={leadForm} initialData={[lead]} actions={actions} />)
+    fireEvent.click(screen.getByRole('button', { name: 'won', hidden: true }))
+    await waitFor(() => expect(actions.update).toHaveBeenCalledTimes(1))
+    expect(actions.update.mock.calls[0][1]).toMatchObject({ status: 'won' })
+  })
+
   it('lists the admin override\'s steps', () => {
     useSessionStore.setState({ identity: identityWith(['crm:crm:write']) })
     render(
@@ -656,6 +665,53 @@ describe('EntityView', () => {
       fireEvent.click(cell('c1', 'name'))
       expect(pushMock).not.toHaveBeenCalled()
       expect(screen.queryByRole('link', { name: 'Ada' })).not.toBeInTheDocument()
+    })
+
+    it('badges only the status cell, with the entity tone, leaving other selections plain', () => {
+      interface InvoiceRow {
+        id: string
+        name: string
+        status: string
+        kind: string
+      }
+      const invoiceList: ViewDescriptor<InvoiceRow> = {
+        entity: 'invoice',
+        viewType: 'tree',
+        fields: [
+          { name: 'status', label: 'Status', type: 'selection', selection: { options: ['draft', 'paid', 'overdue', 'cancelled'] } },
+          { name: 'name', label: 'Name', type: 'text' },
+          { name: 'kind', label: 'Kind', type: 'selection', selection: { options: ['fixed', 'discount'] } },
+        ],
+      }
+      render(
+        <EntityView
+          descriptor={invoiceList}
+          initialData={[
+            { id: 'i1', name: 'Ada', status: 'overdue', kind: 'fixed' },
+            { id: 'i2', name: 'Grace', status: 'cancelled', kind: 'discount' },
+            { id: 'i3', name: 'Noa', status: '', kind: 'fixed' },
+          ]}
+          actions={noopActions as unknown as EntityActions<InvoiceRow>}
+        />,
+      )
+      const statusCell = (id: string) =>
+        document.querySelector<HTMLElement>(`.MuiDataGrid-row[data-id="${id}"] .MuiDataGrid-cell[data-field="status"]`)!
+      expect(statusCell('i1').querySelector('[data-tone="warning"]')).not.toBeNull()
+      expect(statusCell('i2').querySelector('[data-tone="neutral"]')).not.toBeNull()
+      expect(statusCell('i3').querySelector('[data-tone]')).toBeNull()
+      expect(statusCell('i3').textContent).toBe('')
+      // A non-status selection stays plain text, never a badge.
+      const kindCell = document.querySelector<HTMLElement>('.MuiDataGrid-row[data-id="i1"] .MuiDataGrid-cell[data-field="kind"]')!
+      expect(kindCell.querySelector('[data-tone]')).toBeNull()
+      expect(kindCell).toHaveTextContent('fixed')
+    })
+
+    it('badges a CRM status with its own mapping, not the invoice one', () => {
+      render(<EntityView descriptor={crmList} initialData={rows} actions={noopActions as unknown as EntityActions<LeadRow>} />)
+      const statusCell = (id: string) =>
+        document.querySelector<HTMLElement>(`.MuiDataGrid-row[data-id="${id}"] .MuiDataGrid-cell[data-field="status"]`)!
+      expect(statusCell('c1').querySelector('[data-tone="info"]')).not.toBeNull()
+      expect(statusCell('c2').querySelector('[data-tone="success"]')).not.toBeNull()
     })
   })
 

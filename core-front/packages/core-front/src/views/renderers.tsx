@@ -74,6 +74,7 @@ import { useRelationOps } from './relation-ops'
 import { junctionColumns, relationOf, type PendingManyToMany } from './relation-widgets'
 import { SearchBar } from './search-bar'
 import { StatusBar } from './status-bar'
+import { StatusBadge } from './status-badge'
 import { BannerScope, BannerSlot, ViewBanner } from './banner'
 import { FormContextProvider } from './form-context'
 import { resolveStatusBar, type StatusBarConfig } from '../api/status-bar-config'
@@ -1442,6 +1443,22 @@ function TreeRenderer<T extends HasId>({
                 <span>{String(params.value ?? '')}</span>
               </Stack>
             )
+          }
+          // Business status only: a `status` selection cell renders as a
+          // semantic badge (status-badge.tsx). Other selection fields keep
+          // plain text, and a missing value stays empty.
+          if (f.type === 'selection' && f.name === 'status') {
+            col.renderCell = (params) => {
+              if (params.value == null || params.value === '') return null
+              const raw = String(params.value)
+              return (
+                <StatusBadge
+                  entity={descriptor.entity}
+                  value={raw}
+                  label={f.selection?.labels?.[raw] ?? raw}
+                />
+              )
+            }
           }
           // The identifying cell is the row's keyboard/pointer route: an
           // underlined primary link, tabbable through the grid's own cell
