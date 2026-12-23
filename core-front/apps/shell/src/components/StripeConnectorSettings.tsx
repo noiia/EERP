@@ -24,9 +24,13 @@ export default function StripeConnectorSettings({ canEdit, initial, webhookURL }
   const [secretKey, setSecretKey] = useState('')
   const [webhookSecret, setWebhookSecret] = useState('')
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const [saving, setSaving] = useState(false)
+  const disabled = !canEdit || saving
 
   async function save() {
+    setSaving(true)
     const res = await saveStripeSettings({ enabled, secret_key: secretKey, webhook_secret: webhookSecret })
+    setSaving(false)
     if (res.ok) {
       setSecretKey('')
       setWebhookSecret('')
@@ -41,19 +45,19 @@ export default function StripeConnectorSettings({ canEdit, initial, webhookURL }
         {t('Takes card payments for paid event bookings through Stripe Checkout. Without it, bookings are paid at the event.')}
       </Typography>
       {!initial.active && <ViewBanner status="warning">{t('Activate the Stripe payments app (Settings → Apps) for these settings to take effect.')}</ViewBanner>}
-      <FormControlLabel control={<Switch checked={enabled} disabled={!canEdit} onChange={(e) => setEnabled(e.target.checked)} />}
+      <FormControlLabel control={<Switch checked={enabled} disabled={disabled} onChange={(e) => setEnabled(e.target.checked)} />}
         label={t('Take payments online')} />
-      <TextField id="stripe-secret-key" type="password" label={t('Secret key (sk_…)')} value={secretKey} disabled={!canEdit}
+      <TextField id="stripe-secret-key" type="password" label={t('Secret key (sk_…)')} value={secretKey} disabled={disabled}
         autoComplete="off" onChange={(e) => setSecretKey(e.target.value)}
         helperText={initial.secret_key_set ? t('A secret key is saved; leave blank to keep it.') : undefined} />
       <TextField id="stripe-webhook-secret" type="password" label={t('Webhook signing secret (whsec_…)')} value={webhookSecret}
-        disabled={!canEdit} autoComplete="off" onChange={(e) => setWebhookSecret(e.target.value)}
+        disabled={disabled} autoComplete="off" onChange={(e) => setWebhookSecret(e.target.value)}
         helperText={initial.webhook_secret_set ? t('A signing secret is saved; leave blank to keep it.') : undefined} />
       <Typography variant="body2" color="text.secondary">
         {t('In the Stripe dashboard, add a webhook endpoint for the checkout.session.completed and checkout.session.expired events at:')}
       </Typography>
       <Typography variant="body2" sx={{ fontFamily: 'monospace', overflowWrap: 'anywhere' }}>{webhookURL}</Typography>
-      {canEdit && <Button variant="contained" onClick={() => void save()} sx={{ alignSelf: 'flex-start' }}>{t('Save')}</Button>}
+      {canEdit && <Button variant="contained" disabled={saving} onClick={() => void save()} sx={{ alignSelf: 'flex-start' }}>{t('Save')}</Button>}
       {msg && <ViewBanner status={msg.ok ? 'info' : 'error'}>{msg.text}</ViewBanner>}
     </Stack>
   )

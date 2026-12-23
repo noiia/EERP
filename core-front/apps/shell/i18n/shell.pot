@@ -4339,6 +4339,21 @@ msgstr ""
 msgid "The companies hosted on this workspace and their profiles."
 msgstr ""
 
+msgid "Hex"
+msgstr ""
+
+msgid "Enter a hex color, e.g. #1E293B"
+msgstr ""
+
+msgid "Primary action"
+msgstr ""
+
+msgid "Secondary"
+msgstr ""
+
+msgid "Secondary text"
+msgstr ""
+
 msgid "Global settings"
 msgstr ""
 

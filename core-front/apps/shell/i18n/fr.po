@@ -4447,6 +4447,21 @@ msgstr "Société"
 msgid "The companies hosted on this workspace and their profiles."
 msgstr "Les sociétés hébergées sur cet espace de travail et leurs profils."
 
+msgid "Hex"
+msgstr "Hexa"
+
+msgid "Enter a hex color, e.g. #1E293B"
+msgstr "Saisissez une couleur hexadécimale, par ex. #1E293B"
+
+msgid "Primary action"
+msgstr "Action principale"
+
+msgid "Secondary"
+msgstr "Secondaire"
+
+msgid "Secondary text"
+msgstr "Texte secondaire"
+
 msgid "Global settings"
 msgstr "Paramètres généraux"
 

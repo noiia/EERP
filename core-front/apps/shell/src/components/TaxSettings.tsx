@@ -46,6 +46,7 @@ export default function TaxSettings({
 
       <FormControl disabled={!canEdit || saving}>
         <RadioGroup
+          sx={{ gap: 1 }}
           value={priceMode}
           onChange={(e) => {
             const next = e.target.value as TaxPriceMode

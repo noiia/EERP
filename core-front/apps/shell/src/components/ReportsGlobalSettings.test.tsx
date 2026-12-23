@@ -46,6 +46,17 @@ describe('ReportsGlobalSettings', () => {
     expect(await screen.findByText('Missing permission settings:reports:write')).toBeInTheDocument()
   })
 
+  it('disables the fields while a save is pending', async () => {
+    let resolveSave: (value: { ok: true }) => void = () => {}
+    saveMock.mockImplementationOnce(() => new Promise<{ ok: true }>((resolve) => { resolveSave = resolve }))
+    render(<ReportsGlobalSettings canEdit initialFooter="" initialAddress="" />)
+    fireEvent.blur(screen.getByLabelText('Footer'))
+    expect(screen.getByLabelText('Footer')).toBeDisabled()
+    expect(screen.getByLabelText('Address')).toBeDisabled()
+    resolveSave({ ok: true })
+    await waitFor(() => expect(screen.getByLabelText('Footer')).not.toBeDisabled())
+  })
+
   it('renders read-only without the write permission', () => {
     render(<ReportsGlobalSettings canEdit={false} initialFooter="" initialAddress="" />)
     expect(screen.getByLabelText('Footer')).toBeDisabled()

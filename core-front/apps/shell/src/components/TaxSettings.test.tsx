@@ -37,6 +37,12 @@ describe('TaxSettings', () => {
     expect(await screen.findByText('Missing permission settings:tax:write')).toBeInTheDocument()
   })
 
+  it('separates the radio options by one 8px step', () => {
+    render(<TaxSettings canEdit initialSettings={excluded} />)
+    const group = screen.getByLabelText(/tax computed on top of the price/i).closest('.MuiRadioGroup-root')
+    expect(group).toHaveStyle({ gap: '8px' })
+  })
+
   it('renders read-only without the write permission', () => {
     render(<TaxSettings canEdit={false} initialSettings={excluded} />)
     expect(screen.getByLabelText(/tax computed on top of the price/i)).toBeDisabled()

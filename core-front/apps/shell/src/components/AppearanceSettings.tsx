@@ -35,6 +35,18 @@ import TaxSettings from './TaxSettings'
 import UnitSettings from './UnitSettings'
 import { FaviconSettings } from './FaviconSettings'
 
+// Flat work surfaces (DESIGN.md Elevation): one perimeter divider per
+// accordion, no resting shadow, and the default top ::before divider hidden
+// so the perimeter is not doubled. Details use the page inset scale.
+const accordionSx = {
+  border: '1px solid',
+  borderColor: 'divider',
+  borderRadius: '8px',
+  boxShadow: 'none',
+  '&:before': { display: 'none' },
+} as const
+const accordionDetailsSx = { padding: { xs: 2, lg: 3 } } as const
+
 // Settings → Global settings (formerly "Appearance", docs/roadmaps/
 // pdf-reports.md's Reports settings subsection): three collapsible sections —
 // "Colors" is the ORIGINAL Appearance content, unchanged behavior, just
@@ -87,7 +99,7 @@ export default function AppearanceSettings({
   const setUiStyle = useUiStore((s) => s.setUiStyle)
 
   return (
-    <Container maxWidth="md" sx={{ py: 6 }}>
+    <Container maxWidth={false} sx={{ maxWidth: 720, width: '100%', py: 6 }}>
       <Stack spacing={3}>
         <Stack spacing={1}>
           <Typography variant="h4" component="h1">
@@ -98,13 +110,13 @@ export default function AppearanceSettings({
           </Typography>
         </Stack>
 
-        <Accordion defaultExpanded disableGutters>
+        <Accordion defaultExpanded disableGutters sx={accordionSx}>
           <AccordionSummary
             expandIcon={<FontAwesomeIcon icon={byPrefixAndName.fas['chevron-down']} />}
           >
             <Typography variant="subtitle1">{t('Colors')}</Typography>
           </AccordionSummary>
-          <AccordionDetails>
+          <AccordionDetails sx={accordionDetailsSx}>
             <Stack spacing={3}>
               <Typography color="text.secondary">
                 {t(
@@ -181,6 +193,8 @@ export default function AppearanceSettings({
                           '&::-webkit-color-swatch-wrapper': { p: 0 },
                           '&::-webkit-color-swatch': { border: 'none', borderRadius: '50%' },
                           '&::-moz-color-swatch': { border: 'none', borderRadius: '50%' },
+                          // Touch targets stay at least 44px on coarse pointers.
+                          '@media (pointer: coarse)': { width: 44, height: 44 },
                         }}
                       />
                       <Box sx={{ flex: 1, minWidth: 220 }}>
@@ -190,10 +204,10 @@ export default function AppearanceSettings({
                         </Typography>
                         <TextField
                           size="small"
-                          label="Hex"
+                          label={t('Hex')}
                           value={value}
                           error={!valid}
-                          helperText={valid ? undefined : 'Enter a hex color, e.g. #1E293B'}
+                          helperText={valid ? undefined : t('Enter a hex color, e.g. #1E293B')}
                           onChange={(e) => setPaletteColor(color.key, e.target.value)}
                           slotProps={{ htmlInput: { 'aria-label': `${color.label} hex` } }}
                         />
@@ -221,13 +235,13 @@ export default function AppearanceSettings({
                   </Typography>
                   <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2, alignItems: 'center' }}>
                     <Button variant="contained" color="primary">
-                      Primary action
+                      {t('Primary action')}
                     </Button>
                     <Button variant="contained" color="secondary">
-                      Secondary
+                      {t('Secondary')}
                     </Button>
-                    <Chip label="Success" color="success" />
-                    <Typography color="text.secondary">Secondary text</Typography>
+                    <Chip label={t('Success')} color="success" />
+                    <Typography color="text.secondary">{t('Secondary text')}</Typography>
                   </Box>
                 </CardContent>
               </Card>
@@ -235,13 +249,13 @@ export default function AppearanceSettings({
           </AccordionDetails>
         </Accordion>
 
-        <Accordion disableGutters>
+        <Accordion disableGutters sx={accordionSx}>
           <AccordionSummary
             expandIcon={<FontAwesomeIcon icon={byPrefixAndName.fas['chevron-down']} />}
           >
             <Typography variant="subtitle1">{t('Reports')}</Typography>
           </AccordionSummary>
-          <AccordionDetails>
+          <AccordionDetails sx={accordionDetailsSx}>
             <Stack spacing={3}>
               <ReportsGlobalSettings
                 canEdit={canEditReports}
@@ -257,13 +271,13 @@ export default function AppearanceSettings({
           </AccordionDetails>
         </Accordion>
 
-        <Accordion disableGutters>
+        <Accordion disableGutters sx={accordionSx}>
           <AccordionSummary
             expandIcon={<FontAwesomeIcon icon={byPrefixAndName.fas['chevron-down']} />}
           >
             <Typography variant="subtitle1">{t('Integrations')}</Typography>
           </AccordionSummary>
-          <AccordionDetails>
+          <AccordionDetails sx={accordionDetailsSx}>
             <Stack spacing={4}>
               <OSMConnectorSettings canEdit={canEditIntegrations} initialConnector={initialOSMConnector} />
               {initialStripe && (
@@ -273,46 +287,46 @@ export default function AppearanceSettings({
           </AccordionDetails>
         </Accordion>
 
-        <Accordion disableGutters>
+        <Accordion disableGutters sx={accordionSx}>
           <AccordionSummary
             expandIcon={<FontAwesomeIcon icon={byPrefixAndName.fas['chevron-down']} />}
           >
             <Typography variant="subtitle1">{t('Tax')}</Typography>
           </AccordionSummary>
-          <AccordionDetails>
+          <AccordionDetails sx={accordionDetailsSx}>
             <TaxSettings canEdit={canEditTax} initialSettings={initialTaxSettings} />
           </AccordionDetails>
         </Accordion>
 
-        <Accordion disableGutters>
+        <Accordion disableGutters sx={accordionSx}>
           <AccordionSummary
             expandIcon={<FontAwesomeIcon icon={byPrefixAndName.fas['chevron-down']} />}
           >
             <Typography variant="subtitle1">{t('Units')}</Typography>
           </AccordionSummary>
-          <AccordionDetails>
+          <AccordionDetails sx={accordionDetailsSx}>
             <UnitSettings canEdit={canEditUnits} initialSettings={initialUnitSettings} />
           </AccordionDetails>
         </Accordion>
 
-        <Accordion disableGutters>
+        <Accordion disableGutters sx={accordionSx}>
           <AccordionSummary
             expandIcon={<FontAwesomeIcon icon={byPrefixAndName.fas['chevron-down']} />}
           >
             <Typography variant="subtitle1">{t('Favicon')}</Typography>
           </AccordionSummary>
-          <AccordionDetails>
+          <AccordionDetails sx={accordionDetailsSx}>
             <FaviconSettings />
           </AccordionDetails>
         </Accordion>
 
-        <Accordion disableGutters>
+        <Accordion disableGutters sx={accordionSx}>
           <AccordionSummary
             expandIcon={<FontAwesomeIcon icon={byPrefixAndName.fas['chevron-down']} />}
           >
             <Typography variant="subtitle1">{t('Accounts')}</Typography>
           </AccordionSummary>
-          <AccordionDetails>
+          <AccordionDetails sx={accordionDetailsSx}>
             <AccountsSettings
               canEdit={canEditAccounts}
               initialUsernameAtFormat={initialUsernameAtFormat}
