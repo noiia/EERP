@@ -162,10 +162,11 @@ describe('ProductsSection', () => {
     listRecordsPage.mockResolvedValue(page(many(501), 501))
     mount()
     await screen.findByText('Product 1')
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Select all' }))
+    // Not by role: computing the accessible names of 501 rows takes seconds on a loaded machine.
+    fireEvent.click(screen.getByLabelText('Select all'))
     expect(screen.getByText('Select at most 500 products one by one, or use Select all matching')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Hide from the till' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Show on the till' })).toBeDisabled()
+    expect(screen.getByText('Hide from the till')).toBeDisabled()
+    expect(screen.getByText('Show on the till')).toBeDisabled()
   })
 
   it('a failed bulk write keeps the selection', async () => {

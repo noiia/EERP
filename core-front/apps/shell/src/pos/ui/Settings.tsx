@@ -23,7 +23,8 @@ type Err = { code: string; message: string } | null
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <Card variant="outlined" sx={{ p: 2 }}>
+    // A Card hides its overflow, so as a flex child it would shrink and clip its content instead of letting the screen scroll.
+    <Card variant="outlined" sx={{ p: 2, flexShrink: 0 }}>
       <Stack spacing={1.5}>
         <Typography variant="h6" component="h2">{title}</Typography>
         {children}

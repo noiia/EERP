@@ -238,7 +238,6 @@ export function ProductsSection({
                     checked={!p.pos_hidden}
                     onChange={(e) => void toggle(p, e.target.checked)}
                     slotProps={{ input: { 'aria-label': p.name } }}
-                    sx={{ minHeight: TOUCH }}
                   />
                 </TableCell>
               </TableRow>

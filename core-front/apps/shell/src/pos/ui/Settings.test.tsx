@@ -36,6 +36,14 @@ beforeEach(async () => {
 const mount = (online = true, onBoot = vi.fn()) => render(<Settings store={store} boot={boot} device={device} online={online} client={client} onBoot={onBoot} onBack={() => {}} />)
 
 describe('Settings', () => {
+  it('a long product list never squashes the sections: the screen scrolls instead', async () => {
+    mount()
+    await screen.findByRole('switch', { name: 'Miel' })
+    for (const name of ['Printer', 'SumUp', 'Products on the till', 'Device']) {
+      expect(screen.getByRole('heading', { name }).closest('.MuiCard-root')).toHaveStyle({ flexShrink: '0' })
+    }
+  })
+
   it('the visibility switch calls the API and refreshes the catalog', async () => {
     const onBoot = vi.fn()
     mount(true, onBoot)
