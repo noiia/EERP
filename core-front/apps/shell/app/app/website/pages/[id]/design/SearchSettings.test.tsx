@@ -38,6 +38,15 @@ describe('SearchSettings', () => {
     expect(onChange).toHaveBeenLastCalledWith({ targets: [] })
   })
 
+  it('keeps an unavailable table removable without asking to publish it', () => {
+    const onChange = vi.fn()
+    const renderPublish = vi.fn(() => null)
+    render(<SearchSettings blockId="b" config={{ targets: [{ table: 'gone', title_field: 'name' }] }} tables={tables} pages={[]} onChange={onChange} renderPublish={renderPublish} />)
+    expect(renderPublish).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Remove table' }))
+    expect(onChange).toHaveBeenLastCalledWith({ targets: [] })
+  })
+
   it('targetFields lists each column once', () => {
     expect(targetFields({ table: 't', title_field: 'name', search_fields: ['name'] })).toEqual(['name'])
   })

@@ -55,4 +55,26 @@ describe('LinkPicker', () => {
     render(<Harness initial={{ href: 'javascript:x' }} />)
     expect(screen.getByText(/not a valid link/i)).toBeTruthy()
   })
+
+  it('marks a rejected link aria-invalid, linked to its helper, and clears on a safe URL', async () => {
+    render(<Harness initial={{ href: 'javascript:x' }} />)
+    const url = screen.getByRole('textbox', { name: /url/i })
+    expect(url.getAttribute('aria-invalid')).toBe('true')
+    const describedBy = url.getAttribute('aria-describedby')
+    expect(describedBy).toBeTruthy()
+    expect(document.getElementById(describedBy!.split(' ')[0])?.textContent).toMatch(/not a valid link/i)
+    fireEvent.change(url, { target: { value: 'https://x.io' } })
+    expect(url.getAttribute('aria-invalid')).not.toBe('true')
+    expect(screen.queryByText(/not a valid link/i)).toBeNull()
+  })
+
+  it('opens the kind menu and picks with the keyboard', async () => {
+    const spy = vi.fn()
+    render(<Harness initial={{}} spy={spy} />)
+    const kind = screen.getByRole('combobox', { name: /^link/i })
+    kind.focus()
+    fireEvent.keyDown(kind, { key: 'ArrowDown' })
+    fireEvent.click(await screen.findByRole('option', { name: /^Login$/ }))
+    expect(spy).toHaveBeenLastCalledWith({ href: '/login', next: '' })
+  })
 })

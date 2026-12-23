@@ -59,7 +59,7 @@ export function SearchSettings({ blockId, config, tables, pages, onChange, rende
           const searched = target.search_fields ?? []
           const k = (s: string) => id(`t${i}-${s}`)
           return (
-            <Stack key={i} spacing={1.25} sx={{ border: 1, borderColor: 'divider', borderRadius: 1, p: 1.5 }}>
+            <Stack key={i} spacing={2} sx={{ border: 1, borderColor: 'divider', borderRadius: 1, p: 1.5 }}>
               <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
                 <TextField id={k('table')} select size="small" fullWidth label={t('Table')} value={target.table}
                   onChange={(e) => {

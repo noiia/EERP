@@ -19,12 +19,14 @@ export function RecordPicker({ table, labelField, value, onChange, multiple, lab
 }) {
   const t = useT()
   const [options, setOptions] = useState<Option[]>([])
+  const [loading, setLoading] = useState(true)
   const [known, setKnown] = useState<Record<string, string>>({}) // id → label of picked rows
   const [search, setSearch] = useState('')
 
   useEffect(() => {
     let live = true
-    void listEditorRecords(table, labelField, { search }).then((o) => live && setOptions(o))
+    setLoading(true)
+    void listEditorRecords(table, labelField, { search }).then((o) => { if (live) { setOptions(o); setLoading(false) } }, () => live && setLoading(false))
     return () => { live = false }
   }, [table, labelField, search])
   const missing = value.filter((id) => !(id in known)).join(',')
@@ -39,6 +41,8 @@ export function RecordPicker({ table, labelField, value, onChange, multiple, lab
   const common = {
     size: 'small' as const,
     options,
+    loading,
+    loadingText: t('Loading…'),
     filterOptions: (o: Option[]) => o, // the server already searched
     isOptionEqualToValue: (a: Option, b: Option) => a.id === b.id,
     onInputChange: (_: unknown, v: string, reason: string) => { if (reason === 'input') setSearch(v) },

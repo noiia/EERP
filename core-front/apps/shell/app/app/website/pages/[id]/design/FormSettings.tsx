@@ -66,7 +66,7 @@ export function FormSettings({ blockId, config, onChange }: { blockId: string; c
     const free = cols.filter((col) => !usedColumns(c, i).has(col))
     const putFixed = (rows: [string, string][]) => setTarget(i, { fixed: Object.fromEntries(rows) })
     return (
-      <Stack key={i} data-testid={`form-target-${i}`} spacing={1} sx={box}>
+      <Stack key={i} data-testid={`form-target-${i}`} spacing={2} sx={box}>
         <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
           <Typography variant="body2" sx={{ fontWeight: 600, flex: 1 }}>{n('Target {n}', i)}</Typography>
           {c.targets.length > 1 && <IconButton size="small" aria-label={n('Remove target {n}', i)} onClick={() => onChange(removeTarget(c, i))}>{xmark}</IconButton>}
@@ -111,7 +111,7 @@ export function FormSettings({ blockId, config, onChange }: { blockId: string; c
     const cols = columnsOf(f.target)
     const options = f.type === 'address' ? addressPrefixes(cols) : typeableColumns(cols)
     return (
-      <Stack key={i} data-testid={`form-field-${i}`} spacing={1} sx={box}>
+      <Stack key={i} data-testid={`form-field-${i}`} spacing={2} sx={box}>
         <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
           <TextField id={id(`field-${i}-label`)} size="small" label={t('Label')} value={f.label} sx={{ flex: 1 }} onChange={(e) => setField(i, { label: e.target.value })} />
           <IconButton size="small" aria-label={t('Remove field')} onClick={() => set({ fields: c.fields.filter((_, j) => j !== i) })}>{xmark}</IconButton>
