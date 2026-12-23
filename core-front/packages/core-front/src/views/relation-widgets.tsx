@@ -47,6 +47,7 @@ import { useHasLinksStore } from './required-relation-store'
 import { createFormStore, useFormDraft, useFormError } from './stores'
 import { layout, tabularNums } from './tokens'
 import { useGridMetrics } from './use-phone'
+import { useFieldError } from './form-context'
 import type { WidgetProps } from './widgets'
 
 // Both wizard dialogs (search + create-from-search) share this width: 95% of
@@ -807,6 +808,7 @@ export function RelationSearchWidget({
   const [inputText, setInputText] = useState('')
 
   const selectedId = typeof value === 'string' && value !== '' ? value : null
+  const fieldError = useFieldError(field.name)
 
   // Resolve the current FK to its display label (the tag text).
   useEffect(() => {
@@ -931,6 +933,8 @@ export function RelationSearchWidget({
               <TextField
                 {...params}
                 placeholder={t('Search…')}
+                error={Boolean(fieldError)}
+                helperText={fieldError}
                 // No own border — the outer fieldset (this field's label
                 // box) is the only box drawn; a nested outlined input here
                 // would double up two borders around one field.
@@ -949,6 +953,13 @@ export function RelationSearchWidget({
           <FontAwesomeIcon icon={byPrefixAndName.fas['link']} size="sm" />
         </IconButton>
       </Stack>
+      {/* A selected value replaces the input, so its helper lives here
+          instead of on the (absent) TextField. */}
+      {selectedId && fieldError && (
+        <Typography variant="caption" color="error" sx={{ mt: 0.5, display: 'block' }}>
+          {fieldError}
+        </Typography>
+      )}
       <RelationWizard
         open={wizardOpen}
         onClose={() => setWizardOpen(false)}
@@ -1138,6 +1149,7 @@ export function RelationTagsWidget({
   const { labelField, options, search, prefill } = useRelationSearch(ops, rel, recordId)
   const [links, setLinks] = useState<TagLink[]>([])
   const [error, setError] = useState<string | null>(null)
+  const fieldError = useFieldError(field.name)
   const [createOpen, setCreateOpen] = useState(false)
   const [inputText, setInputText] = useState('')
   // widgetOptions.deferred (opt-in, e.g. propertymanagement's current_tenant):
@@ -1357,6 +1369,8 @@ export function RelationTagsWidget({
                 <TextField
                   {...params}
                   placeholder={t('Add…')}
+                  error={Boolean(fieldError)}
+                  helperText={fieldError}
                   sx={{ '& .MuiOutlinedInput-notchedOutline': { border: 'none' } }}
                 />
               )}
@@ -1418,6 +1432,9 @@ const PREVIEW_ROW_ID = '__preview__'
 
 export function RelationListWidget({ field, disabled, entity, recordId, draft }: WidgetProps) {
   const t = useT()
+  // Read-only grid: no single control to flag, so the helper is shown
+  // under the label and focus falls back to the summary.
+  const fieldError = useFieldError(field.name)
   const gridMetrics = useGridMetrics()
   const router = useRouter()
   const ops = useRelationOps()
@@ -1690,6 +1707,11 @@ export function RelationListWidget({ field, disabled, entity, recordId, draft }:
       {!field.hideLabel && (
         <Typography variant="caption" color="text.secondary" component="legend">
           {t(fieldLabel(field))}
+        </Typography>
+      )}
+      {fieldError && (
+        <Typography variant="caption" color="error" sx={{ display: 'block', mt: 0.5 }}>
+          {fieldError}
         </Typography>
       )}
       {/* Rows stay read-only inline; creation goes through the wizard line

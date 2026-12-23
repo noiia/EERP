@@ -8,6 +8,7 @@ import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
 import { useT } from '../i18n/translate'
 import { addressSubKey, ADDRESS_SUFFIXES, fieldLabel } from './descriptor'
+import { useFieldError } from './form-context'
 import type { WidgetProps } from './widgets'
 
 // type: 'address' / widget: 'form' — a composite field over 7 real sibling
@@ -104,6 +105,9 @@ export function useOSMSuggestions() {
 
 export function AddressWidget({ field, draft, onChangeField, disabled }: WidgetProps) {
   const t = useT()
+  // The provider resolves `<name>_*` reports onto this field, so one
+  // helper on the main (number and street) input covers the whole address.
+  const fieldError = useFieldError(field.name)
   const prefix = field.name
   const values = draft ?? {}
   const number = values[addressSubKey(prefix, 'number')]
@@ -182,6 +186,8 @@ export function AddressWidget({ field, draft, onChangeField, disabled }: WidgetP
             {...params}
             label={t('Number and street')}
             size="small"
+            error={Boolean(fieldError)}
+            helperText={fieldError}
             slotProps={{
               ...params.slotProps,
               input: {

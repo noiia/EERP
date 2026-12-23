@@ -32,6 +32,15 @@ describe('HtmlEditor', () => {
     expect(await screen.findByText('Two')).toBeTruthy()
   })
 
+  it('flags the editable surface invalid with a linked helper when error is set', async () => {
+    render(<HtmlEditor value="<p>Hi</p>" onChange={() => {}} error="This field is required." />)
+    const editable = await screen.findByText('Hi').then((el) => el.closest('[contenteditable]') as HTMLElement)
+    expect(editable).toHaveAttribute('aria-invalid', 'true')
+    const describedBy = editable.getAttribute('aria-describedby')
+    expect(describedBy).toBeTruthy()
+    expect(document.getElementById(describedBy!)?.textContent).toContain('This field is required.')
+  })
+
   it('is read-only when disabled', async () => {
     render(<HtmlEditor value="<p>Locked</p>" onChange={() => {}} disabled />)
     const text = await screen.findByText('Locked')

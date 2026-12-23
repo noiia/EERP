@@ -3,6 +3,7 @@ import { TextPastelWidget } from './pastel-widget'
 import { forwardRef, useId, useState, type ComponentType } from 'react'
 import Box from '@mui/material/Box'
 import FormControlLabel from '@mui/material/FormControlLabel'
+import FormHelperText from '@mui/material/FormHelperText'
 import { RelationDependenciesWidget } from './dependencies-widget'
 import type { InputBaseComponentProps } from '@mui/material/InputBase'
 import IconButton from '@mui/material/IconButton'
@@ -444,12 +445,14 @@ function TextLongWidget({ field, value, onChange, disabled }: WidgetProps) {
 /** text/html: rich text stored as HTML — the server must sanitize it (html-editor.tsx). */
 function TextHtmlWidget({ field, value, onChange, disabled }: WidgetProps) {
   const t = useT()
+  const fieldError = useFieldError(field.name)
   return (
     <HtmlEditor
       label={field.hideLabel ? undefined : t(fieldLabel(field))}
       value={(value as string) ?? ''}
       onChange={onChange}
       disabled={disabled}
+      error={fieldError}
     />
   )
 }
@@ -795,6 +798,8 @@ function BooleanSwitchWidget({ field, value, onChange, disabled }: WidgetProps) 
   const t = useT()
   const id = useId()
   const labelId = useId()
+  const helperId = useId()
+  const fieldError = useFieldError(field.name)
   return (
     <Box>
       <FieldLabel field={field} id={labelId} htmlFor={id} disabled={disabled} />
@@ -805,7 +810,18 @@ function BooleanSwitchWidget({ field, value, onChange, disabled }: WidgetProps) 
         disabled={disabled}
         aria-labelledby={field.hideLabel ? undefined : labelId}
         aria-label={field.hideLabel ? t(fieldLabel(field)) : undefined}
+        slotProps={{
+          input: {
+            'aria-invalid': Boolean(fieldError),
+            'aria-describedby': fieldError ? helperId : undefined,
+          },
+        }}
       />
+      {fieldError && (
+        <FormHelperText id={helperId} error>
+          {fieldError}
+        </FormHelperText>
+      )}
     </Box>
   )
 }
@@ -950,6 +966,7 @@ function NumberPercentWidget({ field, value, onChange, disabled }: WidgetProps) 
  */
 function NumberDurationWidget({ field, value, onChange, disabled }: WidgetProps) {
   const t = useT()
+  const fieldError = useFieldError(field.name)
   const total =
     typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.trunc(value)) : null
   const hours = total === null ? '' : String(Math.floor(total / 60))
@@ -961,9 +978,12 @@ function NumberDurationWidget({ field, value, onChange, disabled }: WidgetProps)
     return (
       <Box>
         <FieldLabel field={field} disabled />
-        <Typography variant="body1">
+        <Typography variant="body1" aria-invalid={Boolean(fieldError)}>
           {total === null ? '' : `${hours} ${hUnit} ${minutes} ${mUnit}`}
         </Typography>
+        {fieldError && (
+          <FormHelperText error>{fieldError}</FormHelperText>
+        )}
       </Box>
     )
   }
@@ -983,6 +1003,8 @@ function NumberDurationWidget({ field, value, onChange, disabled }: WidgetProps)
           type="number"
           sx={{ width: 80 }}
           value={hours}
+          error={Boolean(fieldError)}
+          helperText={fieldError}
           onChange={(e) => emit(e.target.value, minutes)}
           slotProps={{ htmlInput: { min: 0, step: 1, 'aria-label': t('Hours') } }}
         />
@@ -993,6 +1015,7 @@ function NumberDurationWidget({ field, value, onChange, disabled }: WidgetProps)
           type="number"
           sx={{ width: 80 }}
           value={minutes}
+          error={Boolean(fieldError)}
           onChange={(e) => emit(hours, e.target.value)}
           slotProps={{ htmlInput: { min: 0, max: 59, step: 1, 'aria-label': t('Minutes') } }}
         />
@@ -1005,10 +1028,14 @@ function NumberDurationWidget({ field, value, onChange, disabled }: WidgetProps)
 function NumberStarsWidget({ field, value, onChange, disabled }: WidgetProps) {
   const t = useT()
   const max = typeof field.widgetOptions?.max === 'number' ? field.widgetOptions.max : 3
+  const helperId = useId()
+  const fieldError = useFieldError(field.name)
   return (
     <Box
-      role={field.hideLabel ? 'group' : undefined}
-      aria-label={field.hideLabel ? t(fieldLabel(field)) : undefined}
+      role="group"
+      aria-label={t(fieldLabel(field))}
+      aria-invalid={Boolean(fieldError)}
+      aria-describedby={fieldError ? helperId : undefined}
     >
       <FieldLabel field={field} />
       <Rating
@@ -1019,6 +1046,11 @@ function NumberStarsWidget({ field, value, onChange, disabled }: WidgetProps) {
         value={typeof value === 'number' ? value : 0}
         onChange={(_e, next) => onChange(next ?? 0)}
       />
+      {fieldError && (
+        <FormHelperText id={helperId} error>
+          {fieldError}
+        </FormHelperText>
+      )}
     </Box>
   )
 }
@@ -1026,10 +1058,14 @@ function NumberStarsWidget({ field, value, onChange, disabled }: WidgetProps) {
 /** One star for a boolean (e.g. a task's priority): clicking it again clears it. */
 function BooleanStarsWidget({ field, value, onChange, disabled }: WidgetProps) {
   const t = useT()
+  const helperId = useId()
+  const fieldError = useFieldError(field.name)
   return (
     <Box
-      role={field.hideLabel ? 'group' : undefined}
-      aria-label={field.hideLabel ? t(fieldLabel(field)) : undefined}
+      role="group"
+      aria-label={t(fieldLabel(field))}
+      aria-invalid={Boolean(fieldError)}
+      aria-describedby={fieldError ? helperId : undefined}
     >
       <FieldLabel field={field} />
       <Rating
@@ -1039,6 +1075,11 @@ function BooleanStarsWidget({ field, value, onChange, disabled }: WidgetProps) {
         value={value === true ? 1 : 0}
         onChange={(_e, next) => onChange(next === 1)}
       />
+      {fieldError && (
+        <FormHelperText id={helperId} error>
+          {fieldError}
+        </FormHelperText>
+      )}
     </Box>
   )
 }

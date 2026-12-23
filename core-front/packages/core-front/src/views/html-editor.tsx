@@ -1,5 +1,6 @@
 'use client'
-import { useEffect } from 'react'
+import { useEffect, useId } from 'react'
+import FormHelperText from '@mui/material/FormHelperText'
 import Box from '@mui/material/Box'
 import Chip from '@mui/material/Chip'
 import IconButton from '@mui/material/IconButton'
@@ -23,10 +24,13 @@ export interface HtmlEditorProps {
   label?: string
   /** Snippets offered as chips that insert at the cursor, e.g. "{{name}}". */
   insertions?: string[]
+  /** Scoped validation helper for this field, when reported. */
+  error?: string
 }
 
-export function HtmlEditor({ value, onChange, disabled, label, insertions }: HtmlEditorProps) {
+export function HtmlEditor({ value, onChange, disabled, label, insertions, error }: HtmlEditorProps) {
   const t = useT()
+  const helperId = useId()
   const editor = useEditor({
     extensions: [StarterKit.configure({ heading: false, codeBlock: false, code: false, link: { openOnClick: false } })],
     content: value,
@@ -34,6 +38,19 @@ export function HtmlEditor({ value, onChange, disabled, label, insertions }: Htm
     immediatelyRender: false, // server-rendered pages: create the editor on the client only
     onUpdate: ({ editor }) => onChange(editor.getHTML()),
   })
+  // aria-invalid / aria-describedby belong on the editable surface itself
+  // (the ProseMirror node), not on a wrapper: set them once the editor exists.
+  useEffect(() => {
+    const dom = editor?.view.dom
+    if (!dom) return
+    if (error) {
+      dom.setAttribute('aria-invalid', 'true')
+      dom.setAttribute('aria-describedby', helperId)
+    } else {
+      dom.removeAttribute('aria-invalid')
+      dom.removeAttribute('aria-describedby')
+    }
+  }, [editor, error, helperId])
   // A new value from outside (another record or template picked) replaces the content;
   // the editor's own edits come back equal and are left alone.
   useEffect(() => {
@@ -87,6 +104,11 @@ export function HtmlEditor({ value, onChange, disabled, label, insertions }: Htm
           <EditorContent editor={editor} />
         </Box>
       </Box>
+      {error && (
+        <FormHelperText id={helperId} error>
+          {error}
+        </FormHelperText>
+      )}
       {insertions && insertions.length > 0 && (
         <Stack direction="row" spacing={0.5} sx={{ mt: 1, flexWrap: 'wrap', gap: 0.5 }}>
           {insertions.map((s) => (

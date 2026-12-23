@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useId, useRef, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import Stack from '@mui/material/Stack'
@@ -83,30 +83,63 @@ export function LayoutForm<T>(props: LayoutFormProps<T>) {
 // never focused: the DOM lookup below only finds rendered, enabled,
 // non-hidden controls.
 
-function fieldLeafEntries(nodes: LayoutNode[]): { leaf: LayoutFieldNode; inNotebook: boolean }[] {
-  const out: { leaf: LayoutFieldNode; inNotebook: boolean }[] = []
-  const walk = (ns: LayoutNode[], inNotebook: boolean) => {
+function fieldLeafEntries(
+  nodes: LayoutNode[],
+): { leaf: LayoutFieldNode; notebook: LayoutContainerNode | null }[] {
+  const out: { leaf: LayoutFieldNode; notebook: LayoutContainerNode | null }[] = []
+  const walk = (ns: LayoutNode[], notebook: LayoutContainerNode | null) => {
     for (const node of ns) {
-      if (node.kind === 'field') out.push({ leaf: node, inNotebook })
-      else walk(node.children, inNotebook || node.kind === 'notebook')
+      if (node.kind === 'field') out.push({ leaf: node, notebook })
+      else walk(node.children, node.kind === 'notebook' ? node : notebook)
     }
   }
-  walk(nodes, false)
+  walk(nodes, null)
   return out
 }
 
-function focusableIn(root: HTMLElement): HTMLElement | null {
-  const candidates = root.querySelectorAll<HTMLElement>(
-    'input:not([type="hidden"]), textarea, select, button, [tabindex]',
-  )
-  for (const el of candidates) {
-    if ((el as HTMLInputElement).disabled) continue
-    if (el.closest('[hidden]')) continue
-    if (el.getAttribute('tabindex') === '-1') continue
-    return el
-  }
-  return null
+function isFocusableCandidate(el: HTMLElement): boolean {
+  if ((el as HTMLInputElement).disabled) return false
+  if (el.getAttribute('tabindex') === '-1') return false
+  return true
 }
+
+function focusableIn(root: HTMLElement): HTMLElement | null {
+  const candidates = [...root.querySelectorAll<HTMLElement>(
+    'input:not([type="hidden"]), textarea, select, button, [tabindex]',
+  )].filter((el) => isFocusableCandidate(el) && !el.closest('[hidden]'))
+  // Prefer the control carrying the error over auxiliary controls that
+  // precede it in the DOM (e.g. the phone country selector before the
+  // number field, the color swatch before the hex field).
+  return candidates.find((el) => el.getAttribute('aria-invalid') === 'true') ?? candidates[0] ?? null
+}
+
+/** Like focusableIn, but a `[hidden]` ancestor ABOVE the wrapper (the
+ * inactive notebook page's own box) does not disqualify a control: this is
+ * the probe a notebook uses to decide whether a page WOULD be fixable once
+ * revealed. A `[hidden]` ancestor inside the wrapper still disqualifies it. */
+function probeFocusableIn(wrapper: HTMLElement): HTMLElement | null {
+  const candidates = [...wrapper.querySelectorAll<HTMLElement>(
+    'input:not([type="hidden"]), textarea, select, button, [tabindex]',
+  )].filter((el) => {
+    if (!isFocusableCandidate(el)) return false
+    for (let anc: HTMLElement | null = el.parentElement; anc && anc !== wrapper; anc = anc.parentElement) {
+      if (anc.hasAttribute('hidden')) return false
+    }
+    return true
+  })
+  return candidates.find((el) => el.getAttribute('aria-invalid') === 'true') ?? candidates[0] ?? null
+}
+
+/** A notebook's error-focus attempt: returns true when it has scheduled a
+ * focus (revealing a shown page with a fixable targeted control), false
+ * when no shown page has one, so the caller can move to the next targeted
+ * field instead of giving up. */
+type NotebookAttempt = (wanted: ReadonlySet<string>) => boolean
+
+const NotebookAttemptContext = createContext<{
+  register: (node: LayoutContainerNode, attempt: NotebookAttempt) => void
+  unregister: (node: LayoutContainerNode) => void
+} | null>(null)
 
 function focusField(root: HTMLElement | null, name: string): boolean {
   if (!root) return false
@@ -143,42 +176,67 @@ function LayoutFormInner<T>({
   const rootRef = useRef<HTMLDivElement>(null)
   const feedback = useFieldErrorFeedback()
   const handledRef = useRef<unknown>(null)
+  const notebookAttempts = useRef(new Map<LayoutContainerNode, NotebookAttempt>())
+  const registerNotebookAttempt = useCallback((node: LayoutContainerNode, attempt: NotebookAttempt) => {
+    notebookAttempts.current.set(node, attempt)
+  }, [])
+  const unregisterNotebookAttempt = useCallback((node: LayoutContainerNode) => {
+    notebookAttempts.current.delete(node)
+  }, [])
+  const notebookAttemptRegistry = useMemo(
+    () => ({ register: registerNotebookAttempt, unregister: unregisterNotebookAttempt }),
+    [registerNotebookAttempt, unregisterNotebookAttempt],
+  )
 
   useEffect(() => {
     const { error, fieldNames } = feedback
-    if (!error || handledRef.current === error) return
+    if (!error) {
+      // Error cleared (commit, reset, edit): the next distinct error must
+      // be handled again, so drop the once-per-error guard.
+      handledRef.current = null
+      return
+    }
+    if (handledRef.current === error) return
     handledRef.current = error
     const wanted = new Set(fieldNames)
-    for (const { leaf, inNotebook } of fieldLeafEntries(nodes)) {
+    const attempted = new Set<LayoutContainerNode>()
+    for (const { leaf, notebook } of fieldLeafEntries(nodes)) {
       if (!wanted.has(leaf.name)) continue
-      if (inNotebook) return // NotebookNode reveals its tab and focuses there.
-      if (focusField(rootRef.current, leaf.name)) return
+      if (!notebook) {
+        if (focusField(rootRef.current, leaf.name)) return
+        continue
+      }
+      // Delegate to a notebook only once, and only stop when it actually
+      // claims a fixable control on a shown page: a hidden page or a
+      // disabled control must not skip a later fixable field.
+      if (attempted.has(notebook)) continue
+      attempted.add(notebook)
+      if (notebookAttempts.current.get(notebook)?.(wanted)) return
     }
-    // No reachable field outside a notebook: if a notebook owns a reported
-    // field it handles the summary too; otherwise land on the summary here.
-    if (!fieldLeafEntries(nodes).some((e) => e.inNotebook && wanted.has(e.leaf.name))) {
-      focusNearestAlert(rootRef.current)
-    }
+    // No targeted field was fixable anywhere: land on the summary once.
+    focusNearestAlert(rootRef.current)
     // `nodes` is recomputed per render from the descriptor; the error
     // identity is the only trigger.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [feedback.error])
 
   return (
-    <div ref={rootRef}>
-      {nodes.map((node, i) => (
-        <LayoutNodeView
-          key={node.kind === 'field' ? node.name : (node.id ?? i)}
-          node={node}
-          fieldsByName={fieldsByName}
-          draft={draft}
-          onFieldChange={onFieldChange}
-          entity={entity}
-          recordId={recordId}
-          hidden={hidden}
-        />
-      ))}
-    </div>
+    <NotebookAttemptContext.Provider value={notebookAttemptRegistry}>
+      <div ref={rootRef}>
+        {nodes.map((node, i) => (
+          <LayoutNodeView
+            key={node.kind === 'field' ? node.name : (node.id ?? i)}
+            node={node}
+            fieldsByName={fieldsByName}
+            draft={draft}
+            onFieldChange={onFieldChange}
+            entity={entity}
+            recordId={recordId}
+            hidden={hidden}
+          />
+        ))}
+      </div>
+    </NotebookAttemptContext.Provider>
   )
 }
 
@@ -405,43 +463,69 @@ function NotebookNode({
   const active = selected < pages.length && !pageShown[selected] ? firstShown : selected
   const setActive = setSelected
 
-  // Failed-save recovery (see LayoutFormInner): reveal the inactive but
-  // available tab owning the first reported field, then focus its first
-  // fixable control — once per distinct validation error. A page whose tab
-  // is hidden (pageShown false) is never revealed, and neither is a
-  // disabled control: both fall through to the error summary.
+  // Failed-save recovery (see LayoutFormInner): the parent walks targeted
+  // fields in normalized order and delegates to this notebook only when no
+  // earlier field was fixable. The attempt probes shown pages in order and
+  // claims the notebook only when a page has a focusable targeted control;
+  // otherwise it returns false so the parent moves to the next field. A
+  // page whose tab is hidden (pageShown false) is never revealed, and
+  // neither is a disabled control.
   const rootRef = useRef<HTMLElement>(null)
   const feedback = useFieldErrorFeedback()
-  const handledRef = useRef<unknown>(null)
-  const [pendingPage, setPendingPage] = useState<number | null>(null)
+  const notebookAttempts = useContext(NotebookAttemptContext)
+  const [pendingPages, setPendingPages] = useState<number[]>([])
+
+  const attemptFocus = useCallback((wanted: ReadonlySet<string>): boolean => {
+    const candidates: number[] = []
+    pages.forEach((page, i) => {
+      if (!pageShown[i]) return
+      for (const { leaf } of fieldLeafEntries([page])) {
+        if (!wanted.has(leaf.name)) continue
+        const wrapper = rootRef.current?.querySelector<HTMLElement>(
+          `[data-field-name="${leaf.name.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"]`,
+        )
+        if (wrapper && probeFocusableIn(wrapper)) {
+          candidates.push(i)
+          return // One candidate per page; keep scanning later pages.
+        }
+      }
+    })
+    if (candidates.length === 0) return false
+    setPendingPages(candidates)
+    if (active !== candidates[0]) setActive(candidates[0])
+    return true
+    // `pages`/`pageShown`/`active` are re-derived each render; the
+    // registration effect below re-registers whenever this changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pages, pageShown, active])
 
   useEffect(() => {
-    const { error, fieldNames } = feedback
-    if (!error || handledRef.current === error) return
-    handledRef.current = error
-    const wanted = new Set(fieldNames)
-    const target = pages.findIndex(
-      (page, i) => pageShown[i] && fieldLeafEntries([page]).some((e) => wanted.has(e.leaf.name)),
-    )
-    if (target === -1) {
-      focusNearestAlert(rootRef.current)
+    if (!notebookAttempts) return
+    notebookAttempts.register(node, attemptFocus)
+    return () => notebookAttempts.unregister(node)
+  }, [notebookAttempts, node, attemptFocus])
+
+  useEffect(() => {
+    if (!feedback.error) {
+      if (pendingPages.length > 0) setPendingPages([])
       return
     }
-    setPendingPage(target)
-    if (active !== target) setActive(target)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [feedback.error])
-
-  useEffect(() => {
-    if (pendingPage == null || pendingPage !== active) return
-    const page = pages[pendingPage]
-    setPendingPage(null)
+    if (pendingPages.length === 0 || pendingPages[0] !== active) return
+    const page = pages[pendingPages[0]]
     for (const { leaf } of fieldLeafEntries([page])) {
-      if (feedback.fieldNames.includes(leaf.name) && focusField(rootRef.current, leaf.name)) return
+      if (feedback.fieldNames.includes(leaf.name) && focusField(rootRef.current, leaf.name)) {
+        setPendingPages([])
+        return
+      }
     }
-    focusNearestAlert(rootRef.current)
+    // This page yielded no focusable control after all: try the next
+    // candidate page in order; only when none remain, land on the summary.
+    const rest = pendingPages.slice(1)
+    setPendingPages(rest)
+    if (rest.length > 0) setActive(rest[0])
+    else focusNearestAlert(rootRef.current)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendingPage, active])
+  }, [pendingPages, active, feedback.error])
 
   const ops = useNotebookOps()
   const canWrite = usePermission('notebook_pages:notebook_pages:write')
