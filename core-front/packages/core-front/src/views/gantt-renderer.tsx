@@ -711,6 +711,14 @@ export function GanttRenderer<T extends HasId>({
     commit(values, row.record.id, patch, mode !== 'start')
   }
 
+  /** The accessible equivalent of a drag, outside the drawing: the same
+   * guarded `shiftRow` path (pending guard, clamping, commit, history), so a
+   * touch or keyboard user gets the move/resize without the fine handles. */
+  function adjustRow(row: { record: T; s: number; e: number }, mode: DragMode, delta: number) {
+    if (!canWrite || pendingRef.current.has(row.record.id)) return
+    shiftRow(row, mode, delta)
+  }
+
   /** Schedules an Unscheduled record from `day`: its end is kept when not
    * before that day, else the bar is one day long. */
   function placeRecord(record: T, day: Date) {
@@ -1180,6 +1188,30 @@ export function GanttRenderer<T extends HasId>({
               />
             ))
           : null}
+        {/* A text cue on wide bars: the dates, not the fill alone, say when it
+            runs. Narrow bars keep the accessible name instead, and custom
+            color stripes stay text-free so the dates stay readable. */}
+        {right - left >= Math.max(3, Math.ceil(totalDays * 0.12)) && !colors.get(record.id) ? (
+          <Typography
+            variant="caption"
+            aria-hidden
+            sx={{
+              position: 'absolute',
+              left: 6,
+              top: '50%',
+              transform: 'translateY(-50%)',
+              maxWidth: 'calc(100% - 12px)',
+              overflow: 'hidden',
+              whiteSpace: 'nowrap',
+              textOverflow: 'ellipsis',
+              color: 'primary.contrastText',
+              fontWeight: 600,
+              pointerEvents: 'none',
+            }}
+          >
+            {addDays(range.start, bs).toLocaleDateString()} – {addDays(range.start, be).toLocaleDateString()}
+          </Typography>
+        ) : null}
       </Box>
     )
   }
@@ -1633,9 +1665,9 @@ export function GanttRenderer<T extends HasId>({
                 <Typography
                   key={c.getTime()}
                   variant="caption"
-                  color="text.secondary"
+                  color="text.primary"
                   noWrap
-                  sx={{ position: 'absolute', top: 0, pl: 0.5 }}
+                  sx={{ position: 'absolute', top: 0, pl: 0.5, fontWeight: 600 }}
                   style={{ left: pct(dayDiff(c, range.start)) }}
                 >
                   {columnLabel(zoom, c)}
@@ -1692,6 +1724,7 @@ export function GanttRenderer<T extends HasId>({
                         title={text}
                         aria-label={`${t('Milestone')} ${text}`}
                         data-testid={`gantt-milestone-${m.id}`}
+                        data-status={m.reached ? 'reached' : late ? 'late' : 'upcoming'}
                         onPointerDown={(ev: React.PointerEvent) => ev.stopPropagation()}
                         onClick={() => {
                           if (milestones?.formPath) router.push(erpPath(milestones.formPath.replace(':id', m.id)))
@@ -1905,6 +1938,38 @@ export function GanttRenderer<T extends HasId>({
               sx={{ gridColumn: 2 }}
             />
           </Box>
+          {/* 44px date/resize controls outside the drawing: the drag handles
+              are a few pixels wide, so the same guarded operations get a
+              touch-sized equivalent here instead of enlarging the bars. */}
+          {canWrite && !exportSpan && rows.length > 0 ? (
+            <Box data-testid="gantt-adjust" role="region" aria-label={t('Adjust dates')} sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, mt: 1 }}>
+              {rows.map((row) => (
+                <Box key={row.record.id} sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                  <Typography variant="body2" sx={{ minWidth: 96, maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {label(row.record)}
+                  </Typography>
+                  {(['move', 'start', 'end'] as const).map((mode) => (
+                    <Box key={mode} sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
+                      <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
+                        {t(mode === 'move' ? 'Move' : mode === 'start' ? 'Start' : 'End')}
+                      </Typography>
+                      {([-1, 1] as const).map((delta) => (
+                        <IconButton
+                          key={delta}
+                          data-testid={`gantt-adjust-${row.record.id}-${mode}-${delta < 0 ? 'earlier' : 'later'}`}
+                          aria-label={`${t(mode === 'move' ? 'Move' : mode === 'start' ? 'Start' : 'End')} ${label(row.record)} ${t(delta < 0 ? '1 day earlier' : '1 day later')}`}
+                          onClick={() => adjustRow(row, mode, delta)}
+                          sx={{ width: 44, height: 44 }}
+                        >
+                          <FontAwesomeIcon icon={byPrefixAndName.fas[delta < 0 ? 'chevron-left' : 'chevron-right']} />
+                        </IconButton>
+                      ))}
+                    </Box>
+                  ))}
+                </Box>
+              ))}
+            </Box>
+          ) : null}
         </Box>
 
         {wizard?.mode === 'edit' ? (

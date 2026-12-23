@@ -216,6 +216,7 @@ export const GanttRoadmap = forwardRef<
             <Box key={m.id}>
               <Box
                 data-testid={`gantt-roadmap-milestone-${m.id}`}
+                data-status={status}
                 sx={{
                   position: 'absolute',
                   top: lineY,
