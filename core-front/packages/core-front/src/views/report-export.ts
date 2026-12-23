@@ -22,7 +22,7 @@ async function requestReportDownloadURL(reportName: string, recordId: string): P
 /** The name a printed PDF is saved under: `<number>.pdf`, else
  * `<report>-<record label>.pdf` (its name, else its id); path characters dropped. */
 export function reportFileName(reportName: string, recordId: string, record?: Record<string, unknown>): string {
-  const clean = (s: string) => s.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '-').trim()
+  const clean = (s: string) => s.replace(/[\\/:*?"<>|]+/g, '-').trim()
   const number = typeof record?.number === 'string' ? clean(record.number) : ''
   if (number) return `${number}.pdf`
   const label = typeof record?.name === 'string' && clean(record.name) ? clean(record.name) : recordId
