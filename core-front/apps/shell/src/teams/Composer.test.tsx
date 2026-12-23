@@ -1,6 +1,14 @@
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { Composer, PATTERNS, applyPattern } from './Composer'
+import { SaveShortcut } from '../components/SaveShortcut'
+
+beforeEach(() => {
+  // jsdom lays nothing out: give rendered elements a box so SaveShortcut sees Save as visible.
+  vi.spyOn(HTMLElement.prototype, 'getClientRects').mockImplementation(function (this: HTMLElement) {
+    return (this.hidden ? [] : [{}]) as unknown as DOMRectList
+  })
+})
 
 const members = [
   { user_id: 'a', display_name: 'Alice' },
@@ -31,6 +39,50 @@ describe('Composer', () => {
     type('never mind')
     fireEvent.keyDown(box(), { key: 'Enter' })
     await waitFor(() => expect(onSend).toHaveBeenCalledWith('never mind', [], []))
+  })
+
+  it('navigates mention suggestions with ArrowDown and picks the highlighted one with Enter', async () => {
+    const onSend = vi.fn().mockResolvedValue(undefined)
+    render(<Composer members={members} canAttach onSend={onSend} />)
+    type('hi @')
+    expect(screen.getByRole('option', { name: 'Alice' })).toHaveAttribute('aria-selected', 'true')
+    fireEvent.keyDown(box(), { key: 'ArrowDown' })
+    expect(screen.getByRole('option', { name: 'Bob' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('option', { name: 'Alice' })).toHaveAttribute('aria-selected', 'false')
+    expect(box()).toHaveAttribute('aria-activedescendant', 'mention-option-b')
+    fireEvent.keyDown(box(), { key: 'Enter' })
+    expect(box()).toHaveValue('hi @Bob ')
+    expect(onSend).not.toHaveBeenCalled()
+  })
+
+  it('sends a multiline message once even when Enter is pressed again while sending', async () => {
+    let release!: () => void
+    const onSend = vi.fn(() => new Promise<void>((resolve) => { release = resolve }))
+    render(<Composer members={members} canAttach onSend={onSend} />)
+    type('line1\nline2')
+    fireEvent.keyDown(box(), { key: 'Enter' })
+    fireEvent.keyDown(box(), { key: 'Enter' })
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+    expect(onSend).toHaveBeenCalledTimes(1)
+    expect(onSend).toHaveBeenCalledWith('line1\nline2', [], [])
+    release()
+    await waitFor(() => expect(box()).toHaveValue(''))
+  })
+
+  it('Ctrl+Enter in the composer sends once and does not trigger an outer Save', async () => {
+    const onSend = vi.fn().mockResolvedValue(undefined)
+    const outerSave = vi.fn()
+    render(
+      <>
+        <SaveShortcut />
+        <button aria-label="Save" onClick={outerSave}>Save</button>
+        <Composer members={members} canAttach onSend={onSend} />
+      </>,
+    )
+    type('hello')
+    fireEvent.keyDown(box(), { key: 'Enter', ctrlKey: true })
+    await waitFor(() => expect(onSend).toHaveBeenCalledWith('hello', [], []))
+    expect(outerSave).not.toHaveBeenCalled()
   })
 
   it('Shift+Enter does not send', () => {

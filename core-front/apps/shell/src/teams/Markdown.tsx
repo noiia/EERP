@@ -11,13 +11,13 @@ import { useT } from '@eerp/core-front'
 const INLINE = /`([^`\n]+)`|\*\*(.+?)\*\*|~~(.+?)~~|\*([^*\s](?:[^*\n]*?[^*\s])?)\*|\[([^\]\n]+)\]\(([^)\s]+)\)|(https?:\/\/[^\s<>]*[^\s<>.,;:!?'")\]])/i
 const SAFE_URL = /^(https?:\/\/|mailto:)/i
 
-const codeSx = { fontFamily: 'monospace', bgcolor: 'action.hover', borderRadius: 0.5, px: 0.5 }
+const codeSx = { fontFamily: 'monospace', bgcolor: 'action.hover', borderRadius: 0.5, px: 0.5, overflowWrap: 'anywhere' as const }
 
 /** A URL typed in a message: Ctrl/Cmd+click opens it, so a plain click can still select its text. */
 function BareLink({ url }: { url: string }) {
   const t = useT()
   return (
-    <Link href={url} target="_blank" rel="noopener noreferrer" title={t('Ctrl+click to open')}
+    <Link href={url} target="_blank" rel="noopener noreferrer" title={t('Ctrl+click to open')} sx={{ overflowWrap: 'anywhere' }}
       onClick={(e) => { if (!e.ctrlKey && !e.metaKey) e.preventDefault() }}>
       {url}
     </Link>
@@ -77,7 +77,7 @@ export function Markdown({ text, onToggle }: { text: string; onToggle?: (index: 
       const end = lines.indexOf('```', i + 1)
       const stop = end === -1 ? lines.length : end
       blocks.push(
-        <Box component="pre" key={k} sx={{ ...codeSx, p: 1, my: 0.5, overflowX: 'auto', whiteSpace: 'pre' }}>
+        <Box component="pre" key={k} sx={{ ...codeSx, p: 1, my: 0.5, maxWidth: '100%', overflowX: 'auto', whiteSpace: 'pre' }}>
           {lines.slice(i + 1, stop).join('\n')}
         </Box>,
       )
@@ -140,8 +140,9 @@ export function Markdown({ text, onToggle }: { text: string; onToggle?: (index: 
       blocks.push(<span key={k}>{renderInline(group.join('\n'))}</span>)
     }
   }
+  // Reading text: DESIGN.md touch scale, 16/24, in both modes.
   return (
-    <Typography variant="body1" component="div" sx={{ lineHeight: 1.375, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+    <Typography variant="body1" component="div" sx={{ fontSize: '1rem', lineHeight: '1.5rem', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', minWidth: 0 }}>
       {blocks}
     </Typography>
   )

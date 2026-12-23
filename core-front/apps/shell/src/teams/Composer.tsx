@@ -83,6 +83,8 @@ export function Composer({
   const [sending, setSending] = useState(false)
   const [error, setError] = useState('')
   const [formatting, setFormatting] = useState(false)
+  const [activeMention, setActiveMention] = useState(0)
+  const sendingRef = useRef(false)
   const selection = useRef<[number, number] | null>(null)
   const input = useRef<HTMLTextAreaElement>(null)
   const filePicker = useRef<HTMLInputElement>(null)
@@ -115,6 +117,10 @@ export function Composer({
 
   const query = MENTION_AT_CARET.exec(text.slice(0, caret))?.[2]
   const matches = query === undefined ? [] : members.filter((m) => m.display_name.toLowerCase().includes(query.toLowerCase())).slice(0, 6)
+  const active = matches.length > 0 ? Math.min(activeMention, matches.length - 1) : 0
+
+  // A fresh query restarts the highlight at the first suggestion.
+  useEffect(() => setActiveMention(0), [query])
 
   const onChange = (e: ChangeEvent<HTMLTextAreaElement | HTMLInputElement>) => {
     setText(e.target.value)
@@ -139,7 +145,9 @@ export function Composer({
 
   const send = async () => {
     const body = text.trim()
-    if ((!body && files.length === 0) || sending) return
+    // Ref guard, not just state: a second Enter/click before re-render must not double-send.
+    if ((!body && files.length === 0) || sendingRef.current) return
+    sendingRef.current = true
     setSending(true)
     setError('')
     try {
@@ -152,6 +160,7 @@ export function Composer({
     } catch (e) {
       setError(e instanceof Error && e.message ? e.message : t('The message could not be sent.'))
     } finally {
+      sendingRef.current = false
       setSending(false)
     }
   }
@@ -161,6 +170,24 @@ export function Composer({
       e.preventDefault()
       onCancelReply?.()
       return
+    }
+    // Mention suggestions take priority over sending: arrows move, Enter picks.
+    if (matches.length > 0) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault()
+        setActiveMention((active + 1) % matches.length)
+        return
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault()
+        setActiveMention((active - 1 + matches.length) % matches.length)
+        return
+      }
+      if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault()
+        pick(matches[active])
+        return
+      }
     }
     // With the formatting panel open, Enter is a new line and Ctrl/Cmd+Enter sends.
     if (e.key === 'Enter' && (formatting ? e.ctrlKey || e.metaKey : !e.shiftKey)) {
@@ -173,9 +200,9 @@ export function Composer({
     <Box sx={{ p: 1.5, borderTop: 1, borderColor: 'divider', position: 'relative' }}>
       {matches.length > 0 && (
         <Paper elevation={4} sx={{ position: 'absolute', bottom: '100%', left: 12, minWidth: 200, zIndex: 1 }}>
-          <List dense role="listbox" aria-label={t('Mention someone')}>
-            {matches.map((m) => (
-              <ListItemButton key={m.user_id} role="option" aria-selected={false} onClick={() => pick(m)}>
+          <List id="mention-listbox" dense role="listbox" aria-label={t('Mention someone')} aria-activedescendant={`mention-option-${matches[active].user_id}`}>
+            {matches.map((m, i) => (
+              <ListItemButton key={m.user_id} id={`mention-option-${m.user_id}`} role="option" aria-selected={i === active} onMouseEnter={() => setActiveMention(i)} onClick={() => pick(m)}>
                 {m.display_name}
               </ListItemButton>
             ))}
@@ -254,7 +281,17 @@ export function Composer({
           onKeyDown={onKeyDown}
           onSelect={(e) => setCaret((e.target as HTMLTextAreaElement).selectionStart ?? text.length)}
           placeholder={t(formatting ? 'Write a message (Ctrl+Enter to send)' : 'Write a message')}
-          slotProps={{ htmlInput: { 'aria-label': t('Message') } }}
+          slotProps={{
+            htmlInput: {
+              'aria-label': t('Message'),
+              'aria-expanded': matches.length > 0,
+              'aria-controls': matches.length > 0 ? 'mention-listbox' : undefined,
+              'aria-autocomplete': 'list' as const,
+              'aria-activedescendant': matches.length > 0 ? `mention-option-${matches[active].user_id}` : undefined,
+              // Editable touch text: DESIGN.md touch scale, 16/24.
+              style: { fontSize: '1rem', lineHeight: '1.5rem' },
+            },
+          }}
           multiline
           minRows={formatting ? 6 : 1}
           maxRows={formatting ? 20 : 8}

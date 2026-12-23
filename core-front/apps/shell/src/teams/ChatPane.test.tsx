@@ -47,6 +47,26 @@ describe('ChatPane', () => {
     expect(items.map((i) => within(i).getByText(/^body/).textContent)).toEqual(['body m1', 'body m2'])
   })
 
+  it('shows a quiet short timestamp, with the full date kept as its title', async () => {
+    renderPane()
+    const items = await screen.findAllByRole('article')
+    const short = new Date('2026-01-01T10:00:00Z').toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    expect(within(items[0]).getByText(short)).toBeInTheDocument()
+    expect(within(items[0]).getByText(short)).toHaveAttribute('title', new Date('2026-01-01T10:00:00Z').toLocaleString())
+    expect(within(items[0]).queryByText(new Date('2026-01-01T10:00:00Z').toLocaleString())).toBeNull()
+  })
+
+  it('does not render a message twice after a reconnect reload', async () => {
+    const { unmount } = renderPane()
+    await screen.findAllByRole('article')
+    unmount()
+    renderPane()
+    const items = await screen.findAllByRole('article')
+    expect(items).toHaveLength(2)
+    expect(screen.getAllByText('body m1')).toHaveLength(1)
+    expect(screen.getAllByText('body m2')).toHaveLength(1)
+  })
+
   it('shows the author photo when the author has one', async () => {
     listMessages.mockResolvedValue([msg('m1', '2026-01-01T10:00:00Z', { author_has_avatar: true })])
     const { container } = renderPane()

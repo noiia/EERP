@@ -142,19 +142,19 @@ function MessageItem({ m, stacked = false, onReact, onReply, onEdit, onDelete, o
         '&:hover, &:focus-within': { bgcolor: 'action.hover' },
         '&:hover .message-toolbar, &:focus-within .message-toolbar': { opacity: 1, pointerEvents: 'auto' },
         ...(open && { '& .message-toolbar': { opacity: 1, pointerEvents: 'auto' } }),
-        '&:hover .message-time': { opacity: 1 },
       }}
     >
       {stacked ? (
-        <Typography className="message-time" variant="caption" color="text.secondary" sx={{ position: 'absolute', left: 0, width: GUTTER, textAlign: 'center', top: 6, fontSize: '0.7rem', opacity: 0 }}>{hm(m.created_at)}</Typography>
+        // Quiet but always visible: a secondary short time, full date in the row title.
+        <Typography className="message-time" variant="caption" color="text.secondary" sx={{ position: 'absolute', left: 0, width: GUTTER, textAlign: 'center', top: 6, fontSize: '0.8125rem', lineHeight: '1.125rem' }}>{hm(m.created_at)}</Typography>
       ) : (
         <>
           <Box sx={{ position: 'absolute', left: 16, top: 4 }}>
             <AvatarWithPresence userId={m.author_id} label={m.author_name} size={40} src={avatarUrl(m.author_id, m.author_has_avatar)} />
           </Box>
           <Stack direction="row" spacing={1} sx={{ alignItems: 'baseline' }}>
-            <Typography component="span" sx={{ fontWeight: 600, fontSize: '1rem' }}>{m.author_name}</Typography>
-            <Typography variant="caption" color="text.secondary" title={sentAt}>{sentAt}</Typography>
+            <Typography component="span" sx={{ fontWeight: 600, fontSize: '1rem', lineHeight: '1.5rem' }}>{m.author_name}</Typography>
+            <Typography variant="caption" color="text.secondary" title={sentAt}>{hm(m.created_at)}</Typography>
           </Stack>
         </>
       )}
