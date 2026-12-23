@@ -3,7 +3,7 @@ import { useState } from 'react'
 import Stack from '@mui/material/Stack'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
-import { useT, ViewBanner } from '@eerp/core-front'
+import { trackSave, useT, ViewBanner } from '@eerp/core-front'
 import { setReportsLayout } from '@/lib/report-settings'
 
 // Settings -> Global settings -> Reports: the workspace-wide PDF report
@@ -29,7 +29,7 @@ export default function ReportsGlobalSettings({
   async function save(next: { footer: string; address: string }) {
     setError(null)
     setSaving(true)
-    const result = await setReportsLayout(next)
+    const result = await trackSave(() => setReportsLayout(next))
     setSaving(false)
     if (!result.ok) setError(result.message)
   }

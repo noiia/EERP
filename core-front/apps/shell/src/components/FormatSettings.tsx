@@ -7,7 +7,7 @@ import MenuItem from '@mui/material/MenuItem'
 import Select from '@mui/material/Select'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
-import { DATE_FORMATS, formatDatePattern, formatNumber, useFormatStore, useT, ViewBanner } from '@eerp/core-front'
+import { DATE_FORMATS, formatDatePattern, formatNumber, trackSave, useFormatStore, useT, ViewBanner } from '@eerp/core-front'
 import { setWorkspaceDateFormat, setWorkspaceNumberFormat } from '@/lib/preferences'
 
 // Settings → Formats: how numbers display across the whole workspace. The durable
@@ -58,10 +58,12 @@ export default function FormatSettings({ canEdit }: { canEdit: boolean }) {
     setError(null)
     setNumberFormat(next) // optimistic: the whole app reformats immediately
     setSaving(true)
-    const result = await setWorkspaceNumberFormat({
-      decimal_separator: next.decimalSeparator,
-      thousands_separator: next.thousandsSeparator,
-    })
+    const result = await trackSave(() =>
+      setWorkspaceNumberFormat({
+        decimal_separator: next.decimalSeparator,
+        thousands_separator: next.thousandsSeparator,
+      }),
+    )
     setSaving(false)
     if (!result.ok) {
       setNumberFormat(previous)
@@ -74,7 +76,7 @@ export default function FormatSettings({ canEdit }: { canEdit: boolean }) {
     setError(null)
     setDateFormat(next)
     setSaving(true)
-    const result = await setWorkspaceDateFormat(next)
+    const result = await trackSave(() => setWorkspaceDateFormat(next))
     setSaving(false)
     if (!result.ok) {
       setDateFormat(previous)

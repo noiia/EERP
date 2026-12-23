@@ -1,5 +1,6 @@
 'use client'
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from 'react'
+import { trackSave } from '@eerp/core-front'
 
 // Locally ordered list: HTML5 drag-and-drop (as the Kanban renderer) or Alt + the prev/next
 // key on a focused item reorders at once, then saves; a rejected save puts the old order back.
@@ -20,7 +21,7 @@ export function useReorder<T extends { id: string }>(
     next.splice(to, 0, next.splice(from, 1)[0])
     const prev = list
     setList(next)
-    save(next.map((x) => x.id)).catch((e: unknown) => { setList(prev); onError(e) })
+    trackSave(() => save(next.map((x) => x.id))).catch((e: unknown) => { setList(prev); onError(e) })
   }
   const itemProps = (id: string) => ({
     draggable: true,

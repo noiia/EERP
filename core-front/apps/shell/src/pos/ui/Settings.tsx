@@ -11,7 +11,7 @@ import Stack from '@mui/material/Stack'
 import Switch from '@mui/material/Switch'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
-import { ApiError, BannerScope, BannerSlot, ErrorAlert, hasPermission, T, unwrapActionResult, useSessionStore, useT } from '@eerp/core-front'
+import { ApiError, BannerScope, BannerSlot, ErrorAlert, hasPermission, T, trackSave, unwrapActionResult, useSessionStore, useT } from '@eerp/core-front'
 import { listRecords } from '@/lib/relation-actions'
 import { posClient, type PosClient } from '../client'
 import { linesEscPos } from '../printer/ticket'
@@ -134,7 +134,7 @@ export function Settings({ store, boot, device, online, onBoot, onBack, onLeave,
   async function toggle(p: ProductRow, onTill: boolean) {
     setError(null)
     try {
-      await client.setVisibility(p.id, !onTill)
+      await trackSave(() => client.setVisibility(p.id, !onTill))
       setProducts((ps) => ps?.map((x) => (x.id === p.id ? { ...x, pos_hidden: !onTill } : x)) ?? null)
       await refreshCatalog()
     } catch (e) { fail(e) }

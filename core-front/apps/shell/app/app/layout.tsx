@@ -23,6 +23,7 @@ import {
   RelationOpsProvider,
   SavedFilterOpsProvider,
   UndoToastHost,
+  SaveFeedbackHost,
   layout,
 } from '@eerp/core-front'
 import { activeModuleNames } from '../../src/lib/module-state'
@@ -208,6 +209,7 @@ export default async function ErpLayout({ children }: { children: ReactNode }) {
                       Each view opens its own, nearer scope (banner.tsx). */}
                     <BannerScope>
                       <BannerSlot />
+                      <SaveFeedbackHost />
                       {children}
                     </BannerScope>
                   </Box>

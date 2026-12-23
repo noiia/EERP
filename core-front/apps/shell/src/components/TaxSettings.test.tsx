@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { SaveFeedbackHost, useSaveFeedbackStore } from '@eerp/core-front'
 import type { TaxSettings as TaxSettingsValue } from '@/lib/tax-settings'
 
 // The save is a Server Action; the component only sees its result object.
@@ -15,6 +16,7 @@ const excluded: TaxSettingsValue = { price_mode: 'tax_excluded' }
 beforeEach(() => {
   saveMock.mockReset()
   saveMock.mockResolvedValue({ ok: true })
+  useSaveFeedbackStore.setState({ pending: 0, savedAt: null })
 })
 
 describe('TaxSettings', () => {
@@ -35,6 +37,21 @@ describe('TaxSettings', () => {
     render(<TaxSettings canEdit initialSettings={excluded} />)
     fireEvent.click(screen.getByLabelText(/tax already included in the price/i))
     expect(await screen.findByText('Missing permission settings:tax:write')).toBeInTheDocument()
+  })
+
+  it('shows Saving… then Saved through the save-feedback host', async () => {
+    let resolveSave!: (result: { ok: true }) => void
+    saveMock.mockImplementation(() => new Promise<{ ok: true }>((resolve) => { resolveSave = resolve }))
+    render(
+      <>
+        <TaxSettings canEdit initialSettings={excluded} />
+        <SaveFeedbackHost />
+      </>,
+    )
+    fireEvent.click(screen.getByLabelText(/tax already included in the price/i))
+    expect(await screen.findByText('Saving…')).toBeInTheDocument()
+    resolveSave({ ok: true })
+    expect(await screen.findByText('Saved.')).toBeInTheDocument()
   })
 
   it('renders read-only without the write permission', () => {
