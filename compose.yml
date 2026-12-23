@@ -201,6 +201,44 @@ services:
       timeout: 5s
       retries: 5
 
+  # Standalone OCR worker (docs/adr/ADR-052-ocr-service.md): extracts text from
+  # S3-stored images/PDFs with tesseract. Started by default like pdf-service
+  # (no profile, no container_name) so `docker compose up -d --build` alone is
+  # enough for extraction to work; core-back reaches it over NATS (queue
+  # `ocr-workers`, subject `ocr.extract`) and falls back to direct HTTP. The
+  # worker fetches objects itself with its own S3 credentials — never passed
+  # in a NATS message or HTTP body. Scale with
+  # `docker compose up -d --build --scale ocr-service=N`; N replicas subscribed
+  # to the same NATS queue group are competing consumers with zero code change.
+  ocr-service:
+    logging: *logging
+    restart: always
+    build:
+      context: .
+      dockerfile: tools/ocr-service/Dockerfile
+    environment:
+      NATS_URL: nats://nats:4222
+      # Garage, as core-back's eerp-config.docker.json sees it: in-network
+      # endpoint, region and bucket. Credentials come from the gitignored .env
+      # infra/bootstrap.sh generates (EERP_S3_*, shared with core-back).
+      S3_ENDPOINT: http://garage:3900
+      S3_REGION: garage
+      S3_BUCKET: eerp
+      S3_ACCESS_KEY: ${EERP_S3_ACCESS_KEY:?run infra/bootstrap.sh (or set EERP_S3_ACCESS_KEY in .env)}
+      S3_SECRET_KEY: ${EERP_S3_SECRET_KEY:?run infra/bootstrap.sh (or set EERP_S3_SECRET_KEY in .env)}
+    expose:
+      - "8093"
+    depends_on:
+      nats:
+        condition: service_healthy
+      garage:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/app/ocr-service", "-healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   # Compiles user cron code (Go) to WASM (docs/adr/ADR-046-user-cron-code-wasm.md).
   # Reached over HTTP only (cron_builder_url): a compiled .wasm exceeds NATS's
   # 1 MB message cap. Stateless; scale with --scale cron-builder=N (Docker DNS
