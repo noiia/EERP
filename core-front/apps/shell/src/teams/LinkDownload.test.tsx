@@ -12,6 +12,14 @@ describe('LinkDownload', () => {
     click.mockRestore()
   })
 
+  it('still downloads once after a rerender', () => {
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    const { rerender } = render(<LinkDownload token="t" info={{ name: 'x.pdf', size: 2048 }} />)
+    rerender(<LinkDownload token="t" info={{ name: 'x.pdf', size: 2048 }} />)
+    expect(click).toHaveBeenCalledTimes(1)
+    click.mockRestore()
+  })
+
   it('never starts a download for a dead link', () => {
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
     render(<LinkDownload token="t" info={null} />)

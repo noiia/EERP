@@ -31,7 +31,7 @@ vi.mock('./client', () => ({
 
 import { preloadLazyComponents, useSessionStore } from '@eerp/core-front'
 import { FilesPane, sortItems } from './FilesPane'
-import { fileIconSrc } from './FileIcon'
+import { FileIcon, fileIconSrc, fileTypeLabel } from './FileIcon'
 
 beforeAll(() => preloadLazyComponents())
 afterEach(() => vi.unstubAllGlobals())
@@ -484,6 +484,53 @@ describe('sortItems', () => {
     ['updated', ['a', 'B2', 'b10']],
   ] as const)('%s', (key, want) => {
     expect(sortItems(items, key).map((i) => i.name)).toEqual(want)
+  })
+})
+
+describe('file type labels', () => {
+  it('names folders and file extensions without depending on case', () => {
+    expect(fileTypeLabel('Specs', true)).toBe('Folder')
+    expect(fileTypeLabel('Plan.PDF')).toBe('PDF')
+    expect(fileTypeLabel('archive.tar.gz')).toBe('GZ')
+    expect(fileTypeLabel('README')).toBe('File')
+  })
+  it('announces the type to assistive technology beside the decorative icon', () => {
+    render(<FileIcon name="Plan.docx" />)
+    expect(screen.getByText('DOCX')).toBeInTheDocument()
+    render(<FileIcon name="Specs" folder />)
+    expect(screen.getByText('Folder')).toBeInTheDocument()
+  })
+})
+
+describe('FilesPane layout alignment', () => {
+  beforeEach(() => {
+    for (const f of Object.values(c)) f.mockReset().mockResolvedValue(undefined)
+    c.listFiles.mockResolvedValue(listing)
+    useSessionStore.setState({ identity: { userId: 'me' } } as never)
+  })
+
+  it('scrolls only the table, keeping breadcrumbs and search reachable', async () => {
+    render(<FilesPane teamId="t1" folderId="f1" role="owner" />)
+    const scroll = await screen.findByTestId('teams-files-scroll')
+    expect(scroll).toContainElement(screen.getByRole('table'))
+    expect(scroll).not.toContainElement(screen.getByRole('navigation', { name: 'Path' }))
+    expect(scroll).not.toContainElement(screen.getByRole('searchbox', { name: 'Search all files' }))
+  })
+
+  it('keeps a long file name in full instead of truncating it', async () => {
+    const longName = 'Quarterly-report-2026-with-a-very-long-descriptive-title-that-must-remain-readable.pdf'
+    c.listFiles.mockResolvedValue({ ...listing, files: [{ ...listing.files[0], name: longName }] })
+    render(<FilesPane teamId="t1" role="owner" />)
+    const link = await screen.findByRole('link', { name: longName })
+    expect(link.textContent).toBe(longName)
+  })
+
+  it('does not fetch the folder again on a rerender (theme switch keeps the listing)', async () => {
+    const { rerender } = render(<FilesPane teamId="t1" folderId="f1" role="owner" />)
+    await waitFor(() => expect(c.listFiles).toHaveBeenCalledTimes(1))
+    rerender(<FilesPane teamId="t1" folderId="f1" role="owner" />)
+    await new Promise((r) => setTimeout(r, 50))
+    expect(c.listFiles).toHaveBeenCalledTimes(1)
   })
 })
 

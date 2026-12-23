@@ -117,6 +117,7 @@ type Action = {
 /** Icon buttons on a wide screen; one ⋮ menu when narrow (phone or the conversation's side panel). */
 function Actions({ actions, menu, label }: { actions: Action[]; menu: boolean; label: string }) {
   const t = useT()
+  const coarse = useMediaQuery('(pointer: coarse)')
   const [anchor, setAnchor] = useState<HTMLElement | null>(null)
   if (!actions.length) return null
   const link = (a: Action) =>
@@ -126,6 +127,7 @@ function Actions({ actions, menu, label }: { actions: Action[]; menu: boolean; l
       <>
         <IconButton
           size="small"
+          sx={{ width: 44, height: 44 }}
           aria-label={`${t('More actions')} ${label}`.trim()}
           onClick={(e) => setAnchor(e.currentTarget)}
         >
@@ -140,7 +142,7 @@ function Actions({ actions, menu, label }: { actions: Action[]; menu: boolean; l
                 setAnchor(null)
                 a.onClick?.()
               }}
-              sx={a.danger ? { color: 'error.main' } : undefined}
+              sx={{ minHeight: 36, px: 1.5, ...(a.danger ? { color: 'error.main' } : {}) }}
             >
               <FontAwesomeIcon icon={a.icon} fixedWidth style={{ marginRight: 8 }} />
               {a.label}
@@ -155,6 +157,7 @@ function Actions({ actions, menu, label }: { actions: Action[]; menu: boolean; l
         <Tooltip key={a.label} title={a.label}>
           <IconButton
             size="small"
+            sx={coarse ? { width: 44, height: 44 } : undefined}
             aria-label={a.label}
             color={a.danger ? 'error' : 'default'}
             {...link(a)}
@@ -375,7 +378,7 @@ export function FilesPane({
         component="button"
         onClick={() => setInPanel(id)}
         underline="hover"
-        sx={{ verticalAlign: 'baseline' }}
+        sx={{ verticalAlign: 'baseline', overflowWrap: 'anywhere' }}
       >
         {label}
       </Link>
@@ -480,7 +483,7 @@ export function FilesPane({
   const named = (icon: ReactNode, link: ReactNode, path?: { name: string }[]) => (
     <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
       {icon}
-      <Box sx={{ minWidth: 0 }}>
+      <Box sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
         {link}
         {where(path)}
       </Box>
@@ -491,7 +494,7 @@ export function FilesPane({
     <Box
       data-testid="teams-files-pane"
       {...dropOn(folderId ?? '')}
-      sx={{ p: compact ? 1 : 2, overflow: 'auto', height: '100%' }}
+      sx={{ p: compact ? 1 : 2, height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0 }}
     >
       <Stack
         direction="row"
@@ -583,10 +586,17 @@ export function FilesPane({
           <T text="No files found." />
         </Typography>
       )}
-      <Table size="small">
+      <Box data-testid="teams-files-scroll" sx={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
+      <Table
+        size="small"
+        sx={{
+          '& .MuiTableCell-root': { padding: '0 12px', height: 40 },
+          '& .MuiTableHead .MuiTableCell-root': { height: 36 },
+        }}
+      >
         <TableHead>
           <TableRow>
-            <TableCell>
+            <TableCell sx={{ overflowWrap: 'anywhere' }}>
               <T text="Name" />
             </TableCell>
             {cell(<T text="Size" />)}
@@ -650,6 +660,7 @@ export function FilesPane({
           ))}
         </TableBody>
       </Table>
+      </Box>
 
       {newDocument && (
         <OfficeDialog
