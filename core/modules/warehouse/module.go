@@ -75,10 +75,6 @@ type ProductVariant struct {
 	// snapshotFromVariant (handler.go and quote_handler.go) prefers this over
 	// Product.UnitPrice when present.
 	UnitPrice *float64 `db:"unit_price" json:"unit_price"`
-	// TaxRate, when set, is this variant's own extra tax rate (0..1) — sale's
-	// snapshot puts it in the line's tax_rate beside the product's taxes
-	// (sale.ProductTax); nil means none.
-	TaxRate *float64 `db:"tax_rate" json:"tax_rate"`
 	// Picture is the flag behind the form's boolean/picture widget: true ⇔ a
 	// picture exists on the (table, record, picture) anchor; the picture
 	// service owns the bytes. Public-declared, so the website shows it.

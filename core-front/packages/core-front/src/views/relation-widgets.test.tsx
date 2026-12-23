@@ -496,6 +496,31 @@ describe('relation/tags (many2many)', () => {
     expect(screen.getByText('Available once the record has been saved.')).toBeInTheDocument()
   })
 
+  it('edits the records held in widgetOptions.unsavedField before the first save, no junction write', async () => {
+    const field: FieldDescriptor = { ...tagsField, widgetOptions: { unsavedField: 'tax_ids' } }
+    const ops = stubOps({ list: vi.fn(async () => companies) })
+    const { onChangeField } = renderWidget(field, ops, {
+      recordId: null,
+      draft: { tax_ids: [{ id: 'c1', name: 'Acme' }] },
+    })
+    expect(screen.queryByText('Available once the record has been saved.')).not.toBeInTheDocument()
+    expect(screen.getByText('Acme')).toBeInTheDocument()
+
+    const input = screen.getByRole('combobox')
+    fireEvent.click(input)
+    fireEvent.change(input, { target: { value: 'glo' } })
+    fireEvent.click(await screen.findByText('Globex'))
+    expect(onChangeField).toHaveBeenLastCalledWith('tax_ids', [
+      { id: 'c1', name: 'Acme' },
+      expect.objectContaining({ id: 'c2', name: 'Globex' }),
+    ])
+
+    fireEvent.click(screen.getByText('Acme').closest('.MuiChip-root')!.querySelector('.MuiChip-deleteIcon')!)
+    expect(onChangeField).toHaveBeenLastCalledWith('tax_ids', [])
+    expect(ops.create).not.toHaveBeenCalled()
+    expect(ops.remove).not.toHaveBeenCalled()
+  })
+
   it('resolves every linked tag in ONE batched list call, never one get() per row (was N+1)', async () => {
     const listMock = vi.fn(async (entity: string) => (entity === 'crm_tag' ? junctions : companies))
     const ops = stubOps({ list: listMock })
@@ -1219,11 +1244,10 @@ describe('totals/recap', () => {
   it('sums each line\'s own already-computed total into one aggregate tax row', async () => {
     const lines: RelationRecord[] = [
       // total is server-computed (handler.go's computeLineTotal) — the
-      // widget only ever sums it, never re-derives tax from tax_rate itself
-      // once it's present.
-      { id: 'l1', quantity: 2, unit_price: 50, tax_rate: 0.2, total: 120 }, // 100 HT, 20 tax
-      { id: 'l2', quantity: 3, unit_price: 10, tax_rate: 0.1, total: 33 }, // 30 HT, 3 tax
-      { id: 'l3', quantity: 1, unit_price: 100, tax_rate: 0.2, total: 120 }, // 100 HT, 20 tax
+      // widget only ever sums it, never re-derives tax itself.
+      { id: 'l1', quantity: 2, unit_price: 50, total: 120 }, // 100 HT, 20 tax
+      { id: 'l2', quantity: 3, unit_price: 10, total: 33 }, // 30 HT, 3 tax
+      { id: 'l3', quantity: 1, unit_price: 100, total: 120 }, // 100 HT, 20 tax
     ]
     const ops = stubOps({ list: vi.fn(async () => lines) })
     renderWidget(totalsField, ops, { recordId: 'inv1' })
@@ -1238,28 +1262,26 @@ describe('totals/recap', () => {
   })
 
   it('recomputes when the lines table announces a created or edited line', async () => {
-    const ops = stubOps({ list: vi.fn(async () => [{ id: 'l1', quantity: 1, unit_price: 100, tax_rate: 0.2, total: 120 }]) })
+    const ops = stubOps({ list: vi.fn(async () => [{ id: 'l1', quantity: 1, unit_price: 100, total: 120 }]) })
     renderWidget(totalsField, ops, { recordId: 'inv1' })
     expect(await screen.findByText('100.00')).toBeInTheDocument()
     ;(ops.list as ReturnType<typeof vi.fn>).mockResolvedValue([
-      { id: 'l1', quantity: 3, unit_price: 100, tax_rate: 0.2, total: 360 },
+      { id: 'l1', quantity: 3, unit_price: 100, total: 360 },
     ])
     useEntityRefreshStore.getState().bump('sale_line')
     expect(await screen.findByText('300.00')).toBeInTheDocument()
   })
 
-  it('falls back to tax_rate applied inline when total is absent (quote_line, which never got the many2many taxes/Total column)', async () => {
+  it('reads each line\'s own subtotal when present (tax-included pricing: below quantity × unit_price)', async () => {
     const lines: RelationRecord[] = [
-      { id: 'l1', quantity: 2, unit_price: 50, tax_rate: 0.2 }, // 100 HT, 20 tax
-      { id: 'l2', quantity: 3, unit_price: 10, tax_rate: 0.1 }, // 30 HT, 3 tax
+      { id: 'l1', quantity: 1, unit_price: 120, subtotal: 100, total: 120 }, // 120 including 20% tax
     ]
     const ops = stubOps({ list: vi.fn(async () => lines) })
     renderWidget(totalsField, ops, { recordId: 'q1' })
 
-    // subtotal = 100 + 30 = 130; tax = 20 + 3 = 23; total = 153
-    expect(await screen.findByText('130.00')).toBeInTheDocument()
-    expect(screen.getByText('23.00')).toBeInTheDocument()
-    expect(screen.getByText('153.00')).toBeInTheDocument()
+    expect(await screen.findByText('100.00')).toBeInTheDocument()
+    expect(screen.getByText('20.00')).toBeInTheDocument()
+    expect(screen.getByText('120.00')).toBeInTheDocument()
   })
 
   it('renders nothing for an unsaved record (no id to scope lines to)', () => {
@@ -1269,8 +1291,8 @@ describe('totals/recap', () => {
 
   it('treats a missing quantity column as 1, not 0 (e.g. propertymanagement billing lines, priced flat with no quantity concept)', async () => {
     const lines: RelationRecord[] = [
-      { id: 'l1', unit_price: 800, tax_rate: 0 }, // rent — no `quantity` key at all
-      { id: 'l2', unit_price: 50, tax_rate: 0.2 }, // condo fees
+      { id: 'l1', unit_price: 800, total: 800 }, // rent — no `quantity` key at all
+      { id: 'l2', unit_price: 50, total: 60 }, // condo fees, 20% tax
     ]
     const ops = stubOps({ list: vi.fn(async () => lines) })
     renderWidget(totalsField, ops, { recordId: 'p1' })
@@ -1282,7 +1304,7 @@ describe('totals/recap', () => {
   })
 
   it('still respects a REAL quantity of 0 on entities that do have the column (never silently upgraded to 1)', async () => {
-    const lines: RelationRecord[] = [{ id: 'l1', quantity: 0, unit_price: 100, tax_rate: 0.2 }]
+    const lines: RelationRecord[] = [{ id: 'l1', quantity: 0, unit_price: 100 }]
     const ops = stubOps({ list: vi.fn(async () => lines) })
     renderWidget(totalsField, ops, { recordId: 'inv1' })
 
@@ -1294,7 +1316,7 @@ describe('totals/recap', () => {
   it('suffixes every figure with the active company\'s currency, same as any number/monetary field', async () => {
     useCompanyStore.getState().setCurrency('USD')
     try {
-      const lines: RelationRecord[] = [{ id: 'l1', quantity: 1, unit_price: 100, tax_rate: 0.2 }]
+      const lines: RelationRecord[] = [{ id: 'l1', quantity: 1, unit_price: 100, total: 120 }]
       const ops = stubOps({ list: vi.fn(async () => lines) })
       renderWidget(totalsField, ops, { recordId: 'inv1' })
 
@@ -1304,6 +1326,44 @@ describe('totals/recap', () => {
     } finally {
       useCompanyStore.getState().setCurrency('')
     }
+  })
+
+  it("rounds the exact sums to the currency's digits and keeps the exact value in the hover", async () => {
+    useCompanyStore.getState().setCurrency('JPY', 0)
+    try {
+      const lines: RelationRecord[] = [
+        { id: 'l1', subtotal: 10.4, total: 12.48 },
+        { id: 'l2', subtotal: 10.4, total: 12.48 },
+      ]
+      renderWidget(totalsField, stubOps({ list: vi.fn(async () => lines) }), { recordId: 'inv1' })
+      // 20.8 → 21, not 10 + 10: the total is the rounding of the exact sum.
+      const subtotal = await screen.findByText('21 JPY')
+      expect(subtotal).toHaveAttribute('title', '20.8')
+      expect(screen.getByText('25 JPY')).toHaveAttribute('title', '24.96')
+    } finally {
+      useCompanyStore.getState().setCurrency('')
+    }
+  })
+
+  it('reads the tax detail rank by rank when the Tax row is hovered', async () => {
+    const read = vi.fn(async () => ({
+      taxes: [
+        { name: 'Parcel', rank: 0, kind: 'fixed', rate: 0, amount: 0.5, lines: 2, base: 20, tax: 1 },
+        { name: 'VAT', rank: 1, kind: 'percentage', rate: 0.2, amount: 0, lines: 2, base: 21, tax: 4.2 },
+      ],
+    }))
+    const lines: RelationRecord[] = [{ id: 'l1', subtotal: 20, total: 25.2 }]
+    const field: FieldDescriptor = { ...totalsField, widgetOptions: { taxDetail: true } }
+    const Widget = fieldWidget(field)
+    render(
+      <RelationOpsProvider ops={stubOps({ list: vi.fn(async () => lines), read })}>
+        <Widget field={field} value={null} onChange={vi.fn()} entity="invoice" recordId="inv1" />
+      </RelationOpsProvider>,
+    )
+    fireEvent.mouseOver(await screen.findByText('5.20'))
+    expect(await screen.findByText(/Rank 0 · Parcel: 2 × 0.5 = 1/)).toBeInTheDocument()
+    expect(screen.getByText(/Rank 1 · VAT: 21 × 20 % = 4.2/)).toBeInTheDocument()
+    expect(read).toHaveBeenCalledWith('invoice', 'inv1', 'taxes')
   })
 })
 

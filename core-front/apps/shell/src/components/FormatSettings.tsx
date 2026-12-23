@@ -9,6 +9,7 @@ import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
 import { DATE_FORMATS, formatDatePattern, formatNumber, trackSave, useFormatStore, useT, ViewBanner } from '@eerp/core-front'
 import { setWorkspaceDateFormat, setWorkspaceNumberFormat } from '@/lib/preferences'
+import CurrencyDecimalsSettings from './CurrencyDecimalsSettings'
 
 // Settings → Formats: how numbers display across the whole workspace. The durable
 // value is server state (app_settings key format.number, PUT /settings/format,
@@ -161,6 +162,8 @@ export default function FormatSettings({ canEdit }: { canEdit: boolean }) {
             {t('Used where space is short, such as the website booking list on a phone.')}
           </Typography>
         </Stack>
+
+        <CurrencyDecimalsSettings canEdit={canEdit} />
 
         {!canEdit && (
           <Typography variant="body2" color="text.secondary">

@@ -36,9 +36,11 @@ func TestQuoteLine_RankedTaxesCompound(t *testing.T) {
 	}
 	var line map[string]any
 	must(t, json.Unmarshal(rec.Body.Bytes(), &line))
-	// 1.10 * 1.05 - 1 = 0.155 (compounded, fixed ignored), not 0.15.
-	if got := line["tax_rate"].(float64); got < 0.155-1e-9 || got > 0.155+1e-9 {
-		t.Errorf("tax_rate = %v, want 0.155", got)
+	// Quote lines carry real tax links now: the fixed tax applies too, and
+	// the ranks cascade — (price + 0.50) × 1.10 × 1.05.
+	price := line["unit_price"].(float64)
+	if got, want := line["total"].(float64), (price+0.5)*1.1*1.05; got < want-1e-9 || got > want+1e-9 {
+		t.Errorf("total = %v, want %v", got, want)
 	}
 }
 

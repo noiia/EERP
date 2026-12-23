@@ -27,6 +27,10 @@ type ListFilter struct {
 	// In keeps rows whose column's value is one of Values — the search
 	// bar's multi-select filter (e.g. status in [open, pending]).
 	In map[string][]string
+	// NotIn keeps rows whose column's value is none of Values — NULL and ''
+	// included (a draft-less status stays in): "not equal" with one value,
+	// e.g. a Graph tile's revenue excluding draft and cancelled invoices.
+	NotIn map[string][]string
 	// GT/GTE/LT/LTE keep rows whose column compares against the value —
 	// the search bar's number/date range filters. Compared with a
 	// type-aware cast (numeric or timestamptz, from the column's GoType),
@@ -41,8 +45,10 @@ type ListFilter struct {
 	Empty []string
 	// Geo holds the geo params (near/within/covers/inside) — see GeoFilter.
 	Geo GeoFilter
-	// Order sorts the page by one column, "-" prefixed for descending, with the
-	// primary key as tiebreak so consecutive pages never repeat or skip a row.
+	// Order sorts the page: comma-separated terms, each "[-]<column>" or
+	// "[-]<column>:<table>.<label>" (a many2one sorted by its related record's
+	// label — see orderClauses), with the primary key as last tiebreak so
+	// consecutive pages never repeat or skip a row.
 	// Empty = no ORDER BY (heap order — fine for one page, unstable to page
 	// through). A near[] ordering, when present, takes precedence.
 	Order string

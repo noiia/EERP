@@ -831,14 +831,13 @@ describe("propertymanagement.generateRentReceipt", () => {
         if (entity === "property_management_billing_line") {
           // subtotal/total are backend-computed (handler.go's
           // computeBillingLineTotal) — the handler only ever SUMS subtotal,
-          // never re-derives tax from unit_price/tax_rate itself (subtotal
+          // never re-derives tax from unit_price itself (subtotal
           // isn't just unit_price once tax.price_mode can be tax_included).
           return [
             {
               id: "bl1",
               name: "Apartment",
               unit_price: 1000,
-              tax_rate: 0.2,
               subtotal: 1000,
               total: 1200,
             },
@@ -846,7 +845,6 @@ describe("propertymanagement.generateRentReceipt", () => {
               id: "bl2",
               name: "Condominium fees",
               unit_price: 100,
-              tax_rate: 0,
               subtotal: 100,
               total: 100,
             },

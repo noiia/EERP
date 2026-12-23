@@ -152,17 +152,18 @@ func (h *Handler) SetVisibility(c *echo.Context) error {
 }
 
 type bootTax struct {
-	Kind   string  `json:"kind"`
-	Rate   float64 `json:"rate"`
-	Amount float64 `json:"amount"`
-	Rank   int     `json:"rank"`
+	ID     uuid.UUID `json:"id"`
+	Kind   string    `json:"kind"`
+	Rate   float64   `json:"rate"`
+	Amount float64   `json:"amount"`
+	Rank   int       `json:"rank"`
 }
 
 type bootVariant struct {
 	ID        uuid.UUID `json:"id"`
 	Name      string    `json:"name"`
 	UnitPrice *float64  `json:"unit_price"`
-	TaxRate   *float64  `json:"tax_rate"`
+	Taxes     []bootTax `json:"taxes"`
 	Picture   bool      `json:"picture"`
 }
 
@@ -292,7 +293,11 @@ func (h *Handler) catalog(ctx context.Context, tenant uuid.UUID, since *time.Tim
 				(SELECT max(greatest(v.updated_at, v.deleted_at)) FROM product_variant v WHERE v.tenant_id = p.tenant_id AND v.product_id = p.id),
 				(SELECT max(greatest(pt.updated_at, pt.deleted_at, t.updated_at, t.deleted_at)) FROM product_tax pt
 					JOIN sale_tax t ON t.id = pt.sale_tax_id AND t.tenant_id = pt.tenant_id
-					WHERE pt.tenant_id = p.tenant_id AND pt.product_id = p.id)) > $2 END
+					WHERE pt.tenant_id = p.tenant_id AND pt.product_id = p.id),
+				(SELECT max(greatest(vt.updated_at, vt.deleted_at, t.updated_at, t.deleted_at)) FROM variant_tax vt
+					JOIN product_variant v ON v.id = vt.variant_id AND v.product_id = p.id
+					JOIN sale_tax t ON t.id = vt.sale_tax_id AND t.tenant_id = vt.tenant_id
+					WHERE vt.tenant_id = p.tenant_id)) > $2 END
 		ORDER BY p.name, p.id`, tenant, since)
 	if err != nil {
 		return nil, nil, err
@@ -323,7 +328,7 @@ func (h *Handler) catalog(ctx context.Context, tenant uuid.UUID, since *time.Tim
 		ids = append(ids, p.ID)
 	}
 
-	trows, err := h.db.Query(ctx, `SELECT pt.product_id, t.kind, t.rate, t.amount, t.rank FROM product_tax pt
+	trows, err := h.db.Query(ctx, `SELECT pt.product_id, t.id, t.kind, t.rate, t.amount, t.rank FROM product_tax pt
 		JOIN sale_tax t ON t.id = pt.sale_tax_id AND t.tenant_id = pt.tenant_id AND t.deleted_at IS NULL
 		WHERE pt.tenant_id=$1 AND pt.deleted_at IS NULL AND pt.product_id = ANY($2) ORDER BY t.name, t.id`, tenant, ids)
 	if err != nil {
@@ -333,7 +338,7 @@ func (h *Handler) catalog(ctx context.Context, tenant uuid.UUID, since *time.Tim
 	for trows.Next() {
 		var pid uuid.UUID
 		var t bootTax
-		if err := trows.Scan(&pid, &t.Kind, &t.Rate, &t.Amount, &t.Rank); err != nil {
+		if err := trows.Scan(&pid, &t.ID, &t.Kind, &t.Rate, &t.Amount, &t.Rank); err != nil {
 			return nil, nil, err
 		}
 		out[byID[pid]].Taxes = append(out[byID[pid]].Taxes, t)
@@ -342,19 +347,46 @@ func (h *Handler) catalog(ctx context.Context, tenant uuid.UUID, since *time.Tim
 		return nil, nil, err
 	}
 
-	vrows, err := h.db.Query(ctx, `SELECT product_id, id, name, unit_price, tax_rate, coalesce(picture,false) FROM product_variant
+	vrows, err := h.db.Query(ctx, `SELECT product_id, id, name, unit_price, coalesce(picture,false) FROM product_variant
 		WHERE tenant_id=$1 AND deleted_at IS NULL AND product_id = ANY($2) ORDER BY name, id`, tenant, ids)
 	if err != nil {
 		return nil, nil, err
 	}
 	defer vrows.Close()
+	variants := map[uuid.UUID][2]int{} // variant id -> (product, variant) index
 	for vrows.Next() {
 		var pid uuid.UUID
-		var v bootVariant
-		if err := vrows.Scan(&pid, &v.ID, &v.Name, &v.UnitPrice, &v.TaxRate, &v.Picture); err != nil {
+		v := bootVariant{Taxes: []bootTax{}}
+		if err := vrows.Scan(&pid, &v.ID, &v.Name, &v.UnitPrice, &v.Picture); err != nil {
 			return nil, nil, err
 		}
-		out[byID[pid]].Variants = append(out[byID[pid]].Variants, v)
+		pi := byID[pid]
+		out[pi].Variants = append(out[pi].Variants, v)
+		variants[v.ID] = [2]int{pi, len(out[pi].Variants) - 1}
 	}
-	return out, removed, vrows.Err()
+	if err := vrows.Err(); err != nil {
+		return nil, nil, err
+	}
+	vrows.Close()
+	// A variant's extra taxes, on top of its product's (sale's variant_tax).
+	xrows, err := h.db.Query(ctx, `SELECT vt.variant_id, t.id, t.kind, t.rate, t.amount, t.rank FROM variant_tax vt
+		JOIN sale_tax t ON t.id = vt.sale_tax_id AND t.tenant_id = vt.tenant_id AND t.deleted_at IS NULL
+		JOIN product_variant v ON v.id = vt.variant_id AND v.deleted_at IS NULL AND v.product_id = ANY($2)
+		WHERE vt.tenant_id=$1 AND vt.deleted_at IS NULL ORDER BY t.name, t.id`, tenant, ids)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer xrows.Close()
+	for xrows.Next() {
+		var vid uuid.UUID
+		var t bootTax
+		if err := xrows.Scan(&vid, &t.ID, &t.Kind, &t.Rate, &t.Amount, &t.Rank); err != nil {
+			return nil, nil, err
+		}
+		if at, ok := variants[vid]; ok {
+			v := &out[at[0]].Variants[at[1]]
+			v.Taxes = append(v.Taxes, t)
+		}
+	}
+	return out, removed, xrows.Err()
 }

@@ -10,8 +10,6 @@ export interface ProductVariant {
   name: string
   /** Overrides the parent Product's unit_price for this variant when set. */
   unit_price?: number | null
-  /** This variant's own extra tax rate, added to its product's taxes when set. */
-  tax_rate?: number | null
 }
 
 const variantFields: ViewDescriptor['fields'] = [
@@ -26,17 +24,13 @@ const variantFields: ViewDescriptor['fields'] = [
   // the backend's Create override (core/modules/warehouse/handler.go) — "each
   // product automatically references a variant."
   { name: 'name', label: 'Name', type: 'text' },
+  // A variant's extra taxes are sale's Extra taxes field (a view extension).
   // Optional: blank means "inherit the product's own price." When set, sale's
   // snapshotFromVariant (core/modules/sale/handler.go and quote_handler.go)
   // uses this instead of the product's unit_price for lines on this variant.
   // default: null overrides the number type's usual zero-default (a new
   // variant seeded with 0 would silently price every sale line at zero).
   { name: 'unit_price', label: 'Price override (excl. tax)', type: 'number', widget: 'float', default: null },
-  // Optional: blank means "inherit the product's own tax rate," same
-  // override contract as unit_price above. default: null for the same
-  // reason — a new variant seeded with 0 would silently zero-rate every
-  // sale line on it.
-  { name: 'tax_rate', label: 'Extra tax rate', type: 'number', widget: 'percent', default: null },
 ]
 
 const variantListView: ViewDescriptor = {

@@ -86,7 +86,7 @@ export const rentReceiptReport: ReportDescriptor = {
       relation: { entity: 'property_management_rent_receipt_line', inverseField: 'rent_receipt_id' },
       columns: [
         { name: 'name', label: 'Description' },
-        { name: 'unit_price', label: 'Price' },
+        { name: 'unit_price', label: 'Price', format: 'monetary' },
         // The source billing line's own `taxes` many2many, resolved to a
         // printable "name (rate%)" label at generation time
         // (property_management_views.ts's resolveLineTaxLabel) — the
@@ -102,7 +102,7 @@ export const rentReceiptReport: ReportDescriptor = {
         // already server-computed (propertymanagement/handler.go's
         // computeBillingLineTotal). See module.go's
         // PropertyManagementRentReceiptLine.Total doc comment.
-        { name: 'total', label: 'Total' },
+        { name: 'total', label: 'Total', format: 'monetary' },
       ],
     },
     {

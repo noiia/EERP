@@ -577,6 +577,27 @@ describe('EntityView', () => {
     expect(screen.getByText('not-a-color').parentElement!.querySelector('[data-testid="color-dot"]')).toBeNull()
   })
 
+  it("rounds a money column to the currency's digits, the exact value on hover", () => {
+    type Line = { id: string; name: string; total: number }
+    const lines: ViewDescriptor<Line> = {
+      entity: 'sale_line',
+      viewType: 'tree',
+      fields: [
+        { name: 'name', label: 'Name', type: 'text' },
+        { name: 'total', label: 'Total', type: 'number', widget: 'monetary' },
+      ],
+    }
+    render(
+      <EntityView
+        descriptor={lines}
+        initialData={[{ id: '1', name: 'A', total: 12.345 }, { id: '2', name: 'B', total: 3 }]}
+        actions={noopActions as unknown as EntityActions<Line>}
+      />,
+    )
+    expect(screen.getByText('12.35')).toHaveAttribute('title', '12.345')
+    expect(screen.getByText('3.00')).not.toHaveAttribute('title')
+  })
+
   it('server-pages a list: footer counts every row and a page change fetches that page', async () => {
     const treeDescriptor: ViewDescriptor<Contact> = { ...formDescriptor, viewType: 'tree' }
     const firstPage = Array.from({ length: 20 }, (_, i) => ({ id: String(i), name: `Row ${i}` }))
@@ -594,6 +615,22 @@ describe('EntityView', () => {
     fireEvent.click(screen.getByRole('button', { name: /next page/i }))
     await waitFor(() => expect(screen.getByText('Second page row')).toBeInTheDocument())
     expect(listPage).toHaveBeenCalledWith('crm', expect.objectContaining({ page: 2, pageSize: 20 }))
+  })
+
+  it('sorts a server-paged list over every row and keeps the sort in the URL', async () => {
+    const treeDescriptor: ViewDescriptor<Contact> = { ...formDescriptor, viewType: 'tree' }
+    const listPage = vi.fn(async () => ({ records: [{ id: 'z', name: 'Aardvark' }], total: 98_000 }))
+    const ops: RelationOps = { list: vi.fn(), get: vi.fn(), create: vi.fn(), remove: vi.fn(), listPage }
+    render(
+      <RelationOpsProvider ops={ops}>
+        <EntityView descriptor={treeDescriptor} initialData={[{ id: '1', name: 'Row 1' }]} recordTotal={98_000} actions={noopActions} />
+      </RelationOpsProvider>,
+    )
+    fireEvent.click(screen.getByRole('columnheader', { name: /name/i }).querySelector('.MuiDataGrid-columnHeaderTitleContainer')!)
+    await waitFor(() => expect(screen.getByText('Aardvark')).toBeInTheDocument())
+    expect(listPage).toHaveBeenCalledWith('crm', expect.objectContaining({ order: 'name', page: 1 }))
+    expect(window.location.search).toContain('order=name')
+    window.history.replaceState(null, '', window.location.pathname)
   })
 
   it('navigates to the record form on row click when the descriptor sets formPath', () => {

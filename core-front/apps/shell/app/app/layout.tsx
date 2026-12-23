@@ -57,6 +57,8 @@ import {
   listRecordsPage,
   removeRelationRecord,
   updateRelationRecord,
+  relationRecordAction,
+  relationRecordRead,
 } from '../../src/lib/relation-actions'
 import {
   createSavedFilter,
@@ -135,6 +137,8 @@ export default async function ErpLayout({ children }: { children: ReactNode }) {
           listPage: listRecordsPage,
           getViewLayout,
           saveViewLayout,
+          action: relationRecordAction,
+          read: relationRecordRead,
         }}
       >
         {/* Graph mode's app-wide data path: entity-generic Server Action
@@ -201,6 +205,9 @@ export default async function ErpLayout({ children }: { children: ReactNode }) {
                         '& .MuiContainer-root': { px: 0 },
                       },
                       '@media print': { p: 0, overflowX: 'visible' },
+                      // A form pulls itself up into the inset ([...module]/page.tsx); with a
+                      // page banner above it, it keeps the inset instead of sliding under it.
+                      '&:has(> [data-banner-slot]:not(:empty)) .erp-form-page': { mt: 0 },
                     }}
                   >
                     {/* The page's banner scope: errors and notices raised by

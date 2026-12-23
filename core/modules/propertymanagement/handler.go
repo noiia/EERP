@@ -40,7 +40,7 @@ const monthLayout = "2006-01"
 //     Receipt flow, task #21) — mirrors internal/chatter's append-only
 //     posture, enforced here rather than just by hiding the UI control.
 //   - POST/PUT /api/v1/property_management_billing_line — computes the
-//     line's own Total (unit_price + tax_rate + every tagged sale.SaleTax);
+//     line's own Total (unit_price + every tagged sale.SaleTax);
 //     GET/DELETE stay generic.
 //   - POST/DELETE /api/v1/property_management_billing_line_tax — tagging or
 //     untagging a tax recomputes the owning billing line's Total, same
@@ -271,7 +271,7 @@ func (h *Handler) RejectReceiptDelete(c *echo.Context) error {
 // CreateBillingLine handles POST /api/v1/property_management_billing_line.
 // No taxes can be linked yet (property_management_billing_line_tax rows
 // reference this line's own id, which doesn't exist until Create below) —
-// Total is just UnitPrice plus TaxRate, same "nothing to look up yet" shape
+// Total is just UnitPrice with no tax yet, same "nothing to look up yet" shape
 // as sale/handler.go's Handler.Create.
 func (h *Handler) CreateBillingLine(c *echo.Context) error {
 	identity := auth.MustIdentity(c.Request().Context())
@@ -286,7 +286,7 @@ func (h *Handler) CreateBillingLine(c *echo.Context) error {
 	if err != nil {
 		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not resolve the tax price mode.")
 	}
-	body.Subtotal, body.Total = computeBillingLineTotal(body.UnitPrice, body.TaxRate, nil, included)
+	body.Subtotal, body.Total = computeBillingLineTotal(body.UnitPrice, nil, included)
 
 	created, err := h.billingLines.Create(ctx, body)
 	if err != nil {
@@ -298,7 +298,7 @@ func (h *Handler) CreateBillingLine(c *echo.Context) error {
 // UpdateBillingLine handles PUT /api/v1/property_management_billing_line/:id.
 // Partial-update semantics, same "zero in the body means unchanged"
 // contract sale/handler.go's Handler.Update documents — Name/UnitPrice/
-// TaxRate are the only client-editable fields.
+// are the only client-editable fields (taxes are links).
 func (h *Handler) UpdateBillingLine(c *echo.Context) error {
 	identity := auth.MustIdentity(c.Request().Context())
 	ctx := c.Request().Context()
@@ -326,9 +326,6 @@ func (h *Handler) UpdateBillingLine(c *echo.Context) error {
 	if body.UnitPrice != 0 {
 		merged.UnitPrice = body.UnitPrice
 	}
-	if body.TaxRate != 0 {
-		merged.TaxRate = body.TaxRate
-	}
 
 	taxes, err := h.linkedBillingLineTaxes(ctx, identity.TenantID, id)
 	if err != nil {
@@ -338,7 +335,7 @@ func (h *Handler) UpdateBillingLine(c *echo.Context) error {
 	if err != nil {
 		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not resolve the tax price mode.")
 	}
-	merged.Subtotal, merged.Total = computeBillingLineTotal(merged.UnitPrice, merged.TaxRate, taxes, included)
+	merged.Subtotal, merged.Total = computeBillingLineTotal(merged.UnitPrice, taxes, included)
 
 	updated, err := h.billingLines.Update(ctx, merged, id)
 	if err != nil {
@@ -418,7 +415,7 @@ func (h *Handler) recomputeBillingLineTotal(ctx context.Context, identity auth.I
 	if err != nil {
 		return err
 	}
-	line.Subtotal, line.Total = computeBillingLineTotal(line.UnitPrice, line.TaxRate, taxes, included)
+	line.Subtotal, line.Total = computeBillingLineTotal(line.UnitPrice, taxes, included)
 	_, err = h.billingLines.Update(ctx, line, lineID)
 	return err
 }
@@ -443,8 +440,8 @@ func (h *Handler) linkedBillingLineTaxes(ctx context.Context, tenant, lineID uui
 // handler_test.go). Delegates to sale.ComputeLineTotal: base is just
 // UnitPrice here, no quantity concept — see module.go's
 // PropertyManagementBillingLine doc comment.
-func computeBillingLineTotal(base, legacyRate float64, taxes []sale.SaleTax, included bool) (subtotal, total float64) {
-	return sale.ComputeLineTotal(base, legacyRate, taxes, included)
+func computeBillingLineTotal(base float64, taxes []sale.SaleTax, included bool) (subtotal, total float64) {
+	return sale.ComputeLineTotal(base, taxes, included)
 }
 
 // CreateRentReceiptLine handles POST /api/v1/property_management_rent_receipt_line

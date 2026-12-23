@@ -14,10 +14,12 @@ import (
 	"core/internal/settings"
 	"core/internal/testdb"
 	_ "core/modules/auth"
+	_ "core/modules/chatter"
 	_ "core/modules/company"
 	_ "core/modules/contact"
 	_ "core/modules/mail"
 	_ "core/modules/settings"
+	"core/modules/warehouse"
 	"core/orm"
 
 	"github.com/google/uuid"
@@ -48,17 +50,21 @@ type workflowFixture struct {
 	h        *WorkflowHandler
 	pdfs     *fakePDFs
 	identity auth.Identity
+	// variant is what the fixture's quote lines sell: by default one that
+	// doesn't exist, so no tax comparison applies.
+	variant uuid.UUID
 }
 
 func newWorkflowFixture(t *testing.T) workflowFixture {
 	t.Helper()
 	ctx := context.Background()
 	app := testdb.Open(t)
-	testdb.MigrateModules(t, app, "auth", "company", "settings", "contact", "mail", "warehouse", "sale")
+	testdb.MigrateModules(t, app, "auth", "company", "settings", "contact", "mail", "chatter", "warehouse", "sale")
 	tenant, user := uuid.New(), uuid.New()
 	t.Cleanup(func() {
 		for _, table := range []string{
-			"quote_recipient", "invoice_recipient", "sale_line", "quote_line", "invoice", "quote",
+			"chatter_message", "quote_recipient", "invoice_recipient", "sale_line_tax", "quote_line_tax", "sale_line", "quote_line",
+			"invoice", "quote", "variant_tax", "product_tax", "sale_tax", "product_variant", "product",
 			"sale_sequence", "contact", "mail_outbox", "app_settings", "company", "users",
 		} {
 			_, _ = app.DB.Exec(ctx, `DELETE FROM `+table+` WHERE tenant_id = $1`, tenant)
@@ -74,6 +80,7 @@ func newWorkflowFixture(t *testing.T) workflowFixture {
 		h:        NewWorkflowHandler(app.DB, company.NewRepository(app.DB), settings.NewRepository(app.DB), pdfs),
 		pdfs:     pdfs,
 		identity: auth.Identity{TenantID: tenant, UserID: user},
+		variant:  uuid.New(),
 	}
 }
 
@@ -88,13 +95,19 @@ func (f workflowFixture) quote(t *testing.T, status, customerEmail string, custo
 	if err != nil {
 		t.Fatal(err)
 	}
+	vat, err := orm.MustRepo[SaleTax](f.db).Create(ctx, SaleTax{TenantID: f.identity.TenantID, Name: "VAT 20%", Kind: "percentage", Rate: 0.2})
+	if err != nil {
+		t.Fatal(err)
+	}
 	for range lines {
-		if _, err := orm.MustRepo[QuoteLine](f.db).Create(ctx, QuoteLine{
-			TenantID: f.identity.TenantID, QuoteID: q.ID, VariantID: uuid.New(),
-			VariantName: "Oak desk", Quantity: 2, UnitPrice: 100, TaxRate: 0.2,
-		}); err != nil {
+		line, err := orm.MustRepo[QuoteLine](f.db).Create(ctx, QuoteLine{
+			TenantID: f.identity.TenantID, QuoteID: q.ID, VariantID: f.variant,
+			VariantName: "Oak desk", Quantity: 2, UnitPrice: 100, Subtotal: 200, Total: 240,
+		})
+		if err != nil {
 			t.Fatal(err)
 		}
+		must(t, linkQuoteLineTaxes(ctx, f.db, f.identity.TenantID, line.ID, []SaleTax{vat}))
 	}
 	return q
 }
@@ -333,5 +346,71 @@ func TestAcceptQuote_ConvertsAtQuotedPrices(t *testing.T) {
 	// Accepting twice is refused.
 	if rec := serveAs(t, f.h.AcceptQuote, http.MethodPost, "", f.identity, q.ID.String()); rec.Code != http.StatusConflict {
 		t.Errorf("second accept = %d, want 409", rec.Code)
+	}
+}
+
+// Accepting copies the quote lines' taxes onto the invoice lines; a product
+// whose taxes changed since the quote is named in a log on the invoice.
+func TestAcceptQuote_KeepsQuotedTaxesAndWarnsOnChange(t *testing.T) {
+	f := newWorkflowFixture(t)
+	ctx := context.Background()
+	product, err := orm.MustRepo[warehouse.Product](f.db).Create(ctx, warehouse.Product{TenantID: f.identity.TenantID, Name: "Desk", UnitPrice: 100})
+	must(t, err)
+	variant, err := orm.MustRepo[warehouse.ProductVariant](f.db).Create(ctx, warehouse.ProductVariant{TenantID: f.identity.TenantID, ProductID: product.ID, Name: "Oak desk"})
+	must(t, err)
+	f.variant = variant.ID // no taxes today, VAT on the quote
+	q := f.quote(t, "sent", "ada@example.test", nil, 1)
+
+	// Asked first, for the accept confirmation.
+	check := serveAs(t, f.h.TaxCheckQuote, http.MethodPost, "", f.identity, q.ID.String())
+	if check.Code != http.StatusOK || !strings.Contains(check.Body.String(), `"changed":["Oak desk"]`) {
+		t.Errorf("tax check = %d %s, want the changed line", check.Code, check.Body.String())
+	}
+
+	rec := serveAs(t, f.h.AcceptQuote, http.MethodPost, "", f.identity, q.ID.String())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("accept = %d %s", rec.Code, rec.Body.String())
+	}
+	var resp struct {
+		InvoiceID uuid.UUID `json:"invoice_id"`
+	}
+	must(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+	var links int
+	must(t, f.db.QueryRow(ctx, `SELECT count(*) FROM sale_line_tax x JOIN sale_line l ON l.id = x.sale_line_id
+		WHERE l.invoice_id = $1 AND x.deleted_at IS NULL`, resp.InvoiceID).Scan(&links))
+	if links != 1 {
+		t.Errorf("invoice line tax links = %d, want the quote's 1", links)
+	}
+	var body string
+	must(t, f.db.QueryRow(ctx, `SELECT body FROM chatter_message WHERE table_name = 'invoice' AND record_id = $1 AND kind = 'log'`,
+		resp.InvoiceID).Scan(&body))
+	if !strings.Contains(body, "Oak desk") {
+		t.Errorf("chatter log = %q, want the changed line named", body)
+	}
+}
+
+// Recalculate gives a sent quote's lines their variants' current taxes and
+// recomputes the totals, prices unchanged.
+func TestRecalculateQuote(t *testing.T) {
+	f := newWorkflowFixture(t)
+	ctx := context.Background()
+	product, err := orm.MustRepo[warehouse.Product](f.db).Create(ctx, warehouse.Product{TenantID: f.identity.TenantID, Name: "Desk", UnitPrice: 100})
+	must(t, err)
+	variant, err := orm.MustRepo[warehouse.ProductVariant](f.db).Create(ctx, warehouse.ProductVariant{TenantID: f.identity.TenantID, ProductID: product.ID, Name: "Oak desk"})
+	must(t, err)
+	f.variant = variant.ID // untaxed today, VAT on the quote
+	q := f.quote(t, "sent", "ada@example.test", nil, 1)
+
+	rec := serveAs(t, f.h.RecalculateQuote, http.MethodPost, "", f.identity, q.ID.String())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("recalculate = %d %s", rec.Code, rec.Body.String())
+	}
+	got, err := findOwned(ctx, orm.MustRepo[Quote](f.db), q.ID, f.identity.TenantID)
+	must(t, err)
+	if got.Status != "sent" || got.Subtotal == nil || *got.Subtotal != 200 || got.Total == nil || *got.Total != 200 {
+		t.Errorf("quote = status %s, %v / %v, want sent, 200 / 200", got.Status, got.Subtotal, got.Total)
+	}
+	if rec := serveAs(t, f.h.RecalculateQuote, http.MethodPost, "", f.identity, uuid.NewString()); rec.Code != http.StatusNotFound {
+		t.Errorf("unknown quote = %d, want 404", rec.Code)
 	}
 }

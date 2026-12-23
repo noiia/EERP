@@ -4461,3 +4461,63 @@ msgstr "Tapez le nom d’une application suivi de « : » pour chercher à l’i
 
 msgid "Taxes are computed by ascending rank: each rank applies to the base plus the taxes of the previous ranks, and taxes sharing a rank share the same base."
 msgstr "Les taxes sont calculées par rang croissant : chaque rang s’applique à la base augmentée des taxes des rangs précédents, et les taxes partageant un rang partagent la même base."
+
+msgid "Decrease"
+msgstr "Diminuer"
+
+msgid "Increase"
+msgstr "Augmenter"
+
+msgid "records"
+msgstr "enregistrements"
+
+msgid "Not saved"
+msgstr "Non enregistrés"
+
+msgid "One value for all"
+msgstr "Une valeur pour tous"
+
+msgid "One value per record"
+msgstr "Une valeur par enregistrement"
+
+msgid "Each value shifted by"
+msgstr "Chaque valeur décalée de"
+
+msgid "Filters"
+msgstr "Filtres"
+
+msgid "Condition"
+msgstr "Condition"
+
+msgid "is"
+msgstr "est"
+
+msgid "is not"
+msgstr "n’est pas"
+
+msgid "is one of"
+msgstr "est parmi"
+
+msgid "is none of"
+msgstr "n’est aucun de"
+
+msgid "No tax"
+msgstr "Aucune taxe"
+
+msgid "Rank"
+msgstr "Rang"
+
+msgid "Currency decimals"
+msgstr "Décimales par devise"
+
+msgid "Currency default"
+msgstr "Valeur de la devise"
+
+msgid "Currency code"
+msgstr "Code devise"
+
+msgid "Digits shown for amounts in each currency. Stored values stay exact; only their display, PDFs and card charges are rounded."
+msgstr "Nombre de décimales affichées pour les montants de chaque devise. Les valeurs stockées restent exactes ; seuls leur affichage, les PDF et les paiements par carte sont arrondis."
+
+msgid "Could not save the currency decimals."
+msgstr "Impossible d’enregistrer les décimales des devises."

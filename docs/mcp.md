@@ -227,7 +227,12 @@ attachments, images, PDF reports (including every recorded output,
 `GET /api/v1/reports/outputs/:id`, the PDF a chatter `report` entry points at —
 [ADR-051](adr/ADR-051-issued-report-retention.md)), mail, filters, preferences, settings, users,
 the sale workflow steps (confirm, send, accept, and Update prices:
-`POST /api/v1/{quote|invoice}/:id/reprice`, which re-prices a draft from its price lists),
+`POST /api/v1/{quote|invoice}/:id/reprice`, which re-prices a draft from its price lists,
+and Recalculate, `POST /api/v1/quote/:id/recalculate`, which gives a quote's lines their
+variants' current taxes, prices unchanged, and the line preview
+`POST /api/v1/{sale_line|quote_line}/:id/onchange`, which writes nothing, and the tax detail
+`GET /api/v1/{quote|invoice}/:id/taxes`, each tax rank by rank with its exact base and amount), the tax links of quote lines and variants
+(`quote_line_tax`, `variant_tax`; a new line's taxes can also be set by `tax_ids` on its create),
 roles, module management and automated backups (`/api/v1/backups`: status,
 settings, history, run, cancel and clean-up, [ADR-044](adr/ADR-044-automated-backups.md);
 only `*:*:*` holds `backups:backups:*` by default), module data purges
@@ -332,7 +337,9 @@ the access granted by EERP's existing rules.
 ## Filters, results and files
 
 `query` is an object of strings, forwarded as encoded API parameters: `page`,
-`page_size`, `order`, `filter[column]`, `search[column]`, `in[column]`, `gt[]`,
+`page_size`, `order` (several comma-separated terms, e.g. `-number,-created_at`;
+`customer_id:contact.name` sorts a many2one by its label), `filter[column]`,
+`search[column]`, `in[column]`, `nin[column]` (none of the values), `gt[]`,
 `gte[]`, `lt[]`, `lte[]`, and so on. Endpoints retain their own validation and
 limits. A first page is never a complete export. MCP additionally restricts
 `page_size` to values between 1 and 200.

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import {
   DEFAULT_NUMBER_FORMAT,
+  exactIfRounded,
   formatDatePattern,
   formatNumber,
   parseNumber,
@@ -99,5 +100,15 @@ describe('formatDatePattern', () => {
 
   it('renders nothing for an invalid date', () => {
     expect(formatDatePattern('nope', 'dd/MM/yyyy')).toBe('')
+  })
+})
+
+describe('exactIfRounded', () => {
+  it('answers every digit only when rounding hides some', () => {
+    expect(exactIfRounded(12.345, anglo, 2)).toBe('12.345')
+    expect(exactIfRounded(12.3, anglo, 2)).toBeNull()
+    expect(exactIfRounded(0.1 + 0.2, anglo, 2)).toBe('0.3')
+    expect(exactIfRounded(1234.5, european, 0)).toBe('1 234,5')
+    expect(exactIfRounded(Number.NaN, anglo, 2)).toBeNull()
   })
 })

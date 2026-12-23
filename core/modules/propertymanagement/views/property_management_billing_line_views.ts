@@ -14,14 +14,8 @@ export interface PropertyManagementBillingLine {
   name: string
   /** Free of taxes (excl. tax) — same convention as sale_line's own unit_price. */
   unit_price?: number
-  /** Legacy free-typed rate — no longer editable through the form (see
-   * billingLineFields below); real tax now comes exclusively from `taxes`,
-   * picked from the taxes table. Still read server-side for a pre-existing
-   * line that has one (module.go's computeBillingLineTotal stacks it
-   * additively, unchanged), so it stays in this type for completeness. */
-  tax_rate?: number
-  /** Server-computed final price — unit_price plus tax_rate above, plus
-   * every tag in `taxes` below (percentage or fixed) — see
+  /** Server-computed final price — unit_price plus every tag in `taxes`
+   * below (percentage or fixed) — see
    * core/modules/propertymanagement/handler.go's computeBillingLineTotal.
    * Whether this already has tax baked in or tax sits on top of unit_price
    * depends on the workspace's Settings -> Tax price mode. Never
@@ -41,13 +35,8 @@ export interface PropertyManagementBillingLine {
 // preset+hidden by the wizard's context (same invoice_id/quote_id pattern
 // sale_line/quote_line use), name/unit_price are plain editable fields —
 // nothing here is a server-side snapshot. Tax is picked from the taxes
-// table (the `taxes` many2many below) rather than freely typed — the old
-// plain tax_rate percent field is gone from this form on purpose (by
-// design, not an oversight): it let anyone type an arbitrary, ungoverned
-// rate instead of choosing a real, named SaleTax row. Go still reads it
-// server-side for a pre-existing line that already has one (see the
-// PropertyManagementBillingLine.tax_rate type's own doc comment) and keeps
-// stacking it additively into Total — this form just never writes it again.
+// table (the `taxes` many2many below), never typed: a former free-typed
+// rate became a link to a matching tax at boot (sale.ConvertRateColumn).
 const billingLineFields: ViewDescriptor['fields'] = [
   {
     name: 'property_management_id',

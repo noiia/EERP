@@ -82,6 +82,9 @@ export default async function ModulePage({ params }: ModulePageProps) {
     // own title/content.
     <Container
       maxWidth={false}
+      // erp-form-page: the layout drops the negative margin below while a page
+      // banner shows (Saving…/Saved., errors), so the banner never covers the form.
+      className={isForm ? 'erp-form-page' : undefined}
       sx={{
         py: 4,
         ...(route.descriptor.viewType === 'tree' || route.descriptor.viewType === 'form'

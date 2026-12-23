@@ -129,6 +129,8 @@ export default async function PrintReportPage({ params, searchParams }: PrintRep
   // Quote carry no Currency column of their own anymore), so it's always the
   // active company's, never a per-record value to fall back FROM.
   record.currency = company?.currency ?? ''
+  // Its digits (Settings → Formats): the PDF prints money rounded to them.
+  record.currency_decimals = activeCompany?.currency_decimals ?? 2
 
   // Multi-company: fields opted into companyFallback (e.g. sale.invoice's
   // issuer_name/address/phone/email) fall back to the active company profile

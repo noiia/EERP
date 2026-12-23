@@ -13,13 +13,15 @@ import CircularProgress from '@mui/material/CircularProgress'
 import Grid from '@mui/material/Grid'
 import IconButton from '@mui/material/IconButton'
 import Stack from '@mui/material/Stack'
+import { useCompanyStore } from './company-store'
+import { exactIfRounded, useNumberFormat } from './format-store'
 import TextField from '@mui/material/TextField'
 import ToggleButton from '@mui/material/ToggleButton'
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup'
 import Menu from '@mui/material/Menu'
 import MenuItem from '@mui/material/MenuItem'
 import Typography from '@mui/material/Typography'
-import type { DataGridProps, GridColDef, GridRowSelectionModel } from '@mui/x-data-grid'
+import type { DataGridProps, GridColDef, GridRowSelectionModel, GridSortModel } from '@mui/x-data-grid'
 import { DataGrid, GraphRenderer, InsightsRenderer, MatrixRenderer, ObsRenderer, PbsRenderer, PertRenderer, RichTreeView, RiskRenderer, WbsRenderer } from './lazy-widgets'
 import type { TreeViewDefaultItemModelProperties } from '@mui/x-tree-view/models'
 import { serializeError, toApiError, unwrapActions, type SerializedError } from '../api/errors'
@@ -66,6 +68,7 @@ import { LayoutForm } from './layout-renderer'
 import { orderLabel } from './layout-fields'
 import { useListNavStore, type ListNav } from './list-nav-store'
 import { SelectionBar } from './list-selection'
+import { BulkEditDialog } from './bulk-edit'
 import { PictureSizeProvider } from './picture-widgets'
 import { AvatarWithPresence } from './presence-bubble'
 import { useRecordLabelStore } from './record-label-store'
@@ -76,6 +79,7 @@ import { StatusBar } from './status-bar'
 import { BannerScope, BannerSlot, ViewBanner } from './banner'
 import { FormContextProvider } from './form-context'
 import { trackSave } from './save-feedback'
+import { isServerSortable, orderFromSortModel, sortModelFromOrder } from './list-sort'
 import { resolveStatusBar, type StatusBarConfig } from '../api/status-bar-config'
 import { layout as layoutTokens, tabularNums } from './tokens'
 import { useUiStore } from './ui-store'
@@ -416,8 +420,16 @@ function FormRenderer<T extends HasId>({
   const router = useRouter()
   const pathname = usePathname()
   const searchParams = useSearchParams()
+  const formRelationOps = useRelationOps()
   const [store] = useState(() =>
-    createFormStore(descriptor, actions, initialData[0] ?? newFormSeed(descriptor, searchParams)),
+    createFormStore(
+      descriptor,
+      actions,
+      initialData[0] ?? newFormSeed(descriptor, searchParams),
+      formRelationOps?.action
+        ? (id, action, body) => formRelationOps.action!(descriptor.entity, id, action, body)
+        : undefined,
+    ),
   )
   const draft = useFormDraft(store)
   const dirty = useFormDirty(store)
@@ -1033,6 +1045,8 @@ function TreeRenderer<T extends HasId>({
   const t = useT()
   const phone = usePhone()
   const unitSystem = useUnitStore((s) => s.system)
+  const currencyDecimals = useCompanyStore((s) => s.currencyDecimals)
+  const numberFormat = useNumberFormat()
   const i18nLocale = useI18nStore((s) => s.locale)
   const router = useRouter()
   const storedMode = useUiStore((s) => s.viewMode[descriptor.entity] ?? 'list')
@@ -1078,9 +1092,27 @@ function TreeRenderer<T extends HasId>({
   const [totalEstimated, setTotalEstimated] = useState(recordTotalEstimated === true)
   const [pageLoading, setPageLoading] = useState(false)
   const [pageError, setPageError] = useState<SerializedError | null>(null)
+  // Header sort: sent to Go (`order=`), so it orders EVERY matching row, and
+  // kept in the URL like the search bar's filters — leaving for a record and
+  // coming back (Back, breadcrumb) restores it, a fresh visit starts unsorted.
+  const fieldsByName = useMemo(() => new Map(descriptor.fields.map((f) => [f.name, f])), [descriptor.fields])
+  const urlParams = useSearchParams()
+  const [sortModel, setSortModel] = useState<GridSortModel>(() => sortModelFromOrder(urlParams?.get('order'), fieldsByName))
+  const sortOrder = orderFromSortModel(sortModel, fieldsByName)
+  const onSortModelChange = (model: GridSortModel) => {
+    setSortModel(model)
+    setPaginationModel((p) => ({ ...p, page: 0 }))
+    if (typeof window === 'undefined') return
+    const params = new URLSearchParams(window.location.search)
+    const order = orderFromSortModel(model, fieldsByName)
+    if (order) params.set('order', order)
+    else params.delete('order')
+    const query = params.toString()
+    window.history.replaceState(window.history.state, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`)
+  }
   const baseOptions = useMemo(
-    () => mergeListOptions(descriptor.listFilter, activeFilters),
-    [descriptor.listFilter, activeFilters],
+    () => mergeListOptions(mergeListOptions(descriptor.listFilter, activeFilters), sortOrder ? { order: sortOrder } : undefined),
+    [descriptor.listFilter, activeFilters, sortOrder],
   )
   const availability = availableDisplayModes(effective, baseOptions)
   // OBS depends on the live filters: once the pin is lost the persisted 'obs' reads as List everywhere.
@@ -1101,7 +1133,7 @@ function TreeRenderer<T extends HasId>({
   useEffect(() => {
     if (!paged || mode !== 'list' || liveResults) return
     const { page, pageSize } = paginationModel
-    if (!activeFilters && page === 0 && pageSize === DEFAULT_DISPLAY_PAGE_SIZE) {
+    if (!activeFilters && !sortOrder && page === 0 && pageSize === DEFAULT_DISPLAY_PAGE_SIZE) {
       setLiveRecords(initialData)
       setTotal(recordTotal ?? initialData.length)
       setTotalEstimated(recordTotalEstimated === true)
@@ -1127,7 +1159,7 @@ function TreeRenderer<T extends HasId>({
     return () => {
       cancelled = true
     }
-  }, [paged, mode, liveResults, paginationModel, baseOptions, activeFilters, initialData, recordTotal, recordTotalEstimated, descriptor.entity])
+  }, [paged, mode, liveResults, paginationModel, baseOptions, activeFilters, sortOrder, initialData, recordTotal, recordTotalEstimated, descriptor.entity])
   const serverPaged = paged && liveResults == null
   // Quick-find results (or the cleared-query fallback, SearchBar's `fallback`
   // — initialData by identity) feed every mode exactly as before.
@@ -1222,6 +1254,7 @@ function TreeRenderer<T extends HasId>({
   // liveRecords/selectedIds have moved on by the time a promise resolves.
   const canDelete = usePermission(`${descriptor.entity}:${descriptor.entity}:delete`)
   const canWrite = usePermission(`${descriptor.entity}:${descriptor.entity}:write`)
+  const [bulkEditIds, setBulkEditIds] = useState<string[] | null>(null)
   const [inlineEditError, setInlineEditError] = useState<SerializedError | null>(null)
   const [bulkDeleteError, setBulkDeleteError] = useState<string | null>(null)
   const handleBulkDelete = (ids: string[]) => {
@@ -1378,7 +1411,6 @@ function TreeRenderer<T extends HasId>({
       // for the common (no explicit `layout`) descriptor this is identical to
       // fields declaration order (the "Tree columns keep using fields order"
       // contract), but an explicit layout's field order now drives it too.
-      const fieldsByName = new Map(descriptor.fields.map((f) => [f.name, f]))
       const columns: GridColDef[] = layoutFieldOrder(normalizeLayout(descriptor))
         .map((name) => fieldsByName.get(name))
         // A geo field is a map, not a cell: it stays in a tree's fields for
@@ -1387,6 +1419,7 @@ function TreeRenderer<T extends HasId>({
         .map((f) => {
           // Phone: columns keep a readable width and the grid scrolls sideways instead.
           const col: GridColDef = { field: f.name, headerName: t(fieldLabel(f)), flex: 1, ...(phone && { minWidth: 140 }) }
+          if (serverPaged && !isServerSortable(f)) col.sortable = false
           if (descriptor.inlineEditFields?.includes(f.name) && canWrite && !descriptor.readOnly) {
             col.editable = true
             col.type = 'number'
@@ -1403,6 +1436,16 @@ function TreeRenderer<T extends HasId>({
           }
           if (f.type === 'relation' && f.relation?.kind === 'many2one') {
             col.valueFormatter = (v: unknown) => relationLabel(f.name, v)
+          }
+          // Money shows the currency's digits; the hover has the exact stored value.
+          if (f.widget === 'monetary' && !col.editable) {
+            const digits = typeof f.widgetOptions?.decimals === 'number' ? f.widgetOptions.decimals : currencyDecimals
+            col.renderCell = (params) =>
+              typeof params.value === 'number' ? (
+                <span title={exactIfRounded(params.value, numberFormat, digits) ?? undefined}>
+                  {numberFormat.format(params.value, { decimals: digits })}
+                </span>
+              ) : null
           }
           // text/color: a swatch beside the hex (an invalid value stays plain text).
           if (f.type === 'text' && f.widget === 'color') {
@@ -1471,6 +1514,9 @@ function TreeRenderer<T extends HasId>({
             // estimated total is shown, never trusted (gridApiRef's effect).
             apiRef={gridApiRef}
             paginationMode={serverPaged ? 'server' : 'client'}
+            sortingMode={serverPaged ? 'server' : 'client'}
+            sortModel={sortModel}
+            onSortModelChange={onSortModelChange}
             rowCount={serverPaged ? (estimatedPaging ? -1 : total) : undefined}
             estimatedRowCount={estimatedPaging ? total : undefined}
             paginationMeta={estimatedPaging ? paginationMeta : undefined}
@@ -1533,8 +1579,24 @@ function TreeRenderer<T extends HasId>({
         totalLoaded={liveRecords.length}
         onSelectAll={toggleSelectAll}
         onDelete={canDelete && !descriptor.readOnly && actions.remove ? handleBulkDelete : undefined}
+        onEdit={canWrite && !descriptor.readOnly ? setBulkEditIds : undefined}
       />
     ) : null
+  const bulkEditRows = bulkEditIds
+    ? liveRecords.filter((r) => bulkEditIds.includes(String(r.id)))
+    : []
+  const bulkEdit = bulkEditIds ? (
+    <BulkEditDialog
+      descriptor={descriptor as unknown as ViewDescriptor}
+      rows={bulkEditRows as unknown as (Record<string, unknown> & { id: string })[]}
+      update={(id, patch) => actions.update(id, patch as Partial<T>) as unknown as Promise<Record<string, unknown> & { id: string }>}
+      onClose={() => setBulkEditIds(null)}
+      onSaved={(saved) => {
+        const byId = new Map(saved.map((r) => [r.id, r]))
+        setLiveRecords((prev) => prev.map((r) => (byId.has(String(r.id)) ? (byId.get(String(r.id)) as unknown as T) : r)))
+      }}
+    />
+  ) : null
   const searchRow = (
     <Stack direction="row" spacing={2} sx={{ alignItems: 'center', justifyContent: 'center', ...(phone && { width: '100%' }) }}>
       {searchBar}
@@ -1546,6 +1608,7 @@ function TreeRenderer<T extends HasId>({
     // Kanban/Calendar moves or Graph show between the search row and the list.
     <BannerScope>
     <Box>
+      {bulkEdit}
       {title != null ? (
         // Phone: title and Create share line 1, the search bar wraps to its own line.
         <Box data-testid="list-title-row" sx={{ display: 'flex', alignItems: 'flex-start', gap: 2, ...(phone && { flexWrap: 'wrap' }) }}>

@@ -61,9 +61,11 @@ func bracketColumn(key, prefix string) (string, bool) {
 //	?filter[<column>]=<value>      exact match — relation scoping (o2m, junctions)
 //	?search[<column>]=<text>       case-insensitive containment — autocomplete
 //	?in[<column>]=<v1>,<v2>        one of several values — the search bar's multi-select
+//	?nin[<column>]=<v1>,<v2>       none of these values (NULL/'' kept) — a Graph tile's "not equal"
 //	?gt[<column>]=/gte[]=/lt[]=/lte[]=  range comparison — the search bar's number/date ranges
 //	?empty[<column>]=1             NULL or '' — Kanban's "No status", Calendar's unscheduled
-//	?order=<column> | -<column>    sort (descending with "-"), id tiebreak — stable paging
+//	?order=[-]<column>[:<table>.<label>],…  sort (descending with "-"; a many2one by its
+//	                               related label), several terms, id tiebreak — stable paging
 //
 // Filter columns are validated against the table meta here (friendly 400) and
 // again in the repository (the actual security boundary, including group gating).
@@ -78,8 +80,11 @@ func (h *GenericHandler) listFilter(c *echo.Context) (crud.ListFilter, error) {
 	}
 	f := crud.ListFilter{Page: page, PageSize: pageSize}
 	if order := c.QueryParam("order"); order != "" {
-		if !h.meta.HasField(strings.TrimPrefix(order, "-")) {
-			return f, echo.NewHTTPError(http.StatusBadRequest, "unknown order column: "+strings.TrimPrefix(order, "-"))
+		for _, term := range strings.Split(order, ",") {
+			col, _, _ := strings.Cut(strings.TrimPrefix(strings.TrimSpace(term), "-"), ":")
+			if !h.meta.HasField(col) {
+				return f, echo.NewHTTPError(http.StatusBadRequest, "unknown order column: "+col)
+			}
 		}
 		f.Order = order
 	}
@@ -119,6 +124,17 @@ func (h *GenericHandler) listFilter(c *echo.Context) (crud.ListFilter, error) {
 				f.In = make(map[string][]string)
 			}
 			f.In[col] = strings.Split(vals[0], ",")
+			continue
+		}
+
+		if col, ok := bracketColumn(key, "nin"); ok {
+			if !h.meta.HasField(col) {
+				return f, echo.NewHTTPError(http.StatusBadRequest, "unknown filter column: "+col)
+			}
+			if f.NotIn == nil {
+				f.NotIn = make(map[string][]string)
+			}
+			f.NotIn[col] = strings.Split(vals[0], ",")
 			continue
 		}
 

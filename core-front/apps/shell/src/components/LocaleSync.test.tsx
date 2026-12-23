@@ -82,11 +82,12 @@ describe('LocaleSync', () => {
       <LocaleSync
         preferences={{
           ...prefs(null, null),
-          active_company: { id: 'c1', name: 'Acme', currency: 'USD' },
+          active_company: { id: 'c1', name: 'Acme', currency: 'USD', currency_decimals: 3 },
         }}
       />,
     )
     expect(useCompanyStore.getState().currency).toBe('USD')
+    expect(useCompanyStore.getState().currencyDecimals).toBe(3)
   })
 
   it('keeps the company mirror when active_company is absent (the read failed upstream)', () => {

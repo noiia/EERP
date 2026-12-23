@@ -2,8 +2,8 @@ import type { WireEvent, WireTicket } from './chain'
 import type { Logo } from './printer/logo'
 
 // Mirrors core/modules/pos/handler.go Bootstrap.
-export interface BootTax { kind: 'percentage' | 'fixed'; rate: number; amount: number }
-export interface BootVariant { id: string; name: string; unit_price: number | null; tax_rate: number | null; picture: boolean }
+export interface BootTax { id?: string; kind: 'percentage' | 'fixed'; rate: number; amount: number; rank?: number }
+export interface BootVariant { id: string; name: string; unit_price: number | null; taxes?: BootTax[]; picture: boolean }
 export interface BootProduct { id: string; name: string; reference: string; picture: boolean; picture_id?: string | null; unit_price: number; uom: string; taxes: BootTax[]; variants: BootVariant[] }
 export interface Bootstrap {
   market: { id: string; name: string; company_id: string | null; reader_id: string; header: string; footer: string; allow_cash: boolean; allow_card: boolean; allow_check: boolean }

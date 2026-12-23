@@ -147,12 +147,12 @@ describe('crm FrontModule', () => {
       .onChangeFor('crm')
       .find((h) => h.name === 'crm.scoreFromStatus')
     expect(handler?.onChange).toEqual(['status'])
-    expect(handler?.handler({ status: 'incoming' })).toEqual({ score: 1 })
-    expect(handler?.handler({ status: 'running' })).toEqual({ score: 2 })
-    expect(handler?.handler({ status: 'won' })).toEqual({ score: 3 })
-    expect(handler?.handler({ status: 'lost' })).toEqual({ score: 0 })
-    expect(handler?.handler({ status: 'closed' })).toEqual({ score: 0 })
-    expect(handler?.handler({})).toEqual({ score: 0 })
+    expect(handler?.handler({ status: 'incoming' }, {})).toEqual({ score: 1 })
+    expect(handler?.handler({ status: 'running' }, {})).toEqual({ score: 2 })
+    expect(handler?.handler({ status: 'won' }, {})).toEqual({ score: 3 })
+    expect(handler?.handler({ status: 'lost' }, {})).toEqual({ score: 0 })
+    expect(handler?.handler({ status: 'closed' }, {})).toEqual({ score: 0 })
+    expect(handler?.handler({}, {})).toEqual({ score: 0 })
 
     // Editable on purpose: an on_change suggestion, NOT a compute — a compute
     // would render the stars disabled. Stored (no store:false): it commits

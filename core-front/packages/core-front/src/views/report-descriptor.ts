@@ -109,6 +109,8 @@ export interface ReportTableColumn {
   /** Property name on each row object. */
   name: string
   label: string
+  /** 'number' rounds; 'monetary' rounds to the record's `currency_decimals` (no currency code per cell). */
+  format?: 'number' | 'monetary'
   /**
    * Same `Condition` DSL as `ReportSectionNode.display`, evaluated against
    * the fetched RECORD (not the row): the whole column — header and cells —

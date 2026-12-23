@@ -28,6 +28,8 @@ import {
   saveViewLayout,
   listRecords,
   listRecordsPage,
+  relationRecordAction,
+  relationRecordRead,
   removeRelationRecord,
   updateRelationRecord,
 } from './relation-actions'
@@ -111,5 +113,17 @@ describe('view layout actions', () => {
     apiRequestMock.mockResolvedValueOnce(undefined)
     await saveViewLayout('project_task', 'pert', { positions: {}, folded: [] })
     expect(apiRequestMock).toHaveBeenCalledWith('PUT', '/me/view_layout/project_task/pert', { positions: {}, folded: [] })
+  })
+})
+
+describe('record steps', () => {
+  it('posts a preview and gets a read, never revalidating', async () => {
+    apiRequestMock.mockReset()
+    apiRequestMock.mockResolvedValue({ ok: 1 })
+    await expect(relationRecordAction('sale_line', 'new', 'onchange', { quantity: 2 })).resolves.toEqual({ ok: 1 })
+    expect(apiRequestMock).toHaveBeenLastCalledWith('POST', '/sale_line/new/onchange', { quantity: 2 })
+    await expect(relationRecordRead('invoice', 'a b', 'taxes')).resolves.toEqual({ ok: 1 })
+    expect(apiRequestMock).toHaveBeenLastCalledWith('GET', '/invoice/a%20b/taxes')
+    expect(revalidateTag).not.toHaveBeenCalled()
   })
 })

@@ -53,10 +53,10 @@ func newLinePricingFixture(t *testing.T) linePricingFixture {
 	variants := orm.MustRepo[warehouse.ProductVariant](app.DB)
 	f.invoices, f.quotes = orm.MustRepo[Invoice](app.DB), orm.MustRepo[Quote](app.DB)
 	uoms := orm.MustRepo[warehouse.ProductUoms](app.DB)
-	f.h = NewHandler(orm.MustRepo[SaleLine](app.DB), f.invoices, variants, products, orm.MustRepo[SaleTax](app.DB),
+	f.h = NewHandler(app.DB, orm.MustRepo[SaleLine](app.DB), f.invoices, variants, products, orm.MustRepo[SaleTax](app.DB),
 		orm.MustRepo[SaleLineTax](app.DB), orm.MustRepo[ProductTax](app.DB), uoms, settings.NewRepository(app.DB), company.NewRepository(app.DB)).
 		WithPriceLists(app.DB)
-	f.qh = NewQuoteHandler(orm.MustRepo[QuoteLine](app.DB), f.quotes, variants, products,
+	f.qh = NewQuoteHandler(app.DB, orm.MustRepo[QuoteLine](app.DB), f.quotes, variants, products,
 		orm.MustRepo[ProductTax](app.DB), orm.MustRepo[SaleTax](app.DB), uoms).WithPriceLists(app.DB)
 	var err error
 	f.product, err = products.Create(ctx, warehouse.Product{BaseModel: f.in, Name: "Desk", UnitPrice: 100})
@@ -157,8 +157,8 @@ func TestLinePricing(t *testing.T) {
 		inv, err := f.invoices.Create(ctx, Invoice{BaseModel: f.in, Number: "INV-P3", Status: "draft", CustomerID: &f.customer})
 		must(t, err)
 		var id uuid.UUID
-		must(t, f.db.QueryRow(ctx, `INSERT INTO sale_line (tenant_id, invoice_id, variant_id, variant_name, quantity, unit, tax_rate, unit_price, total, subtotal, price_locked)
-			VALUES ($1, $2, $3, 'Desk', 1, '', 0, 85, 85, 85, true) RETURNING id`, f.in.TenantID, inv.ID, f.variant.ID).Scan(&id))
+		must(t, f.db.QueryRow(ctx, `INSERT INTO sale_line (tenant_id, invoice_id, variant_id, variant_name, quantity, unit, unit_price, total, subtotal, price_locked)
+			VALUES ($1, $2, $3, 'Desk', 1, '', 85, 85, 85, true) RETURNING id`, f.in.TenantID, inv.ID, f.variant.ID).Scan(&id))
 		rec := serveAs(t, f.h.Update, http.MethodPut, `{"quantity":12}`, f.me, id.String())
 		if price, _, locked := decodeLine(t, rec.Body.Bytes()); price != 85 || locked != true {
 			t.Errorf("got %v locked %v, want the quoted 85, still locked", price, locked)
@@ -188,8 +188,8 @@ func TestLinePricing(t *testing.T) {
 		otherVariant, err := orm.MustRepo[warehouse.ProductVariant](f.db).Create(ctx, warehouse.ProductVariant{BaseModel: f.in, ProductID: other.ID, Name: "Chair"})
 		must(t, err)
 		var id uuid.UUID
-		must(t, f.db.QueryRow(ctx, `INSERT INTO sale_line (tenant_id, invoice_id, variant_id, variant_name, quantity, unit, tax_rate, unit_price, total, subtotal, price_locked)
-			VALUES ($1, $2, $3, 'Desk', 1, '', 0, 85, 85, 85, true) RETURNING id`, f.in.TenantID, inv.ID, f.variant.ID).Scan(&id))
+		must(t, f.db.QueryRow(ctx, `INSERT INTO sale_line (tenant_id, invoice_id, variant_id, variant_name, quantity, unit, unit_price, total, subtotal, price_locked)
+			VALUES ($1, $2, $3, 'Desk', 1, '', 85, 85, 85, true) RETURNING id`, f.in.TenantID, inv.ID, f.variant.ID).Scan(&id))
 		rec := serveAs(t, f.h.Update, http.MethodPut, `{"variant_id":"`+otherVariant.ID.String()+`"}`, f.me, id.String())
 		if price, list, locked := decodeLine(t, rec.Body.Bytes()); price != 40 || list != nil || locked == true {
 			t.Errorf("got %v from %v locked %v, want the chair's 40, unlocked", price, list, locked)

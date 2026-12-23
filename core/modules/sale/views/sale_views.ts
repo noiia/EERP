@@ -5,7 +5,8 @@ import { saleLineRoutes } from './sale_line_views'
 import { quoteLineRoutes } from './quote_line_views'
 import { saleTaxRoutes } from './sale_tax_views'
 import { priceListRoutes } from './price_list_views'
-import { productTaxesOperations } from './product_tax_views'
+import { productTaxesOperations, variantTaxesOperations } from './product_tax_views'
+import './line_onchange'
 import { invoiceReport } from '../reports/invoice_report'
 import { quoteReport } from '../reports/quote_report'
 
@@ -44,6 +45,8 @@ const sale: FrontModule = {
     { path: '/sale/quote/:id', operations: [...quoteLinesPageOperations, ...quotePartiesOperations] },
     // A product's Taxes, next to its price (product_tax_views.ts).
     { path: '/warehouse/products/:id', operations: productTaxesOperations },
+    // A variant's Extra taxes, on top of its product's.
+    { path: '/warehouse/variants/:id', operations: variantTaxesOperations },
   ],
 }
 
