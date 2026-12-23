@@ -2001,7 +2001,7 @@ describe('EntityView', () => {
       mockSearchParams = new URLSearchParams('filter[project_id]=p2')
       rerender(ui())
       await waitFor(() => expect(screen.getByTestId('obs-renderer')).toHaveTextContent('p2'))
-      fireEvent.click(screen.getAllByTestId('CancelIcon')[0])
+      fireEvent.click(screen.getByRole('button', { name: 'Remove filter: Project id = p2' }))
       await waitFor(() => expect(screen.queryByTestId('obs-renderer')).not.toBeInTheDocument())
       expect(screen.queryByRole('button', { name: 'OBS' })).not.toBeInTheDocument()
       // Unfiltered first page is the seeded one; the grid is back and was not left blank/stale.
