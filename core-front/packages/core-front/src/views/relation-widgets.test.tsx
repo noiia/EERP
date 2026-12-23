@@ -1269,6 +1269,75 @@ describe('widgetOptions.multiCreate — bulk-add checkbox wizard (e.g. the Role 
         ]),
       )
     })
+
+    it('keeps a checked row selected when the App filter narrows to another app', async () => {
+      const { ops, created } = opsFor()
+      renderWidget(multiCreateField, ops)
+      fireEvent.click(await screen.findByRole('button', { name: 'Add Views' }))
+      await screen.findByText('Alpha view')
+
+      fireEvent.click(screen.getByText('Alpha view'))
+      expect(screen.getByRole('button', { name: 'Add (1)' })).toBeInTheDocument()
+
+      fireEvent.mouseDown(screen.getByLabelText('App'))
+      fireEvent.click(await screen.findByRole('option', { name: 'App B' }))
+      await screen.findByText('Beta view')
+      expect(screen.queryByText('Alpha view')).not.toBeInTheDocument()
+      // The hidden selection survives the filter navigation.
+      expect(screen.getByRole('button', { name: 'Add (1)' })).toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Add (1)' }))
+      await waitFor(() => expect(created).toEqual([expect.objectContaining({ owner_id: 'r1', view: 'view_a' })]))
+    })
+
+    it('select-all then narrowing keeps every selection and creates each one', async () => {
+      const { ops, created } = opsFor()
+      renderWidget(multiCreateField, ops)
+      fireEvent.click(await screen.findByRole('button', { name: 'Add Views' }))
+      await screen.findByText('Alpha view')
+
+      // The header checkbox is the first one in the grid.
+      fireEvent.click(screen.getAllByRole('checkbox')[0])
+      expect(screen.getByRole('button', { name: 'Add (2)' })).toBeInTheDocument()
+
+      fireEvent.change(screen.getByLabelText('Search'), { target: { value: 'beta' } })
+      expect(screen.queryByText('Alpha view')).not.toBeInTheDocument()
+      // The header selection was over the full picker, not just the filtered rows.
+      expect(screen.getByRole('button', { name: 'Add (2)' })).toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Add (2)' }))
+      await waitFor(() => expect(created).toHaveLength(2))
+      expect(created).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ owner_id: 'r1', view: 'view_a' }),
+          expect.objectContaining({ owner_id: 'r1', view: 'view_b' }),
+        ]),
+      )
+    })
+
+    it('wraps the Search and App filter so a narrow wizard stacks them instead of overflowing', async () => {
+      const { ops } = opsFor()
+      renderWidget(multiCreateField, ops)
+      fireEvent.click(await screen.findByRole('button', { name: 'Add Views' }))
+      await screen.findByText('Alpha view')
+      const search = screen.getByLabelText('Search')
+      const filterRow = search.closest('.MuiStack-root') as HTMLElement
+      expect(getComputedStyle(filterRow).flexWrap).toBe('wrap')
+    })
+
+    it('shows no enabled write control on a disabled (read-only) host', async () => {
+      const { ops } = opsFor()
+      renderWidget(multiCreateField, ops, { disabled: true })
+      const add = await screen.findByRole('button', { name: 'Add Views' })
+      expect(add).toBeDisabled()
+      fireEvent.click(add)
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+      renderWidget({ ...listField, widgetOptions: { deletable: true } }, stubOps(), { disabled: true })
+      await screen.findByText('Acme')
+      expect(screen.getAllByRole('button', { name: 'Delete' }).every((b) => (b as HTMLButtonElement).disabled)).toBe(true)
+      expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument()
+    })
   })
 })
 

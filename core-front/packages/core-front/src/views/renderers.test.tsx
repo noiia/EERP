@@ -480,6 +480,17 @@ describe('EntityView', () => {
     expect(form).toHaveStyle({ maxWidth: '100%', width: '100%' })
   })
 
+  it('keeps a read-only form full width with no Save or Reset (denied edit)', () => {
+    render(
+      <EntityView descriptor={{ ...formDescriptor, readOnly: true }} initialData={[]} actions={noopActions} />,
+    )
+    const form = document.querySelector('form')
+    expect(form).not.toBeNull()
+    expect(form).toHaveStyle({ maxWidth: '100%', width: '100%' })
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument()
+  })
+
   it('reports the record\'s title-field value to record-label-store, for the shell breadcrumb', async () => {
     render(
       <EntityView

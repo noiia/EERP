@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import Autocomplete from '@mui/material/Autocomplete'
 import Box from '@mui/material/Box'
+import Checkbox from '@mui/material/Checkbox'
 import Button from '@mui/material/Button'
 import Chip from '@mui/material/Chip'
 import Dialog from '@mui/material/Dialog'
@@ -16,12 +17,7 @@ import Select from '@mui/material/Select'
 import Stack from '@mui/material/Stack'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
-import type {
-  GridColDef,
-  GridRenderCellParams,
-  GridRowParams,
-  GridRowSelectionModel,
-} from '@mui/x-data-grid'
+import type { GridColDef, GridRenderCellParams, GridRowParams } from '@mui/x-data-grid'
 import { DataGrid } from './lazy-widgets'
 import { useRouter } from 'next/navigation'
 import { erpPath } from '../navigation'
@@ -595,10 +591,11 @@ function RelationMultiCreateWizard({
   const [rows, setRows] = useState<RelationRecord[]>([])
   const [text, setText] = useState('')
   const [app, setApp] = useState<string>('')
-  const [selection, setSelection] = useState<GridRowSelectionModel>({
-    type: 'include',
-    ids: new Set(),
-  })
+  // Source of truth for the picker's selection, kept OUTSIDE the grid's
+  // selection model: MUI X prunes a controlled model to the rows it is
+  // currently handed, so filtering by text/App would silently drop checks
+  // on hidden rows. The grid only ever reconciles the VISIBLE rows below.
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -642,17 +639,65 @@ function RelationMultiCreateWizard({
     return true
   })
 
-  const selectedIds =
-    selection.type === 'include'
-      ? [...selection.ids].map(String)
-      : visible.map((r) => r.id).filter((id) => !selection.ids.has(id))
+  // Selection is owned here, not by the grid's selection model (MUI X prunes
+  // a controlled model to the rows it is handed, so filtering would drop
+  // checks on hidden rows). The header checkbox and row clicks reconcile
+  // only the VISIBLE rows, so a selection survives navigating between
+  // text/App filters and header scope is the filtered set, never all rows.
+  function toggleSelected(id: string) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+  const visibleSelected = visible.filter((r) => selectedIds.has(String(r.id))).length
+  const allVisibleSelected = visible.length > 0 && visibleSelected === visible.length
+  function toggleVisible() {
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      for (const row of visible) {
+        if (allVisibleSelected) next.delete(String(row.id))
+        else next.add(String(row.id))
+      }
+      return next
+    })
+  }
+  const selectionColumn: GridColDef = {
+    field: '__multi_select',
+    headerName: '',
+    sortable: false,
+    filterable: false,
+    disableColumnMenu: true,
+    width: 48,
+    minWidth: 48,
+    align: 'center',
+    headerAlign: 'center',
+    renderHeader: () => (
+      <Checkbox
+        aria-label={t('Select all')}
+        checked={allVisibleSelected}
+        indeterminate={visibleSelected > 0 && !allVisibleSelected}
+        onChange={toggleVisible}
+      />
+    ),
+    renderCell: (params: GridRenderCellParams) => (
+      <Checkbox
+        aria-label={String(params.row[targetLabelField] ?? params.id)}
+        checked={selectedIds.has(String(params.id))}
+        onChange={() => toggleSelected(String(params.id))}
+        onClick={(e) => e.stopPropagation()}
+      />
+    ),
+  }
 
   async function submit() {
     setSubmitting(true)
     setError(null)
     try {
       const created = await Promise.all(
-        selectedIds.map((id) => ops.create(rel.entity, { ...preset, [targetField]: id })),
+        [...selectedIds].map((id) => ops.create(rel.entity, { ...preset, [targetField]: id })),
       )
       onCreated(created)
       onClose()
@@ -676,16 +721,17 @@ function RelationMultiCreateWizard({
             <ViewBanner status="error" open={Boolean(error)}>
               {error}
             </ViewBanner>
-            <Stack direction="row" spacing={2}>
+            <Stack direction="row" spacing={2} sx={{ flexWrap: 'wrap' }}>
               <TextField
                 label={t('Search')}
                 value={text}
                 onChange={(e) => setText(e.target.value)}
                 fullWidth
                 autoFocus
+                sx={{ flex: '1 1 200px', minWidth: 0 }}
               />
               {groupByModule && apps.length > 0 ? (
-                <FormControl sx={{ minWidth: 200 }}>
+                <FormControl sx={{ flex: '1 1 200px', minWidth: 0 }}>
                   <InputLabel id="multi-create-app-filter">{t('App')}</InputLabel>
                   <Select
                     labelId="multi-create-app-filter"
@@ -705,15 +751,12 @@ function RelationMultiCreateWizard({
             </Stack>
             <DataGrid
               rows={visible}
-              columns={relatedColumns(visible, targetLabelField, t)}
+              columns={[selectionColumn, ...relatedColumns(visible, targetLabelField, t)]}
               autoHeight
               rowHeight={gridMetrics.rowHeight}
               columnHeaderHeight={gridMetrics.columnHeaderHeight}
               hideFooter
-              checkboxSelection
-              checkboxColDef={{ width: 48, minWidth: 48 }}
-              rowSelectionModel={selection}
-              onRowSelectionModelChange={setSelection}
+              onRowClick={(params) => toggleSelected(String(params.id))}
               sx={{ '& .MuiDataGrid-cell, & .MuiDataGrid-columnHeader': { px: 12 } }}
             />
           </Stack>
@@ -725,9 +768,9 @@ function RelationMultiCreateWizard({
           <Button
             variant="contained"
             onClick={submit}
-            disabled={submitting || selectedIds.length === 0}
+            disabled={submitting || selectedIds.size === 0}
           >
-            {t('Add')} {selectedIds.length > 0 ? `(${selectedIds.length})` : ''}
+            {t('Add')} {selectedIds.size > 0 ? `(${selectedIds.size})` : ''}
           </Button>
         </DialogActions>
       </BannerScope>
