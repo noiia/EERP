@@ -4665,3 +4665,23 @@ msgstr "Liste personnelle"
 #: src/teams/TodoPane.tsx
 msgid "Team list"
 msgstr "Liste d'équipe"
+
+#: src/pos/ui/Till.tsx
+msgid "Online"
+msgstr "En ligne"
+
+#: src/pos/ui/Till.tsx
+msgid "Offline"
+msgstr "Hors ligne"
+
+#: src/pos/ui/Till.tsx
+msgid "Syncing"
+msgstr "Synchronisation"
+
+#: src/pos/ui/Till.tsx
+msgid "Sync failed"
+msgstr "Échec de la synchronisation"
+
+#: src/pos/ui/Till.tsx src/pos/ui/Settings.tsx
+msgid "Not sent yet"
+msgstr "Non envoyé"

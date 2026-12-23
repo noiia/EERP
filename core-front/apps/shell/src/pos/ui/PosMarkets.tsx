@@ -47,8 +47,8 @@ function PasswordDialog({ market, onClose }: { market: MarketRow | null; onClose
         </Stack>
       </DialogContent>
       <DialogActions>
-        <Button onClick={close}><T text="Cancel" /></Button>
-        <Button variant="contained" disabled={busy || pw.length < 4 || pw.length > 64} onClick={() => void save()}><T text="Save" /></Button>
+        <Button sx={{ minHeight: 56 }} onClick={close}><T text="Cancel" /></Button>
+        <Button variant="contained" sx={{ minHeight: 56 }} disabled={busy || pw.length < 4 || pw.length > 64} onClick={() => void save()}><T text="Save" /></Button>
       </DialogActions>
     </Dialog>
   )
@@ -66,8 +66,8 @@ export function PosMarkets({ markets, canSetPassword }: { markets: MarketRow[]; 
             <Stack direction="row" spacing={1} sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
               <Typography variant="h6" component="span">{m.name}</Typography>
               <Stack direction="row" spacing={1}>
-                {canSetPassword && <Button onClick={() => setTarget(m)}><T text="Set password" /></Button>}
-                <Button component={IntentLink} href={erpPath(`/pos/till?market=${m.id}`)} variant="contained" sx={{ minHeight: 48 }}>
+                {canSetPassword && <Button sx={{ minHeight: 56 }} onClick={() => setTarget(m)}><T text="Set password" /></Button>}
+                <Button component={IntentLink} href={erpPath(`/pos/till?market=${m.id}`)} variant="contained" sx={{ minHeight: 56 }}>
                   <T text="Open the till" />
                 </Button>
               </Stack>

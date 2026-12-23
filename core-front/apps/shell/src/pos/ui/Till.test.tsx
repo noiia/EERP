@@ -75,6 +75,31 @@ describe('Till', () => {
     await unlock()
     expect(await screen.findByRole('button', { name: 'New collection' })).toBeInTheDocument()
     expect(screen.getByText(/Sync refused:/)).toBeInTheDocument()
+    // Device, connectivity and pending sync are text, not colour or a bare number.
+    expect(screen.getByText('T07')).toBeInTheDocument()
+    expect(screen.getByText('Online')).toBeInTheDocument()
+    expect(screen.getByText('Not sent yet: 1')).toBeInTheDocument()
+  })
+
+  it('names the connectivity state in text when offline', async () => {
+    await lockedOffline()
+    await unlock()
+    expect(await screen.findByRole('button', { name: 'New collection' })).toBeInTheDocument()
+    Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false })
+    act(() => { window.dispatchEvent(new Event('offline')) })
+    expect(await screen.findByText('Offline')).toBeInTheDocument()
+    expect(screen.getByRole('status', { name: 'Offline' })).toBeInTheDocument()
+  })
+
+  it('keeps till dialogs above the till layer', async () => {
+    await lockedOffline()
+    await unlock()
+    fireEvent.click(await screen.findByRole('button', { name: 'New collection' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Open a session' })
+    let modal: HTMLElement | null = dialog
+    while (modal && getComputedStyle(modal).position !== 'fixed') modal = modal.parentElement
+    expect(modal).not.toBeNull()
+    expect(Number(getComputedStyle(modal!).zIndex)).toBeGreaterThan(1301)
   })
 
   it('resumes this market\'s interrupted card sale: basket restored, straight to Payment', async () => {

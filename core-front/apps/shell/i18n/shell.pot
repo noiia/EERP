@@ -4557,3 +4557,23 @@ msgstr ""
 #: src/teams/TodoPane.tsx
 msgid "Team list"
 msgstr ""
+
+#: src/pos/ui/Till.tsx
+msgid "Online"
+msgstr ""
+
+#: src/pos/ui/Till.tsx
+msgid "Offline"
+msgstr ""
+
+#: src/pos/ui/Till.tsx
+msgid "Syncing"
+msgstr ""
+
+#: src/pos/ui/Till.tsx
+msgid "Sync failed"
+msgstr ""
+
+#: src/pos/ui/Till.tsx src/pos/ui/Settings.tsx
+msgid "Not sent yet"
+msgstr ""

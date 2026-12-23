@@ -46,11 +46,15 @@ async function register(store: PosStore, client: PosClient): Promise<DeviceState
 
 function Status({ online, sync, code }: { online: boolean; sync: SyncState | null; code: string }) {
   const t = useT()
+  const failed = sync?.state === 'error' && !sync.chainError && !sync.deviceUnknown
   return (
     <Stack direction="row" spacing={1} sx={{ alignItems: 'center', whiteSpace: 'nowrap' }} aria-label={online ? t('Online') : t('Offline')} role="status">
       <Typography sx={{ fontWeight: 600 }}>{code}</Typography>
-      <Box sx={{ width: 14, height: 14, borderRadius: '50%', bgcolor: sync?.chainError ? 'error.main' : online ? 'success.main' : 'text.disabled' }} />
-      {!!sync?.pending && <Typography variant="body2" data-testid="unsynced">{sync.pending}</Typography>}
+      <Box aria-hidden sx={{ width: 14, height: 14, borderRadius: '50%', bgcolor: sync?.chainError || failed ? 'error.main' : online ? 'success.main' : 'text.disabled' }} />
+      <Typography variant="body2">{online ? t('Online') : t('Offline')}</Typography>
+      {sync?.state === 'syncing' && <Typography variant="body2">{t('Syncing')}</Typography>}
+      {failed && <Typography variant="body2">{t('Sync failed')}</Typography>}
+      {!!sync?.pending && <Typography variant="body2" data-testid="unsynced">{t('Not sent yet')}: {sync.pending}</Typography>}
     </Stack>
   )
 }
