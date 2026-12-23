@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import type { BootProduct, Bootstrap } from '../types'
@@ -80,6 +80,71 @@ describe('Collection', () => {
       expect(total()).toBe('40,00 €')
     } finally {
       vi.useRealTimers()
+    }
+  })
+
+  it('exposes a keyboard-accessible quantity edit equivalent to the long press', () => {
+    render(<Harness />)
+    fireEvent.click(tile(/^Miel/))
+    fireEvent.click(screen.getByRole('button', { name: /Edit quantity.*Miel/ }))
+    fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '3' } })
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }))
+    expect(screen.getByText(/3 × 8,00/)).toBeInTheDocument()
+    expect(total()).toBe('24,00 €')
+  })
+
+  it('setting a quantity to zero through the accessible edit removes the line', async () => {
+    render(<Harness />)
+    fireEvent.click(tile(/^Miel/))
+    fireEvent.click(screen.getByRole('button', { name: /Edit quantity.*Miel/ }))
+    fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '0' } })
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }))
+    expect(screen.getByText('The basket is empty.')).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(screen.getByRole('button', { name: 'PAY' })).toBeDisabled()
+  })
+
+  it('renders the basket total with tabular figures', () => {
+    render(<Harness />)
+    fireEvent.click(tile(/^Miel/))
+    expect(getComputedStyle(screen.getByTestId('basket-total')).fontFeatureSettings).toContain('tnum')
+  })
+
+  it('matches the four-line 180,00 € board example', () => {
+    const board: BootProduct[] = [
+      { id: 'oak', name: 'Oak shelf', reference: 'OAK', picture: false, unit_price: 54, uom: '', taxes: [], variants: [] },
+      { id: 'wall', name: 'Wall bracket', reference: 'WALL', picture: false, unit_price: 12, uom: '', taxes: [], variants: [] },
+      { id: 'mount', name: 'Mounting kit', reference: 'KIT', picture: false, unit_price: 9.6, uom: '', taxes: [], variants: [] },
+      { id: 'wax', name: 'Furniture wax', reference: 'WAX', picture: false, unit_price: 14.4, uom: '', taxes: [], variants: [] },
+    ]
+    const localBoot = { ...boot, products: board } as unknown as Bootstrap
+    function BoardHarness() {
+      const [b, setB] = useState<BasketItem[]>([])
+      return <Collection boot={localBoot} basket={b} onChange={setB} onPay={() => {}} />
+    }
+    render(<BoardHarness />)
+    fireEvent.click(tile(/^Oak shelf/)); fireEvent.click(tile(/^Oak shelf/))
+    for (let i = 0; i < 4; i++) fireEvent.click(tile(/^Wall bracket/))
+    fireEvent.click(tile(/^Mounting kit/))
+    fireEvent.click(tile(/^Furniture wax/))
+    expect(screen.getAllByTestId('basket-line')).toHaveLength(4)
+    expect(screen.getByText(/2 × 54,00 € = 108,00 €/)).toBeInTheDocument()
+    expect(screen.getByText(/4 × 12,00 € = 48,00 €/)).toBeInTheDocument()
+    expect(total()).toBe('180,00 €')
+    expect(screen.getByRole('button', { name: 'PAY' })).toBeEnabled()
+  })
+
+  it('at 900 px and above the basket stays inline without opening the drawer', () => {
+    const mm = window.matchMedia
+    window.matchMedia = ((q: string) => ({ ...mm(q), matches: false })) as typeof window.matchMedia
+    try {
+      render(<Harness />)
+      expect(screen.getByRole('button', { name: 'PAY' })).toBeDisabled()
+      fireEvent.click(tile(/^Miel/))
+      expect(screen.getByTestId('basket-total').textContent).toBe('8,00 €')
+      expect(screen.getByRole('button', { name: 'PAY' })).toBeEnabled()
+    } finally {
+      window.matchMedia = mm
     }
   })
 

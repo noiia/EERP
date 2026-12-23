@@ -54,10 +54,11 @@ function Basket({ boot, basket, onChange, onPay }: { boot: Bootstrap; basket: Ba
   const [editing, setEditing] = useState<number | null>(null)
   const [qty, setQty] = useState('')
   const press = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const openEdit = (i: number) => { setQty(String(basket[i]!.quantity)); setEditing(i) }
   const longPress = (i: number) => ({
     onPointerDown: () => {
       clearTimeout(press.current)
-      press.current = setTimeout(() => { setQty(String(basket[i]!.quantity)); setEditing(i) }, LONG_PRESS_MS)
+      press.current = setTimeout(() => openEdit(i), LONG_PRESS_MS)
     },
     onPointerUp: () => clearTimeout(press.current),
     onPointerLeave: () => clearTimeout(press.current),
@@ -72,6 +73,7 @@ function Basket({ boot, basket, onChange, onPay }: { boot: Bootstrap; basket: Ba
               <Typography noWrap>{l.name}</Typography>
               <Typography variant="body2" color="text.secondary">{l.quantity} × {m(l.unit_ttc)} = {m(l.total_ttc)}</Typography>
             </Box>
+            <Button variant="outlined" aria-label={`${t('Edit quantity')} (${l.name})`} sx={{ minWidth: TOUCH, minHeight: TOUCH, fontSize: 24 }} onClick={() => openEdit(i)}>✎</Button>
             <Button variant="outlined" aria-label={t('Remove one')} sx={{ minWidth: TOUCH, minHeight: TOUCH, fontSize: 24 }} onClick={() => onChange(setQuantity(basket, i, basket[i]!.quantity - 1))}>−</Button>
             <Button variant="outlined" aria-label={t('Add one')} sx={{ minWidth: TOUCH, minHeight: TOUCH, fontSize: 24 }} onClick={() => onChange(setQuantity(basket, i, basket[i]!.quantity + 1))}>+</Button>
           </Stack>
@@ -79,7 +81,7 @@ function Basket({ boot, basket, onChange, onPay }: { boot: Bootstrap; basket: Ba
       </Box>
       <Stack direction="row" sx={{ justifyContent: 'space-between', p: 1 }}>
         <Typography variant="h6"><T text="Total incl. tax" /></Typography>
-        <Typography variant="h6" data-testid="basket-total">{m(total)}</Typography>
+        <Typography variant="h6" data-testid="basket-total" sx={{ fontFeatureSettings: '"tnum" 1, "lnum" 1' }}>{m(total)}</Typography>
       </Stack>
       <Button variant="contained" size="large" disabled={total <= 0} onClick={onPay} sx={{ minHeight: 72, fontSize: 28, m: 1 }}><T text="PAY" /></Button>
       <Dialog open={editing !== null} onClose={() => setEditing(null)}>

@@ -4685,3 +4685,7 @@ msgstr "Échec de la synchronisation"
 #: src/pos/ui/Till.tsx src/pos/ui/Settings.tsx
 msgid "Not sent yet"
 msgstr "Non envoyé"
+
+#: src/pos/ui/Collection.tsx
+msgid "Edit quantity"
+msgstr "Modifier la quantité"

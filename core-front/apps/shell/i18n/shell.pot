@@ -4577,3 +4577,7 @@ msgstr ""
 #: src/pos/ui/Till.tsx src/pos/ui/Settings.tsx
 msgid "Not sent yet"
 msgstr ""
+
+#: src/pos/ui/Collection.tsx
+msgid "Edit quantity"
+msgstr ""
