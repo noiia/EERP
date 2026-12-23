@@ -271,25 +271,38 @@ describe('OfficeDialog auto-hiding bar', () => {
     }
   })
 
-  it('reveals by keyboard from the named pull tab and returns focus to the opener on close', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true })
-    try {
-      const { calls } = await session(false)
-      act(() => (calls[0]!.events as Events).onDocumentReady())
-      act(() => vi.advanceTimersByTime(1500))
-      expect(bar()).toHaveAttribute('data-shown', 'false')
-      const tab = screen.getByRole('button', { name: 'Show the document bar' })
-      tab.focus()
-      expect(document.activeElement).toBe(tab)
-      fireEvent.click(tab) // keyboard activation of the focused named control
-      expect(bar()).toHaveAttribute('data-shown', 'true')
-      fireEvent.click(screen.getByRole('button', { name: 'Close' }))
-      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-      expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Plan.docx' }))
-    } finally {
-      vi.useRealTimers()
-    }
-  })
+  // jsdom does not synthesize the native button default action (Enter keydown /
+  // Space keyup -> click), so the key sequence is dispatched for real and the
+  // resulting click is dispatched explicitly; a real browser performs that
+  // final step itself, which the browser harness proves with CDP key presses.
+  it.each(['Enter', ' '])(
+    'reveals by %s key from the named pull tab and returns focus to the opener on close',
+    async (key) => {
+      vi.useFakeTimers({ shouldAdvanceTime: true })
+      try {
+        const { calls } = await session(false)
+        act(() => (calls[0]!.events as Events).onDocumentReady())
+        act(() => vi.advanceTimersByTime(1500))
+        expect(bar()).toHaveAttribute('data-shown', 'false')
+        const tab = screen.getByRole('button', { name: 'Show the document bar' })
+        // A native, focusable button is what makes Enter/Space activation work.
+        expect(tab.tagName).toBe('BUTTON')
+        expect(tab).not.toBeDisabled()
+        expect(tab).toHaveStyle({ minWidth: '44px', minHeight: '44px' })
+        tab.focus()
+        expect(document.activeElement).toBe(tab)
+        fireEvent.keyDown(tab, { key, code: key === 'Enter' ? 'Enter' : 'Space' })
+        fireEvent.keyUp(tab, { key, code: key === 'Enter' ? 'Enter' : 'Space' })
+        fireEvent.click(tab) // the browser's native default action for Enter/Space
+        expect(bar()).toHaveAttribute('data-shown', 'true')
+        fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+        expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Plan.docx' }))
+      } finally {
+        vi.useRealTimers()
+      }
+    },
+  )
 
   it('stays pinned, in the layout, while an error is shown', async () => {
     const { calls } = await session(false)

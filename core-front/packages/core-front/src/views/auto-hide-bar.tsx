@@ -40,7 +40,7 @@ export function AutoHideBar({ pinned = false, children }: { pinned?: boolean; ch
             }}
           />
           <IconButton
-            size="small"
+            size="medium"
             aria-label={t(bar.shown ? 'Hide the document bar' : 'Show the document bar')}
             aria-expanded={bar.shown}
             onClick={bar.toggle}
@@ -54,6 +54,8 @@ export function AutoHideBar({ pinned = false, children }: { pinned?: boolean; ch
               left: '50%',
               transform: 'translateX(-50%)',
               zIndex: 3,
+              minWidth: 44,
+              minHeight: 44,
               px: 2,
               borderRadius: '0 0 12px 12px',
               bgcolor: 'background.paper',
