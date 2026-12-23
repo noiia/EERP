@@ -10,7 +10,7 @@ export default async function RoutingPage() {
   await requireAuth('/settings/website/routing')
   const routing = await getRouting()
   return (
-    <Container maxWidth={false} sx={{ py: 4 }}>
+    <Container maxWidth={false} disableGutters>
       <Stack spacing={3}>
         <Typography variant="h4" component="h1">
           <T text="Routing" />

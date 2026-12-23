@@ -10,7 +10,7 @@ export default async function Page() {
   await requireAuth('/settings/website/legal')
   const initial = await getLegal()
   return (
-    <Container maxWidth={false} sx={{ py: 4 }}>
+    <Container maxWidth={false} disableGutters>
       <Stack spacing={3}>
         <Typography variant="h4" component="h1">
           <T text="Legal notice" />

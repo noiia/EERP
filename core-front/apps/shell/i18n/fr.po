@@ -4560,3 +4560,42 @@ msgstr "Aucun favicon"
 
 msgid "No favicon uploaded — the company logo is used."
 msgstr "Aucun favicon — le logo de l'entreprise est utilisé."
+
+msgid "Enter a host name."
+msgstr "Entrez un nom d'hôte."
+
+msgid "Enter a bare host name, such as www.example.com."
+msgstr "Entrez un nom d'hôte brut, par exemple www.example.com."
+
+msgid "The website and ERP hosts must differ."
+msgstr "Les hôtes du site et de l'ERP doivent être différents."
+
+msgid "Each contact must be a mailto:, tel: or https:// address."
+msgstr "Chaque contact doit être une adresse mailto:, tel: ou https://."
+
+msgid "Choose an expiry date in the future, at most a year away."
+msgstr "Choisissez une date d'expiration dans le futur, à un an maximum."
+
+msgid "Enter an https:// URL."
+msgstr "Entrez une URL https://."
+
+msgid "Enter a comma-separated list of language tags, such as en, fr."
+msgstr "Entrez une liste de balises de langue séparées par des virgules, par exemple en, fr."
+
+msgid "Enter a valid email address."
+msgstr "Entrez une adresse e-mail valide."
+
+msgid "Keep this field to {max} characters."
+msgstr "Limitez ce champ à {max} caractères."
+
+msgid "Keep the free text to {max} characters."
+msgstr "Limitez le texte libre à {max} caractères."
+
+msgid "Keep the extra lines to {max} characters."
+msgstr "Limitez les lignes supplémentaires à {max} caractères."
+
+msgid "Enter a positive rate, or clear the field to use the live rate."
+msgstr "Entrez un taux positif, ou effacez le champ pour utiliser le taux en vigueur."
+
+msgid "Enter a three-letter ISO code, other than the workspace currency or one already offered."
+msgstr "Entrez un code ISO de trois lettres, autre que la devise de l'espace de travail ou une devise déjà proposée."

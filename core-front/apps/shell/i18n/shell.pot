@@ -4452,3 +4452,42 @@ msgstr ""
 
 msgid "No favicon uploaded — the company logo is used."
 msgstr ""
+
+msgid "Enter a host name."
+msgstr ""
+
+msgid "Enter a bare host name, such as www.example.com."
+msgstr ""
+
+msgid "The website and ERP hosts must differ."
+msgstr ""
+
+msgid "Each contact must be a mailto:, tel: or https:// address."
+msgstr ""
+
+msgid "Choose an expiry date in the future, at most a year away."
+msgstr ""
+
+msgid "Enter an https:// URL."
+msgstr ""
+
+msgid "Enter a comma-separated list of language tags, such as en, fr."
+msgstr ""
+
+msgid "Enter a valid email address."
+msgstr ""
+
+msgid "Keep this field to {max} characters."
+msgstr ""
+
+msgid "Keep the free text to {max} characters."
+msgstr ""
+
+msgid "Keep the extra lines to {max} characters."
+msgstr ""
+
+msgid "Enter a positive rate, or clear the field to use the live rate."
+msgstr ""
+
+msgid "Enter a three-letter ISO code, other than the workspace currency or one already offered."
+msgstr ""

@@ -80,6 +80,31 @@ describe('LocalizationForm', () => {
     expect(saveWebsiteLocalization.mock.calls[0][0]).toMatchObject({ default_currency: '', default_locale: '' })
   })
 
+  it('uses a 720px column, flags a refused currency add, and blocks an invalid rate until cleared', async () => {
+    const { container } = render(<LocalizationForm initial={initial} />)
+    expect(container.firstChild).toHaveStyle({ maxWidth: '720px' })
+    const input = screen.getByLabelText('Add a currency (ISO code)')
+    fireEvent.change(input, { target: { value: 'eur' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+    expect(screen.getByText('Enter a three-letter ISO code, other than the workspace currency or one already offered.')).toBeTruthy()
+    expect(input).toHaveAttribute('aria-invalid', 'true')
+    fireEvent.change(input, { target: { value: 'GBP' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add' }))
+    expect(screen.getByText('GBP', { selector: 'p' })).toBeTruthy()
+    expect(screen.queryByText('Enter a three-letter ISO code, other than the workspace currency or one already offered.')).toBeNull()
+
+    fireEvent.change(rate('USD'), { target: { value: 'abc' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(saveWebsiteLocalization).not.toHaveBeenCalled()
+    expect(rate('USD')).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByText('Enter a positive rate, or clear the field to use the live rate.')).toBeTruthy()
+    expect(document.activeElement).toBe(rate('USD'))
+
+    fireEvent.change(rate('USD'), { target: { value: '' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByText('Saved.')).toBeTruthy()
+  })
+
   it('falls back to its own message on an unexpected failure', async () => {
     saveWebsiteLocalization.mockResolvedValue({ ok: false, message: '' })
     render(<LocalizationForm initial={initial} />)

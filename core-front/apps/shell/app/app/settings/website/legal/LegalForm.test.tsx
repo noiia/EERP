@@ -26,6 +26,25 @@ it('edits the publisher, the host and the free text, then saves them', async () 
   expect(saveLegal).toHaveBeenCalledWith({ ...empty, company_name: 'Acme', host_name: 'OVH', extra_text: 'No cookies.' })
 })
 
+it('blocks an invalid email and an overlong field, then saves once corrected', async () => {
+  saveLegal.mockResolvedValue({ ok: true })
+  render(<LegalForm initial={empty} />)
+  fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'not-an-email' } })
+  fireEvent.change(screen.getByLabelText('Company name'), { target: { value: 'x'.repeat(501) } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(saveLegal).not.toHaveBeenCalled()
+  expect(screen.getByLabelText('Email')).toHaveAttribute('aria-invalid', 'true')
+  expect(screen.getByText('Enter a valid email address.')).toBeTruthy()
+  expect(screen.getByText('Keep this field to 500 characters.')).toBeTruthy()
+  expect(document.activeElement).toBe(screen.getByLabelText('Company name'))
+
+  fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'legal@acme.fr' } })
+  fireEvent.change(screen.getByLabelText('Company name'), { target: { value: 'Acme' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(await screen.findByText('Saved.')).toBeTruthy()
+  expect(saveLegal).toHaveBeenCalledWith(expect.objectContaining({ contact_email: 'legal@acme.fr', company_name: 'Acme' }))
+})
+
 it('shows Go\'s refusal, else its own fallback', async () => {
   saveLegal.mockResolvedValueOnce({ ok: false, message: 'too long' }).mockResolvedValueOnce({ ok: false, message: '' })
   render(<LegalForm initial={empty} />)
