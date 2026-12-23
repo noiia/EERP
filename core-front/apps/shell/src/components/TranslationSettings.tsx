@@ -80,6 +80,7 @@ function LocaleRow({ info, enabled }: { info: LocaleInfo; enabled: boolean }) {
         <Button
           variant="outlined"
           color="inherit"
+          sx={{ minHeight: 44 }}
           onClick={() => removeLocale(info.locale)}
           aria-label={`Remove ${info.locale}`}
         >
@@ -88,6 +89,7 @@ function LocaleRow({ info, enabled }: { info: LocaleInfo; enabled: boolean }) {
       ) : (
         <Button
           variant="contained"
+          sx={{ minHeight: 44 }}
           onClick={() => addLocale(info.locale)}
           aria-label={`Add ${info.locale}`}
         >
@@ -138,7 +140,7 @@ function ExportSection() {
         </Typography>
       </Stack>
       <Box sx={{ display: 'flex', gap: 2, alignItems: 'center', flexWrap: 'wrap' }}>
-        <FormControl sx={{ minWidth: 220 }}>
+        <FormControl sx={{ flex: '1 1 220px', minWidth: 0 }}>
           <InputLabel id="export-modules-label">{t('Modules')}</InputLabel>
           <Select
             multiple
@@ -159,7 +161,7 @@ function ExportSection() {
             ))}
           </Select>
         </FormControl>
-        <FormControl sx={{ minWidth: 220 }}>
+        <FormControl sx={{ flex: '1 1 220px', minWidth: 0 }}>
           <InputLabel id="export-language-label">{t('Target language')}</InputLabel>
           <Select
             labelId="export-language-label"
@@ -174,7 +176,7 @@ function ExportSection() {
             ))}
           </Select>
         </FormControl>
-        <Button variant="contained" onClick={onExport} disabled={selectedModules.length === 0}>
+        <Button variant="contained" sx={{ minHeight: 44 }} onClick={onExport} disabled={selectedModules.length === 0}>
           {t('Export')}
         </Button>
       </Box>
@@ -279,7 +281,7 @@ export default function TranslationSettings({
   const available = translationRegistry.locales()
 
   return (
-    <Container maxWidth="md" sx={{ py: 6 }}>
+    <Container maxWidth={false} sx={{ maxWidth: 720, width: '100%', py: 6 }}>
       <Stack spacing={3}>
         <Stack spacing={1}>
           <Typography variant="h4" component="h1">

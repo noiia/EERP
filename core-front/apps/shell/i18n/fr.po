@@ -4533,3 +4533,30 @@ msgstr "Hérite de la valeur par défaut du module"
 
 msgid "Enter a value between 16 and 2000."
 msgstr "Entrez une valeur entre 16 et 2000."
+
+msgid "0 – 720 hours"
+msgstr "0 – 720 heures"
+
+msgid "Enter a whole number from 0 to 720 hours."
+msgstr "Entrez un nombre entier de 0 – 720 heures."
+
+msgid "1 – 168 hours"
+msgstr "1 – 168 heures"
+
+msgid "Enter a whole number from 1 to 168 hours."
+msgstr "Entrez un nombre entier de 1 – 168 heures."
+
+msgid "Enter a whole number from {min} to {max} {unit}."
+msgstr "Entrez un nombre entier de {min} – {max} {unit}."
+
+msgid "{min} – {max} {unit}"
+msgstr "{min} – {max} {unit}"
+
+msgid "Current favicon"
+msgstr "Favicon actuel"
+
+msgid "No favicon uploaded"
+msgstr "Aucun favicon"
+
+msgid "No favicon uploaded — the company logo is used."
+msgstr "Aucun favicon — le logo de l'entreprise est utilisé."

@@ -108,6 +108,19 @@ describe('TranslationSettings', () => {
     })
   })
 
+  it('uses a single 720px settings column', () => {
+    render(<TranslationSettings />)
+    const container = screen.getByRole('heading', { name: 'Translations' }).closest('.MuiContainer-root')
+    expect(container).toHaveStyle({ maxWidth: '720px' })
+  })
+
+  it('gives Add and Remove a 44px touch target', () => {
+    render(<TranslationSettings canEditDefault />)
+    expect(screen.getByRole('button', { name: 'Add fr' })).toHaveStyle({ minHeight: '44px' })
+    fireEvent.click(screen.getByRole('button', { name: 'Add fr' }))
+    expect(screen.getByRole('button', { name: 'Remove fr' })).toHaveStyle({ minHeight: '44px' })
+  })
+
   it('shows an empty state when no module ships translations', () => {
     translationRegistry.clear()
     render(<TranslationSettings />)

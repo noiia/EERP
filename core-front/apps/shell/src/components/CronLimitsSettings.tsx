@@ -7,16 +7,25 @@ import Typography from '@mui/material/Typography'
 import { useT, ViewBanner } from '@eerp/core-front'
 import { getCronLimits, saveCronLimits, type CronLimits } from '@/lib/cron-settings'
 
-const FIELDS: { key: keyof CronLimits; label: string; min: number; max: number }[] = [
-  { key: 'memory_mb', label: 'Memory per run (MB)', min: 16, max: 512 },
-  { key: 'timeout_seconds', label: 'Time per run (seconds)', min: 5, max: 900 },
-  { key: 'max_api_calls', label: 'API calls per run', min: 1, max: 100000 },
+const FIELDS: { key: keyof CronLimits; label: string; min: number; max: number; unit: string }[] = [
+  { key: 'memory_mb', label: 'Memory per run (MB)', min: 16, max: 512, unit: 'MB' },
+  { key: 'timeout_seconds', label: 'Time per run (seconds)', min: 5, max: 900, unit: 'seconds' },
+  { key: 'max_api_calls', label: 'API calls per run', min: 1, max: 100000, unit: 'calls' },
 ]
+
+/** Whole value within the range the backend accepts; blank is not zero. */
+function parseLimit(raw: string, field: (typeof FIELDS)[number]): number | null {
+  if (raw.trim() === '') return null
+  const value = Number(raw)
+  return Number.isInteger(value) && value >= field.min && value <= field.max ? value : null
+}
 
 /** Settings → Developer → Crons: the per-run limits of code crons. Hidden without read access. */
 export default function CronLimitsSettings() {
   const t = useT()
   const [values, setValues] = useState<Record<keyof CronLimits, string> | null>(null)
+  const [errors, setErrors] = useState<Partial<Record<keyof CronLimits, boolean>>>({})
+  const [saving, setSaving] = useState(false)
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
 
   useEffect(() => {
@@ -27,11 +36,18 @@ export default function CronLimitsSettings() {
   if (!values) return null
 
   async function save() {
+    const parsed = Object.fromEntries(
+      FIELDS.map((f) => [f.key, parseLimit(values![f.key], f)]),
+    ) as Record<keyof CronLimits, number | null>
+    setErrors(Object.fromEntries(FIELDS.map((f) => [f.key, parsed[f.key] === null])) as Partial<Record<keyof CronLimits, boolean>>)
+    if (FIELDS.some((f) => parsed[f.key] === null)) return
+    setSaving(true)
     const res = await saveCronLimits({
-      memory_mb: Number(values!.memory_mb),
-      timeout_seconds: Number(values!.timeout_seconds),
-      max_api_calls: Number(values!.max_api_calls),
+      memory_mb: parsed.memory_mb as number,
+      timeout_seconds: parsed.timeout_seconds as number,
+      max_api_calls: parsed.max_api_calls as number,
     })
+    setSaving(false)
     setMsg(res.ok ? { ok: true, text: t('Saved.') } : { ok: false, text: res.message || t('Could not save.') })
   }
 
@@ -42,12 +58,16 @@ export default function CronLimitsSettings() {
         {t('A code cron that goes past one of these limits is stopped and its run marked failed.')}
       </Typography>
       {FIELDS.map((f) => (
-        <TextField key={f.key} id={`cron-${f.key}`} type="number" label={t(f.label)} value={values[f.key]}
+        <TextField key={f.key} id={`cron-${f.key}`} type="number" inputMode="numeric" label={t(f.label)} value={values[f.key]}
+          disabled={saving}
+          error={!!errors[f.key]}
+          helperText={errors[f.key]
+            ? t('Enter a whole number from {min} to {max} {unit}.').replace('{min}', String(f.min)).replace('{max}', String(f.max)).replace('{unit}', f.unit)
+            : t('{min} – {max} {unit}').replace('{min}', String(f.min)).replace('{max}', String(f.max)).replace('{unit}', f.unit)}
           slotProps={{ htmlInput: { min: f.min, max: f.max } }}
-          helperText={`${f.min} – ${f.max}`}
-          onChange={(e) => setValues({ ...values, [f.key]: e.target.value })} />
+          onChange={(e) => { setValues({ ...values, [f.key]: e.target.value }); setErrors((v) => ({ ...v, [f.key]: false })) }} />
       ))}
-      <Button variant="contained" onClick={() => void save()} sx={{ alignSelf: 'flex-start' }}>{t('Save')}</Button>
+      <Button variant="contained" disabled={saving} onClick={() => void save()} sx={{ alignSelf: 'flex-start' }}>{t('Save')}</Button>
       {msg && <ViewBanner status={msg.ok ? 'info' : 'error'}>{msg.text}</ViewBanner>}
     </Stack>
   )

@@ -26,6 +26,7 @@ export default function EmailTemplatesForm({ templates, canEdit }: { templates: 
   const [locale, setLocale] = useState('en')
   const tpl = all.find((x) => x.key === key)
   const [draft, setDraft] = useState<TemplateContent>(() => (tpl ? effective(tpl, locale) : { subject: '', html: '' }))
+  const [saving, setSaving] = useState(false)
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
   if (!tpl) return <Typography color="text.secondary">{t('No email templates are registered.')}</Typography>
 
@@ -48,12 +49,16 @@ export default function EmailTemplatesForm({ templates, canEdit }: { templates: 
     }))
 
   async function save() {
+    setSaving(true)
     const res = await saveMailTemplate(key, locale, draft)
+    setSaving(false)
     if (res.ok) setOverride(draft)
     setMsg(res.ok ? { ok: true, text: t('Saved.') } : { ok: false, text: res.message || t('Could not save.') })
   }
   async function reset() {
+    setSaving(true)
     const res = await resetMailTemplate(key, locale)
+    setSaving(false)
     if (!res.ok) return setMsg({ ok: false, text: t('Could not save.') })
     setOverride(null)
     const base = locale.split('-')[0]
@@ -63,29 +68,31 @@ export default function EmailTemplatesForm({ templates, canEdit }: { templates: 
 
   return (
     <Stack spacing={2} sx={{ maxWidth: 820 }}>
-      <Stack direction="row" spacing={2}>
-        <TextField select id="mail-template-key" label={t('Email')} value={key} sx={{ minWidth: 280 }}
+      <Stack direction="row" spacing={2} sx={{ flexWrap: 'wrap' }}>
+        <TextField select id="mail-template-key" label={t('Email')} value={key} sx={{ flex: '1 1 280px', minWidth: 0 }}
+          disabled={saving}
           onChange={(e) => pick(e.target.value, locale)}>
           {all.map((x) => <MenuItem key={x.key} value={x.key}>{t(x.label)}</MenuItem>)}
         </TextField>
-        <TextField select id="mail-template-locale" label={t('Language')} value={locale} sx={{ minWidth: 120 }}
+        <TextField select id="mail-template-locale" label={t('Language')} value={locale} sx={{ flex: '1 1 120px', minWidth: 0 }}
+          disabled={saving}
           onChange={(e) => pick(key, e.target.value)}>
           {locales.map((l) => <MenuItem key={l} value={l}>{l}</MenuItem>)}
         </TextField>
         <Chip sx={{ alignSelf: 'center' }} size="small" color={customized ? 'primary' : 'default'}
           label={customized ? t('Customized') : t('Default text')} />
       </Stack>
-      <TextField id="mail-template-subject" label={t('Subject')} value={draft.subject} disabled={!canEdit}
+      <TextField id="mail-template-subject" label={t('Subject')} value={draft.subject} disabled={!canEdit || saving}
         onChange={(e) => setDraft({ ...draft, subject: e.target.value })} />
-      <HtmlEditor value={draft.html} disabled={!canEdit} onChange={(html) => setDraft((d) => ({ ...d, html }))}
+      <HtmlEditor value={draft.html} disabled={!canEdit || saving} onChange={(html) => setDraft((d) => ({ ...d, html }))}
         insertions={tpl.vars.map((v) => `{{${v}}}`)} />
       <Typography variant="caption" color="text.secondary">
         {t('Click a variable to insert it; it is replaced by the real value in each email. The plain-text version is built from this text.')}
       </Typography>
       {canEdit && (
-        <Stack direction="row" spacing={1}>
-          <Button variant="contained" onClick={() => void save()}>{t('Save')}</Button>
-          {customized && <Button variant="outlined" onClick={() => void reset()}>{t('Reset to default')}</Button>}
+        <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }}>
+          <Button variant="contained" disabled={saving} onClick={() => void save()}>{t('Save')}</Button>
+          {customized && <Button variant="outlined" disabled={saving} onClick={() => void reset()}>{t('Reset to default')}</Button>}
         </Stack>
       )}
       {msg && <ViewBanner status={msg.ok ? 'info' : 'error'}>{msg.text}</ViewBanner>}

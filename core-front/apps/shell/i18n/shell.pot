@@ -4425,3 +4425,30 @@ msgstr ""
 
 msgid "Enter a value between 16 and 2000."
 msgstr ""
+
+msgid "0 – 720 hours"
+msgstr ""
+
+msgid "Enter a whole number from 0 to 720 hours."
+msgstr ""
+
+msgid "1 – 168 hours"
+msgstr ""
+
+msgid "Enter a whole number from 1 to 168 hours."
+msgstr ""
+
+msgid "Enter a whole number from {min} to {max} {unit}."
+msgstr ""
+
+msgid "{min} – {max} {unit}"
+msgstr ""
+
+msgid "Current favicon"
+msgstr ""
+
+msgid "No favicon uploaded"
+msgstr ""
+
+msgid "No favicon uploaded — the company logo is used."
+msgstr ""
