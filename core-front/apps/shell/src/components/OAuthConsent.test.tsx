@@ -44,6 +44,39 @@ it('shows a refusal, with a way back only when Go allows one', async () => {
   expect(assign).toHaveBeenCalledWith('https://claude.ai/cb?error=x')
 })
 
+it('shows the requested scopes, host and callback unchanged', async () => {
+  decideAuthorization.mockResolvedValue({ ok: true, redirect_to: 'https://claude.ai/cb?code=c' })
+  const scopedParams = { ...params, scope: 'mcp:tools mcp:resources' }
+  render(<OAuthConsent check={check} params={scopedParams} />)
+  expect(screen.getByRole('heading', { name: 'Scopes' })).toBeTruthy()
+  expect(screen.getByText('mcp:tools')).toBeTruthy()
+  expect(screen.getByText('mcp:resources')).toBeTruthy()
+  expect(screen.getByText(/Request from claude\.ai/)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Allow' }))
+  await waitFor(() => expect(assign).toHaveBeenCalledWith('https://claude.ai/cb?code=c'))
+  expect(decideAuthorization).toHaveBeenCalledWith(scopedParams, true)
+})
+
+it('shows no scopes section when the request asks for none', () => {
+  render(<OAuthConsent check={check} params={params} />)
+  expect(screen.queryByRole('heading', { name: 'Scopes' })).toBeNull()
+})
+
+it('keeps a long app name whole and re-enables actions after a denial error', async () => {
+  const longCheck = { ...check, client_name: 'A Very Long Application Name For A Client' }
+  decideAuthorization.mockResolvedValue({
+    ok: false,
+    error: 'access_denied',
+    error_description: 'The server refused the request.',
+  })
+  render(<OAuthConsent check={longCheck} params={params} />)
+  expect(screen.getByRole('heading', { name: 'Connect A Very Long Application Name For A Client?' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Deny' }))
+  expect(await screen.findByText('The server refused the request.')).toBeTruthy()
+  expect(screen.getByRole('button', { name: 'Allow' })).not.toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Deny' })).not.toBeDisabled()
+})
+
 it('says so when OAuth is off or EERP is unreachable', async () => {
   render(<OAuthConsent check={null} params={params} />)
   expect(screen.getByText('Connecting apps to EERP is not enabled on this server.')).toBeTruthy()

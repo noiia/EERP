@@ -1699,6 +1699,18 @@ msgstr "Se connecter avec"
 msgid "the company directory"
 msgstr "l'annuaire de l'entreprise"
 
+msgid "Show password"
+msgstr "Afficher le mot de passe"
+
+msgid "Hide password"
+msgstr "Masquer le mot de passe"
+
+msgid "Met"
+msgstr "Remplie"
+
+msgid "Not met"
+msgstr "Non remplie"
+
 msgid "Single sign-on failed. Try again or use another method."
 msgstr "La connexion unique a échoué. Réessayez ou utilisez une autre méthode."
 

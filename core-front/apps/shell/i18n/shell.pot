@@ -1490,6 +1490,18 @@ msgstr ""
 msgid "the company directory"
 msgstr ""
 
+msgid "Show password"
+msgstr ""
+
+msgid "Hide password"
+msgstr ""
+
+msgid "Met"
+msgstr ""
+
+msgid "Not met"
+msgstr ""
+
 msgid "Single sign-on failed. Try again or use another method."
 msgstr ""
 

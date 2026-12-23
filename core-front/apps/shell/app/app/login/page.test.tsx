@@ -30,7 +30,7 @@ function jsonResponse(status: number, body: unknown): Response {
 
 function fillAndSubmit(userLabel: RegExp) {
   fireEvent.change(screen.getByLabelText(userLabel), { target: { value: 'a@b.c' } })
-  fireEvent.change(screen.getByLabelText(/password/i), { target: { value: 'pw' } })
+  fireEvent.change(screen.getByLabelText(/^Password/), { target: { value: 'pw' } })
   fireEvent.click(screen.getByRole('button', { name: /^sign in$/i }))
 }
 
@@ -93,7 +93,7 @@ describe('LoginScreen methods', () => {
       'href',
       '/api/auth/oidc/corp/start?next=%2Fcontacts',
     )
-    expect(screen.queryByLabelText(/password/i)).not.toBeInTheDocument()
+    expect(screen.queryByLabelText(/^Password/)).not.toBeInTheDocument()
   })
 
   it('renders redirect alternatives under an "or" divider', () => {
@@ -121,5 +121,39 @@ describe('LoginScreen methods', () => {
     expect(
       screen.getByText('Single sign-on failed. Try again or use another method.'),
     ).toBeInTheDocument()
+  })
+
+  it('reveals and re-masks the password, keeping native autocomplete', () => {
+    render(<LoginScreen methods={methods(local)} />)
+    const password = screen.getByLabelText(/^Password/) as HTMLInputElement
+    expect(password.type).toBe('password')
+    expect(password.autocomplete).toBe('current-password')
+    expect((screen.getByLabelText(/email/i) as HTMLInputElement).autocomplete).toBe('email')
+    fireEvent.click(screen.getByRole('button', { name: 'Show password' }))
+    expect(password.type).toBe('text')
+    fireEvent.click(screen.getByRole('button', { name: 'Hide password' }))
+    expect(password.type).toBe('password')
+  })
+
+  it('disables submit and shows the pending label while signing in', async () => {
+    let resolveFetch: ((r: Response) => void) | undefined
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise<Response>((resolve) => (resolveFetch = resolve))),
+    )
+    render(<LoginScreen methods={methods(local)} />)
+    fillAndSubmit(/email/i)
+    expect(screen.getByRole('button', { name: /signing in/i })).toBeDisabled()
+    resolveFetch?.(jsonResponse(401, { error: { message: 'Invalid email or password.' } }))
+    expect(await screen.findByText('Invalid email or password.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^sign in$/i })).not.toBeDisabled()
+  })
+
+  it('keeps a long provider label whole on the primary action', () => {
+    const longLabel = 'Very Long Company Identity Provider With A Descriptive Name'
+    render(<LoginScreen methods={methods({ id: 'oidc:long', kind: 'redirect', label: longLabel })} />)
+    const link = screen.getByRole('link', { name: `Continue with ${longLabel}` })
+    expect(link.textContent).toBe(`Continue with ${longLabel}`)
+    expect(link).toHaveAttribute('href', '/api/auth/oidc/long/start?next=%2F')
   })
 })

@@ -4,11 +4,12 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import Divider from '@mui/material/Divider'
-import Link from '@mui/material/Link'
+import IconButton from '@mui/material/IconButton'
+import InputAdornment from '@mui/material/InputAdornment'
 import Stack from '@mui/material/Stack'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
-import { erpPath, useSessionStore, useT, ViewBanner } from '@eerp/core-front'
+import { byPrefixAndName, erpPath, FontAwesomeIcon, useSessionStore, useT, ViewBanner } from '@eerp/core-front'
 import { authBffUrl } from '@/lib/auth-url'
 import type { LoginMethod, LoginMethods } from '@/lib/auth-methods'
 
@@ -24,6 +25,7 @@ function PasswordForm({ method }: { method: LoginMethod }) {
   const isLocal = method.id === 'local'
   const [user, setUser] = useState('')
   const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
 
@@ -76,17 +78,39 @@ function PasswordForm({ method }: { method: LoginMethod }) {
           value={user}
           onChange={(e) => setUser(e.target.value)}
           required
+          slotProps={{ inputLabel: { shrink: true } }}
         />
         <TextField
           id="login-password"
           label={t('Password')}
-          type="password"
+          type={showPassword ? 'text' : 'password'}
           autoComplete="current-password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           required
+          slotProps={{
+            inputLabel: { shrink: true },
+            input: {
+              endAdornment: (
+                <InputAdornment position="end">
+                  <IconButton
+                    aria-label={showPassword ? t('Hide password') : t('Show password')}
+                    aria-pressed={showPassword}
+                    onClick={() => setShowPassword((v) => !v)}
+                    edge="end"
+                    size="small"
+                  >
+                    <FontAwesomeIcon
+                      icon={byPrefixAndName.fas[showPassword ? 'eye-slash' : 'eye']}
+                      size="sm"
+                    />
+                  </IconButton>
+                </InputAdornment>
+              ),
+            },
+          }}
         />
-        <Button type="submit" variant="contained" disabled={pending}>
+        <Button type="submit" variant="contained" disabled={pending} fullWidth>
           {pending ? t('Signing in…') : t('Sign in')}
         </Button>
       </Stack>
@@ -106,6 +130,7 @@ function RedirectButton({ method, primary }: { method: LoginMethod; primary: boo
       variant={primary ? 'contained' : 'outlined'}
       size={primary ? 'large' : 'medium'}
       fullWidth
+      sx={{ whiteSpace: 'normal', height: 'auto', minHeight: primary ? 48 : 44, lineHeight: 1.25, py: 1.25 }}
     >
       {t('Continue with')} {method.label}
     </Button>
@@ -122,7 +147,7 @@ export default function LoginScreen({ methods }: { methods: LoginMethods }) {
   const others = all.filter((m) => m.id !== top.id)
 
   return (
-    <Stack spacing={3}>
+    <Stack spacing={3} sx={{ maxWidth: 440, width: '100%', mx: 'auto' }}>
       <Typography variant="h5" component="h1">
         {t('Sign in')}
       </Typography>
@@ -144,11 +169,18 @@ export default function LoginScreen({ methods }: { methods: LoginMethods }) {
               m.kind === 'redirect' ? (
                 <RedirectButton key={m.id} method={m} primary={false} />
               ) : (
-                <Link key={m.id} component="button" type="button" onClick={() => setTop(m)}>
+                <Button
+                  key={m.id}
+                  type="button"
+                  variant="text"
+                  fullWidth
+                  onClick={() => setTop(m)}
+                  sx={{ justifyContent: 'flex-start', whiteSpace: 'normal', height: 'auto', minHeight: 44, lineHeight: 1.25, textAlign: 'left' }}
+                >
                   {m.id === 'local'
                     ? t('Sign in with email and password')
                     : `${t('Sign in with')} ${m.label || t('the company directory')}`}
-                </Link>
+                </Button>
               ),
             )}
           </Stack>

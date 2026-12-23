@@ -1,8 +1,8 @@
 'use client'
 import { useState } from 'react'
+import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
-import Card from '@mui/material/Card'
-import CardContent from '@mui/material/CardContent'
+import Chip from '@mui/material/Chip'
 import Container from '@mui/material/Container'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
@@ -54,32 +54,63 @@ export default function OAuthConsent({ check, params }: { check: AuthorizeCheck 
       </Stack>
     )
   } else {
+    // The scopes are part of the authorization request itself (params.scope,
+    // relayed unchanged to Go); the check carries no scope list of its own.
+    const scopes = (params.scope ?? '').split(/\s+/).filter(Boolean)
     body = (
       <Stack spacing={2}>
-        <Typography>
+        <Typography sx={{ overflowWrap: 'anywhere' }}>
           {t('{app} wants to use EERP on your behalf, through its MCP connector.').replace('{app}', check.client_name)}
         </Typography>
         <Typography variant="body2" color="text.secondary">
           {t('Request from {host}. It will see and do only what your own roles allow, until you revoke it in Settings → Account.').replace('{host}', check.client_host)}
         </Typography>
+        {scopes.length > 0 && (
+          <Box>
+            <Typography variant="subtitle2" component="h2" sx={{ mb: 1 }}>
+              {t('Scopes')}
+            </Typography>
+            <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', gap: 1 }}>
+              {scopes.map((scope) => (
+                <Chip key={scope} label={scope} variant="outlined" size="small" />
+              ))}
+            </Stack>
+          </Box>
+        )}
         {error && <ViewBanner status="error">{error}</ViewBanner>}
-        <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
-          <Button disabled={busy} onClick={() => void answer(false)}>{t('Deny')}</Button>
-          <Button variant="contained" disabled={busy} onClick={() => void answer(true)}>{t('Allow')}</Button>
+        <Stack
+          direction={{ xs: 'column', sm: 'row' }}
+          spacing={1}
+          sx={{ justifyContent: 'flex-end' }}
+        >
+          <Button
+            variant="outlined"
+            sx={{ width: { xs: '100%', sm: 'auto' } }}
+            disabled={busy}
+            onClick={() => void answer(false)}
+          >
+            {t('Deny')}
+          </Button>
+          <Button
+            variant="contained"
+            sx={{ width: { xs: '100%', sm: 'auto' } }}
+            disabled={busy}
+            onClick={() => void answer(true)}
+          >
+            {t('Allow')}
+          </Button>
         </Stack>
       </Stack>
     )
   }
   return (
-    <Container maxWidth="sm" sx={{ py: 4 }}>
-      <Card>
-        <CardContent>
-          <Typography variant="h5" component="h1" sx={{ mb: 2 }}>
-            {check?.ok ? t('Connect {app}?').replace('{app}', check.client_name) : t('Connect an app')}
-          </Typography>
-          {body}
-        </CardContent>
-      </Card>
+    <Container maxWidth={false} sx={{ maxWidth: 440, width: '100%', mx: 'auto', px: { xs: 1.5, sm: 2 }, py: 8 }}>
+      <Stack spacing={2} sx={{ maxWidth: 440, width: '100%', mx: 'auto' }}>
+        <Typography variant="h5" component="h1" sx={{ overflowWrap: 'anywhere' }}>
+          {check?.ok ? t('Connect {app}?').replace('{app}', check.client_name) : t('Connect an app')}
+        </Typography>
+        {body}
+      </Stack>
     </Container>
   )
 }

@@ -5,6 +5,7 @@ import {
   failedPasswordRules,
   PasswordPolicyOpsProvider,
   PasswordRules,
+  PasswordStrengthBar,
   type PasswordPolicy,
 } from './password-policy'
 import { fieldWidget } from './widgets'
@@ -50,6 +51,23 @@ describe('PasswordRules', () => {
     )
     expect(screen.queryByText('A special character')).toBeNull()
     expect(screen.getByText('At least 8 characters')).toBeInTheDocument()
+  })
+
+  it('announces met and unmet status in text, not by icon or color alone', () => {
+    render(<PasswordRules policy={DEFAULT_PASSWORD_POLICY} password="abc" />)
+    const met = screen.getByText('A lowercase letter').closest('li')!
+    expect(met).toHaveTextContent('Met')
+    const unmet = screen.getByText('An uppercase letter').closest('li')!
+    expect(unmet).toHaveTextContent('Not met')
+    expect(unmet.querySelector('svg')).toHaveClass('fa-xmark')
+    expect(met.querySelector('svg')).toHaveClass('fa-check')
+  })
+
+  it('names the strength level on the meter', () => {
+    render(<PasswordStrengthBar password="Correct-Horse9!extra" />)
+    const meter = screen.getByRole('meter', { name: 'Password strength' })
+    expect(meter).toHaveAttribute('aria-valuenow', '4')
+    expect(meter).toHaveAttribute('aria-valuetext', 'Strong')
   })
 
   it('shows the byte limit only once it is passed', async () => {
