@@ -50,6 +50,25 @@ describe('CatalogRenderer', () => {
     expect(pushMock).not.toHaveBeenCalled()
   })
 
+  it('keeps the row action outside the row button so it never opens the record', () => {
+    const onAction = vi.fn()
+    render(
+      <CatalogRenderer
+        descriptor={descriptor}
+        initialData={[{ id: 'crm', display_name: 'CRM' }]}
+        rowAction={(r) => <button onClick={onAction}>{`toggle ${r.id}`}</button>}
+      />,
+    )
+    const action = screen.getByRole('button', { name: 'toggle crm' })
+    const rowButton = screen.getByRole('button', { name: /CRM/ })
+    expect(rowButton.contains(action)).toBe(false)
+    fireEvent.click(action)
+    expect(onAction).toHaveBeenCalledTimes(1)
+    expect(pushMock).not.toHaveBeenCalled()
+    fireEvent.click(rowButton)
+    expect(pushMock).toHaveBeenCalledWith('/app/appstore/crm')
+  })
+
   it('renders one row per record with its title and subtitle values', () => {
     render(
       <CatalogRenderer

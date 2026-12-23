@@ -54,7 +54,7 @@ function CatalogRow({
     <ListItem disablePadding divider secondaryAction={action}>
       <ListItemButton
         onClick={onClick}
-        sx={{ py: 1.5, alignItems: 'flex-start', ...(action ? { pr: 10 } : {}) }}
+        sx={{ py: 1.5, minHeight: 48, alignItems: 'flex-start', ...(action ? { pr: 10 } : {}) }}
       >
         <Avatar
           variant="rounded"

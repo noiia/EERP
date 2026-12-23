@@ -2448,6 +2448,55 @@ describe('EntityView', () => {
     )
     expect(screen.getByText('—')).toBeInTheDocument()
   })
+
+  it('renders flat 56px links with the label first and the count as a separate element at the end', () => {
+    const dashDescriptor: ViewDescriptor<Contact> = { ...formDescriptor, viewType: 'dashboard' }
+    render(
+      <EntityView
+        descriptor={dashDescriptor}
+        initialData={[]}
+        actions={noopActions}
+        widgets={[{ id: 'w1', title: 'Contacts', href: '/crm/list', count: 12 }]}
+      />,
+    )
+    const link = screen.getByRole('link')
+    expect(getComputedStyle(link).minHeight).toBe('56px')
+    expect(getComputedStyle(link).display).toBe('flex')
+    const label = screen.getByText('Contacts')
+    const count = screen.getByText('12')
+    expect(label).not.toBe(count)
+    expect(link.contains(label)).toBe(true)
+    expect(link.contains(count)).toBe(true)
+    // Count sits at the end, in its own element, never fused into the label.
+    expect(count).toBe(link.lastElementChild)
+    expect(label.textContent).toBe('Contacts')
+    expect(count.textContent).toBe('12')
+  })
+
+  it('warns instead of showing zero when a count fails to load', () => {
+    const dashDescriptor: ViewDescriptor<Contact> = { ...formDescriptor, viewType: 'dashboard' }
+    render(
+      <EntityView
+        descriptor={dashDescriptor}
+        initialData={[]}
+        actions={noopActions}
+        widgets={[
+          { id: 'w1', title: 'Contacts', href: '/crm/list', count: null },
+          { id: 'w2', title: 'Pages', href: '/website/pages', count: 0 },
+        ]}
+      />,
+    )
+    expect(screen.getByText(/Some counts could not be loaded/)).toBeInTheDocument()
+    expect(screen.getAllByText(/Contacts/).length).toBeGreaterThan(0)
+    expect(screen.getByText('—')).toBeInTheDocument()
+    // The failed count is unavailable, not zero: only the genuinely-zero
+    // widget renders a 0, and the failed one renders no count number.
+    const links = screen.getAllByRole('link')
+    const failedLink = links.find((l) => l.textContent?.includes('Contacts'))!
+    expect(failedLink).not.toHaveTextContent('0')
+    const zeroLink = links.find((l) => l.textContent?.includes('Pages'))!
+    expect(zeroLink).toHaveTextContent('0')
+  })
 })
 
 describe('tree Distance column', () => {

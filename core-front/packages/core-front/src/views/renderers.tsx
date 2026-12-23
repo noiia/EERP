@@ -7,11 +7,11 @@ import { erpPath } from '../navigation'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import Card from '@mui/material/Card'
-import CardActionArea from '@mui/material/CardActionArea'
 import CardContent from '@mui/material/CardContent'
 import CircularProgress from '@mui/material/CircularProgress'
 import Grid from '@mui/material/Grid'
 import IconButton from '@mui/material/IconButton'
+import Link from '@mui/material/Link'
 import Stack from '@mui/material/Stack'
 import TextField from '@mui/material/TextField'
 import ToggleButton from '@mui/material/ToggleButton'
@@ -1809,36 +1809,59 @@ function DashboardRenderer<T extends HasId>({
     <ViewBanner status="warning" open={unavailable.length > 0}>
       {t('Some counts could not be loaded')}: {unavailable.join(', ')}
     </ViewBanner>
-    <Grid container spacing={2}>
+    <Grid container spacing={1}>
       {items.map((widget) => {
         // The server seeds count (number) or null when that list view failed to load.
+        // A null count is unavailable, never zero: it renders a dash and the
+        // warning banner above names the failed widget.
         const count = widget.count
         const href = typeof widget.href === 'string' ? widget.href : undefined
         const block = (
-          <CardContent sx={{ p: 2 }}>
-            {/* Name in bold, top-left; the entry count below it. */}
-            <Typography sx={{ fontWeight: 700 }}>{t(widget.title)}</Typography>
+          <>
+            <Typography sx={{ fontWeight: 600, minWidth: 0, overflowWrap: 'anywhere' }}>
+              {t(widget.title)}
+            </Typography>
             <Typography
-              variant="h4"
-              component="div"
-              sx={{ mt: 0.5, fontVariantNumeric: tabularNums }}
+              component="span"
+              sx={{
+                ml: 'auto',
+                fontWeight: 700,
+                fontVariantNumeric: tabularNums,
+                whiteSpace: 'nowrap',
+              }}
             >
               {typeof count === 'number' ? formatTotal(count, widget.countEstimated === true) : '—'}
             </Typography>
-          </CardContent>
+          </>
         )
+        const linkProps = {
+          sx: {
+            display: 'flex',
+            alignItems: 'center',
+            gap: 1.5,
+            minHeight: 56,
+            boxSizing: 'border-box',
+            px: 1.5,
+            width: '100%',
+            border: '1px solid',
+            borderColor: 'divider',
+            borderRadius: '6px',
+            backgroundColor: 'background.paper',
+            color: 'text.primary',
+            textDecoration: 'none',
+            '&:hover': { backgroundColor: 'action.hover' },
+          },
+        } as const
         return (
-          <Grid key={widget.id} size={{ xs: 12, sm: 6, md: 3 }}>
-            <Card variant="outlined">
-              {href ? (
-                // A client-side navigation, not a full page load (IntentLink).
-                <CardActionArea component={IntentLink} href={erpPath(href)}>
-                  {block}
-                </CardActionArea>
-              ) : (
-                block
-              )}
-            </Card>
+          <Grid key={widget.id} size={{ xs: 6, sm: 6, md: 4, lg: 3 }}>
+            {href ? (
+              // A client-side navigation, not a full page load (IntentLink).
+              <Link component={IntentLink} href={erpPath(href)} underline="none" {...linkProps}>
+                {block}
+              </Link>
+            ) : (
+              <Box {...linkProps}>{block}</Box>
+            )}
           </Grid>
         )
       })}
@@ -1846,22 +1869,50 @@ function DashboardRenderer<T extends HasId>({
       {(descriptor.dashboardLinks ?? []).map((link) => {
         const icon = link.icon ? byPrefixAndName.fas[link.icon] : undefined
         return (
-          <Grid key={`link:${link.path}`} size={{ xs: 12, sm: 6, md: 3 }}>
-            <Card variant="outlined" sx={{ height: '100%' }}>
-              <CardActionArea component={IntentLink} href={erpPath(link.path)} sx={{ height: '100%' }}>
-                <CardContent sx={{ p: 2 }}>
-                  <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-                    {icon && <FontAwesomeIcon icon={icon} />}
-                    <Typography sx={{ fontWeight: 700 }}>{t(link.title)}</Typography>
-                  </Stack>
-                  {link.description && (
-                    <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-                      {t(link.description)}
-                    </Typography>
-                  )}
-                </CardContent>
-              </CardActionArea>
-            </Card>
+          <Grid key={`link:${link.path}`} size={{ xs: 6, sm: 6, md: 4, lg: 3 }}>
+            <Link
+              component={IntentLink}
+              href={erpPath(link.path)}
+              underline="none"
+              sx={{
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'center',
+                gap: 1.5,
+                minHeight: 56,
+                boxSizing: 'border-box',
+                px: 1.5,
+                py: 1,
+                width: '100%',
+                border: '1px solid',
+                borderColor: 'divider',
+                borderRadius: '6px',
+                backgroundColor: 'background.paper',
+                color: 'text.primary',
+                textDecoration: 'none',
+                '&:hover': { backgroundColor: 'action.hover' },
+              }}
+            >
+              <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', minWidth: 0 }}>
+                {icon && (
+                  <Box
+                    component="span"
+                    aria-hidden
+                    sx={{ fontSize: 20, lineHeight: 1, display: 'flex', flexShrink: 0 }}
+                  >
+                    <FontAwesomeIcon icon={icon} />
+                  </Box>
+                )}
+                <Typography sx={{ fontWeight: 600, minWidth: 0, overflowWrap: 'anywhere' }}>
+                  {t(link.title)}
+                </Typography>
+              </Stack>
+              {link.description && (
+                <Typography variant="body2" color="text.secondary">
+                  {t(link.description)}
+                </Typography>
+              )}
+            </Link>
           </Grid>
         )
       })}

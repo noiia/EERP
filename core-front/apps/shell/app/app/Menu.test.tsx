@@ -90,6 +90,21 @@ describe('Menu', () => {
     expect(keyWarnings).toHaveLength(0)
   })
 
+  it('renders flat 56px links with a 20px icon, 12px gap and a 200px desktop minimum', () => {
+    render(<Menu menu={menu} icons={{ crm: handshake }} />)
+    const crmLink = screen.getByRole('link', { name: /crm/i })
+    expect(getComputedStyle(crmLink).minHeight).toBe('56px')
+    expect(getComputedStyle(crmLink).gap).toBe('12px')
+    expect(getComputedStyle(crmLink).display).toBe('flex')
+    const iconBox = crmLink.querySelector('[aria-hidden]')!
+    expect(getComputedStyle(iconBox).fontSize).toBe('20px')
+    const grid = crmLink.parentElement!.parentElement!
+    expect(getComputedStyle(grid).gridTemplateColumns).toContain('200px')
+    expect(getComputedStyle(grid).gap).toBe('8px')
+    // Flat, not a raised card: no resting shadow.
+    expect(getComputedStyle(crmLink).boxShadow).toContain('none')
+  })
+
   it('gives every tile exactly one label, always inside the tile', () => {
     render(<Menu menu={menu} />)
     // 2 modules + Settings = 3 tiles; each contributes exactly one label —
