@@ -399,6 +399,21 @@ func TestRepository_FindAll_AppliesInFilter(t *testing.T) {
 	}
 }
 
+func TestRepository_FindAll_AppliesNotInFilter(t *testing.T) {
+	ex := &captureExec{}
+	repo := crud.NewRepository(ex, rangeMeta(t))
+	if _, _, err := repo.FindAll(context.Background(), crud.ListFilter{
+		NotIn: map[string][]string{"label": {"draft", "cancelled"}},
+	}); err != nil {
+		t.Fatalf("FindAll: %v", err)
+	}
+	for _, q := range ex.queries {
+		if !strings.Contains(q, "(label IS NULL OR label::text <> ALL($1))") {
+			t.Errorf("query missing the NotIn filter: %q", q)
+		}
+	}
+}
+
 func TestRepository_FindAll_AppliesEmptyFilter(t *testing.T) {
 	ex := &captureExec{}
 	repo := crud.NewRepository(ex, rangeMeta(t))
@@ -449,6 +464,7 @@ func TestRepository_FindAll_RangeFiltersUseTypeAwareCasts(t *testing.T) {
 func TestRepository_FindAll_RejectsUnknownInAndRangeColumns(t *testing.T) {
 	for _, f := range []crud.ListFilter{
 		{In: map[string][]string{"nope": {"x"}}},
+		{NotIn: map[string][]string{"nope": {"x"}}},
 		{GT: map[string]string{"nope": "1"}},
 	} {
 		ex := &captureExec{}
@@ -603,6 +619,7 @@ func TestRepository_PublicScope_RejectsNonPublicColumns(t *testing.T) {
 		{"filter", crud.ListFilter{Equals: map[string]string{"price": "1"}}},
 		{"search", crud.ListFilter{Matches: map[string]string{"price": "1"}}},
 		{"in", crud.ListFilter{In: map[string][]string{"price": {"1"}}}},
+		{"nin", crud.ListFilter{NotIn: map[string][]string{"price": {"1"}}}},
 		{"gt", crud.ListFilter{GT: map[string]string{"price": "1"}}},
 		{"empty", crud.ListFilter{Empty: []string{"price"}}},
 	}

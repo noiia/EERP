@@ -191,6 +191,12 @@ func (r *Repository) filterConditions(ctx context.Context, f ListFilter) ([]quer
 		}
 		conds = append(conds, query.NewCondition(fmt.Sprintf("%s::text = ANY($1)", col), f.In[col]))
 	}
+	for _, col := range sortedKeys(f.NotIn) {
+		if err := r.checkColumn(ctx, col); err != nil {
+			return nil, err
+		}
+		conds = append(conds, query.NewCondition(fmt.Sprintf("(%s IS NULL OR %s::text <> ALL($1))", col, col), f.NotIn[col]))
+	}
 
 	empty := append([]string(nil), f.Empty...)
 	sort.Strings(empty)

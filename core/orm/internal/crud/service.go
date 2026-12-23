@@ -27,6 +27,10 @@ type ListFilter struct {
 	// In keeps rows whose column's value is one of Values — the search
 	// bar's multi-select filter (e.g. status in [open, pending]).
 	In map[string][]string
+	// NotIn keeps rows whose column's value is none of Values — NULL and ''
+	// included (a draft-less status stays in): "not equal" with one value,
+	// e.g. a Graph tile's revenue excluding draft and cancelled invoices.
+	NotIn map[string][]string
 	// GT/GTE/LT/LTE keep rows whose column compares against the value —
 	// the search bar's number/date range filters. Compared with a
 	// type-aware cast (numeric or timestamptz, from the column's GoType),

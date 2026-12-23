@@ -22,6 +22,8 @@ import { useT } from '../i18n/translate'
 import { BannerScope, BannerSlot, ViewBanner } from './banner'
 import type { HasId } from './stores'
 import type { TileSource } from './graph-indicators'
+import { tileFilters, type TileFilter } from './graph-tile-filter'
+import { TileFiltersEditor } from './graph-tile-filter-editor'
 
 // The "+ Add widget" / "configure a tile" dialog (docs/roadmaps/list-view-modes.md,
 // Phase 5) — Phase 4 shipped this as a type-picker-only placeholder; this is
@@ -90,6 +92,7 @@ export function WidgetConfigDialog<T extends HasId>({
   const [statField, setStatField] = useState('')
   const [statAggregate, setStatAggregate] = useState<FullAggregate>('count')
 
+  const [tileFilterRows, setTileFilterRows] = useState<TileFilter[]>([])
   const [filterField, setFilterField] = useState('')
   const [filterValue, setFilterValue] = useState('')
   const [displayFields, setDisplayFields] = useState<string[]>([])
@@ -134,6 +137,7 @@ export function WidgetConfigDialog<T extends HasId>({
         ? rawStatAgg
         : 'count',
     )
+    setTileFilterRows(tileFilters(config))
     setFilterField(readString(config, 'filterField'))
     setFilterValue(readString(config, 'filterValue'))
     const seededDisplay = readStringArray(config)
@@ -212,7 +216,13 @@ export function WidgetConfigDialog<T extends HasId>({
         return { config: { filterField, filterValue, displayFields } }
     }
   }
-  const built = build()
+  // stat/xy/bar/pie: the tile's own filters, filled-in rows only.
+  const builtFilters = tileFilters({ filters: tileFilterRows })
+  const built = ((): { config: JsonValue } | { error: string } => {
+    const b = build()
+    if ('error' in b || source || type === 'list' || builtFilters.length === 0) return b
+    return { config: { ...(b.config as Record<string, JsonValue>), filters: builtFilters as unknown as JsonValue } }
+  })()
 
   function reset() {
     setType('stat')
@@ -485,6 +495,10 @@ export function WidgetConfigDialog<T extends HasId>({
                 </Select>
               </FormControl>
             </>
+          ) : null}
+
+          {!source && type !== 'list' ? (
+            <TileFiltersEditor fields={groupableFields} filters={tileFilterRows} onChange={setTileFilterRows} />
           ) : null}
 
           <ViewBanner status="warning" open={'error' in built}>

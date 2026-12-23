@@ -332,7 +332,9 @@ the access granted by EERP's existing rules.
 ## Filters, results and files
 
 `query` is an object of strings, forwarded as encoded API parameters: `page`,
-`page_size`, `order`, `filter[column]`, `search[column]`, `in[column]`, `gt[]`,
+`page_size`, `order` (several comma-separated terms, e.g. `-number,-created_at`;
+`customer_id:contact.name` sorts a many2one by its label), `filter[column]`,
+`search[column]`, `in[column]`, `nin[column]` (none of the values), `gt[]`,
 `gte[]`, `lt[]`, `lte[]`, and so on. Endpoints retain their own validation and
 limits. A first page is never a complete export. MCP additionally restricts
 `page_size` to values between 1 and 200.

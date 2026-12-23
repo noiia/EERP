@@ -4482,3 +4482,21 @@ msgstr "Une valeur par enregistrement"
 
 msgid "Each value shifted by"
 msgstr "Chaque valeur décalée de"
+
+msgid "Filters"
+msgstr "Filtres"
+
+msgid "Condition"
+msgstr "Condition"
+
+msgid "is"
+msgstr "est"
+
+msgid "is not"
+msgstr "n’est pas"
+
+msgid "is one of"
+msgstr "est parmi"
+
+msgid "is none of"
+msgstr "n’est aucun de"

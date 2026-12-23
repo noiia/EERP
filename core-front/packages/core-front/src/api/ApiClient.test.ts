@@ -194,6 +194,7 @@ describe('ServerApiClient', () => {
 
     await createServerApiClient().list('crm', {
       in: { status: ['open', 'won'] },
+      nin: { stage: ['lost'] },
       gt: { score: '10' },
       gte: { created_at: '2026-01-01' },
       lt: { score: '100' },
@@ -203,6 +204,7 @@ describe('ServerApiClient', () => {
     const [url] = fetchMock.mock.calls[0] as unknown as [string]
     const query = new URL(url).searchParams
     expect(query.get('in[status]')).toBe('open,won')
+    expect(query.get('nin[stage]')).toBe('lost')
     expect(query.get('gt[score]')).toBe('10')
     expect(query.get('gte[created_at]')).toBe('2026-01-01')
     expect(query.get('lt[score]')).toBe('100')

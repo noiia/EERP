@@ -232,6 +232,9 @@ function appendListParams(params: URLSearchParams, options?: EntityListOptions):
   for (const [col, values] of Object.entries(options.in ?? {})) {
     params.set(`in[${col}]`, values.join(','))
   }
+  for (const [col, values] of Object.entries(options.nin ?? {})) {
+    params.set(`nin[${col}]`, values.join(','))
+  }
   for (const [prefix, m] of [
     ['gt', options.gt],
     ['gte', options.gte],
