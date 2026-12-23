@@ -283,6 +283,28 @@ describe('PertRenderer', () => {
     useUiStore.setState({ criticalPath: { show: false, dim: false, filter: 'all' } })
   })
 
+  it('marks a closed task with a chip and dashed outline at a readable opacity', async () => {
+    setup()
+    await waitFor(() => expect(rf.props.edges).toHaveLength(4))
+    // C is closed: text must stay at the shared diagram dim (4.5:1), not 0.5.
+    expect(node('C').style?.opacity).toBe(DIAGRAM_DIM_OPACITY)
+    expect(String(node('C').style?.outline)).toContain('dashed')
+    expect(node('A').style?.opacity).toBeUndefined()
+    // The textual cue lives on the box itself, not only in the legend.
+    expect(within(screen.getByTestId('node-C')).getByText('Closed')).toBeInTheDocument()
+  })
+
+  it('dims a labeled normal edge at the shared diagram dim, keeping its label readable', async () => {
+    const links = diamondLinks().map((l) => (l.id === 'l2' ? { ...l, relation_type: 'ss', lag_days: 1 } : l))
+    pinned(undefined, { links, dep: { ...dep, typeField: 'relation_type', lagField: 'lag_days' } })
+    await waitFor(() => expect(rf.props.edges.find((e) => e.id === 'l2')?.label).toBe('SS +1d'))
+    fireEvent.click(screen.getByRole('button', { name: 'Dim tasks off the path' }))
+    const edge = rf.props.edges.find((e) => e.id === 'l2') as unknown as { style: Record<string, unknown> }
+    await waitFor(() => expect(edge.style).toMatchObject({ opacity: DIAGRAM_DIM_OPACITY }))
+    expect(edge.style.opacity).not.toBe(0.25)
+    useUiStore.setState({ criticalPath: { show: false, dim: false, filter: 'all' } })
+  })
+
   it('saves the mode on the project and reads the schedule again', async () => {
     const { get, ops } = pinned()
     const mode = await screen.findByRole('combobox', { name: 'Critical path mode' })

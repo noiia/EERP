@@ -96,7 +96,7 @@ export const PERT = {
   'pert.link': { label: 'Other dependencies', reason: 'Links with slack to spare', mark: (th) => ({ shape: 'line', color: th.palette.text.secondary, width: 1, arrow: true }) },
   ...linkTypes('pert', (th) => th.palette.text.secondary),
   'pert.noEstimate': { label: 'No estimate', reason: 'No planned hours: the task counts as zero days', mark: (th) => ({ shape: 'box', color: th.palette.warning.main }) },
-  'pert.closed': { label: 'Closed', reason: 'Task in a closed stage', mark: (th) => ({ shape: 'box', color: th.palette.background.paper, outline: th.palette.divider, opacity: 0.5 }) },
+  'pert.closed': { label: 'Closed', reason: 'Task in a closed stage', mark: (th) => ({ shape: 'box', color: th.palette.background.paper, outline: th.palette.divider, opacity: 0.85, dash: true }) },
   'pert.note': { label: 'Note', mark: (th) => ({ shape: 'box', color: th.palette.action.hover, outline: th.palette.divider, dash: true }) },
 } satisfies Encodings
 
