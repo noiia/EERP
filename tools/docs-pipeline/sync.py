@@ -132,6 +132,12 @@ def _has_open_pr(repo: str, branch: str, env: dict) -> bool:
     return bool(prs)
 
 
+def _remote_branch_exists(clone_dir: str, branch: str, env: dict) -> bool:
+    """Return True if ``origin`` already has ``branch`` (empty output = absent)."""
+    result = _run(["git", "ls-remote", "--heads", "origin", branch], cwd=clone_dir, env=env)
+    return bool(result.stdout.strip())
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", default=DEFAULT_REPO)
@@ -177,34 +183,39 @@ def main(argv=None) -> int:
         clone_url = f"https://x-access-token:{args.token}@github.com/{args.repo}.git"
         clone_dir = str(Path(tmpdir) / "wiki")
         _run(["git", "clone", "--depth", "1", clone_url, clone_dir], env=env)
-        _run(["git", "checkout", "-b", branch], cwd=clone_dir, env=env)
-        Path(clone_dir, CHECKPOINT_PATH).write_text(
-            json.dumps(checkpoint, indent=2) + "\n", encoding="utf-8"
-        )
-        _run(["git", "add", CHECKPOINT_PATH], cwd=clone_dir, env=env)
-        _run(
-            [
-                "git",
-                "-c",
-                "user.name=github-actions[bot]",
-                "-c",
-                "user.email=41898282+github-actions[bot]@users.noreply.github.com",
-                "commit",
-                "-m",
-                f"docs(sync): EERP dev {short}",
-            ],
-            cwd=clone_dir,
-            env=env,
-        )
-        try:
-            _run(["git", "push", "origin", branch], cwd=clone_dir, env=env)
-        except SystemExit:
-            # A previous partial run may already have pushed the branch and
-            # opened the PR; treat that as success instead of failing loudly.
-            if _has_open_pr(args.repo, branch, env):
-                print(f"skip: open sync PR already exists for {branch}")
-                return 0
-            raise
+        # Resume after a partial run: if the sync branch was already pushed,
+        # a fresh commit would make the push non-fast-forward. Skip the
+        # write/commit/push entirely and go straight to opening the PR
+        # (an existing open PR is already handled by the pre-check above).
+        if not _remote_branch_exists(clone_dir, branch, env):
+            _run(["git", "checkout", "-b", branch], cwd=clone_dir, env=env)
+            Path(clone_dir, CHECKPOINT_PATH).write_text(
+                json.dumps(checkpoint, indent=2) + "\n", encoding="utf-8"
+            )
+            _run(["git", "add", CHECKPOINT_PATH], cwd=clone_dir, env=env)
+            _run(
+                [
+                    "git",
+                    "-c",
+                    "user.name=github-actions[bot]",
+                    "-c",
+                    "user.email=41898282+github-actions[bot]@users.noreply.github.com",
+                    "commit",
+                    "-m",
+                    f"docs(sync): EERP dev {short}",
+                ],
+                cwd=clone_dir,
+                env=env,
+            )
+            try:
+                _run(["git", "push", "origin", branch], cwd=clone_dir, env=env)
+            except SystemExit:
+                # A previous partial run may already have pushed the branch and
+                # opened the PR; treat that as success instead of failing loudly.
+                if _has_open_pr(args.repo, branch, env):
+                    print(f"skip: open sync PR already exists for {branch}")
+                    return 0
+                raise
 
         body_path = str(Path(tmpdir) / "pr-body.md")
         Path(body_path).write_text(render_pr_body(args.base_sha, args.head_sha, changed), encoding="utf-8")
@@ -217,6 +228,8 @@ def main(argv=None) -> int:
                 args.repo,
                 "--base",
                 "main",
+                "--head",
+                branch,
                 "--title",
                 f"docs(sync): EERP dev {short}",
                 "--body-file",
