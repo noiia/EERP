@@ -38,6 +38,7 @@
     "cron_builder_url": "http://127.0.0.1:8091",
     "cron_max_concurrent": 4,
     "pdf_service_url": "http://127.0.0.1:8090",
+    "ocr_service_url": "",
     "frontend_base_url": "http://127.0.0.1:3000",
     "site_url": "https://localhost",
     "smtp_host": "127.0.0.1",

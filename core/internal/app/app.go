@@ -35,6 +35,7 @@ import (
 	"core/internal/module"
 	"core/internal/notebook"
 	"core/internal/notify"
+	"core/internal/ocr"
 	"core/internal/office"
 	"core/internal/payment"
 	"core/internal/pictures"
@@ -640,6 +641,14 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 			Probe: version.HTTPProbe(&http.Client{}, configContent.PDFServiceURL),
 		})
 	}
+	if nc != nil {
+		versions.Register(version.Service{Name: "ocr-service", Label: "OCR worker", Probe: version.NATSProbe(nc, "ocr-service")})
+	} else if configContent.OCRServiceURL != "" {
+		versions.Register(version.Service{
+			Name: "ocr-service", Label: "OCR worker",
+			Probe: version.HTTPProbe(&http.Client{}, configContent.OCRServiceURL),
+		})
+	}
 	if configContent.CronBuilderURL != "" {
 		versions.Register(version.Service{
 			Name: "cron-builder", Label: "Cron builder",
@@ -688,6 +697,25 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 		reportsGroup.GET("/outputs/:id", reportsHandler.Output)
 	} else {
 		common.Logger.Warn("⚠️  s3_* / pdf_service_url|nats_url / frontend_base_url not configured — report generation disabled")
+	}
+
+	// ── OCR ───────────────────────────────────────────────────────────────────
+	// POST /api/v1/ocr/extract triggers text extraction from an S3 object via
+	// ocr-service — mounted only when a way to reach it is configured
+	// (nats_url or ocr_service_url); NATS wins when both are set, same as
+	// report rendering. The route derives ocr:extract:write.
+	if nc != nil || configContent.OCRServiceURL != "" {
+		var ocrClient ocr.Client
+		if nc != nil {
+			ocrClient = ocr.NewNATSClient(nc, 60*time.Second)
+			common.Logger.Info("ocr: extraction via NATS", zap.String("nats_url", configContent.NatsURL))
+		} else {
+			ocrClient = ocr.NewHTTPClient(configContent.OCRServiceURL, &http.Client{})
+		}
+		ocrGroup := srv.Echo().Group("/api/v1/ocr", jwtMw, permMw)
+		ocrGroup.POST("/extract", ocr.NewHandler(ocrClient).Extract)
+	} else {
+		common.Logger.Warn("⚠️  nats_url / ocr_service_url not configured — OCR trigger disabled")
 	}
 
 	// ── Notebook pages ────────────────────────────────────────────────────────
