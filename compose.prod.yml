@@ -84,6 +84,10 @@ services:
     build: !reset null
     image: ghcr.io/noiia/eerp-pdf-service:${EERP_IMAGE_TAG:-latest}
 
+  ocr-service:
+    build: !reset null
+    image: ghcr.io/noiia/eerp-ocr-service:${EERP_IMAGE_TAG:-latest}
+
   cron-builder:
     build: !reset null
     image: ghcr.io/noiia/eerp-cron-builder:${EERP_IMAGE_TAG:-latest}

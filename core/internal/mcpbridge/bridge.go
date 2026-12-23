@@ -80,7 +80,7 @@ func New(e *echo.Echo, perms permissionChecker, isActive func(string) bool, allo
 	for _, m := range server.ModelCatalog(context.Background()) {
 		roots[m.Route] = true
 	}
-	for _, root := range []string{"me", "settings", "company", "pictures", "avatars", "attachments", "reports",
+	for _, root := range []string{"me", "settings", "company", "pictures", "avatars", "attachments", "reports", "ocr",
 		"notebook_pages", "saved_filters", "mail_outbox", "graph_fields", "notifications", "chatter_messages",
 		"teams", "presence", "cron_history", "modules", "views", "users", "roles", "website_admin", "geo", "versions",
 		"backups", "module_purges", "cache"} {

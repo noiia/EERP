@@ -191,6 +191,11 @@ type Config struct {
 	// generation is simply not mounted, same posture as the picture service.
 	PDFServiceURL   string `json:"pdf_service_url" needed:"false"`
 	FrontendBaseURL string `json:"frontend_base_url" needed:"false"`
+	// OCRServiceURL reaches tools/ocr-service over HTTP when NatsURL is
+	// unset; with NatsURL set, extraction goes over NATS instead (subject
+	// ocr.extract) and this is unused. Both empty = the OCR trigger is
+	// simply not mounted, same posture as the other optional services.
+	OCRServiceURL string `json:"ocr_service_url" needed:"false"`
 	// SiteURL is the public website origin, used to build links in
 	// customer emails (e.g. a booking's cancel link).
 	SiteURL string `json:"site_url" needed:"false"`
