@@ -1597,6 +1597,12 @@ msgstr "Fichier servi (pour cette adresse)"
 msgid "Location"
 msgstr "Emplacement"
 
+msgid "Latitude"
+msgstr "Latitude"
+
+msgid "Longitude"
+msgstr "Longitude"
+
 msgid "Service zone"
 msgstr "Zone de service"
 

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { FieldDescriptor } from './descriptor'
+import { FieldErrorProvider } from './form-context'
 import { fieldWidget, type WidgetProps } from './widgets'
 
 // Composite field: reads sibling columns off `draft`, writes them via
@@ -105,6 +106,63 @@ describe('type: address', () => {
     expect(screen.getByLabelText('City')).toHaveValue('Berlin')
     fireEvent.change(screen.getByLabelText('State'), { target: { value: 'Bavaria' } })
     expect(onChangeField).toHaveBeenCalledWith('billing_address_state', 'Bavaria')
+  })
+})
+
+describe('type: address — per-sub-column validation', () => {
+  function renderWithError(reported: string[], draft: Record<string, unknown> = {}) {
+    const onChangeField = vi.fn()
+    const Widget = fieldWidget(addressField)
+    const view = render(
+      <FieldErrorProvider
+        error={{ code: 'VALIDATION_ERROR', message: 'missing', fields: reported }}
+        fields={[addressField]}
+      >
+        <Widget field={addressField} value={undefined} onChange={vi.fn()} onChangeField={onChangeField} draft={draft} />
+      </FieldErrorProvider>,
+    )
+    return { onChangeField, unmount: view.unmount }
+  }
+
+  it('flags only the reported sub-field (city), leaving the street line valid', () => {
+
+    renderWithError(['address_city'], { address_city: '' })
+    const city = screen.getByLabelText('City')
+    expect(city).toHaveAttribute('aria-invalid', 'true')
+    expect(city).toHaveAccessibleDescription()
+    expect(screen.getByText('This field is required.')).toBeInTheDocument()
+    expect(screen.getByLabelText('Number and street')).not.toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByLabelText('Zip code')).not.toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByLabelText('Country')).not.toHaveAttribute('aria-invalid', 'true')
+  })
+
+  it('flags only the street line for a street or number report', () => {
+    const { unmount } = renderWithError(['address_street'])
+    expect(screen.getByLabelText('Number and street')).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByLabelText('City')).not.toHaveAttribute('aria-invalid', 'true')
+    unmount()
+    renderWithError(['address_number'])
+    expect(screen.getByLabelText('Number and street')).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByLabelText('Complement')).not.toHaveAttribute('aria-invalid', 'true')
+  })
+
+  it('flags only the reported zip sub-field', () => {
+    renderWithError(['address_zip_code'])
+    expect(screen.getByLabelText('Zip code')).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByLabelText('Number and street')).not.toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByLabelText('City')).not.toHaveAttribute('aria-invalid', 'true')
+  })
+
+  it('keeps a report on the field name itself on the street line', () => {
+    renderWithError(['address'])
+    expect(screen.getByLabelText('Number and street')).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByLabelText('City')).not.toHaveAttribute('aria-invalid', 'true')
+  })
+
+  it('does not rewrite an unchanged number/street assembly on blur', () => {
+    const { onChangeField } = renderWidget({ address_number: 12, address_street: 'Main Street' })
+    fireEvent.blur(screen.getByLabelText('Number and street'))
+    expect(onChangeField).not.toHaveBeenCalled()
   })
 })
 

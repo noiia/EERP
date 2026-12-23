@@ -8,7 +8,7 @@ import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
 import { useT } from '../i18n/translate'
 import { addressSubKey, ADDRESS_SUFFIXES, fieldLabel } from './descriptor'
-import { useFieldError } from './form-context'
+import { useSubFieldError } from './form-context'
 import type { WidgetProps } from './widgets'
 
 // type: 'address' / widget: 'form' — a composite field over 7 real sibling
@@ -103,11 +103,51 @@ export function useOSMSuggestions() {
   return { options, loading, search }
 }
 
+/** 4 px gap between a control and its helper (DESIGN.md Forms and validation). */
+const addressFieldSx = { '& .MuiFormHelperText-root': { marginTop: '4px' } } as const
+
+/** One address sub-column: invalid state and linked helper come from the
+ * report on its exact `<prefix>_<suffix>` name, never from a sibling's. */
+function AddressSubField({
+  prefix,
+  suffix,
+  value,
+  label,
+  disabled,
+  onChangeField,
+}: {
+  prefix: string
+  suffix: (typeof ADDRESS_SUFFIXES)[number]
+  value: unknown
+  label: string
+  disabled?: boolean
+  onChangeField?: WidgetProps['onChangeField']
+}) {
+  const t = useT()
+  const error = useSubFieldError(addressSubKey(prefix, suffix))
+  return (
+    <TextField
+      label={t(label)}
+      fullWidth
+      disabled={disabled}
+      value={asText(value)}
+      onChange={(e) => onChangeField?.(addressSubKey(prefix, suffix), e.target.value)}
+      error={Boolean(error)}
+      helperText={error}
+      sx={addressFieldSx}
+    />
+  )
+}
+
 export function AddressWidget({ field, draft, onChangeField, disabled }: WidgetProps) {
   const t = useT()
-  // The provider resolves `<name>_*` reports onto this field, so one
-  // helper on the main (number and street) input covers the whole address.
-  const fieldError = useFieldError(field.name)
+  // Number and street share one input, so a report on either (or on the
+  // field itself) flags that input; every other sub-column is resolved on
+  // its own by AddressSubField.
+  const streetLineError =
+    useSubFieldError(addressSubKey(field.name, 'number')) ??
+    useSubFieldError(addressSubKey(field.name, 'street')) ??
+    useSubFieldError(field.name)
   const prefix = field.name
   const values = draft ?? {}
   const number = values[addressSubKey(prefix, 'number')]
@@ -144,17 +184,6 @@ export function AddressWidget({ field, draft, onChangeField, disabled }: WidgetP
     setEditingStreetLine(null)
   }
 
-  const sub = (suffix: (typeof ADDRESS_SUFFIXES)[number], value: unknown, label: string) => (
-    <TextField
-      label={t(label)}
-      fullWidth
-      size="small"
-      disabled={disabled}
-      value={asText(value)}
-      onChange={(e) => onChangeField?.(addressSubKey(prefix, suffix), e.target.value)}
-    />
-  )
-
   return (
     <Stack spacing={1.5}>
       {!field.hideLabel && (
@@ -185,9 +214,9 @@ export function AddressWidget({ field, draft, onChangeField, disabled }: WidgetP
           <TextField
             {...params}
             label={t('Number and street')}
-            size="small"
-            error={Boolean(fieldError)}
-            helperText={fieldError}
+            error={Boolean(streetLineError)}
+            helperText={streetLineError}
+            sx={addressFieldSx}
             slotProps={{
               ...params.slotProps,
               input: {
@@ -203,14 +232,14 @@ export function AddressWidget({ field, draft, onChangeField, disabled }: WidgetP
           />
         )}
       />
-      {sub('complement', complement, 'Complement')}
-      <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 1.5 }}>
-        {sub('zip_code', zipCode, 'Zip code')}
-        {sub('city', city, 'City')}
+      <AddressSubField prefix={prefix} suffix="complement" value={complement} label="Complement" disabled={disabled} onChangeField={onChangeField} />
+      <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 1.5, minWidth: 0 }}>
+        <AddressSubField prefix={prefix} suffix="zip_code" value={zipCode} label="Zip code" disabled={disabled} onChangeField={onChangeField} />
+        <AddressSubField prefix={prefix} suffix="city" value={city} label="City" disabled={disabled} onChangeField={onChangeField} />
       </Box>
-      <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5 }}>
-        {sub('state', state, 'State')}
-        {sub('country', country, 'Country')}
+      <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5, minWidth: 0 }}>
+        <AddressSubField prefix={prefix} suffix="state" value={state} label="State" disabled={disabled} onChangeField={onChangeField} />
+        <AddressSubField prefix={prefix} suffix="country" value={country} label="Country" disabled={disabled} onChangeField={onChangeField} />
       </Box>
     </Stack>
   )

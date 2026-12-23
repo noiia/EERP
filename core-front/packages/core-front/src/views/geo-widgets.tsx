@@ -23,6 +23,9 @@ import type { WidgetProps } from './widgets'
 type LonLat = [number, number]
 const MAP_SX = {
   height: 280,
+  minWidth: 0,
+  maxWidth: '100%',
+  width: '100%',
   borderRadius: 1,
   overflow: 'hidden',
   border: 1,
@@ -278,6 +281,19 @@ export function GeoPointWidget({ field, value, onChange, disabled, draft }: Widg
   const setRef = useRef(set)
   setRef.current = set
 
+  const latRef = useRef<HTMLInputElement | null>(null)
+  const lonRef = useRef<HTMLInputElement | null>(null)
+  /** Keyboard equivalent of clicking/dragging on the map: commit the two
+   * coordinate inputs (both must parse and be in range) with no geocoding. */
+  const commitCoordinates = () => {
+    const lat = Number(latRef.current?.value)
+    const lon = Number(lonRef.current?.value)
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return
+    if (lat < -90 || lat > 90 || lon < -180 || lon > 180) return
+    if (point && point[0] === lon && point[1] === lat) return
+    set([lon, lat])
+  }
+
   // Map clicks place the point (editable maps only).
   useEffect(() => {
     if (!map || disabled) return
@@ -453,11 +469,37 @@ export function GeoPointWidget({ field, value, onChange, disabled, draft }: Widg
         {t('Address not found')}
       </ViewBanner>
       <Box ref={container} sx={MAP_SX} data-testid="geo-map" />
-      {point && (
-        <Typography variant="caption" color="text.secondary">
-          {point[1].toFixed(6)}, {point[0].toFixed(6)}
-        </Typography>
-      )}
+      <Box
+        key={`coords-${point?.[0] ?? ''}-${point?.[1] ?? ''}`}
+        sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 1.5, minWidth: 0 }}
+      >
+        <TextField
+          inputRef={latRef}
+          label={t('Latitude')}
+          type="number"
+          inputMode="decimal"
+          slotProps={{ htmlInput: { step: "any" } }}
+          disabled={disabled}
+          defaultValue={point ? String(point[1]) : ''}
+          onBlur={commitCoordinates}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') commitCoordinates()
+          }}
+        />
+        <TextField
+          inputRef={lonRef}
+          label={t('Longitude')}
+          type="number"
+          inputMode="decimal"
+          slotProps={{ htmlInput: { step: "any" } }}
+          disabled={disabled}
+          defaultValue={point ? String(point[0]) : ''}
+          onBlur={commitCoordinates}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') commitCoordinates()
+          }}
+        />
+      </Box>
     </Stack>
   )
 }

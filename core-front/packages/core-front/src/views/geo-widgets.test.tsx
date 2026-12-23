@@ -96,6 +96,15 @@ describe('GeoPointWidget', () => {
     expect(onChange).toHaveBeenCalledWith({ type: 'Point', coordinates: [2.35, 48.85] })
   })
 
+  it('contains the map inside its slot instead of overflowing', async () => {
+    render(
+      <GeoPointWidget field={{ name: 'geo_location', type: 'geo' }} value={null} onChange={vi.fn()} />,
+    )
+    await waitFor(() => expect(handlers.click).toBeDefined())
+    const map = screen.getByTestId('geo-map')
+    expect(map).toHaveStyle({ minWidth: '0px', maxWidth: '100%', width: '100%', overflow: 'hidden' })
+  })
+
   it('renders an empty map for a record with no location (Review Focus 2)', async () => {
     render(
       <GeoPointWidget
@@ -442,6 +451,44 @@ describe('GeoPointWidget', () => {
     markers[0].latlng = { lat: 10, lng: 20 }
     act(() => markers[0].on.dragend())
     expect(onChange).toHaveBeenLastCalledWith({ type: 'Point', coordinates: [20, 10] })
+  })
+
+  it('places the point from keyboard-editable latitude/longitude without geocoding', async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ results: [] })))
+    vi.stubGlobal('fetch', fetchMock)
+    const onChange = vi.fn()
+    render(
+      <GeoPointWidget
+        field={{ name: 'geo_location', type: 'geo' }}
+        value={null}
+        onChange={onChange}
+      />,
+    )
+    await waitFor(() => expect(handlers.click).toBeDefined())
+    fireEvent.change(screen.getByLabelText('Latitude'), { target: { value: '48.85' } })
+    fireEvent.change(screen.getByLabelText('Longitude'), { target: { value: '2.35' } })
+    fireEvent.blur(screen.getByLabelText('Longitude'))
+    expect(onChange).toHaveBeenCalledWith({ type: 'Point', coordinates: [2.35, 48.85] })
+    // The connector status probe is allowed; no geocoding search happens.
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/osm/search'))).toBe(false)
+    vi.unstubAllGlobals()
+  })
+
+  it('edits one coordinate of an existing point, keeping the other', async () => {
+    const onChange = vi.fn()
+    render(
+      <GeoPointWidget
+        field={{ name: 'geo_location', type: 'geo' }}
+        value={{ type: 'Point', coordinates: [2.35, 48.85] }}
+        onChange={onChange}
+      />,
+    )
+    await waitFor(() => expect(handlers.click).toBeDefined())
+    const lat = screen.getByLabelText('Latitude') as HTMLInputElement
+    expect(lat.value).toBe('48.85')
+    fireEvent.change(lat, { target: { value: '49.1' } })
+    fireEvent.blur(lat)
+    expect(onChange).toHaveBeenCalledWith({ type: 'Point', coordinates: [2.35, 49.1] })
   })
 
   it('is inert when disabled', async () => {

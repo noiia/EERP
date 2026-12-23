@@ -50,6 +50,10 @@ export interface FieldErrorSource {
 export interface FieldErrorFeedback {
   /** Mapped field name -> localized helper text. */
   errors: Record<string, string>
+  /** Reported name -> localized helper text, keyed by the name as reported
+   * (e.g. `address_city`), so a composite field can flag the exact sub-input
+   * instead of the whole field. */
+  subErrors: Record<string, string>
   /** Mapped field names, de-duplicated. */
   fieldNames: readonly string[]
   /** The validation error this feedback was built from, or null. */
@@ -75,14 +79,18 @@ export function FieldErrorProvider({
   const t = useT()
   const value = useMemo<FieldErrorFeedback>(() => {
     if (!error || error.code !== 'VALIDATION_ERROR' || !fields || !error.fields?.length) {
-      return { errors: {}, fieldNames: [], error: null }
+      return { errors: {}, subErrors: {}, fieldNames: [], error: null }
     }
     const errors: Record<string, string> = {}
+    const subErrors: Record<string, string> = {}
     for (const name of error.fields) {
       const field = resolveErrorField(name, fields)
-      if (field) errors[field.name] = t('This field is required.')
+      if (field) {
+        errors[field.name] = t('This field is required.')
+        subErrors[name] = t('This field is required.')
+      }
     }
-    return { errors, fieldNames: Object.keys(errors), error }
+    return { errors, subErrors, fieldNames: Object.keys(errors), error }
   }, [error, fields, t])
   return <FieldErrorContext.Provider value={value}>{children}</FieldErrorContext.Provider>
 }
@@ -93,7 +101,14 @@ export function useFieldError(name: string): string | undefined {
   return useContext(FieldErrorContext)?.errors[name]
 }
 
+/** The localized helper for one reported name (e.g. an address sub-column
+ * such as `address_city`) from the nearest FieldErrorProvider, or undefined
+ * when that exact name was not reported. */
+export function useSubFieldError(name: string): string | undefined {
+  return useContext(FieldErrorContext)?.subErrors[name]
+}
+
 /** The nearest scope's validation feedback, for layout/focus handling. */
 export function useFieldErrorFeedback(): FieldErrorFeedback {
-  return useContext(FieldErrorContext) ?? { errors: {}, fieldNames: [], error: null }
+  return useContext(FieldErrorContext) ?? { errors: {}, subErrors: {}, fieldNames: [], error: null }
 }

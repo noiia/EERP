@@ -1388,6 +1388,12 @@ msgstr ""
 msgid "Location"
 msgstr ""
 
+msgid "Latitude"
+msgstr ""
+
+msgid "Longitude"
+msgstr ""
+
 msgid "Service zone"
 msgstr ""
 
