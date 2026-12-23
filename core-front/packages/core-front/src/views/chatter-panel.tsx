@@ -95,7 +95,7 @@ function ChatterLogLine({ author, line }: { author: string; line: string }) {
   const arrowAt = line.indexOf(ARROW)
   if (arrowAt === -1) {
     return (
-      <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+      <Typography variant="body2" sx={{ color: 'text.secondary', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
         {author} - {line}
       </Typography>
     )
@@ -104,7 +104,7 @@ function ChatterLogLine({ author, line }: { author: string; line: string }) {
     <Typography
       variant="body2"
       component="div"
-      sx={{ display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap', minWidth: 0 }}
+      sx={{ color: 'text.secondary', display: 'flex', alignItems: 'center', gap: 0.75, flexWrap: 'wrap', minWidth: 0 }}
     >
       <span style={{ overflowWrap: 'anywhere' }}>
         {author} - {line.slice(0, arrowAt)}
@@ -119,10 +119,13 @@ function ChatterEntry({ message }: { message: ChatterMessageRecord }) {
   if (message.kind === 'report') return <ReportChatterEntry message={message} />
   const isLog = message.kind === 'log'
   // Only real messages get an avatar — a "log" entry is the form's own
-  // muted summary of an edit, not really "from" someone the way a posted
-  // comment is, so it keeps its plain text-only look.
+  // summary of an edit, not really "from" someone the way a posted comment
+  // is, so it keeps its plain text-only look. Every entry is one flat block:
+  // the author first, its content, then the timestamp in secondary text.
+  // Muted entries use the secondary text role, never a whole-entry opacity
+  // (DESIGN.md Colors).
   const body = (
-    <Box className="erp-appear" sx={{ opacity: isLog ? 0.72 : 1, minWidth: 0, overflowWrap: 'anywhere', flex: 1 }}>
+    <Box className="erp-appear" sx={{ minWidth: 0, overflowWrap: 'anywhere', flex: 1 }}>
       {isLog ? (
         <Stack spacing={0.25}>
           {message.body.split('\n').map((line, i) => (
@@ -130,21 +133,12 @@ function ChatterEntry({ message }: { message: ChatterMessageRecord }) {
           ))}
         </Stack>
       ) : (
-        <>
-          <Typography variant="body2" component="span" sx={{ fontWeight: 600 }}>
-            {message.author}
-          </Typography>
-          <Typography variant="body2" component="span" color="text.secondary">
-            {' : '}
-          </Typography>
-          <Typography
-            variant="body2"
-            component="span"
-            sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}
-          >
-            {message.body}
-          </Typography>
-        </>
+        <Typography
+          variant="body2"
+          sx={{ whiteSpace: 'pre-wrap', fontSize: '1rem', lineHeight: '1.5rem' }}
+        >
+          {message.body}
+        </Typography>
       )}
       <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
         {new Date(message.createdAt).toLocaleString()}
@@ -155,7 +149,12 @@ function ChatterEntry({ message }: { message: ChatterMessageRecord }) {
   return (
     <Stack direction="row" spacing={1}>
       <AvatarWithPresence userId={message.authorId} label={message.author} size={24} />
-      {body}
+      <Stack spacing={0.25} sx={{ minWidth: 0, flex: 1 }}>
+        <Typography variant="body2" sx={{ fontWeight: 600 }}>
+          {message.author}
+        </Typography>
+        {body}
+      </Stack>
     </Stack>
   )
 }
@@ -174,6 +173,7 @@ export function ChatterPanel({ entity, recordId }: { entity: string; recordId?: 
   const [messages, setMessages] = useState<ChatterMessageRecord[]>([])
   const [draft, setDraft] = useState('')
   const [posting, setPosting] = useState(false)
+  const [sendError, setSendError] = useState('')
   // Bumped when a report PDF was generated (here, or by anyone: the socket's
   // chatter_refresh frame) or a server step ran: re-read the feed.
   const refresh = useEntityRefreshStore((s) => s.bumps[CHATTER_REFRESH] ?? 0)
@@ -201,12 +201,19 @@ export function ChatterPanel({ entity, recordId }: { entity: string; recordId?: 
 
   async function send() {
     const body = draft.trim()
-    if (!ops || !recordId || !body) return
+    // A post already in flight owns the composer: a second Ctrl+Enter (or a
+    // Send click racing the first) must not create a duplicate message.
+    if (!ops || !recordId || !body || posting) return
     setPosting(true)
+    setSendError('')
     try {
       const created = await ops.create(entity, recordId, 'message', body)
       setMessages((prev) => [created, ...prev])
       setDraft('')
+    } catch (e) {
+      // Keep the draft so the user can retry; surface the failure instead of
+      // dropping the message on an unhandled rejection.
+      setSendError(e instanceof Error && e.message ? e.message : t('The message could not be sent.'))
     } finally {
       setPosting(false)
     }
@@ -287,7 +294,10 @@ export function ChatterPanel({ entity, recordId }: { entity: string; recordId?: 
                 size="small"
                 placeholder={t('Write a message…')}
                 value={draft}
-                onChange={(e) => setDraft(e.target.value)}
+                onChange={(e) => {
+                  setDraft(e.target.value)
+                  setSendError('')
+                }}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
                     e.preventDefault()
@@ -296,6 +306,11 @@ export function ChatterPanel({ entity, recordId }: { entity: string; recordId?: 
                 }}
                 disabled={posting}
               />
+              {sendError ? (
+                <Typography variant="body2" color="error" role="alert">
+                  {sendError}
+                </Typography>
+              ) : null}
               <Stack spacing={1.5} divider={<Box sx={{ borderTop: 1, borderColor: 'divider' }} />}>
                 {messages.map((m) => (
                   <ChatterEntry key={m.id} message={m} />
