@@ -1,6 +1,8 @@
 import 'fake-indexeddb/auto'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { getContrastRatio, ThemeProvider } from '@mui/material/styles'
+import { buildAppTheme, DEFAULT_PALETTE, erpColors } from '@eerp/core-front'
 import { generateDeviceKey, genesis } from '../chain'
 import { openPosStore, type DeviceState, type PosStore } from '../store'
 import { PosApiError, type BasketItem, type Bootstrap, type CardSale, type SessionDraft } from '../types'
@@ -36,6 +38,14 @@ beforeEach(async () => {
 function show(total: number, props: Partial<Parameters<typeof Payment>[0]> = {}) {
   return render(<Payment store={store} boot={boot} device={device} session={session} basket={basketOf(total)} online onBack={() => {}} onDone={onDone} client={client} pollMs={10} {...props} />)
 }
+function showDark(total: number, props: Partial<Parameters<typeof Payment>[0]> = {}) {
+  return render(
+    <ThemeProvider theme={buildAppTheme(DEFAULT_PALETTE, 'dark')}>
+      <Payment store={store} boot={boot} device={device} session={session} basket={basketOf(total)} online onBack={() => {}} onDone={onDone} client={client} pollMs={10} {...props} />
+    </ThemeProvider>,
+  )
+}
+const rgb = (hex: string) => `rgb(${[0, 2, 4].map((i) => parseInt(hex.slice(1 + i, 3 + i), 16)).join(', ')})`
 const btn = (name: string | RegExp) => screen.getByRole('button', { name })
 const printPrompt = () => screen.findByText('Print ticket?', {}, { timeout: 3000 })
 
@@ -273,6 +283,26 @@ describe('Payment: amount style and distinct outcomes', () => {
     expect(waiting.closest('[data-testid="card-waiting"]')).not.toBeNull()
     expect(waiting.closest('[data-testid="card-waiting"]')).toHaveAttribute('role', 'status')
     expect(screen.queryByText('Card payment status unknown — check the SumUp app')).toBeNull()
+  })
+
+  it('uses paired erp background/text for waiting and unknown states in dark mode', async () => {
+    client.startCard.mockResolvedValue({ id: 'c1', status: 'pending' })
+    client.cardStatus.mockResolvedValue({ id: 'c1', status: 'pending', amount: 1000 })
+    showDark(1000, { unknownMs: 30 })
+    await waitFor(() => expect(btn('Card')).toBeEnabled())
+    fireEvent.click(btn('Card'))
+    const waiting = await screen.findByText('Waiting for the card reader…')
+    const waitingBox = waiting.closest('[data-testid="card-waiting"]')!
+    expect(getComputedStyle(waitingBox).backgroundColor).toBe(rgb(erpColors.dark['info-bg']))
+    expect(getComputedStyle(waitingBox).color).toBe(rgb(erpColors.dark.info))
+    expect(getComputedStyle(waiting).color).toBe(rgb(erpColors.dark.info))
+    expect(getContrastRatio(erpColors.dark.info, erpColors.dark['info-bg'])).toBeGreaterThanOrEqual(4.5)
+    const unknown = await screen.findByText('Card payment status unknown — check the SumUp app')
+    const unknownBox = unknown.closest('[data-testid="card-unknown"]')!
+    expect(getComputedStyle(unknownBox).backgroundColor).toBe(rgb(erpColors.dark['warning-bg']))
+    expect(getComputedStyle(unknownBox).color).toBe(rgb(erpColors.dark.warning))
+    expect(getComputedStyle(unknown).color).toBe(rgb(erpColors.dark.warning))
+    expect(getContrastRatio(erpColors.dark.warning, erpColors.dark['warning-bg'])).toBeGreaterThanOrEqual(4.5)
   })
 
   it('marks a failed card as an error, not a warning', async () => {

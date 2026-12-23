@@ -9,7 +9,8 @@ import DialogContent from '@mui/material/DialogContent'
 import DialogTitle from '@mui/material/DialogTitle'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
-import { Banner, ErrorAlert, T, useT } from '@eerp/core-front'
+import { useTheme } from '@mui/material/styles'
+import { Banner, bannerColors, ErrorAlert, T, useT } from '@eerp/core-front'
 import { ticketRef, type WireTicket } from '../chain'
 import { posClient, type CardPayment, type PosClient } from '../client'
 import { addCash, addCheck, canAddCard, change, dropCard, isComplete, overpaid, remaining, removeAt, settleCard, startCard, type PaymentState } from '../payment'
@@ -61,6 +62,7 @@ type Err = { code: string; message: string } | null
 
 export function Payment({ store, boot, device, session, basket, online, onBack, onDone, client = posClient, pollMs = POLL_MS, unknownMs = UNKNOWN_MS, header }: PaymentProps) {
   const t = useT()
+  const theme = useTheme()
   const m = (c: number) => money(c, boot.currency)
   const lines = useMemo(() => basketLines(basket, boot.tax_included), [basket, boot.tax_included])
   const total = lines.reduce((a, l) => a + l.total_ttc, 0)
@@ -73,6 +75,9 @@ export function Payment({ store, boot, device, session, basket, online, onBack, 
   const [notice, setNotice] = useState<{ kind: 'warning' | 'error'; text: string } | null>(null)
   const [error, setError] = useState<Err>(null)
   const [unknown, setUnknown] = useState(false)
+  // Paired background/text like Banner: `*.light` alone leaves the ink on an
+  // even lighter background in dark mode (well below 4.5:1).
+  const pendingColors = bannerColors(theme, unknown ? 'warning' : 'info')
   const [waitKey, setWaitKey] = useState(0)
   const [ticket, setTicket] = useState<WireTicket | null>(null)
   const [confirmCash, setConfirmCash] = useState<number | null>(null)
@@ -300,7 +305,7 @@ export function Payment({ store, boot, device, session, basket, online, onBack, 
       ))}
 
       {st.pendingCard && (
-        <Stack spacing={1} data-testid={unknown ? 'card-unknown' : 'card-waiting'} role={unknown ? 'alert' : 'status'} sx={{ p: 2, border: 1, borderColor: 'divider', borderRadius: 1, bgcolor: unknown ? 'warning.light' : 'info.light' }}>
+        <Stack spacing={1} data-testid={unknown ? 'card-unknown' : 'card-waiting'} role={unknown ? 'alert' : 'status'} sx={{ p: 2, border: 1, borderColor: 'divider', borderRadius: 1, bgcolor: pendingColors.bg, color: pendingColors.fg }}>
           {unknown
             ? <Typography variant="h6"><T text="Card payment status unknown — check the SumUp app" /></Typography>
             : <Typography variant="h6"><T text="Waiting for the card reader…" /></Typography>}
