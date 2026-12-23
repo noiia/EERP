@@ -107,6 +107,42 @@ function labelOf(record: RelationRecord, labelField: string): string {
   return raw == null || raw === '' ? record.id : String(raw)
 }
 
+/** RelationListWidget's editable-row column — the keyboard and touch
+ * equivalent of double-clicking a row to edit it in the wizard. Rendered
+ * only when the same `editable` guard passes as for double-click; the
+ * button calls the same open handler, so guard and behavior stay one. */
+function editColumn(
+  t: (s: string) => string,
+  onEdit: (id: string) => void,
+  hiddenRowId?: string,
+): GridColDef {
+  return {
+    field: '__edit',
+    headerName: '',
+    sortable: false,
+    filterable: false,
+    disableColumnMenu: true,
+    width: 56,
+    align: 'center',
+    headerAlign: 'center',
+    renderCell: (params: GridRenderCellParams) => {
+      if (hiddenRowId !== undefined && String(params.id) === hiddenRowId) return null
+      return (
+      <IconButton
+        size="small"
+        aria-label={t('Edit')}
+        onClick={(e) => {
+          e.stopPropagation() // don't also trigger the row's own onRowClick navigation
+          onEdit(String(params.id))
+        }}
+      >
+        <FontAwesomeIcon icon={byPrefixAndName.fas['pen']} size="xs" />
+      </IconButton>
+      )
+    },
+  }
+}
+
 /** Exported so other relation-backed widgets can share this one cast+doc
  * comment instead of duplicating it. */
 export function relationOf(field: FieldDescriptor): RelationDescriptor {
@@ -476,6 +512,10 @@ export function RelationCreateWizard({
                 // and o2m/m2m render their unsaved-record hint, as on any new form.
                 recordId={record?.id ?? null}
                 hidden={hiddenSet}
+                // Scoped to this wizard: a refused save flags the wizard's own
+                // inputs (e.g. destination_location_id) instead of leaking to
+                // the parent form, whose FieldErrorProvider never sees it.
+                error={error ? serializeError(error) : null}
               />
             </Stack>
           </DialogContent>
@@ -935,6 +975,10 @@ export function RelationSearchWidget({
                 placeholder={t('Search…')}
                 error={Boolean(fieldError)}
                 helperText={fieldError}
+                slotProps={{
+                  ...params.slotProps,
+                  htmlInput: { ...params.slotProps.htmlInput, 'aria-label': t(fieldLabel(field)) },
+                }}
                 // No own border — the outer fieldset (this field's label
                 // box) is the only box drawn; a nested outlined input here
                 // would double up two borders around one field.
@@ -1371,6 +1415,10 @@ export function RelationTagsWidget({
                   placeholder={t('Add…')}
                   error={Boolean(fieldError)}
                   helperText={fieldError}
+                  slotProps={{
+                    ...params.slotProps,
+                    htmlInput: { ...params.slotProps.htmlInput, 'aria-label': t(fieldLabel(field)) },
+                  }}
                   sx={{ '& .MuiOutlinedInput-notchedOutline': { border: 'none' } }}
                 />
               )}
@@ -1701,6 +1749,11 @@ export function RelationListWidget({ field, disabled, entity, recordId, draft }:
   // owns (an inverse FK), when the host can update and the form is editable.
   // A table with its own formPath navigates on click instead.
   const editable = Boolean(inverseField && ops.update && !disabled && !rel.formPath)
+  // One handler for both activations: double-click and the Edit button.
+  const openEditRow = (id: string) => {
+    const row = rows.find((r) => r.id === id)
+    if (row) setEditing(row)
+  }
 
   return (
     <Box>
@@ -1725,11 +1778,13 @@ export function RelationListWidget({ field, disabled, entity, recordId, draft }:
       <Box sx={{ overflowX: 'auto' }}>
         <DataGrid
           rows={displayRows}
-          columns={
-            deletable
-              ? [...columns, deleteColumn(t, disabled, deletingId, handleDeleteRow, PREVIEW_ROW_ID)]
-              : columns
-          }
+          columns={[
+            ...columns,
+            ...(editable ? [editColumn(t, openEditRow, PREVIEW_ROW_ID)] : []),
+            ...(deletable
+              ? [deleteColumn(t, disabled, deletingId, handleDeleteRow, PREVIEW_ROW_ID)]
+              : []),
+          ]}
           autoHeight
           rowHeight={gridMetrics.rowHeight}
           columnHeaderHeight={gridMetrics.columnHeaderHeight}
@@ -1753,14 +1808,7 @@ export function RelationListWidget({ field, disabled, entity, recordId, draft }:
                 }
               : undefined
           }
-          onRowDoubleClick={
-            editable
-              ? (params: GridRowParams) => {
-                  const row = rows.find((r) => r.id === params.id)
-                  if (row) setEditing(row)
-                }
-              : undefined
-          }
+          onRowDoubleClick={editable ? (params: GridRowParams) => openEditRow(String(params.id)) : undefined}
           // A double-click would also select a word of the row: prevent the
           // second press's default only, so a drag still selects text.
           slotProps={

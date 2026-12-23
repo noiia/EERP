@@ -17,6 +17,7 @@ import { RelationOpsProvider, type RelationOps, type RelationRecord } from './re
 import { useHasLinksStore } from './required-relation-store'
 import { setViewportWidth } from '../test/viewport'
 import { fieldWidget, type WidgetProps } from './widgets'
+import { ApiError } from '../api/errors'
 
 // Relation widgets against stubbed RelationOps (the bound Server Actions the
 // host provides): search set/unset, wizard select round-trip, tags add/remove
@@ -141,6 +142,11 @@ describe('relation/search (many2one)', () => {
     expect(onChange).toHaveBeenCalledWith('c1')
     // The picked record renders as a tag.
     expect(await screen.findByText('Acme')).toBeInTheDocument()
+  })
+
+  it('labels the combobox with the field label', () => {
+    renderWidget(searchField, stubOps())
+    expect(screen.getByRole('combobox', { name: 'Company' })).toBeInTheDocument()
   })
 
   it('widgetOptions.fillFields: picking a record patches sibling fields via onChangeField (e.g. sale\'s customer_id -> customer_name/email)', async () => {
@@ -388,6 +394,13 @@ describe('relation/tags (many2many)', () => {
     { id: 'j1', crm_id: 'r1', tag_id: 'c1' },
     { id: 'j2', crm_id: 'r1', tag_id: 'c2' },
   ]
+
+  it('labels the combobox with the field label', () => {
+    renderWidget(tagsField, stubOps({
+      list: vi.fn(async (entity: string) => (entity === 'crm_tag' ? [] : companies)),
+    }))
+    expect(screen.getByRole('combobox', { name: 'Tags' })).toBeInTheDocument()
+  })
 
   it('excludes the current record\'s own id from the dropdown options — by design, no per-field opt-in', async () => {
     const ops = stubOps({
@@ -809,6 +822,114 @@ describe('relation/list (one2many)', () => {
       renderWidget(navigableField, stubOps({ update: vi.fn() }))
       fireEvent.doubleClick(await screen.findByText('Acme'))
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+  })
+
+  describe('edit button (keyboard and touch affordance for the double-click edit)', () => {
+    it('opens the edit wizard from the row Edit button and saves through update', async () => {
+      const update = vi.fn(async (_entity: string, id: string, body: Record<string, unknown>) => ({ ...body, id }) as RelationRecord)
+      const ops = stubOps({ update })
+      renderWidget(listField, ops)
+      await screen.findByText('Acme')
+
+      fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0])
+      const dialog = await screen.findByRole('dialog')
+      expect(dialog).toHaveTextContent('Edit Crm')
+      const name = within(dialog).getByRole('textbox')
+      expect(name).toHaveValue('Acme')
+
+      fireEvent.change(name, { target: { value: 'Acme Corp' } })
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+      await waitFor(() =>
+        expect(update).toHaveBeenCalledWith('crm', 'c1', expect.objectContaining({ name: 'Acme Corp' })),
+      )
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    })
+
+    it('renders no Edit button when the host binds no update', async () => {
+      renderWidget(listField, stubOps())
+      await screen.findByText('Acme')
+      expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument()
+    })
+
+    it('renders no Edit button on a read-only form', async () => {
+      renderWidget(listField, stubOps({ update: vi.fn() }), { disabled: true })
+      await screen.findByText('Acme')
+      expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument()
+    })
+  })
+
+  describe('nested wizard save refusal stays inside the wizard', () => {
+    const stockLineField: FieldDescriptor = {
+      name: 'lines',
+      label: 'Lines',
+      type: 'relation',
+      relation: { entity: 'stock_line', kind: 'one2many', inverseField: 'move_id', labelField: 'name' },
+    }
+    const stockLines: RelationRecord[] = [{ id: 's1', name: 'Line 1', move_id: 'r1' }]
+
+    beforeEach(() => {
+      moduleRegistry.register({
+        name: 'stock-line-wizard-fixture',
+        routes: [
+          {
+            path: '/__test__/stock_line/:id',
+            descriptor: {
+              entity: 'stock_line',
+              viewType: 'form',
+              fields: [
+                { name: 'name', type: 'text' },
+                {
+                  name: 'destination_location_id',
+                  label: 'Destination location',
+                  type: 'relation',
+                  relation: { entity: 'location', kind: 'many2one', labelField: 'name' },
+                },
+              ],
+            },
+          },
+        ],
+      })
+    })
+
+    it('a refused save shows a dialog-local alert on the destination_location_id input, commits nothing, and returns focus on dismiss', async () => {
+      const ops = stubOps({
+        list: vi.fn(async (entity: string) => (entity === 'stock_line' ? stockLines : [])),
+        create: vi.fn(async () => {
+          throw new ApiError({
+            code: 'VALIDATION_ERROR',
+            message: 'Missing required field(s): destination_location_id',
+            status: 400,
+            fields: ['destination_location_id'],
+          })
+        }),
+      })
+      renderWidget(stockLineField, ops)
+      await screen.findByText('Line 1')
+
+      const opener = await screen.findByRole('button', { name: 'Create a new Stock line' })
+      // A real click focuses the opener before the dialog traps focus, which
+      // is what MUI's focus restoration returns to on close.
+      opener.focus()
+      fireEvent.click(opener)
+      const dialog = await screen.findByRole('dialog')
+      expect(within(dialog).queryByText('move_id')).not.toBeInTheDocument()
+      fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'New line' } })
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }))
+
+      // The error stays in the dialog, on the actual input, with no parent commit.
+      expect(await within(dialog).findByRole('alert')).toBeVisible()
+      expect(screen.queryByRole('dialog')).toBeInTheDocument()
+      expect(ops.create).toHaveBeenCalledTimes(1)
+      const input = within(dialog).getByRole('combobox', { name: 'Destination location' })
+      expect(input).toHaveAttribute('aria-invalid', 'true')
+      expect(input).toHaveAccessibleDescription()
+      expect(screen.getByText('Line 1')).toBeInTheDocument()
+      expect(screen.queryByText('New line')).not.toBeInTheDocument()
+
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+      expect(opener).toHaveFocus()
     })
   })
 
