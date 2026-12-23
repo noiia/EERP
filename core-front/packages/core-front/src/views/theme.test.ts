@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { createTheme, getContrastRatio } from '@mui/material/styles'
+import { createElement } from 'react'
+import { render } from '@testing-library/react'
+import { createTheme, getContrastRatio, ThemeProvider } from '@mui/material/styles'
+import CssBaseline from '@mui/material/CssBaseline'
+import Switch from '@mui/material/Switch'
 import {
   DEFAULT_PALETTE,
   LEGACY_DEFAULT_PALETTE,
@@ -499,14 +503,96 @@ describe('buildAppTheme', () => {
     expect((theme.components?.MuiDialog?.styleOverrides?.paper as Record<string, unknown>)?.borderRadius).toBe(8)
   })
 
-  it('keeps system outlines in forced colors', () => {
+  it('keeps system outlines in forced colors with a globally valid selector', () => {
     const baseline = buildAppTheme().components?.MuiCssBaseline?.styleOverrides as unknown as Record<
       string,
       Record<string, Record<string, unknown>>
     >
-    expect(baseline['@media (forced-colors: active)']['&:focus-visible']).toMatchObject({
+    const forced = baseline['@media (forced-colors: active)']
+    expect(forced['*:focus-visible']).toMatchObject({
       outline: '2px solid Highlight',
       outlineOffset: 2,
     })
+    // `&:` nested in a bare @media has no parent selector; the docs form is `*:focus-visible`.
+    expect(forced['&:focus-visible']).toBeUndefined()
+  })
+
+  it('pins the switch to the 36 x 20 track / 16 px thumb contract with coarse expansion', () => {
+    const theme = buildAppTheme()
+    const root = theme.components?.MuiSwitch?.styleOverrides?.root as Record<
+      string,
+      Record<string, unknown>
+    >
+    // Root padding 2 + 36 x 20 track => 40 x 24 hit area; switchBase padding 4
+    // insets the 16 px thumb 2 px inside the track; travel 36-16-2*2 = 16 px.
+    expect(root.padding).toBe(2)
+    expect(root['& .MuiSwitch-thumb']).toMatchObject({ width: 16, height: 16 })
+    const switchBase = root['& .MuiSwitch-switchBase'] as Record<string, unknown>
+    expect(switchBase.padding).toBe(4)
+    expect(switchBase['&.Mui-checked']).toMatchObject({ transform: 'translateX(16px)' })
+    expect(switchBase['@media (pointer: coarse)']).toMatchObject({ padding: 14 })
+    // The small variant pins the root to 40 x 24, so coarse needs explicit
+    // width/height too: 12 px padding around a 36 x 20 track is a 60 x 44 hit area.
+    expect(root['@media (pointer: coarse)']).toMatchObject({ width: 60, height: 44, padding: 12 })
+    expect(root['& .MuiSwitch-track']).toMatchObject({
+      width: 36,
+      height: 20,
+      flexShrink: 0,
+      boxSizing: 'border-box',
+      border: `1px solid ${erpColors.light.outline}`,
+      backgroundColor: erpColors.light.subtle,
+      opacity: 1,
+    })
+    expect(root['& .MuiSwitch-switchBase.Mui-checked + .MuiSwitch-track']).toMatchObject({
+      backgroundColor: theme.palette.primary.main,
+      borderColor: theme.palette.primary.main,
+      opacity: 1,
+    })
+    expect(root['& .MuiSwitch-switchBase.Mui-checked .MuiSwitch-thumb']).toMatchObject({
+      backgroundColor: theme.palette.primary.contrastText,
+    })
+    // Dark mode follows the same geometry with its own outline/subtle/primary roles.
+    const dark = buildAppTheme(DEFAULT_PALETTE, 'dark')
+    const darkRoot = dark.components?.MuiSwitch?.styleOverrides?.root as Record<
+      string,
+      Record<string, unknown>
+    >
+    expect(darkRoot['& .MuiSwitch-track']).toMatchObject({
+      border: `1px solid ${erpColors.dark.outline}`,
+      backgroundColor: erpColors.dark.subtle,
+    })
+    expect(darkRoot['& .MuiSwitch-switchBase.Mui-checked + .MuiSwitch-track']).toMatchObject({
+      backgroundColor: dark.palette.primary.main,
+    })
+    // Disabled FormControlLabel labels are labels, not read-only values: secondary, not full ink.
+    const label = theme.components?.MuiFormControlLabel?.styleOverrides?.label as Record<
+      string,
+      Record<string, unknown>
+    >
+    expect(label['&.Mui-disabled']).toMatchObject({ color: theme.palette.text.secondary })
+  })
+
+  it('emits valid forced-colors and switch rules in the compiled CSS', () => {
+    const theme = buildAppTheme()
+    render(
+      createElement(
+        ThemeProvider,
+        { theme },
+        createElement(CssBaseline),
+        createElement(Switch, { defaultChecked: true }),
+        createElement(Switch),
+      ),
+    )
+    const css = [...document.querySelectorAll('style')].map((s) => s.textContent).join('\n')
+    // The forced-colors rule compiles to a real selector, not a literal `&`.
+    expect(css).not.toContain('&:focus-visible')
+    expect(css).toMatch(/@media \(forced-colors: active\)\{[^}]*\*:focus-visible\{[^}]*outline:2px solid Highlight/)
+    // The switch override actually lands in the stylesheet: explicit track box,
+    // 2 px-inset thumb travel, primary checked fill and coarse padding.
+    expect(css).toMatch(/\.MuiSwitch-track\{[^}]*width:36px;height:20px/)
+    expect(css).toMatch(/\.MuiSwitch-switchBase\{padding:4px/)
+    expect(css).toMatch(/\.MuiSwitch-switchBase\.Mui-checked\{[^}]*translateX\(16px\)/)
+    expect(css).toMatch(/\.MuiSwitch-switchBase\.Mui-checked\+?\.MuiSwitch-track\{[^}]*background-color:#00665E/)
+    expect(css).toMatch(/@media \(pointer: coarse\)\{[^}]*\.MuiSwitch-switchBase\{padding:14px/)
   })
 })

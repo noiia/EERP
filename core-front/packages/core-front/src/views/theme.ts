@@ -226,8 +226,10 @@ export function buildAppTheme(
           borderRadius: radius.sm,
         },
         // Forced colors: keep the system's own outline instead of the theme color.
+        // A bare `*:focus-visible` key is the globally valid form here (MUI docs):
+        // `&:` nested in a bare @media has no parent selector to resolve against.
         '@media (forced-colors: active)': {
-          '&:focus-visible': {
+          '*:focus-visible': {
             outline: '2px solid Highlight',
             outlineOffset: 2,
           },
@@ -329,6 +331,12 @@ export function buildAppTheme(
     MuiFormLabel: {
       styleOverrides: { root: { '&.Mui-disabled': { color: theme.palette.text.secondary } } },
     },
+    // A disabled FormControlLabel is a label, not a read-only value: full ink
+    // is reserved for disabled input values (MuiInputBase above), so the
+    // label keeps the secondary disabled treatment like MuiFormLabel.
+    MuiFormControlLabel: {
+      styleOverrides: { label: { '&.Mui-disabled': { color: theme.palette.text.secondary } } },
+    },
     MuiMenu: {
       styleOverrides: {
         paper: { borderRadius: 6, boxShadow: elevation.overlay },
@@ -348,14 +356,47 @@ export function buildAppTheme(
     MuiSwitch: {
       defaultProps: { size: 'small' },
       styleOverrides: {
+        // DESIGN.md Controls and keyboard: 36 x 20 px track, 16 px thumb,
+        // primary fill when on, outlined track when off. MUI's `small`
+        // variant is 26 x 10 px (root padding 7, switchBase padding 4,
+        // travel 16 px), so the track box is set explicitly instead of
+        // inheriting it: root padding 2 puts the 36 x 20 track at (2, 2),
+        // switchBase padding 4 puts the thumb 2 px inside the track, and
+        // travel is 36 - 16 - 2 * 2 = 16 px, ending 2 px from the far edge.
+        // On coarse pointers the root padding grows to 12 (60 x 44 px hit
+        // area) and switchBase padding to 14, keeping the same 2 px insets.
         root: {
+          padding: 2,
           '& .MuiSwitch-switchBase': {
-            padding: 2,
-            '&.Mui-checked': { transform: 'translateX(20px)' },
+            padding: 4,
+            '&.Mui-checked': { transform: 'translateX(16px)' },
             '&.Mui-focusVisible': focusOutline,
+            '@media (pointer: coarse)': { padding: 14 },
           },
           '& .MuiSwitch-thumb': { width: 16, height: 16 },
-          '& .MuiSwitch-track': { borderRadius: 10 },
+          '& .MuiSwitch-switchBase.Mui-checked .MuiSwitch-thumb': {
+            backgroundColor: theme.palette.primary.contrastText,
+          },
+          '& .MuiSwitch-track': {
+            width: 36,
+            height: 20,
+            // The track is the root's only in-flow flex item: never let it
+            // shrink below the contract when the root padding grows.
+            flexShrink: 0,
+            boxSizing: 'border-box',
+            borderRadius: 10,
+            border: `1px solid ${resolved.outline}`,
+            backgroundColor: resolved.subtle,
+            opacity: 1,
+          },
+          '& .MuiSwitch-switchBase.Mui-checked + .MuiSwitch-track': {
+            backgroundColor: theme.palette.primary.main,
+            borderColor: theme.palette.primary.main,
+            opacity: 1,
+          },
+          // The small variant pins the root to 40 x 24, so the coarse hit
+          // area needs explicit width/height as well as padding: 60 x 44.
+          '@media (pointer: coarse)': { width: 60, height: 44, padding: 12 },
         },
       },
     },
