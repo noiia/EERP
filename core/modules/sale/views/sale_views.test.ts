@@ -47,6 +47,13 @@ describe('sale FrontModule', () => {
     expect(taxes.descriptor.fields.find((f) => f.name === 'rank')).toMatchObject({ type: 'number', widget: 'int' })
   })
 
+  it('quote and invoice lists open newest first', () => {
+    for (const path of ['/sale/list', '/sale/quote/list']) {
+      const list = sale.routes.find((r) => r.path === path)!
+      expect(list.descriptor.listFilter).toEqual({ order: '-number,-created_at' })
+    }
+  })
+
   it('a user-chosen order overrides the tax list rank default', async () => {
     const { mergeListOptions } = await import('@eerp/core-front')
     const taxes = sale.routes.find((r) => r.path === '/sale/taxes')!

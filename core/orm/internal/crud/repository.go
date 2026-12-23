@@ -303,16 +303,15 @@ func (r *Repository) FindAll(ctx context.Context, f ListFilter) ([]map[string]an
 		b = b.Columns(append(r.meta.StructMeta.Columns(), distanceExpr)...).
 			OrderBy(orderExpr).OrderBy(r.meta.PKField.Column)
 	} else if f.Order != "" {
-		col, dir := strings.TrimPrefix(f.Order, "-"), "ASC"
-		if col != f.Order {
-			dir = "DESC"
-		}
 		// Same gate as every filter column: unknown, unpublished or group-gated
 		// columns can't be sorted on (sorting would leak their order).
-		if err := r.checkColumn(ctx, col); err != nil {
+		terms, err := r.orderClauses(ctx, f.Order)
+		if err != nil {
 			return nil, Total{}, err
 		}
-		b = b.OrderBy(col + " " + dir).OrderBy(r.meta.PKField.Column + " " + dir)
+		for _, t := range terms {
+			b = b.OrderBy(t)
+		}
 	}
 
 	page, pageSize := f.Page, f.PageSize

@@ -285,6 +285,8 @@ const listView: ViewDescriptor = {
   formPath: '/sale/:id',
   createPermission: 'invoice:invoice:write',
   permissions: ['invoice:invoice:read'],
+  // Newest first: numbers come from a yearly sequence, created_at breaks ties.
+  listFilter: { order: '-number,-created_at' },
 }
 
 // The invoice form's options menu (docs/adr/ADR-011): one submenu, Print,

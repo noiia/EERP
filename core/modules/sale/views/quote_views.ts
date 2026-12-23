@@ -279,6 +279,8 @@ const quoteListView: ViewDescriptor = {
   formPath: '/sale/quote/:id',
   createPermission: 'quote:quote:write',
   permissions: ['quote:quote:read'],
+  // Newest first: numbers come from a yearly sequence, created_at breaks ties.
+  listFilter: { order: '-number,-created_at' },
 }
 
 const quoteFormView: ViewDescriptor = {

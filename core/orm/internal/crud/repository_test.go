@@ -727,3 +727,39 @@ func TestRepository_WritesSkipGeneratedColumns(t *testing.T) {
 		t.Errorf("INSERT writes a generated column: %q", q)
 	}
 }
+
+func TestRepository_FindAll_OrderTermsAndRelationLabel(t *testing.T) {
+	gatedMeta(t) // registers gated_item: a label column and a gated secret
+	readable := access.WithReadCheck(context.Background(), func(table string) bool { return table == "gated_item" })
+	tests := []struct {
+		name  string
+		ctx   context.Context
+		order string
+		want  string
+	}{
+		{"several terms, pk in the last direction", context.Background(), "-price,created_at", "ORDER BY price DESC, created_at ASC, id ASC"},
+		{"many2one sorted by its label", readable, "-label:gated_item.label", "ORDER BY (SELECT o.label FROM gated_item o WHERE o.id = label) DESC, id DESC"},
+		{"unreadable table: raw column", context.Background(), "label:gated_item.label", "ORDER BY label ASC, id ASC"},
+		{"gated label: raw column", readable, "label:gated_item.secret", "ORDER BY label ASC, id ASC"},
+		{"unknown table: raw column", readable, "label:nope.name", "ORDER BY label ASC, id ASC"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			ex := &captureExec{}
+			if _, _, err := crud.NewRepository(ex, rangeMeta(t)).FindAll(tc.ctx, crud.ListFilter{Order: tc.order}); err != nil {
+				t.Fatalf("FindAll: %v", err)
+			}
+			found := false
+			for _, q := range ex.queries {
+				found = found || strings.Contains(q, tc.want)
+			}
+			if !found {
+				t.Errorf("no query carries %q: %v", tc.want, ex.queries)
+			}
+		})
+	}
+	if _, _, err := crud.NewRepository(&captureExec{}, rangeMeta(t)).
+		FindAll(context.Background(), crud.ListFilter{Order: "price,-nope"}); !errors.Is(err, crud.ErrUnknownColumn) {
+		t.Errorf("unknown second term: err = %v, want ErrUnknownColumn", err)
+	}
+}

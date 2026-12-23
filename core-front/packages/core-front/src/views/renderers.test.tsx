@@ -596,6 +596,22 @@ describe('EntityView', () => {
     expect(listPage).toHaveBeenCalledWith('crm', expect.objectContaining({ page: 2, pageSize: 20 }))
   })
 
+  it('sorts a server-paged list over every row and keeps the sort in the URL', async () => {
+    const treeDescriptor: ViewDescriptor<Contact> = { ...formDescriptor, viewType: 'tree' }
+    const listPage = vi.fn(async () => ({ records: [{ id: 'z', name: 'Aardvark' }], total: 98_000 }))
+    const ops: RelationOps = { list: vi.fn(), get: vi.fn(), create: vi.fn(), remove: vi.fn(), listPage }
+    render(
+      <RelationOpsProvider ops={ops}>
+        <EntityView descriptor={treeDescriptor} initialData={[{ id: '1', name: 'Row 1' }]} recordTotal={98_000} actions={noopActions} />
+      </RelationOpsProvider>,
+    )
+    fireEvent.click(screen.getByRole('columnheader', { name: /name/i }).querySelector('.MuiDataGrid-columnHeaderTitleContainer')!)
+    await waitFor(() => expect(screen.getByText('Aardvark')).toBeInTheDocument())
+    expect(listPage).toHaveBeenCalledWith('crm', expect.objectContaining({ order: 'name', page: 1 }))
+    expect(window.location.search).toContain('order=name')
+    window.history.replaceState(null, '', window.location.pathname)
+  })
+
   it('navigates to the record form on row click when the descriptor sets formPath', () => {
     const treeDescriptor: ViewDescriptor<Contact> = {
       ...formDescriptor,
