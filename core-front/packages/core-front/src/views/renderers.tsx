@@ -1763,6 +1763,8 @@ function HierarchyTree<T extends HasId & TreeNode>({
 }) {
   const [store] = useState(() => createTreeStore(descriptor, initialData))
   const expanded = useStore(store, (s) => s.expanded)
+  const theme = useTheme()
+  const gridMetrics = useGridMetrics()
   const labelField = layoutFieldOrder(normalizeLayout(descriptor))[0]
 
   const toItem = (node: T): TreeViewDefaultItemModelProperties => ({
@@ -1779,8 +1781,18 @@ function HierarchyTree<T extends HasId & TreeNode>({
   return (
     <RichTreeView
       items={items}
+      // DESIGN.md Data tables and trees: 16px per hierarchy level, rows at
+      // the list's density, and the focused row's 2px inset outline (the
+      // list's cell focus treatment, not the default fill alone).
+      itemChildrenIndentation={16}
+      itemHeight={gridMetrics.rowHeight}
       expandedItems={Array.from(expanded)}
       onItemExpansionToggle={(_event, itemId) => store.getState().toggle(itemId)}
+      sx={{
+        '& .MuiTreeItem-content[data-focused]': {
+          boxShadow: `inset 0 0 0 2px ${theme.erp?.focus ?? theme.palette.primary.main}`,
+        },
+      }}
     />
   )
 }

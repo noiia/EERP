@@ -7,6 +7,7 @@ import Card from '@mui/material/Card'
 import CardContent from '@mui/material/CardContent'
 import Chip from '@mui/material/Chip'
 import IconButton from '@mui/material/IconButton'
+import Button from '@mui/material/Button'
 import ButtonBase from '@mui/material/ButtonBase'
 import Menu from '@mui/material/Menu'
 import MenuItem from '@mui/material/MenuItem'
@@ -36,7 +37,7 @@ import { useRelationLabels } from './use-relation-labels'
 import { formatTotal } from './total-format'
 import { useRelationOps, type RelationRecord } from './relation-ops'
 import type { EntityActions, HasId } from './stores'
-import { isEmptyZoneClick, useQuickCreate } from './quick-create'
+import { columnPreset, columnStatus, isEmptyZoneClick, useQuickCreate } from './quick-create'
 import { useOptimisticFieldMove } from './use-optimistic-field-move'
 import { useUiStore } from './ui-store'
 import { colorTagsFieldOf, useRecordColors } from './use-record-colors'
@@ -398,12 +399,18 @@ export function KanbanRenderer<T extends HasId>({
     }
   }, [swimlanesOn, swimlaneKey, serverKey, laneIdKey, descriptor.entity, reloads])
 
-  /** A click on a column's empty space: create a card in that column. A merged
-   * many2one column (several scopes' stages) leaves the status to the form. */
+  /** Create a card in this column, mouse or keyboard alike, through the same
+   * write-gated entry. A merged many2one column (several scopes' stages)
+   * leaves the status to the form. */
+  function openColumn(column: KanbanColumn | null) {
+    if (!quick.canCreate) return
+    quick.open(columnPreset(statusField, columnStatus(config, column)))
+  }
+
+  /** A click on a column's empty space: create a card in that column. */
   function onColumnClick(event: React.MouseEvent, column: KanbanColumn | null) {
-    if (!quick.canCreate || !isEmptyZoneClick(event)) return
-    const status = !column ? undefined : !config ? column.key : column.stages.length === 1 ? column.stages[0]!.id : undefined
-    quick.open(status === undefined ? {} : { [statusField]: status })
+    if (!isEmptyZoneClick(event)) return
+    openColumn(column)
   }
   const { colors } = useRecordColors(descriptor.entity, colorTagsFieldOf(descriptor as ViewDescriptor, colorTagsField), records.map((r) => r.id))
   const labelOf = useRelationLabels(
@@ -657,6 +664,21 @@ export function KanbanRenderer<T extends HasId>({
                 </Card>
               ))}
             </Stack>
+            {quick.canCreate ? (
+              // Named keyboard trigger for the empty-zone entry above (a
+              // button is excluded from isEmptyZoneClick, so it never
+              // double-fires through the column's click handler).
+              <Button
+                variant="text"
+                size="small"
+                fullWidth
+                aria-label={`${t('Add')} ${label}`}
+                onClick={() => openColumn(column)}
+                sx={{ justifyContent: 'flex-start', mt: 1 }}
+              >
+                + {t('Add')}
+              </Button>
+            ) : null}
             {count > cards.length ? (
               <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1, px: 0.5 }}>
                 +{formatTotal(count - cards.length, estimated)} {t('more')}

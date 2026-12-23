@@ -2365,6 +2365,56 @@ describe('EntityView', () => {
     expect(screen.getByText('Root')).toBeInTheDocument()
   })
 
+  describe('hierarchy tree', () => {
+    const treeDescriptor: ViewDescriptor<Contact> = { ...formDescriptor, viewType: 'tree' }
+    const hierarchy: Contact[] = [
+      { id: 'root', name: 'Root', parent_id: null },
+      { id: 'beta', name: 'Beta', parent_id: 'root' },
+      { id: 'alpha', name: 'Alpha', parent_id: 'root' },
+    ]
+
+    it('indents hierarchy levels by 16px, matching the list density contract', () => {
+      render(<EntityView descriptor={treeDescriptor} initialData={hierarchy} actions={noopActions} />)
+      expect(screen.getByRole('tree')).toHaveStyle({ '--TreeView-itemChildrenIndentation': '16px' })
+    })
+
+    it('keeps children in their loaded order when expanded', () => {
+      render(<EntityView descriptor={treeDescriptor} initialData={hierarchy} actions={noopActions} />)
+      const root = screen.getByRole('treeitem', { name: 'Root' })
+      fireEvent.keyDown(root, { key: 'ArrowRight' })
+      expect(root).toHaveAttribute('aria-expanded', 'true')
+      const beta = screen.getByRole('treeitem', { name: 'Beta' })
+      const alpha = screen.getByRole('treeitem', { name: 'Alpha' })
+      // Beta precedes Alpha in the document, as loaded (not alphabetical).
+      expect(beta.compareDocumentPosition(alpha) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    })
+
+    it('expands with ArrowRight, selects a child with the keyboard and collapses with ArrowLeft', () => {
+      render(<EntityView descriptor={treeDescriptor} initialData={hierarchy} actions={noopActions} />)
+      const root = screen.getByRole('treeitem', { name: 'Root' })
+      expect(root).toHaveAttribute('aria-expanded', 'false')
+      fireEvent.keyDown(root, { key: 'ArrowRight' })
+      expect(root).toHaveAttribute('aria-expanded', 'true')
+      const beta = screen.getByRole('treeitem', { name: 'Beta' })
+      fireEvent.keyDown(root, { key: 'ArrowDown' })
+      expect(document.activeElement).toBe(beta)
+      fireEvent.keyDown(beta, { key: 'Enter' })
+      expect(beta).toHaveAttribute('aria-selected', 'true')
+      expect(root).toHaveAttribute('aria-selected', 'false')
+      fireEvent.keyDown(beta, { key: 'ArrowLeft' })
+      expect(document.activeElement).toBe(root)
+      fireEvent.keyDown(root, { key: 'ArrowLeft' })
+      expect(root).toHaveAttribute('aria-expanded', 'false')
+    })
+
+    it('draws the focused row with the list 2px inset focus outline', () => {
+      render(<EntityView descriptor={treeDescriptor} initialData={hierarchy} actions={noopActions} />)
+      const css = [...document.querySelectorAll('style')].map((s) => s.textContent ?? '').join('\n')
+      expect(css).toContain('MuiTreeItem-content[data-focused]')
+      expect(css).toContain('inset 0 0 0 2px')
+    })
+  })
+
   it('labels hierarchical tree items "<order> - <name>" by the order field', () => {
     type Row = { id: string; name: string; wbs_number: string; parent_id: string | null }
     const tasks: ViewDescriptor<Row> = {

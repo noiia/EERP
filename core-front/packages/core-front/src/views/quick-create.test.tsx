@@ -120,6 +120,30 @@ describe('quick create', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
+  it('Kanban: a named keyboard trigger in a column creates a card with that status', async () => {
+    const ops = opsCreating()
+    render(
+      <RelationOpsProvider ops={ops}>
+        <KanbanRenderer descriptor={descriptor} initialData={[]} actions={actions} statusField="status" />
+      </RelationOpsProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Add done' }))
+    const [entity, body] = await fillAndCreate(ops)
+    expect(entity).toBe('task')
+    expect(body).toMatchObject({ name: 'Fresh', status: 'done' })
+    expect(await screen.findByText('Fresh')).toBeInTheDocument()
+  })
+
+  it('Kanban: no keyboard trigger without the write right', () => {
+    grant(false)
+    render(
+      <RelationOpsProvider ops={opsCreating()}>
+        <KanbanRenderer descriptor={descriptor} initialData={[]} actions={actions} statusField="status" />
+      </RelationOpsProvider>,
+    )
+    expect(screen.queryByRole('button', { name: /^Add / })).toBeNull()
+  })
+
   it('opens nothing without the write right', () => {
     grant(false)
     render(
