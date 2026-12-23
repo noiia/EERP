@@ -14,6 +14,7 @@ class TestCheckpoint(unittest.TestCase):
                                subject="Merge pull request #1", synced_at="2026-12-23")
         self.assertEqual(out["eerp_dev_commit"], "a" * 40)
         self.assertEqual(out["eerp_dev_commit_short"], "aaaaaaa")
+        self.assertEqual(out["eerp_dev_commit_date"], "2026-12-23T10:00:00+01:00")
         self.assertEqual(out["eerp_dev_commit_subject"], "Merge pull request #1")
         self.assertEqual(out["synced_at"], "2026-12-23")
         self.assertEqual(out["notes"], "keep me too")

@@ -83,7 +83,7 @@ def _run(argv: list[str], **kwargs) -> subprocess.CompletedProcess:
     result = subprocess.run(argv, capture_output=True, text=True, **kwargs)
     if result.returncode != 0:
         stderr = result.stderr.strip()
-        detail = f"\n{stderr}" if stderr else ""
+        detail = f"\n{_redact(stderr)}" if stderr else ""
         raise SystemExit(f"command failed: {_redact(' '.join(argv))}{detail}")
     return result
 
@@ -196,7 +196,15 @@ def main(argv=None) -> int:
             cwd=clone_dir,
             env=env,
         )
-        _run(["git", "push", "origin", branch], cwd=clone_dir, env=env)
+        try:
+            _run(["git", "push", "origin", branch], cwd=clone_dir, env=env)
+        except SystemExit:
+            # A previous partial run may already have pushed the branch and
+            # opened the PR; treat that as success instead of failing loudly.
+            if _has_open_pr(args.repo, branch, env):
+                print(f"skip: open sync PR already exists for {branch}")
+                return 0
+            raise
 
         body_path = str(Path(tmpdir) / "pr-body.md")
         Path(body_path).write_text(render_pr_body(args.base_sha, args.head_sha, changed), encoding="utf-8")
@@ -207,6 +215,8 @@ def main(argv=None) -> int:
                 "create",
                 "--repo",
                 args.repo,
+                "--base",
+                "main",
                 "--title",
                 f"docs(sync): EERP dev {short}",
                 "--body-file",
