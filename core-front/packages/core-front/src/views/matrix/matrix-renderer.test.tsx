@@ -606,6 +606,8 @@ describe('MatrixRenderer RACI tab', () => {
     expect(getComputedStyle(col).position).toBe('sticky')
     expect(getComputedStyle(col).top).toBe('0px')
     expect(getComputedStyle(col).height).toBe('36px')
+    // Sticky headers must be opaque so row content does not bleed through on scroll.
+    expect(getComputedStyle(col).backgroundColor).not.toBe('rgba(0, 0, 0, 0)')
     expect(col.style.width).toBe('180px')
     expect(col.style.minWidth).toBe('180px')
     expect(col.style.maxWidth).toBe('180px')
@@ -613,10 +615,12 @@ describe('MatrixRenderer RACI tab', () => {
     expect(getComputedStyle(rowHeader).position).toBe('sticky')
     expect(getComputedStyle(rowHeader).left).toBe('0px')
     expect(getComputedStyle(rowHeader).height).toBe('40px')
+    expect(getComputedStyle(rowHeader).backgroundColor).not.toBe('rgba(0, 0, 0, 0)')
     const corner = screen.getByTestId('raci-corner')
     expect(getComputedStyle(corner).position).toBe('sticky')
     expect(getComputedStyle(corner).top).toBe('0px')
     expect(getComputedStyle(corner).left).toBe('0px')
+    expect(getComputedStyle(corner).backgroundColor).not.toBe('rgba(0, 0, 0, 0)')
     expect(getComputedStyle(screen.getByTestId('raci-cell-t1-m1').parentElement!).height).toBe('40px')
     // The saved width does not disturb the stored assignment.
     expect(screen.getByTestId('raci-cell-t2-u9').textContent).toBe('A')

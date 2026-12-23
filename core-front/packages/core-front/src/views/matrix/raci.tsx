@@ -378,9 +378,10 @@ export function Raci({ tasks, config, projectId }: RaciProps) {
     padding: th.spacing(0.5, 1),
     boxSizing: 'border-box' as const,
     height: phone ? 48 : 40,
+    backgroundColor: th.palette.background.paper,
     ...wrap,
   } as const
-  const personHeaderStyle = { ...headerStyle, position: 'sticky' as const, top: 0, zIndex: 2, height: 36 }
+  const personHeaderStyle = { ...headerStyle, position: 'sticky' as const, top: 0, zIndex: 2, height: 36, backgroundColor: th.palette.background.paper }
   const rowHeaderStyle = {
     ...headerStyle,
     position: 'sticky' as const,
