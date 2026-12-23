@@ -1,4 +1,5 @@
 'use client'
+import { useEffect, useState } from 'react'
 import { create } from 'zustand'
 import Button from '@mui/material/Button'
 import IconButton from '@mui/material/IconButton'
@@ -104,11 +105,34 @@ export function UndoToastHost() {
   const pending = useUndoToastStore((s) => s.pending)
   const recover = useUndoToastStore((s) => s.recover)
   const dismiss = useUndoToastStore((s) => s.dismiss)
+  // Pixels the software keyboard (or any visual-viewport shrink) has taken
+  // from the bottom of the layout viewport. The Snackbar is fixed to the
+  // layout viewport, so without this offset the toast would slide under
+  // the keyboard and Recover would be unreachable.
+  const [keyboardInset, setKeyboardInset] = useState(0)
+  useEffect(() => {
+    const viewport = window.visualViewport
+    if (!viewport) return
+    const update = () => {
+      const inset = Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)
+      setKeyboardInset((prev) => (prev === inset ? prev : inset))
+    }
+    update()
+    viewport.addEventListener('resize', update)
+    viewport.addEventListener('scroll', update)
+    return () => {
+      viewport.removeEventListener('resize', update)
+      viewport.removeEventListener('scroll', update)
+    }
+  }, [])
 
   return (
     <Snackbar
       open={pending != null}
       anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+      // Inline style, not sx: the sm breakpoint variant sets bottom: 24px
+      // in a media query that would override an sx bottom.
+      style={keyboardInset > 0 ? { bottom: `${keyboardInset + 8}px` } : undefined}
       slots={{ transition: Slide }}
       slotProps={{ transition: { direction: 'up' } as SlideProps }}
     >

@@ -35,15 +35,45 @@ export function infoBannerColor(theme: Theme): string {
   return theme.palette.mode === 'dark' ? darken(primary, 0.6) : lighten(primary, 0.85)
 }
 
-/** Background and text colors for a banner: `color` wins, else the status's. */
+/**
+ * Only a theme built by buildAppTheme carries ERP pairs: its palette is
+ * derived from `theme.erp`, so every status role matches the marker. A
+ * plain theme that inherited `erp` by merging (a nested provider, a manual
+ * spread) has palette roles that disagree with the marker and must keep
+ * its own colors — never ERP defaults.
+ */
+function isErpTheme(theme: Theme): boolean {
+  const erp = theme.erp
+  return Boolean(
+    erp &&
+      theme.palette.primary.main === erp.primary &&
+      theme.palette.info.main === erp.info &&
+      theme.palette.warning.main === erp.warning &&
+      theme.palette.error.main === erp.error,
+  )
+}
+
+/** Background and text colors for a banner: `color` wins, else the status's.
+ * ERP themes use the paired badge backgrounds and foregrounds (DESIGN.md);
+ * plain themes keep the historical status colors. */
 export function bannerColors(theme: Theme, status: BannerStatus, color?: string): { bg: string; fg: string } {
+  if (color) return { bg: color, fg: theme.palette.getContrastText(color) }
+  if (isErpTheme(theme)) {
+    const erp = theme.erp as NonNullable<Theme['erp']>
+    const pair =
+      status === 'warning'
+        ? { bg: erp['warning-bg'], fg: erp.warning }
+        : status === 'error'
+          ? { bg: erp['error-bg'], fg: erp.error }
+          : { bg: erp['info-bg'], fg: erp.info }
+    return pair
+  }
   const bg =
-    color ??
-    (status === 'warning'
+    status === 'warning'
       ? theme.palette.warning.main
       : status === 'error'
         ? theme.palette.error.main
-        : infoBannerColor(theme))
+        : infoBannerColor(theme)
   return { bg, fg: theme.palette.getContrastText(bg) }
 }
 
@@ -80,10 +110,10 @@ export function Banner({ status = 'info', color, title, children, action, onClos
       sx={[
         {
           display: 'flex',
+          flexWrap: 'wrap',
           alignItems: 'flex-start',
           gap: 1.5,
-          px: 2,
-          py: 1.25,
+          p: 1.5,
           borderRadius: 1,
           bgcolor: bg,
           color: fg,
@@ -92,8 +122,12 @@ export function Banner({ status = 'info', color, title, children, action, onClos
         ...(Array.isArray(sx) ? sx : [sx]),
       ]}
     >
-      <Box sx={{ pt: 0.25, flexShrink: 0 }}>
-        <FontAwesomeIcon icon={byPrefixAndName.fas[STATUS_ICON[status]]} />
+      <Box sx={{ pt: 0.25, flexShrink: 0, display: 'flex' }}>
+        <FontAwesomeIcon
+          icon={byPrefixAndName.fas[STATUS_ICON[status]]}
+          aria-hidden="true"
+          style={{ width: 16, height: 16, flexShrink: 0 }}
+        />
       </Box>
       <Box sx={{ flex: 1, minWidth: 0 }}>
         {title ? (
@@ -107,9 +141,9 @@ export function Banner({ status = 'info', color, title, children, action, onClos
           </Typography>
         ) : null}
       </Box>
-      {action ? <Box sx={{ flexShrink: 0, alignSelf: 'center' }}>{action}</Box> : null}
+      {action ? <Box sx={{ flexShrink: 1, minWidth: 0, alignSelf: 'center' }}>{action}</Box> : null}
       {onClose ? (
-        <IconButton size="small" aria-label={t('Close')} onClick={onClose} sx={{ color: 'inherit', mt: -0.5, mr: -1 }}>
+        <IconButton size="small" aria-label={t('Close')} onClick={onClose} sx={{ color: 'inherit' }}>
           <FontAwesomeIcon icon={byPrefixAndName.fas['xmark']} size="xs" />
         </IconButton>
       ) : null}

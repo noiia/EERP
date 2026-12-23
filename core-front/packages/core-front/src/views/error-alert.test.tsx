@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
+import Dialog from '@mui/material/Dialog'
+import DialogContent from '@mui/material/DialogContent'
+import DialogTitle from '@mui/material/DialogTitle'
 import { ErrorAlert, errorDetails, splitMissingFields } from './error-alert'
+import { BannerScope, BannerSlot } from './banner'
 import type { FieldDescriptor } from './descriptor'
 
 const fields: FieldDescriptor[] = [
@@ -50,6 +54,28 @@ describe('ErrorAlert', () => {
     // Still there while the exit animation runs, then gone.
     expect(screen.getByText('Already taken')).toBeInTheDocument()
     await waitFor(() => expect(screen.queryByText('Already taken')).toBeNull())
+  })
+
+  it('a dialog alert stays in the dialog, announced once, with Copy details', () => {
+    render(
+      <Dialog open>
+        <DialogTitle>Edit record</DialogTitle>
+        <DialogContent>
+          <BannerScope>
+            <BannerSlot />
+            <div data-testid="form">
+              <ErrorAlert error={validation} fields={fields} />
+            </div>
+          </BannerScope>
+        </DialogContent>
+      </Dialog>,
+    )
+    const dialog = screen.getByRole('dialog')
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('Required fields are missing')
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+    expect(within(dialog).getByRole('button', { name: 'Copy details' })).toBeInTheDocument()
+    expect(within(dialog).getByText(/Reference for your administrator/)).toHaveTextContent('req-42')
+    expect(screen.getByTestId('form')).not.toContainElement(screen.getByRole('alert'))
   })
 
   it('copy details carries everything an administrator needs', () => {
