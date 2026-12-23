@@ -47,6 +47,8 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }))
 import { PertRenderer } from './pert-renderer'
 import { DIAGRAM_DIM_OPACITY } from './diagram-canvas'
 import type { TaskBoxData } from './task-box'
+import { TASK_BOX_SIZE } from './task-box'
+import { setViewportWidth } from '../../test/viewport'
 import { RelationOpsProvider, type RelationOps } from '../relation-ops'
 import { ApiError } from '../../api/errors'
 import type { ViewDescriptor } from '../descriptor'
@@ -606,5 +608,37 @@ describe('PertRenderer zones', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Zones' }))
     await waitFor(() => expect(screen.queryByTestId('diagram-region-z1')).toBeNull())
     act(() => useUiStore.getState().setZonesHidden(false))
+  })
+})
+
+describe('PertRenderer at 390px', () => {
+  it('keeps long and disconnected tasks in fixed-width boxes, dependencies intact, toolbar icon-only', async () => {
+    setViewportWidth(390)
+    try {
+      const longName = 'A very long task name that must not widen the diagram beyond a phone'
+      setup({ tasks: [...diamond(), { id: 'E', name: longName, planned_hours: 8, date_start: null, deadline: null }] })
+      await waitFor(() => expect(rf.props.edges).toHaveLength(4))
+      // Disconnected task E and the diamond all stay, with the same dependency edges.
+      expect(rf.props.nodes.map((n) => n.id).sort()).toEqual(['A', 'B', 'C', 'D', 'E'])
+      expect(rf.props.edges.map((e) => `${e.source}>${e.target}`).sort()).toEqual(['A>B', 'A>C', 'B>D', 'C>D'])
+      // The long label is kept whole inside the fixed 240px box, which scrolls instead of overflowing.
+      expect(within(screen.getByTestId('node-E')).getByLabelText('Name')).toHaveValue(longName)
+      expect(screen.getByTestId('node-E').firstElementChild!).toHaveStyle({ width: `${TASK_BOX_SIZE.w}px`, overflow: 'auto' })
+      // No fixed desktop width on the node area: it stays fluid under the 390px viewport.
+      expect(screen.getByTestId('react-flow').parentElement!.style.width).toBe('')
+      // Narrow navigation: icon-only 44px controls, still reachable (Fit view clicks, Export opens).
+      for (const name of ['How to use this diagram', 'Re-arrange', 'Export', 'Fit view', 'Full screen']) {
+        const button = screen.getByRole('button', { name })
+        expect(button).not.toHaveTextContent(name)
+        expect(button).toHaveStyle({ minWidth: '44px', minHeight: '44px' })
+        expect(button).toBeEnabled()
+      }
+      fireEvent.click(screen.getByRole('button', { name: 'Fit view' }))
+      act(() => fireEvent.click(screen.getByRole('button', { name: 'Export' })))
+      for (const name of ['Export PNG (complete)', 'Export SVG (complete)', 'Export PDF (complete)']) expect(screen.getByRole('menuitem', { name })).toBeInTheDocument()
+      act(() => fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' }))
+    } finally {
+      setViewportWidth(1280)
+    }
   })
 })

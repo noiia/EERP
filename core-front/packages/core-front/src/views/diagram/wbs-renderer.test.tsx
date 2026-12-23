@@ -634,6 +634,40 @@ describe('WBS milestones (deliverables)', () => {
   })
 })
 
+describe('WbsRenderer at 390px', () => {
+  it('keeps hierarchy and long labels in fixed-width boxes, toolbar icon-only', async () => {
+    setViewportWidth(390)
+    try {
+      const longName = 'A very long task name that must not widen the diagram beyond a phone'
+      setup(undefined, true, { initialData: [...rows(), { id: 'E', name: longName, parent_id: 'B', project_id: 'p1', planned_hours: 1 }] })
+      await screen.findByText('Alpha')
+      // Hierarchy (groups, parents, level-3 child) and edges are unchanged at phone width.
+      expect(rf.props.nodes.map((n) => n.id)).toEqual(['group:p1', 'A', 'B', 'E', 'D', 'group:p2', 'C'])
+      expect(rf.props.edges.map((e) => [e.source, e.target])).toEqual([['group:p1', 'A'], ['A', 'B'], ['B', 'E'], ['group:p1', 'D'], ['group:p2', 'C']])
+      // The long label is kept whole inside the fixed 240px box, which scrolls instead of overflowing.
+      expect(within(screen.getByTestId('node-E')).getByLabelText('Name')).toHaveValue(longName)
+      expect(screen.getByTestId('node-E').firstElementChild!).toHaveStyle({ width: `${TASK_BOX_SIZE.w}px`, overflow: 'auto' })
+      // Group roots clip instead of widening: fixed label width, hidden overflow.
+      expect(screen.getByTestId('node-group:p1').firstElementChild!).toHaveStyle({ width: `${LABEL_BOX_SIZE.w}px`, overflow: 'hidden' })
+      // No fixed desktop width on the node area: it stays fluid under the 390px viewport.
+      expect(screen.getByTestId('react-flow').parentElement!.style.width).toBe('')
+      // Narrow navigation: icon-only 44px controls, still reachable (Fit view clicks, Export opens).
+      for (const name of ['How to use this diagram', 'Re-arrange', 'Export', 'Fit view', 'Full screen']) {
+        const button = screen.getByRole('button', { name })
+        expect(button).not.toHaveTextContent(name)
+        expect(button).toHaveStyle({ minWidth: '44px', minHeight: '44px' })
+        expect(button).toBeEnabled()
+      }
+      fireEvent.click(screen.getByRole('button', { name: 'Fit view' }))
+      act(() => fireEvent.click(screen.getByRole('button', { name: 'Export' })))
+      for (const name of ['Export PNG (complete)', 'Export SVG (complete)', 'Export PDF (complete)']) expect(screen.getByRole('menuitem', { name })).toBeInTheDocument()
+      act(() => fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' }))
+    } finally {
+      setViewportWidth(1280)
+    }
+  })
+})
+
 describe('WBS plan exchange', () => {
   const exchange = {
     scopeField: 'project_id',
