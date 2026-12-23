@@ -86,16 +86,16 @@ export default async function AppStoreFormPage({ params }: { params: Promise<{ i
     : true
 
   return (
-    <Container maxWidth={false} sx={{ py: 4 }}>
+    <Container maxWidth={false} disableGutters>
       <Stack spacing={3}>
-        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2 }}>
+        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2, flexWrap: 'wrap' }}>
           {/* The module's own display_name is DATA, never translated — same
               split as a catalog row's own title. */}
-          <Typography variant="h4" component="h1">
+          <Typography variant="h4" component="h1" sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
             {record?.display_name ?? id}
           </Typography>
           {record ? (
-            <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start' }}>
+            <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start', flexWrap: 'wrap' }}>
               <LogsButton name={id} />
               <ReloadButton name={id} type={record.type} />
               <DeleteDataButton

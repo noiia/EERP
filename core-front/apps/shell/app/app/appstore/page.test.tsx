@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 
 vi.mock('@/generated/generated-modules', () => ({}))
@@ -7,9 +7,12 @@ vi.mock('@/lib/session', () => ({ requireAuth }))
 // A plain function, not vi.fn: Vitest reports an error thrown through a spy
 // even when the page catches it.
 const list = vi.hoisted(() => ({ fn: (async () => []) as (entity: string) => Promise<unknown[]> }))
+const registry = vi.hoisted(() => ({
+  map: new Map<string, unknown>([['/appstore', { descriptor: { entity: 'modules' } }]]),
+}))
 vi.mock('@eerp/core-front/server', () => ({
   createServerApiClient: () => ({ list: (entity: string) => list.fn(entity) }),
-  moduleRegistry: { buildRegistry: () => new Map([['/appstore', { descriptor: { entity: 'modules' } }]]) },
+  moduleRegistry: { buildRegistry: () => registry.map },
   serializeError: () => ({ code: 'INTERNAL_ERROR', message: 'down' }),
   toApiError: (e: unknown) => e,
 }))
@@ -20,6 +23,18 @@ vi.mock('./AppStoreCatalog', () => ({
 import AppStorePage from './page'
 
 describe('/appstore page', () => {
+  beforeEach(() => {
+    registry.map = new Map([['/appstore', { descriptor: { entity: 'modules' } }]])
+  })
+
+  it('renders the heading only when the module registry is unavailable', async () => {
+    registry.map = new Map()
+    list.fn = async () => [{ id: 'crm' }]
+    render(await AppStorePage())
+    expect(screen.getByRole('heading', { name: 'Appstore' })).toBeInTheDocument()
+    expect(screen.queryByText('crm')).not.toBeInTheDocument()
+  })
+
   it('lists the modules into the catalog', async () => {
     let asked = ''
     list.fn = async (entity) => {

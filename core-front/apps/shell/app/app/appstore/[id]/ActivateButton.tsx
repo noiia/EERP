@@ -127,8 +127,8 @@ export function ActivateButton({
         button
       )}
       <ErrorAlert error={error} />
-      <Dialog open={confirming} onClose={() => setConfirming(false)}>
-        <DialogTitle>{optimisticActive ? t('Deactivate') : t('Activate')}</DialogTitle>
+      <Dialog open={confirming} onClose={() => setConfirming(false)} aria-labelledby="activate-dialog-title">
+        <DialogTitle id="activate-dialog-title">{optimisticActive ? t('Deactivate') : t('Activate')}</DialogTitle>
         <DialogContent>
           <DialogContentText>
             {(optimisticActive
@@ -136,9 +136,11 @@ export function ActivateButton({
               : t('Activating {module} also activates the modules it depends on:')
             ).replace('{module}', displayName)}
           </DialogContentText>
-          <ul>
+          <ul style={{ overflowWrap: 'anywhere' }}>
             {carried.map((d) => (
-              <li key={d.name}>{d.display_name || d.name}</li>
+              <li key={d.name} style={{ overflowWrap: 'anywhere' }}>
+                {d.display_name || d.name}
+              </li>
             ))}
           </ul>
         </DialogContent>
