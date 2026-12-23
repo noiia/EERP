@@ -343,6 +343,10 @@ export interface SearchBarProps<T extends HasId> {
    * The free-text live search isn't included: it's autocomplete over a few
    * fields, not a row filter. */
   onFiltersChange?: (options: EntityListOptions | undefined) => void
+  /** A non-paged structured-filter read failed: the caller surfaces the
+   * error instead of letting the (still empty) grid claim zero matches.
+   * Not called for pagedByParent reads, which the parent fetches itself. */
+  onFilterError?: (error: unknown) => void
   /** The parent pages the filtered rows server-side itself (TreeRenderer with
    * `RelationOps.listPage`): structured filters then only go through
    * onFiltersChange, with no FETCH_LIMIT-capped fetch of their own. */
@@ -354,6 +358,7 @@ export function SearchBar<T extends HasId>({
   onResults,
   fallback,
   onFiltersChange,
+  onFilterError,
   pagedByParent = false,
 }: SearchBarProps<T>) {
   const t = useT()
@@ -402,6 +407,9 @@ export function SearchBar<T extends HasId>({
   ])
 
   const liveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  // Only the latest applyFilters may publish results/filters/errors: a slow
+  // earlier read must not overwrite (or error over) a newer one.
+  const filterRequest = useRef(0)
   const searchInputRef = useRef<HTMLInputElement>(null)
   // Removing an applied criterion deletes the control that had focus; hand
   // focus back to the search field instead of dropping it on <body>.
@@ -482,33 +490,45 @@ export function SearchBar<T extends HasId>({
     window.history.replaceState(window.history.state, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`)
   }
 
+  function notifyFiltersChange(next: FilterCondition[]) {
+    if (!onFiltersChange) return
+    const options = toListOptions(next, FETCH_LIMIT)
+    delete options.pageSize
+    onFiltersChange(next.length > 0 ? options : undefined)
+  }
+
   async function applyFilters(next: FilterCondition[]) {
+    const requestId = ++filterRequest.current
     setFilters(next)
     syncUrl(next)
     setAppliedSavedFilter(null)
-    if (onFiltersChange) {
-      const options = toListOptions(next, FETCH_LIMIT)
-      delete options.pageSize
-      onFiltersChange(next.length > 0 ? options : undefined)
-    }
     if (pagedByParent) {
-      // Filters replace any live-typed quick-find result.
+      // Filters replace any live-typed quick-find result. The parent owns
+      // the read (listPage) and surfaces its failures, so notify at once.
+      notifyFiltersChange(next)
       if (liveTimer.current) clearTimeout(liveTimer.current)
       setQuery('')
       return
     }
     if (!relationOps) {
+      notifyFiltersChange(next)
       if (next.length === 0) onResults(fallback)
       return
     }
     let records: unknown[]
     try {
       records = await relationOps.list(descriptor.entity, toListOptions(next, FETCH_LIMIT))
-    } catch {
+    } catch (error) {
       // A failed filtered read is not zero matches: keep the previous
-      // results (and the chips, already set above) instead of blanking them.
+      // results (and the chips, already set above) instead of blanking them,
+      // and do not publish the new filters — the parent's activeFilters
+      // would otherwise turn an empty grid into "No matches" with no
+      // visible error. Surface the failure instead.
+      if (filterRequest.current === requestId) onFilterError?.(error)
       return
     }
+    if (filterRequest.current !== requestId) return
+    notifyFiltersChange(next)
     onResults(records as unknown as T[])
   }
 

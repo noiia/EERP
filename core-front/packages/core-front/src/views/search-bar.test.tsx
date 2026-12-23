@@ -52,6 +52,7 @@ function renderBar(
 ) {
   const onResults = vi.fn()
   const onFiltersChange = vi.fn()
+  const onFilterError = vi.fn()
   const ops: RelationOps = {
     list: vi.fn(async () => []),
     get: vi.fn(),
@@ -74,16 +75,28 @@ function renderBar(
   const tree = savedOps ? (
     <RelationOpsProvider ops={ops}>
       <SavedFilterOpsProvider ops={savedOps}>
-        <SearchBar descriptor={descriptor} onResults={onResults} fallback={fallback} onFiltersChange={onFiltersChange} />
+        <SearchBar
+          descriptor={descriptor}
+          onResults={onResults}
+          fallback={fallback}
+          onFiltersChange={onFiltersChange}
+          onFilterError={onFilterError}
+        />
       </SavedFilterOpsProvider>
     </RelationOpsProvider>
   ) : (
     <RelationOpsProvider ops={ops}>
-      <SearchBar descriptor={descriptor} onResults={onResults} fallback={fallback} />
+      <SearchBar
+        descriptor={descriptor}
+        onResults={onResults}
+        fallback={fallback}
+        onFiltersChange={onFiltersChange}
+        onFilterError={onFilterError}
+      />
     </RelationOpsProvider>
   )
   render(tree)
-  return { onResults, onFiltersChange, ops, savedOps }
+  return { onResults, onFiltersChange, onFilterError, ops, savedOps }
 }
 
 describe('SearchBar', () => {
@@ -175,10 +188,13 @@ describe('SearchBar', () => {
     const list = vi.fn(async () => {
       throw new Error('boom')
     })
-    const { onResults, onFiltersChange } = renderBar({ list })
-    await waitFor(() => expect(onFiltersChange).toHaveBeenLastCalledWith({ filter: { status: 'open' } }))
+    const { onResults, onFiltersChange, onFilterError } = renderBar({ list })
+    await waitFor(() => expect(onFilterError).toHaveBeenCalledWith(expect.any(Error)))
     expect(screen.getByText('Status = open')).toBeInTheDocument()
     expect(onResults).not.toHaveBeenCalled()
+    // The failed filters are not published: the parent must not turn an
+    // empty grid into "No matches" for a read that never succeeded.
+    expect(onFiltersChange).not.toHaveBeenCalled()
   })
 
   it('a live search whose every field fails keeps the previous results instead of claiming zero matches', async () => {

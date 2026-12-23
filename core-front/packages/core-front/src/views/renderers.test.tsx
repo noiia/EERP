@@ -1084,6 +1084,32 @@ describe('EntityView', () => {
       expect(screen.getByRole('button', { name: 'Create' })).toBeInTheDocument()
     })
 
+    it('does not claim zero matches when a non-paged filtered read fails: alert, header and Create stay', async () => {
+      const list = vi.fn(async () => {
+        throw new Error('boom')
+      })
+      useSessionStore.setState({ identity: identityWith(['crm:contacts:write']) })
+      mockSearchParams = new URLSearchParams('filter[name]=Ada')
+      render(
+        <RelationOpsProvider ops={{ list, get: vi.fn(), create: vi.fn(), remove: vi.fn() }}>
+          <EntityView
+            descriptor={{ ...treeDescriptor, formPath: '/crm/:id', createPermission: 'crm:contacts:write' }}
+            initialData={[]}
+            actions={noopActions}
+            title="Contacts"
+          />
+        </RelationOpsProvider>,
+      )
+      expect(await screen.findByRole('alert')).toBeVisible()
+      expect(screen.queryByText('No matches')).not.toBeInTheDocument()
+      expect(screen.queryByText('No records')).not.toBeInTheDocument()
+      expect(screen.queryByText(/Remove a filter/)).not.toBeInTheDocument()
+      expect(screen.getByRole('grid')).toBeInTheDocument()
+      expect(screen.getByText('Name')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Create' })).toBeInTheDocument()
+      expect(screen.getByText('Name = Ada')).toBeInTheDocument()
+    })
+
     it('keeps existing rows visible while a page refresh is pending, then replaces them', async () => {
       let resolvePage!: (value: { records: Contact[]; total: number }) => void
       const listPage = vi.fn(

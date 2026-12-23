@@ -1133,7 +1133,14 @@ function TreeRenderer<T extends HasId>({
     setActiveFilters(options)
     setLiveResults(null)
     setHasLiveSearch(false)
+    setPageError(null)
     setPaginationModel((p) => ({ ...p, page: 0 }))
+  }
+  // Non-paged filtered reads fail inside SearchBar (no listPage effect to
+  // catch them): show the same alert that suppresses the no-rows overlay,
+  // instead of letting an empty grid claim zero matches.
+  const onFilterError = (error: unknown) => {
+    setPageError(serializeError(toApiError(error)))
   }
   useEffect(() => {
     if (!paged || mode !== 'list' || liveResults) return
@@ -1665,6 +1672,7 @@ function TreeRenderer<T extends HasId>({
       onResults={onSearchResults}
       fallback={initialData}
       onFiltersChange={onFiltersChange}
+      onFilterError={onFilterError}
       pagedByParent={paged}
     />
   )
