@@ -217,6 +217,86 @@ describe('Payment', () => {
   })
 })
 
+describe('Payment: amount style and distinct outcomes', () => {
+  it('starts a card payment exactly once across pending, rerender and reconnect', async () => {
+    client.startCard.mockResolvedValue({ id: 'c1', status: 'pending' })
+    client.cardStatus.mockResolvedValue({ id: 'c1', status: 'pending', amount: 1000 })
+    const r = show(1000)
+    await waitFor(() => expect(btn('Card')).toBeEnabled())
+    fireEvent.click(btn('Card'))
+    expect(await screen.findByText('Waiting for the card reader…')).toBeInTheDocument()
+    const el = (online: boolean) => (
+      <Payment store={store} boot={boot} device={device} session={session} basket={basketOf(1000)} online={online} onBack={() => {}} onDone={onDone} client={client} pollMs={10} />
+    )
+    r.rerender(el(true))
+    r.rerender(el(false)) // disconnect while pending: polling must not restart the payment
+    r.rerender(el(true)) // reconnect
+    expect(client.startCard).toHaveBeenCalledTimes(1)
+    client.cardStatus.mockResolvedValue({ id: 'c1', status: 'successful', amount: 1000 })
+    await printPrompt()
+    expect(client.startCard).toHaveBeenCalledTimes(1)
+    expect((await store.pending()).tickets).toHaveLength(1)
+  })
+
+  it('renders remaining and change in the amount style', async () => {
+    show(1650, { online: false })
+    await waitFor(() => expect(btn('Cash')).toBeEnabled())
+    fireEvent.click(btn('20,00 €'))
+    for (const id of ['remaining', 'change']) {
+      const cs = getComputedStyle(screen.getByTestId(id))
+      expect(cs.fontSize).toBe('28px')
+      expect(cs.fontWeight).toBe('700')
+      expect(cs.fontFeatureSettings).toContain('tnum')
+    }
+  })
+
+  it('keeps keypad keys at least 56 px tall', async () => {
+    show(1000, { online: false })
+    await waitFor(() => expect(btn('Check')).toBeEnabled())
+    for (const el of [btn('1'), btn('5'), btn('0'), screen.getByRole('button', { name: 'Delete' })]) expect(parseInt(getComputedStyle(el).minHeight)).toBeGreaterThanOrEqual(56)
+  })
+
+  it('labels the offline card state as a banner while Cash stays usable', async () => {
+    show(1000, { online: false })
+    await waitFor(() => expect(btn('Cash')).toBeEnabled())
+    expect(btn('Card')).toBeDisabled()
+    expect(screen.getByText('Card is unavailable offline.').closest('[data-status="warning"]')).not.toBeNull()
+  })
+
+  it('marks a pending card as waiting, distinct from the unknown cutoff', async () => {
+    client.startCard.mockResolvedValue({ id: 'c1', status: 'pending' })
+    client.cardStatus.mockResolvedValue({ id: 'c1', status: 'pending', amount: 1000 })
+    show(1000)
+    await waitFor(() => expect(btn('Card')).toBeEnabled())
+    fireEvent.click(btn('Card'))
+    const waiting = await screen.findByText('Waiting for the card reader…')
+    expect(waiting.closest('[data-testid="card-waiting"]')).not.toBeNull()
+    expect(waiting.closest('[data-testid="card-waiting"]')).toHaveAttribute('role', 'status')
+    expect(screen.queryByText('Card payment status unknown — check the SumUp app')).toBeNull()
+  })
+
+  it('marks a failed card as an error, not a warning', async () => {
+    client.startCard.mockResolvedValue({ id: 'c2', status: 'pending' })
+    client.cardStatus.mockResolvedValue({ id: 'c2', status: 'failed', amount: 1000 })
+    show(1000)
+    await waitFor(() => expect(btn('Card')).toBeEnabled())
+    fireEvent.click(btn('Card'))
+    expect(await screen.findByText('The card payment did not go through. Pick another method.')).toBeInTheDocument()
+    expect(screen.getByText('The card payment did not go through. Pick another method.').closest('[data-status="error"]')).not.toBeNull()
+  })
+
+  it('marks a successful card payment explicitly', async () => {
+    client.startCard.mockResolvedValue({ id: 'c1', status: 'pending' })
+    client.cardStatus.mockResolvedValue({ id: 'c1', status: 'successful', amount: 1000 })
+    show(1000)
+    await waitFor(() => expect(btn('Card')).toBeEnabled())
+    fireEvent.click(btn('Card'))
+    await printPrompt()
+    expect(screen.getByText('Card payment successful')).toBeInTheDocument()
+    expect(client.startCard).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('Payment: interrupted sales and safety', () => {
   it('a second card is appended to the stored sale, never overwriting the first', async () => {
     client.startCard.mockResolvedValueOnce({ id: 'a', status: 'pending' }).mockResolvedValueOnce({ id: 'b', status: 'pending' })

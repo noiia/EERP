@@ -4689,3 +4689,7 @@ msgstr "Non envoyé"
 #: src/pos/ui/Collection.tsx
 msgid "Edit quantity"
 msgstr "Modifier la quantité"
+
+#: src/pos/ui/Payment.tsx
+msgid "Card payment successful"
+msgstr "Paiement par carte réussi"

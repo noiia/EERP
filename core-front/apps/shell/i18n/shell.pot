@@ -4581,3 +4581,7 @@ msgstr ""
 #: src/pos/ui/Collection.tsx
 msgid "Edit quantity"
 msgstr ""
+
+#: src/pos/ui/Payment.tsx
+msgid "Card payment successful"
+msgstr ""

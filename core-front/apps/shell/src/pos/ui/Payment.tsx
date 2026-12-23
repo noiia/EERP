@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
+import Chip from '@mui/material/Chip'
 import Dialog from '@mui/material/Dialog'
 import DialogActions from '@mui/material/DialogActions'
 import DialogContent from '@mui/material/DialogContent'
@@ -24,6 +25,8 @@ export const UNKNOWN_MS = 120_000
 /** Change above this asks for a confirmation (a mistyped note or amount). */
 export const BIG_CHANGE = 2000
 const NOTES = [500, 1000, 2000, 5000]
+/** DESIGN.md `amount` token: 28/36, bold, tabular lining figures. */
+const amountSx = { fontSize: '1.75rem', lineHeight: '2.25rem', fontWeight: 700, fontFeatureSettings: '"tnum" 1, "lnum" 1' } as const
 
 export const version = () => process.env.EERP_VERSION || 'dev'
 
@@ -67,7 +70,7 @@ export function Payment({ store, boot, device, session, basket, online, onBack, 
   const [resumed, setResumed] = useState<{ id: string; amount: number }[]>([])
   // null = the remaining amount (the default); a string = the cents typed, editable from that default.
   const [entry, setEntry] = useState<string | null>(null)
-  const [notice, setNotice] = useState<string | null>(null)
+  const [notice, setNotice] = useState<{ kind: 'warning' | 'error'; text: string } | null>(null)
   const [error, setError] = useState<Err>(null)
   const [unknown, setUnknown] = useState(false)
   const [waitKey, setWaitKey] = useState(0)
@@ -124,7 +127,7 @@ export function Payment({ store, boot, device, session, basket, online, onBack, 
   const apply = useCallback(async (r: CardPayment) => {
     if (r.status === 'failed' || r.status === 'cancelled') {
       await persist((cs) => cs.filter((x) => x.id !== r.id))
-      setNotice(t('The card payment did not go through. Pick another method.'))
+      setNotice({ kind: 'error', text: t('The card payment did not go through. Pick another method.') })
     } else if (r.status === 'successful') {
       // Stays stored until the ticket is issued, so a successful card survives a crash.
       await persist((cs) => cs.map((x) => (x.id === r.id ? { ...x, amount: r.amount, status: 'successful' as const } : x)))
@@ -168,7 +171,7 @@ export function Payment({ store, boot, device, session, basket, online, onBack, 
       setSt((s) => startCard(s, r.id, amount))
       setEntry(null)
     } catch (e) {
-      if (e instanceof PosApiError && e.code === 'CARD_PENDING') setNotice(t('A card payment is still in progress on this reader'))
+      if (e instanceof PosApiError && e.code === 'CARD_PENDING') setNotice({ kind: 'warning', text: t('A card payment is still in progress on this reader') })
       else if (e instanceof PosApiError) setError({ code: e.code ?? 'ERROR', message: e.message })
       else setError({ code: 'OFFLINE', message: t('Could not reach the server. Check the reader before trying again.') })
     } finally {
@@ -271,11 +274,16 @@ export function Payment({ store, boot, device, session, basket, online, onBack, 
         {header}
       </Stack>
       <Typography variant="h6" color="text.secondary"><T text="Remaining" /></Typography>
-      <Typography sx={{ fontSize: 56, fontWeight: 700, lineHeight: 1 }} data-testid="remaining">{m(remaining(st))}</Typography>
-      {change(st) > 0 && <Typography variant="h4" data-testid="change"><T text="Change" /> {m(change(st))}</Typography>}
+      <Typography sx={amountSx} data-testid="remaining">{m(remaining(st))}</Typography>
+      {change(st) > 0 && (
+        <Stack spacing={0}>
+          <Typography variant="subtitle2" color="text.secondary"><T text="Change" /></Typography>
+          <Typography sx={amountSx} data-testid="change">{m(change(st))}</Typography>
+        </Stack>
+      )}
       <Typography color="text.secondary"><T text="Total incl. tax" /> {m(total)}</Typography>
       {resumed.map((r) => <Banner key={r.id} status="warning"><T text="Card payment from an interrupted sale:" /> {m(r.amount)}</Banner>)}
-      {notice && <Banner status="warning">{notice}</Banner>}
+      {notice && <Banner status={notice.kind}>{notice.text}</Banner>}
       {overpaid(st) && <Banner status="warning"><T text="The card payment is larger than this basket: add products or check the reader." /></Banner>}
       <ErrorAlert error={error} />
 
@@ -283,6 +291,7 @@ export function Payment({ store, boot, device, session, basket, online, onBack, 
         <Stack key={p.card_payment_id ?? `p${i}`} direction="row" spacing={1} sx={{ alignItems: 'center' }}>
           <Typography sx={{ flex: 1 }}>{methods[p.method]}</Typography>
           <Typography>{m(p.amount)}</Typography>
+          {p.method === 'card' && <Chip color="success" size="small" label={t('Card payment successful')} />}
           {p.method !== 'card' && !ticket && <Button sx={{ minHeight: TOUCH }} onClick={() => setSt((s) => removeAt(s, i))}><T text="Remove" /></Button>}
           {p.method === 'card' && !ticket && resumedIds.has(p.card_payment_id ?? '') && (
             <Button color="error" sx={{ minHeight: TOUCH }} onClick={() => setDiscarding({ id: p.card_payment_id!, amount: p.amount })}><T text="Refunded in SumUp, discard" /></Button>
@@ -291,7 +300,7 @@ export function Payment({ store, boot, device, session, basket, online, onBack, 
       ))}
 
       {st.pendingCard && (
-        <Stack spacing={1} sx={{ p: 2, border: 1, borderColor: 'divider', borderRadius: 1 }}>
+        <Stack spacing={1} data-testid={unknown ? 'card-unknown' : 'card-waiting'} role={unknown ? 'alert' : 'status'} sx={{ p: 2, border: 1, borderColor: 'divider', borderRadius: 1, bgcolor: unknown ? 'warning.light' : 'info.light' }}>
           {unknown
             ? <Typography variant="h6"><T text="Card payment status unknown — check the SumUp app" /></Typography>
             : <Typography variant="h6"><T text="Waiting for the card reader…" /></Typography>}
@@ -327,9 +336,9 @@ export function Payment({ store, boot, device, session, basket, online, onBack, 
             {boot.market.allow_check && <Button variant="contained" sx={{ ...big, flex: 1 }} disabled={amount > remaining(st)} onClick={() => { setSt((s) => addCheck(s, amount)); setEntry(null) }}><T text="Check" /></Button>}
           </Stack>
           {boot.market.allow_card && !cardReady && (
-            <Typography color="text.secondary">
+            <Banner status="warning">
               {blocked ? <T text="Resolve the other market's card payment first." /> : !online ? <T text="Card is unavailable offline." /> : <T text="No card reader on this market." />}
-            </Typography>
+            </Banner>
           )}
         </>
       )}
