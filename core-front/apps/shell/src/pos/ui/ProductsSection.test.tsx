@@ -2,6 +2,8 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ProductsSection } from './ProductsSection'
 
+const DEBOUNCE_MS = 300
+
 const listRecordsPage = vi.fn()
 vi.mock('@/lib/relation-actions', () => ({ listRecordsPage: (...a: unknown[]) => listRecordsPage(...a) }))
 
@@ -65,6 +67,15 @@ describe('ProductsSection', () => {
     expect(client.setVisibility).toHaveBeenCalledWith('p1', true)
     expect(miel).not.toBeChecked()
     await waitFor(() => expect(refreshCatalog).toHaveBeenCalledTimes(1))
+  })
+
+  it('keeps a selection made right after mount past the debounce window', async () => {
+    listRecordsPage.mockResolvedValue(page(many(25), 60))
+    mount()
+    await screen.findByText('Product 1')
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Product 1' }))
+    await new Promise((r) => setTimeout(r, DEBOUNCE_MS + 200))
+    expect(screen.getByRole('checkbox', { name: 'Select Product 1' })).toBeChecked()
   })
 
   it('keeps the selection across pages and the header checkbox covers the current page only', async () => {

@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Button from '@mui/material/Button'
 import Checkbox from '@mui/material/Checkbox'
 import Dialog from '@mui/material/Dialog'
@@ -60,8 +60,14 @@ export function ProductsSection({
 
   const fail = (e: unknown) => setError({ code: 'ERROR', message: e instanceof Error ? e.message : String(e) })
 
+  // Only a real change of the debounced value resets page/selection: the
+  // mount (and any no-op keystroke) must not wipe a selection made within
+  // DEBOUNCE_MS of the first render.
+  const appliedSearch = useRef('')
   useEffect(() => {
     const id = setTimeout(() => {
+      if (input === appliedSearch.current) return
+      appliedSearch.current = input
       setQ(input)
       setPage(1)
       setSelected(new Set())
