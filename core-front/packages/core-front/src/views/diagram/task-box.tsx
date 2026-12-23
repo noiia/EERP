@@ -15,6 +15,7 @@ import { formatDatePattern, useFormatStore, useNumberFormat } from '../format-st
 import { ColorRibbon } from '../color-tags'
 import { ErrorAlert } from '../error-alert'
 import { byPrefixAndName, FontAwesomeIcon } from '../icons'
+import { usePhone } from '../use-phone'
 import { fieldWidget } from '../widgets'
 import { moduleRegistry } from '../../registry'
 
@@ -101,6 +102,7 @@ const StackHandle = () => (
 
 function RemoveButton({ onRemove, size }: { onRemove: () => void; size: number }) {
   const t = useT()
+  const phone = usePhone()
   return (
     <IconButton
       className="nodrag"
@@ -112,7 +114,7 @@ function RemoveButton({ onRemove, size }: { onRemove: () => void; size: number }
         onRemove()
       }}
       onDoubleClick={(e) => e.stopPropagation()}
-      sx={{ position: 'absolute', top: 2, right: 2, zIndex: 1, fontSize: size }}
+      sx={{ position: 'absolute', top: 2, right: 2, zIndex: 1, fontSize: size, ...(phone ? { minWidth: 44, minHeight: 44 } : {}) }}
     >
       <FontAwesomeIcon icon={byPrefixAndName.fas['trash']} />
     </IconButton>
@@ -139,6 +141,7 @@ export function boxFieldOf(descriptor: ViewDescriptor) {
 
 export const TaskBox = memo(function TaskBox({ data, sourcePosition, targetPosition, positionAbsoluteX, positionAbsoluteY }: NodeProps<Node<TaskBoxData>>) {
   const t = useT()
+  const phone = usePhone()
   const detailed = useDetailed({ x: positionAbsoluteX, y: positionAbsoluteY, ...TASK_BOX_SIZE })
   const exporting = useContext(ForceDetail)
   const simple = useContext(SimpleExport)
@@ -167,7 +170,7 @@ export const TaskBox = memo(function TaskBox({ data, sourcePosition, targetPosit
       {chevron || data.badges ? (
         <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center', mb: 0.5 }}>
           {chevron ? (
-            <IconButton size="small" aria-label={chevron.folded ? t('Expand') : t('Collapse')} onClick={chevron.onToggle}>
+            <IconButton size="small" aria-label={chevron.folded ? t('Expand') : t('Collapse')} onClick={chevron.onToggle} sx={phone ? { minWidth: 44, minHeight: 44 } : undefined}>
               <FontAwesomeIcon icon={byPrefixAndName.fas[chevron.folded ? 'chevron-right' : 'chevron-down']} />
             </IconButton>
           ) : null}
@@ -200,6 +203,7 @@ export interface LabelBoxData extends Record<string, unknown> {
 /** A read-only box with just a title (a WBS group root), as wide as a TaskBox. */
 export const LabelBox = memo(function LabelBox({ data, sourcePosition, targetPosition, positionAbsoluteX, positionAbsoluteY }: NodeProps<Node<LabelBoxData>>) {
   const t = useT()
+  const phone = usePhone()
   const detailed = useDetailed({ x: positionAbsoluteX, y: positionAbsoluteY, ...LABEL_BOX_SIZE })
   const simple = useContext(SimpleExport)
   const { chevron } = data
@@ -217,7 +221,7 @@ export const LabelBox = memo(function LabelBox({ data, sourcePosition, targetPos
       <Handle type="target" position={targetPosition ?? Position.Top} />
       <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
         {chevron ? (
-          <IconButton size="small" aria-label={chevron.folded ? t('Expand') : t('Collapse')} onClick={chevron.onToggle}>
+          <IconButton size="small" aria-label={chevron.folded ? t('Expand') : t('Collapse')} onClick={chevron.onToggle} sx={phone ? { minWidth: 44, minHeight: 44 } : undefined}>
             <FontAwesomeIcon icon={byPrefixAndName.fas[chevron.folded ? 'chevron-right' : 'chevron-down']} />
           </IconButton>
         ) : null}
@@ -246,6 +250,7 @@ export interface NoteBoxData extends Record<string, unknown> {
  * boxes by dragging from or to its handles, deleted with its button. */
 export const NoteBox = memo(function NoteBox({ data, sourcePosition, targetPosition }: NodeProps<Node<NoteBoxData>>) {
   const t = useT()
+  const phone = usePhone()
   const [draft, setDraft] = useState<string | null>(null)
   const commit = () => {
     if (draft !== null && draft !== data.text) data.onText(draft)
@@ -254,7 +259,7 @@ export const NoteBox = memo(function NoteBox({ data, sourcePosition, targetPosit
   return (
     <Paper variant="outlined" sx={{ width: NOTE_BOX_SIZE.w, height: NOTE_BOX_SIZE.h, boxSizing: 'border-box', borderStyle: 'dashed', bgcolor: 'action.hover', position: 'relative', p: 1, pr: 3.5 }}>
       <Handle type="target" position={targetPosition ?? Position.Top} />
-      <IconButton className="nodrag" size="small" aria-label={t('Delete note')} onClick={data.onDelete} sx={{ position: 'absolute', top: 2, right: 2 }}>
+      <IconButton className="nodrag" size="small" aria-label={t('Delete note')} onClick={data.onDelete} sx={{ position: 'absolute', top: 2, right: 2, ...(phone ? { minWidth: 44, minHeight: 44 } : {}) }}>
         <FontAwesomeIcon icon={byPrefixAndName.fas['trash']} />
       </IconButton>
       <InputBase

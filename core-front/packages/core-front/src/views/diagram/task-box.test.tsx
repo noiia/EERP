@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { act, cleanup, render, screen, within } from '@testing-library/react'
+import { setViewportWidth } from '../../test/viewport'
 import type { ComponentProps } from 'react'
 import type { FieldDescriptor } from '../descriptor'
 import { useFormatStore } from '../format-store'
@@ -109,5 +110,23 @@ describe('milestone and label text size', () => {
       </ForceDetail.Provider>,
     )
     expect(screen.getByText('Phase 1')).toHaveStyle({ fontSize: '28px' })
+  })
+})
+
+describe('TaskBox long box and touch', () => {
+  it('keeps keyboard focus on the last field of a long, scrolling box', () => {
+    box(false)
+    const paper = screen.getByLabelText('Notes').closest('.MuiPaper-root')
+    expect(paper).toHaveStyle({ height: '300px', overflow: 'auto' })
+    const notes = screen.getByLabelText('Notes')
+    act(() => notes.focus())
+    expect(document.activeElement).toBe(notes)
+  })
+
+  it('gives its remove button a 44px touch target on phone', () => {
+    setViewportWidth(390)
+    box(false)
+    expect(screen.getByLabelText('Remove from diagram')).toHaveStyle({ minWidth: '44px', minHeight: '44px' })
+    setViewportWidth(1280)
   })
 })

@@ -13,7 +13,7 @@ import { byPrefixAndName, FontAwesomeIcon } from '../icons'
 // Toolbar buttons of the diagram views: an icon beside the label, the icon alone on a phone
 // (the label stays the accessible name and the tooltip).
 
-const TOUCH = { minWidth: 40, minHeight: 40 }
+const TOUCH = { minWidth: 44, minHeight: 44 }
 
 type ToolButtonProps = Omit<ButtonProps, 'children' | 'startIcon'> & { icon: string; label: string }
 
