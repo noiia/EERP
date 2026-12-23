@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { FieldDescriptor } from './descriptor'
 import { RelationOpsProvider, type RelationOps } from './relation-ops'
 import { fieldWidget } from './widgets'
-import { centreBox } from './mindmap-widget'
+import { centreBox, satelliteHeight } from './mindmap-widget'
 
 vi.mock('./diagram/export', () => ({ exportElementPng: vi.fn() }))
 import { exportElementPng } from './diagram/export'
@@ -61,6 +61,10 @@ describe('text/mindmap', () => {
     const svg = document.querySelector('svg') as SVGSVGElement
     const wrapper = svg.parentElement as HTMLElement
     expect(wrapper).toHaveStyle({ overflowX: 'auto', maxWidth: '100%' })
+    // Intrinsic width: the svg does not shrink to the wrapper, so the
+    // wrapper scrolls horizontally when the canvas is wider than the page.
+    expect(svg.getAttribute('width')).toBe('612')
+    expect(svg).toHaveStyle({ width: '612px' })
     expect(screen.getByRole('button', { name: 'Export PNG' })).not.toHaveClass('MuiButton-sizeSmall')
   })
 
@@ -96,6 +100,23 @@ describe('text/mindmap', () => {
     render(<Widget field={f} value="own" onChange={vi.fn()} draft={{ name: 'Sibling' }} />)
     expect(screen.getByText('Sibling')).toBeTruthy()
     expect(screen.queryByText('own')).toBeNull()
+  })
+
+  it('grows satellite boxes with wrapped content instead of clipping at 56 px', () => {
+    expect(satelliteHeight('Risk category', 'Technical')).toBe(56)
+    // A third (`under`) line alone already exceeds the old fixed height.
+    expect(satelliteHeight('Project phase', 'Design', 'Q2')).toBeGreaterThan(56)
+    expect(satelliteHeight('Description', 'a'.repeat(200))).toBeGreaterThan(200)
+  })
+
+  it('renders a satellite with an under line taller than 56 px', async () => {
+    setup()
+    await waitFor(() => expect(screen.getByText('Technical')).toBeTruthy())
+    const boxes = document.querySelectorAll('foreignObject')
+    // Order: centre, then satellites in descriptor order; index 3 is the
+    // `phase_task_id` satellite with `under: 'phase_note'`.
+    expect(boxes[3].getAttribute('height')).not.toBe('56')
+    expect(Number(boxes[3].getAttribute('height'))).toBeGreaterThan(56)
   })
 
   it('sizes the centre box to its text: smaller font, bigger box, within bounds', () => {

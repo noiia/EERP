@@ -30,6 +30,22 @@ export function centreBox(text: string): { font: number; w: number; h: number } 
   return { font, w, h: Math.min(220, Math.max(56, Math.ceil(lines * font * 1.35) + 16)) }
 }
 
+// Satellite boxes keep the fixed 180 px width but grow taller with their
+// content instead of clipping wrapped lines in a fixed 56 px box. Line
+// counts are estimated from the rendered (translated / resolved) text, as
+// in centreBox. Typography line-heights match the caption (1.57) and body2
+// (1.43) defaults used below; +8 is padding, +2 border, +2 slack.
+export function satelliteHeight(label: string, value: string, under?: string): number {
+  const lines = (text: string, font: number) =>
+    Math.ceil(Math.max(text.length, 1) / Math.max(1, Math.floor((180 - 16) / (font * 0.55))))
+  const height =
+    lines(label, 12) * 12 * 1.57 +
+    lines(value, 14) * 14 * 1.43 +
+    (under !== undefined ? lines(under, 12) * 12 * 1.57 : 0) +
+    12
+  return Math.max(56, Math.ceil(height))
+}
+
 export function MindmapWidget({ field, value, draft }: WidgetProps) {
   const t = useT()
   const th = useTheme()
@@ -48,16 +64,21 @@ export function MindmapWidget({ field, value, draft }: WidgetProps) {
   const centre = typeof field.widgetOptions?.center === 'string' ? values[field.widgetOptions.center] : value
   const show = (name: string) => (values[name] == null ? '' : labelOf(name, values[name]))
 
-  const W = 180, H = 56, G = 24
+  const W = 180, G = 24
   const centreText = dash(centre == null ? '' : String(centre))
   const c = centreBox(centreText)
+  const satHeights = sats.map((s) => satelliteHeight(t(s.label), dash(show(s.field)), s.under ? dash(show(s.under)) : undefined))
   const rows = Math.ceil(sats.length / 2)
-  const satsHeight = Math.max(rows, 1) * (H + G) + G
+  const rowHeights = Array.from({ length: rows }, (_, r) => Math.max(satHeights[2 * r] ?? 0, satHeights[2 * r + 1] ?? 0))
+  const satsHeight = rowHeights.reduce((sum, h) => sum + h, 0) + rows * G + G
   const height = Math.max(satsHeight, c.h + 2 * G)
   const width = 2 * W + 3 * G + c.w
   const mid = height / 2
   const top = (height - satsHeight) / 2
-  const pos = sats.map((_, i) => ({ x: i % 2 === 0 ? G : width - G - W, y: top + G + Math.floor(i / 2) * (H + G) }))
+  const pos = sats.map((_, i) => ({
+    x: i % 2 === 0 ? G : width - G - W,
+    y: top + G + rowHeights.slice(0, Math.floor(i / 2)).reduce((sum, h) => sum + h + G, 0),
+  }))
   const line = th.palette.divider
 
   const doExport = () => {
@@ -69,10 +90,10 @@ export function MindmapWidget({ field, value, draft }: WidgetProps) {
   return (
     <Box>
       <Box ref={box} sx={{ bgcolor: 'background.paper', overflowX: 'auto', maxWidth: '100%' }}>
-        <svg width="100%" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={t(field.label ?? field.name)}
-          style={{ display: 'block', width: '100%', height: 'auto', maxWidth: '100%' }}>
+        <svg width={width} viewBox={`0 0 ${width} ${height}`} role="img" aria-label={t(field.label ?? field.name)}
+          style={{ display: 'block', width, height: 'auto' }}>
           {sats.map((_, i) => (
-            <line key={i} x1={width / 2} y1={mid} x2={pos[i].x + W / 2} y2={pos[i].y + H / 2} stroke={line} strokeWidth={2} />
+            <line key={i} x1={width / 2} y1={mid} x2={pos[i].x + W / 2} y2={pos[i].y + satHeights[i] / 2} stroke={line} strokeWidth={2} />
           ))}
           <foreignObject x={width / 2 - c.w / 2} y={mid - c.h / 2} width={c.w} height={c.h}>
             <Box data-testid="mindmap-centre" sx={{ height: c.h, boxSizing: 'border-box', display: 'flex', alignItems: 'center', justifyContent: 'center', border: 2, borderColor: 'primary.main', borderRadius: 1, bgcolor: 'background.paper', p: 0.5, overflow: 'hidden' }}>
@@ -80,8 +101,8 @@ export function MindmapWidget({ field, value, draft }: WidgetProps) {
             </Box>
           </foreignObject>
           {sats.map((s, i) => (
-            <foreignObject key={s.field} x={pos[i].x} y={pos[i].y} width={W} height={H}>
-              <Box sx={{ height: H, border: 1, borderColor: 'divider', borderRadius: 1, bgcolor: 'background.paper', p: 0.5, overflow: 'hidden' }}>
+            <foreignObject key={s.field} x={pos[i].x} y={pos[i].y} width={W} height={satHeights[i]}>
+              <Box sx={{ height: satHeights[i], border: 1, borderColor: 'divider', borderRadius: 1, bgcolor: 'background.paper', p: 0.5 }}>
                 <Typography variant="caption" color="text.secondary" component="div" sx={{ overflowWrap: 'anywhere', maxWidth: '100%' }}>{t(s.label)}</Typography>
                 <Typography variant="body2" component="div" sx={{ overflowWrap: 'anywhere', maxWidth: '100%' }}>{dash(show(s.field))}</Typography>
                 {s.under && <Typography variant="caption" component="div" sx={{ overflowWrap: 'anywhere', maxWidth: '100%' }}>{dash(show(s.under))}</Typography>}

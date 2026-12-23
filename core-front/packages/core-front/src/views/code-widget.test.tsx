@@ -40,7 +40,7 @@ describe('CodeWidget', () => {
     const Widget = fieldWidget(code)
     render(<Widget field={code} value={'const x = "' + 'a'.repeat(200) + '"'} onChange={vi.fn()} draft={{}} />)
     const area = screen.getByLabelText('Code') as HTMLTextAreaElement
-    expect(area).toHaveStyle({ overflowX: 'auto', minWidth: '0' })
+    expect(area).toHaveStyle({ overflowX: 'auto', overflowY: 'auto', minWidth: '0' })
     expect(screen.getByText('Code')).toHaveClass('MuiTypography-subtitle2')
   })
 

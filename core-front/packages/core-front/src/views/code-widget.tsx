@@ -109,7 +109,7 @@ export function CodeWidget({ field, value, onChange, disabled, draft }: WidgetPr
             outline: 0,
             resize: 'none',
             overflowX: 'auto',
-            overflowY: 'hidden',
+            overflowY: 'auto',
             whiteSpace: 'pre',
             font: 'inherit',
             lineHeight: 'inherit',
