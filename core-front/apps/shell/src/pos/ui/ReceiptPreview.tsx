@@ -46,7 +46,10 @@ export function ReceiptPreview({ markets, client = posClient, getLogo = loadLogo
         setBoot(b)
         const id = b.company.logo_id
         const l = id ? await getLogo(id, id) : null
-        if (live && l) setLogo({ logo: l, url: logoDataUrl(l) })
+        if (live && l) {
+          const url = logoDataUrl(l)
+          if (url) setLogo({ logo: l, url }) // an undrawable logo leaves no <img> at all
+        }
       } catch (e) {
         if (live) setError({ code: 'ERROR', message: e instanceof Error ? e.message : String(e) })
       }
@@ -60,7 +63,7 @@ export function ReceiptPreview({ markets, client = posClient, getLogo = loadLogo
       {markets.length === 0 ? (
         <Typography color="text.secondary"><T text="Create a market to preview its receipt." /></Typography>
       ) : (
-        <TextField select label={t('Market')} value={market} onChange={(e) => setMarket(e.target.value)} sx={{ maxWidth: 360 }}>
+        <TextField select label={t('Market')} value={market} onChange={(e) => setMarket(e.target.value)} sx={{ maxWidth: 360, '& .MuiOutlinedInput-root': { minHeight: 56 } }}>
           {markets.map((m) => <MenuItem key={m.id} value={m.id}>{m.name}</MenuItem>)}
         </TextField>
       )}

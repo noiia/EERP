@@ -204,7 +204,7 @@ export function Settings({ store, boot, device, online, onBoot, onBack, onLeave,
           <Typography>{boot.market.reader_id ? `${t('Reader')}: ${boot.market.reader_id}` : t('No reader paired')}</Typography>
           {canPair && (online ? (
             <Stack direction="row" spacing={1}>
-              <TextField label={t('Pairing code')} value={code} onChange={(e) => setCode(e.target.value)} />
+              <TextField label={t('Pairing code')} value={code} onChange={(e) => setCode(e.target.value)} sx={{ '& .MuiOutlinedInput-root': { minHeight: TOUCH } }} />
               <Button variant="contained" sx={{ minHeight: TOUCH }} disabled={!code.trim()} onClick={() => void pair()}><T text="Pair" /></Button>
             </Stack>
           ) : <Typography color="text.secondary"><T text="Connect to pair a reader" /></Typography>)}
@@ -215,7 +215,7 @@ export function Settings({ store, boot, device, online, onBoot, onBack, onLeave,
             : !online ? <Typography color="text.secondary"><T text="Connect to change the products on the till" /></Typography>
               : <>
                 {products?.map((p) => (
-                  <FormControlLabel key={p.id} label={p.name} control={<Switch checked={!p.pos_hidden} onChange={(e) => void toggle(p, e.target.checked)} />} />
+                  <FormControlLabel key={p.id} label={p.name} sx={{ minHeight: TOUCH, alignItems: 'center' }} control={<Switch checked={!p.pos_hidden} onChange={(e) => void toggle(p, e.target.checked)} />} />
                 ))}
                 {capped && <Typography variant="caption" color="text.secondary"><T text="First 1000 shown" /></Typography>}
               </>}

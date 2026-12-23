@@ -5,6 +5,7 @@ import { getContrastRatio, ThemeProvider } from '@mui/material/styles'
 import { buildAppTheme, DEFAULT_PALETTE, erpColors } from '@eerp/core-front'
 import { generateDeviceKey, genesis } from '../chain'
 import { openPosStore, type DeviceState, type PosStore } from '../store'
+import { ticketEscPos } from '../printer/ticket'
 import { PosApiError, type BasketItem, type Bootstrap, type CardSale, type SessionDraft } from '../types'
 
 const printHtml = vi.fn()
@@ -415,13 +416,21 @@ describe('Payment: interrupted sales and safety', () => {
 describe('printTicket', () => {
   const tp = { company: boot.company, market: 'M', currency: 'EUR', version: 'dev', ticket: { device_code: 'T01', number: 1, issued_at: '2026-11-28T09:00:00Z', lines: [], payments: [], total_ttc: 0, total_tax: 0, change: 0, hash: 'abcdef12', kind: 'sale' } } as never
 
-  it('writes ESC/POS to the saved printer', async () => {
+  it('writes the exact ESC/POS bytes of the ticket to the saved printer', async () => {
     const write = vi.fn().mockResolvedValue(undefined)
     reconnectPrinter.mockResolvedValue({ write })
     await store.savePrinter({ kind: 'usb', usbVendorId: 1, usbProductId: 2 })
     await printTicket(store, tp)
-    expect(write).toHaveBeenCalledWith(expect.any(Uint8Array))
+    expect(write).toHaveBeenCalledWith(ticketEscPos(tp))
     expect(printHtml).not.toHaveBeenCalled()
+  })
+
+  it('with no printer saved at all, prints through the browser and touches no terminal', async () => {
+    expect(await store.printer()).toBeNull()
+    await printTicket(store, tp)
+    expect(reconnectPrinter).not.toHaveBeenCalled()
+    expect(printHtml).toHaveBeenCalledTimes(1)
+    expect(printHtml).toHaveBeenCalledWith(tp)
   })
 
   it('falls back to HTML when the saved printer is gone or fails', async () => {

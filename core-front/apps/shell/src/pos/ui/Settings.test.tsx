@@ -36,6 +36,32 @@ beforeEach(async () => {
 const mount = (online = true, onBoot = vi.fn()) => render(<Settings store={store} boot={boot} device={device} online={online} client={client} onBoot={onBoot} onBack={() => {}} />)
 
 describe('Settings', () => {
+  it('with no printer saved, offers only Connect and no test or forget action', async () => {
+    mount()
+    expect(await screen.findByText('No printer saved: tickets print through the browser')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Test print' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Forget printer' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Connect USB' })).toBeInTheDocument()
+    expect(await store.printer()).toBeNull()
+  })
+
+  it('keeps the pairing field and product rows at the POS touch height', async () => {
+    mount()
+    const field = screen.getByLabelText('Pairing code').closest('.MuiOutlinedInput-root')!
+    expect(parseInt(getComputedStyle(field).minHeight)).toBeGreaterThanOrEqual(56)
+    const label = (await screen.findByRole('switch', { name: 'Miel' })).closest('label')!
+    expect(parseInt(getComputedStyle(label).minHeight)).toBeGreaterThanOrEqual(56)
+  })
+
+  it('a failed connect reports in place and keeps the rest of the settings usable', async () => {
+    connectPrinter.mockRejectedValue(new Error('USB access denied'))
+    mount()
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Connect USB' })) })
+    expect(await screen.findByText('USB access denied')).toBeInTheDocument()
+    expect(await store.printer()).toBeNull()
+    expect(screen.getByLabelText('Pairing code')).toBeInTheDocument()
+  })
+
   it('the visibility switch calls the API and refreshes the catalog', async () => {
     const onBoot = vi.fn()
     mount(true, onBoot)
