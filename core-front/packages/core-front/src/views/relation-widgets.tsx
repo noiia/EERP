@@ -1,4 +1,5 @@
 'use client'
+import { trackSave } from './save-feedback'
 import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import Autocomplete from '@mui/material/Autocomplete'
 import Box from '@mui/material/Box'
@@ -608,8 +609,8 @@ function RelationMultiCreateWizard({
     setSubmitting(true)
     setError(null)
     try {
-      const created = await Promise.all(
-        selectedIds.map((id) => ops.create(rel.entity, { ...preset, [targetField]: id })),
+      const created = await trackSave(() =>
+        Promise.all(selectedIds.map((id) => ops.create(rel.entity, { ...preset, [targetField]: id }))),
       )
       onCreated(created)
       onClose()
@@ -1220,8 +1221,7 @@ export function RelationTagsWidget({
       onChange({ ...pending, toLink: [...pending.toLink, option] })
       return
     }
-    ops
-      .create(via, { [cols.own]: recordId, [cols.related]: option.id })
+    trackSave(() => ops.create(via, { [cols.own]: recordId, [cols.related]: option.id }))
       .then((junction) => {
         setLinks((prev) => [...prev, { junctionId: junction.id, related: option }])
         setError(null)
@@ -1242,8 +1242,7 @@ export function RelationTagsWidget({
       }
       return
     }
-    ops
-      .remove(via, link.junctionId)
+    trackSave(() => ops.remove(via, link.junctionId))
       .then(() => {
         setLinks((prev) => prev.filter((l) => l.junctionId !== link.junctionId))
         setError(null)
@@ -1505,8 +1504,7 @@ export function RelationListWidget({ field, disabled, entity, recordId, draft }:
   const handleDeleteRow = (id: string) => {
     if (!ops || id === PREVIEW_ROW_ID) return
     setDeletingId(id)
-    ops
-      .remove(rel.entity, id)
+    trackSave(() => ops.remove(rel.entity, id))
       .then(() => {
         // Paged: reload the page so it refills from the next one and the total follows.
         if (paged) setReloadKey((k) => k + 1)
