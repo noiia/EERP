@@ -93,6 +93,27 @@ describe('Collection', () => {
     expect(total()).toBe('24,00 €')
   })
 
+  it('keyboard: Edit quantity is a tabbable native button and opening the dialog moves focus into it', () => {
+    // jsdom has no keyboard activation or Tab navigation, so Tab/Enter traversal
+    // itself is proven against the real browser in the batch acceptance harness;
+    // here pin the preconditions: a real <button> in tab order that takes focus,
+    // and autoFocus moving focus to the quantity field once the dialog opens.
+    render(<Harness />)
+    fireEvent.click(tile(/^Miel/))
+    const edit = screen.getByRole('button', { name: /Edit quantity.*Miel/ })
+    expect(edit.tagName).toBe('BUTTON')
+    expect(edit.tabIndex).toBe(0)
+    edit.focus()
+    expect(document.activeElement).toBe(edit)
+    fireEvent.click(edit)
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(document.activeElement).toBe(screen.getByRole('spinbutton'))
+    fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '4' } })
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }))
+    expect(screen.getByText(/4 × 8,00/)).toBeInTheDocument()
+    expect(total()).toBe('32,00 €')
+  })
+
   it('setting a quantity to zero through the accessible edit removes the line', async () => {
     render(<Harness />)
     fireEvent.click(tile(/^Miel/))
