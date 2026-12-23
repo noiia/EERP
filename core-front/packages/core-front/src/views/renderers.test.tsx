@@ -1272,10 +1272,10 @@ describe('EntityView', () => {
     })
 
     it('keeps existing rows visible while a page refresh is pending, then replaces them', async () => {
-      let resolvePage!: (value: { records: Contact[]; total: number }) => void
+      let resolvePage!: (value: { records: RelationRecord[]; total: number }) => void
       const listPage = vi.fn(
         () =>
-          new Promise<{ records: Contact[]; total: number }>((resolve) => {
+          new Promise<{ records: RelationRecord[]; total: number }>((resolve) => {
             resolvePage = resolve
           }),
       )
