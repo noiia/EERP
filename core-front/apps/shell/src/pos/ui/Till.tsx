@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Dialog from '@mui/material/Dialog'
 import DialogActions from '@mui/material/DialogActions'
 import DialogContent from '@mui/material/DialogContent'
@@ -13,16 +13,19 @@ import Typography from '@mui/material/Typography'
 import { Banner, BannerScope, BannerSlot, erpPath, ErrorAlert, T, useT } from '@eerp/core-front'
 import { generateDeviceKey, genesis } from '../chain'
 import { posClient, type PosClient } from '../client'
-import { fetchCatalog, lastDatabase, openPosStore, rememberDatabase, storeName, type DeviceState, type PosStore } from '../store'
-import { startSyncLoop, type SyncState } from '../sync'
+import { fetchCatalog, lastDatabase, openPosStore, OtherDatabase, rememberDatabase, type DeviceState, type PosStore } from '../store'
+import { isOffline, startSyncLoop, type SyncState } from '../sync'
 import { money } from '../printer/ticket'
 import { PosApiError, type Bootstrap, type CardSale, type SessionDraft } from '../types'
-import { Collection, type BasketItem } from './Collection'
+import { Collection, PAGE, type BasketItem } from './Collection'
 import { Former } from './Former'
 import { Home } from './Home'
 import { Lock } from './Lock'
 import { Payment } from './Payment'
 import { Settings } from './Settings'
+
+/** Wait before an interrupted catalog update tries again. */
+const RETRY_MS = 30_000
 
 type Phase = 'loading' | 'setup' | 'locked' | 'home' | 'collection' | 'payment' | 'former' | 'settingsLock' | 'settings'
 
@@ -71,6 +74,10 @@ export function Till({ marketId, client = posClient, openStore = openPosStore }:
   const [discarding, setDiscarding] = useState(false)
   const [closeNow, setCloseNow] = useState(false)
   const [otherNotice, setOtherNotice] = useState<string | null>(null)
+  const [updating, setUpdating] = useState(false) // the stored catalog isn't up to date yet
+  const [updateError, setUpdateError] = useState<string | null>(null)
+  const phaseRef = useRef(phase)
+  useEffect(() => { phaseRef.current = phase }, [phase])
   const t = useT()
   const theme = useTheme()
   const layerZ = theme.zIndex.modal + 1 // above ERP dialogs, so none can sit on an unlocked till
@@ -92,40 +99,37 @@ export function Till({ marketId, client = posClient, openStore = openPosStore }:
   useEffect(() => {
     let live = true
     let stop: (() => void) | undefined
-    void (async () => {
-      // WebCrypto (device key, signatures, the password check) only exists in a secure context:
-      // HTTPS or localhost. Plain http:// on an IP or a hostname can never set up a till.
-      if (window.isSecureContext === false || !globalThis.crypto?.subtle) {
-        setError({ code: 'INSECURE_CONTEXT', message: t('This till needs a secure connection: open it over HTTPS (or on localhost).') })
-        setPhase('setup')
-        return
-      }
+    let retry: ReturnType<typeof setTimeout> | undefined
+    const failed = (e: unknown) => {
+      if (!live) return
+      setError({ code: e instanceof PosApiError ? (e.code ?? 'ERROR') : 'ERROR', message: e instanceof Error ? e.message : String(e) })
+      setPhase('setup')
+    }
+
+    // A till that already has a catalog and a device opens on them at once; else on the first
+    // page of the catalog. The rest, or the changes, arrive behind (update).
+    async function open(database: string | null) {
       try {
-        let s = await openStore(lastDatabase())
-        let b: Bootstrap | null = null
-        try {
-          b = await fetchCatalog(s, client.bootstrap, marketId)
-          // The server now runs another database: that database's own store (its device, sessions, catalog).
-          if (b.database && storeName(b.database) !== storeName(lastDatabase())) {
-            s = await openStore(b.database)
-            b = await fetchCatalog(s, client.bootstrap, marketId)
-          }
-          if (b.database) rememberDatabase(b.database)
-        } catch (e) {
-          if (e instanceof PosApiError && e.status === 401) { window.location.assign(loginUrl(marketId)); return }
-          // Only a dropped connection (fetch TypeError, gateway 502-504) falls back to the cache;
-          // anything else is a real error the cashier must see.
-          const offline = e instanceof TypeError || (e instanceof PosApiError && [502, 503, 504].includes(e.status))
-          if (!offline) throw e
-          b = await s.catalog(marketId) // offline: the cached catalog
-        }
-        if (b) await s.saveCatalog(b) // outside the catch: a storage failure surfaces, never reads as "offline"
+        const s = await openStore(database)
+        let b = await s.catalog(marketId)
         let d = await s.device()
-        if (!d && navigator.onLine && b) {
-          try { d = await register(s, client) } catch (e) {
-            if (!(e instanceof TypeError)) throw e
-            // A dropped connection stays on the setup screen, but with its reason, never silently.
-            if (live) setError({ code: 'NETWORK', message: `${t('The till could not register this device:')} ${e.message}` })
+        let more = true
+        if (!b || !d) {
+          try {
+            ({ boot: b, more } = await fetchCatalog(s, client.bootstrap, marketId, database))
+          } catch (e) {
+            // The server now runs another database: that database's own store (its device, sessions, catalog).
+            if (e instanceof OtherDatabase) { rememberDatabase(e.database); return open(e.database) }
+            if (e instanceof PosApiError && e.status === 401) { window.location.assign(loginUrl(marketId)); return }
+            // Only a dropped connection falls back to what is stored; anything else is a real error the cashier must see.
+            if (!isOffline(e)) throw e
+          }
+          if (!d && navigator.onLine && b) {
+            try { d = await register(s, client) } catch (e) {
+              if (!(e instanceof TypeError)) throw e
+              // A dropped connection stays on the setup screen, but with its reason, never silently.
+              if (live) setError({ code: 'NETWORK', message: `${t('The till could not register this device:')} ${e.message}` })
+            }
           }
         }
         if (!live) return
@@ -133,16 +137,54 @@ export function Till({ marketId, client = posClient, openStore = openPosStore }:
         const cs = await s.cardSale()
         if (!live) return
         if (cs && cs.marketId === marketId) { setBasket(cs.basket); setResume(true) } else if (cs) setOther(cs)
-        setStore(s); setBoot(b); setDevice(d)
-        stop = startSyncLoop(s, client, (st) => { if (live) setSync(st) })
+        setStore(s); setBoot(b); setDevice(d); setUpdating(more)
         setPhase('locked')
+        if (more) void update(s, database)
+        else startSync(s)
+      } catch (e) { failed(e) }
+    }
+
+    // Only once the server has answered (or can't be reached): before that it may run another
+    // database, which must never receive this store's tickets.
+    const startSync = (s: PosStore) => { if (live) stop ??= startSyncLoop(s, client, (st) => { if (live) setSync(st) }) }
+
+    async function update(s: PosStore, database: string | null) {
+      try {
+        for (let more = true; more && live;) {
+          const r = await fetchCatalog(s, client.bootstrap, marketId, database)
+          more = r.more
+          if (!live) return
+          setBoot(r.boot)
+          startSync(s)
+        }
+        if (!live) return
+        setUpdating(false); setUpdateError(null)
       } catch (e) {
         if (!live) return
-        setError({ code: e instanceof PosApiError ? (e.code ?? 'ERROR') : 'ERROR', message: e instanceof Error ? e.message : String(e) })
-        setPhase('setup')
+        if (e instanceof OtherDatabase) {
+          stop?.(); stop = undefined
+          rememberDatabase(e.database)
+          setSync(null); setBasket([]); setSession(null); setResume(false); setOther(null) // all of the other database
+          setPhase('loading')
+          void open(e.database)
+          return
+        }
+        // Once unlocked, a redirect would lose the basket: the banner says it instead.
+        if (e instanceof PosApiError && e.status === 401 && ['loading', 'locked'].includes(phaseRef.current)) { window.location.assign(loginUrl(marketId)); return }
+        startSync(s)
+        // 429: the shop's tills share the gateway's limit; the next try goes through.
+        if (isOffline(e) || (e instanceof PosApiError && e.status === 429)) retry = setTimeout(() => void update(s, database), RETRY_MS) // resumes where it stopped
+        else { setUpdating(false); setUpdateError(e instanceof Error ? e.message : String(e)) }
       }
-    })()
-    return () => { live = false; stop?.() }
+    }
+
+    // WebCrypto (device key, signatures, the password check) only exists in a secure context:
+    // HTTPS or localhost. Plain http:// on an IP or a hostname can never set up a till.
+    if (window.isSecureContext === false || !globalThis.crypto?.subtle) {
+      setError({ code: 'INSECURE_CONTEXT', message: t('This till needs a secure connection: open it over HTTPS (or on localhost).') })
+      setPhase('setup')
+    } else void open(lastDatabase())
+    return () => { live = false; stop?.(); clearTimeout(retry) }
   }, [marketId, client, openStore, t])
 
   // Leaving needs the password: Back relocks, and closing or reloading asks first.
@@ -211,6 +253,9 @@ export function Till({ marketId, client = posClient, openStore = openPosStore }:
   const online = navOnline && sync?.state !== 'offline'
   const status = <Status online={online} sync={sync} code={device?.code ?? ''} />
 
+  // Products not stored yet can still be found and sold: the server answers while the catalog updates.
+  const searchServer = useCallback(async (q: string) => (await client.bootstrap(marketId, undefined, { search: q, limit: PAGE })).products, [client, marketId])
+
   let body
   if (phase === 'loading') body = <Box sx={{ display: 'grid', placeItems: 'center', height: '100%' }}><CircularProgress /></Box>
   else if (phase === 'setup' || !store || !boot || !device) {
@@ -242,7 +287,7 @@ export function Till({ marketId, client = posClient, openStore = openPosStore }:
   } else if (phase === 'settings') {
     body = <Settings store={store} boot={boot} device={device} online={online} header={status} client={client} onBoot={setBoot} onBack={() => setPhase('home')} onLeave={() => setLeaving(true)} />
   } else if (phase === 'collection' || !session) {
-    body = <Collection boot={boot} basket={basket} onChange={setBasket} onPay={() => setPhase('payment')} header={<><Button sx={{ minHeight: 56 }} onClick={() => setPhase('home')}><T text="Home" /></Button>{status}</>} />
+    body = <Collection boot={boot} basket={basket} onChange={setBasket} onPay={() => setPhase('payment')} search={updating && online ? searchServer : undefined} header={<><Button sx={{ minHeight: 56 }} onClick={() => setPhase('home')}><T text="Home" /></Button>{status}</>} />
   } else {
     body = (
       <Payment store={store} boot={boot} device={device} session={session} basket={basket} online={online} header={status}
@@ -267,6 +312,7 @@ export function Till({ marketId, client = posClient, openStore = openPosStore }:
           {/* Sales keep working: the refused records stay on the device until an administrator fixes the chain. */}
           {sync?.deviceUnknown && <Banner status="error"><T text="This device isn't registered in this database (it was recreated or restored): reset it in Settings" /></Banner>}
           {sync?.chainError && <Banner status="error">{t('Sync refused:')} {sync.chainError} — {t('contact your administrator')}</Banner>}
+          {updateError && <Banner status="warning" onClose={() => setUpdateError(null)}>{t('The products could not be updated:')} {updateError}</Banner>}
           <Box sx={{ flex: 1, minHeight: 0 }}>{body}</Box>
           <Dialog open={discarding} onClose={() => setDiscarding(false)}>
             <DialogTitle><T text="Discard this card payment?" /></DialogTitle>

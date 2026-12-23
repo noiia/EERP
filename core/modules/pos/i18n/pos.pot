@@ -621,3 +621,12 @@ msgstr ""
 
 msgid "{updated} products updated"
 msgstr ""
+
+msgid "Updating the products"
+msgstr ""
+
+msgid "Searching…"
+msgstr ""
+
+msgid "The products could not be updated:"
+msgstr ""

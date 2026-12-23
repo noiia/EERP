@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { canonicalEvent, canonicalTicket, chainHash, generateDeviceKey, genesis, type WireEvent } from './chain'
-import { fetchCatalog, lastDatabase, mergeCatalog, openPosStore, rememberDatabase, storeName, SessionOpenError, UnsyncedError, type PosStore, type TicketDraft } from './store'
+import { CATALOG_PAGE, fetchCatalog, lastDatabase, mergeCatalog, openPosStore, OtherDatabase, rememberDatabase, storeName, SessionOpenError, UnsyncedError, type PosStore, type TicketDraft } from './store'
 import type { Bootstrap, CardSale } from './types'
 
 const draft = (total: number): TicketDraft => ({ session_id: 's', market_id: 'm', kind: 'sale', cancels_ref: null, issued_at: '2026-01-01T00:00:00Z', lines: [], payments: [], total_ttc: total, total_tax: 0, change: 0 })
@@ -200,20 +200,56 @@ describe('PosStore', () => {
     const bootstrap = vi.fn(async (_m: string, since?: string): Promise<Bootstrap> => since
       ? ({ market: { id: 'm1', name: 'new' }, company: {}, products: [p('b', 'Beta 2'), p('d', 'Delta')], removed: ['c'], synced_at: 't2' }) as unknown as Bootstrap
       : ({ market: { id: 'm1', name: 'old' }, company: {}, products: [p('a', 'Alpha'), p('b', 'Beta'), p('c', 'Gamma')], synced_at: 't1' }) as unknown as Bootstrap)
-    const first = await fetchCatalog(s, bootstrap, 'm1')
-    expect(bootstrap).toHaveBeenLastCalledWith('m1', undefined)
-    await s.saveCatalog(first)
-    const next = await fetchCatalog(s, bootstrap, 'm1')
-    expect(bootstrap).toHaveBeenLastCalledWith('m1', 't1')
+    expect((await fetchCatalog(s, bootstrap, 'm1')).more).toBe(false)
+    expect(bootstrap).toHaveBeenLastCalledWith('m1', undefined, { after: undefined, limit: CATALOG_PAGE })
+    const { boot: next, more } = await fetchCatalog(s, bootstrap, 'm1')
+    expect(bootstrap).toHaveBeenLastCalledWith('m1', 't1', { after: undefined, limit: CATALOG_PAGE })
+    expect(more).toBe(false)
+    expect(await s.catalog('m1')).toEqual(next)
     expect(next.products.map((x) => x.name)).toEqual(['Alpha', 'Beta 2', 'Delta'])
     expect(next).toMatchObject({ market: { name: 'new' }, synced_at: 't2', removed: [] })
+  })
+
+  it('stores each page, resumes an interrupted download at its cursor, then asks what changed meanwhile', async () => {
+    const page = (products: string[], next: string | null, synced_at: string) => ({ market: { id: 'm1' }, company: {}, products: products.map((id) => ({ id, name: id })), next, synced_at }) as unknown as Bootstrap
+    const bootstrap = vi.fn()
+      .mockResolvedValueOnce(page(['a', 'b'], 'b', 't1'))
+      .mockRejectedValueOnce(new TypeError('offline'))
+      .mockResolvedValueOnce(page(['c'], null, 't2'))
+      .mockResolvedValueOnce(page(['a2'], 'x', 't3')) // a paged change: same protocol from `since`
+      .mockResolvedValueOnce(page([], null, 't4'))
+      .mockResolvedValueOnce(page([], null, 't5'))
+    const asked = () => { const [, since, q] = bootstrap.mock.lastCall!; return [since, q.after] }
+    expect((await fetchCatalog(s, bootstrap, 'm1')).more).toBe(true)
+    expect(await s.catalog('m1')).toMatchObject({ next: 'b', pending_synced_at: 't1' })
+    expect((await s.catalog('m1'))!.synced_at).toBeUndefined()
+    await expect(fetchCatalog(s, bootstrap, 'm1')).rejects.toThrow('offline')
+    const last = await fetchCatalog(s, bootstrap, 'm1')
+    expect(asked()).toEqual([undefined, 'b'])
+    expect(last.boot.products.map((p) => p.id)).toEqual(['a', 'b', 'c'])
+    expect(last).toMatchObject({ more: true, boot: { synced_at: 't1' } }) // the first page's: nothing changed since is missed
+    await fetchCatalog(s, bootstrap, 'm1')
+    expect(asked()).toEqual(['t1', undefined])
+    expect(await s.catalog('m1')).toMatchObject({ synced_at: 't1', pending_synced_at: 't3', next: 'x' })
+    expect((await fetchCatalog(s, bootstrap, 'm1')).boot.synced_at).toBe('t3')
+    expect(asked()).toEqual(['t1', 'x'])
+    expect(await fetchCatalog(s, bootstrap, 'm1')).toMatchObject({ more: false, boot: { synced_at: 't5' } })
+  })
+
+  it('merges nothing from another database', async () => {
+    localStorage.clear()
+    storeName('a')
+    const bootstrap = async () => ({ market: { id: 'm1' }, company: {}, products: [], database: 'b' }) as unknown as Bootstrap
+    await expect(fetchCatalog(s, bootstrap, 'm1', 'a')).rejects.toThrow(OtherDatabase)
+    expect(await s.catalog('m1')).toBeNull()
+    localStorage.clear()
   })
 
   it('a catalog stored before synced_at existed is downloaded whole', async () => {
     await s.saveCatalog({ market: { id: 'm1' }, products: [] } as unknown as Bootstrap)
     const bootstrap = vi.fn(async () => ({ market: { id: 'm1' }, company: {}, products: [], synced_at: 't' }) as unknown as Bootstrap)
     await fetchCatalog(s, bootstrap, 'm1')
-    expect(bootstrap).toHaveBeenCalledWith('m1', undefined)
+    expect(bootstrap).toHaveBeenCalledWith('m1', undefined, { after: undefined, limit: CATALOG_PAGE })
     expect(mergeCatalog({ products: [] } as unknown as Bootstrap, { products: [] } as unknown as Bootstrap).removed).toEqual([])
   })
 
@@ -222,18 +258,17 @@ describe('PosStore', () => {
     const getLogo = vi.fn(async (_id: string, key: string) => ({ ...logo, key }))
     let version = '1'
     const bootstrap = async () => ({ market: { id: 'm1' }, company: { logo_id: 'L', logo_version: version }, products: [], synced_at: 't' }) as unknown as Bootstrap
-    const a = await fetchCatalog(s, bootstrap, 'm1', getLogo)
-    expect(a.logo).toEqual(logo)
-    await s.saveCatalog(a)
-    expect((await fetchCatalog(s, bootstrap, 'm1', getLogo)).logo).toEqual(logo)
+    const logoNow = async (b = bootstrap) => (await fetchCatalog(s, b, 'm1', null, getLogo)).boot.logo
+    expect(await logoNow()).toEqual(logo)
+    expect(await logoNow()).toEqual(logo)
     expect(getLogo).toHaveBeenCalledTimes(1)
     version = '2'
-    expect((await fetchCatalog(s, bootstrap, 'm1', getLogo)).logo?.key).toBe('L@2')
+    expect((await logoNow())?.key).toBe('L@2')
     getLogo.mockResolvedValueOnce(null as never)
     version = '3' // unreadable picture: the logo converted earlier still prints
-    expect((await fetchCatalog(s, bootstrap, 'm1', getLogo)).logo?.key).toBe('L@1')
+    expect((await logoNow())?.key).toBe('L@2')
     const none = async () => ({ market: { id: 'm1' }, company: { logo_id: '' }, products: [], synced_at: 't' }) as unknown as Bootstrap
-    expect((await fetchCatalog(s, none, 'm1', getLogo)).logo).toBeNull()
+    expect(await logoNow(none)).toBeNull()
   })
 })
 

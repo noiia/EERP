@@ -10,7 +10,8 @@ function route(url, mode, headers) {
   const p = u.pathname
   if (p.startsWith('/api/pos/')) return 'bypass'
   if (p.startsWith('/_next/static/')) return 'cache-first'
-  if (p.startsWith('/api/pictures/')) return 'swr'
+  // A versioned picture never changes: revalidating each one on every display trips the gateway's limits.
+  if (p.startsWith('/api/pictures/')) return u.searchParams.has('v') ? 'cache-first' : 'swr'
   const rsc = u.searchParams.has('_rsc') || (headers && headers.get && headers.get('RSC'))
   if (mode === 'navigate' && !rsc && (p === '/app/pos/till' || p.startsWith('/app/pos/till/'))) return 'network-first'
   return 'bypass'
@@ -49,7 +50,12 @@ if (self.addEventListener) {
           if (hit) return hit
         }
         const net = fetch(r).then((res) => {
-          if (res.ok && (s !== 'network-first' || cacheable(r))) e.waitUntil(c.put(key, res.clone()).catch(() => {}))
+          if (res.ok && (s !== 'network-first' || cacheable(r))) {
+            const copy = res.clone()
+            const picture = new URL(r.url).pathname.startsWith('/api/pictures/')
+            // One version per picture: drop the earlier ones first.
+            e.waitUntil((picture ? c.delete(key, { ignoreSearch: true }) : Promise.resolve()).then(() => c.put(key, copy)).catch(() => {}))
+          }
           return res
         })
         if (s === 'swr') {

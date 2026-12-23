@@ -47,7 +47,7 @@ Derived from the routes (`module:resource:action`):
 
 | Permission | Why |
 |---|---|
-| `pos:markets:read` | market bootstrap (catalog, taxes, company; after the first download a till asks only for the changes, `?since=`) |
+| `pos:markets:read` | market bootstrap (catalog, taxes, company; after the first download a till asks only for the changes, `?since=`; downloads are paged, `?limit=`/`?after=`, and `?search=` finds products not downloaded yet) |
 | `pos:markets:write` | pair the SumUp reader (and set the password) |
 | `pos:devices:write` | register the browser |
 | `pos:sync:write` | sync tickets and events |
@@ -74,6 +74,28 @@ selected and more products match, *Select all … products matching the search*
 switches to an all-matching selection: hiding or showing it asks for
 confirmation and updates every live product whose name contains the search
 text. Every change refreshes the till's catalog.
+
+### How products reach a till
+
+Opening the till never waits for the whole catalog. The first time, it opens on the first
+2000 products and downloads the others in the background; afterwards it opens at once on the
+products it stored and asks only for what changed since. A download cut short resumes where
+it stopped.
+
+```mermaid
+flowchart LR
+    Open[Open the till] --> Stored{Catalog stored?}
+    Stored -->|yes| Sell[Lock screen, sell]
+    Stored -->|no| First[First 2000 products] --> Sell
+    Sell -.->|background| Rest[Remaining pages or changes, stored page by page]
+    Rest -.-> Sell
+```
+
+While a bar shows under the search field, the products are still updating: a search then also
+asks the server, so a product not stored yet can be found and sold.
+
+Pitfall: until that update ends, a tile can show the price stored at the last opening, and a
+product already in the basket keeps the price it was added at.
 
 ## Printers
 

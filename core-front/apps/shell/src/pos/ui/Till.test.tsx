@@ -188,6 +188,77 @@ describe('Till', () => {
     localStorage.clear()
   })
 
+  const pain = { ...boot.products[0]!, id: 'p2', name: 'Pain' }
+  async function warm() {
+    await saveDevice()
+    await store.saveCatalog({ ...boot, synced_at: 't1' })
+    await store.openSession({ id: 's1', market_id: 'm1', opened_at: new Date().toISOString(), opening_float: 0 })
+  }
+
+  it('opens on the stored catalog before the server answers, and applies only the changes behind', async () => {
+    await warm()
+    let answer!: (b: Bootstrap) => void
+    client.bootstrap.mockImplementation((_m: string, _s?: string, q?: { search?: string }) => q?.search
+      ? Promise.resolve({ ...boot, products: [{ ...pain, id: 'p3', name: 'Paille' }] })
+      : new Promise((ok) => { answer = ok }))
+    mount()
+    await unlock()
+    fireEvent.click(await screen.findByRole('button', { name: 'New collection' }))
+    expect(await screen.findByRole('button', { name: /^Miel/ })).toBeInTheDocument()
+    expect(client.bootstrap.mock.calls[0]!.slice(0, 2)).toEqual(['m1', 't1'])
+    expect(client.sync).not.toHaveBeenCalled() // the server's database isn't known yet
+    fireEvent.change(screen.getByLabelText('Search products…'), { target: { value: 'pai' } })
+    expect(await screen.findByRole('button', { name: /^Paille/ })).toBeInTheDocument() // not stored here yet
+    await act(async () => { answer({ ...boot, products: [pain], removed: [], synced_at: 't2' }) })
+    expect(await screen.findByRole('button', { name: /^Pain/ })).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('progressbar')).toBeNull())
+    expect(await store.catalog('m1')).toMatchObject({ synced_at: 't2', products: [{ id: 'p1' }, { id: 'p2' }] })
+    await waitFor(() => expect(client.sync).toHaveBeenCalled())
+  })
+
+  it('a first download opens the till on its first page', async () => {
+    client.registerDevice.mockResolvedValue({ id: 'dev9', code: 'T09', genesis: 'ignored' })
+    client.bootstrap.mockResolvedValueOnce({ ...boot, next: 'p1', synced_at: 't1' }).mockReturnValue(new Promise(() => {}))
+    mount()
+    expect(await screen.findByText('Till locked')).toBeInTheDocument()
+    await waitFor(() => expect(client.bootstrap).toHaveBeenLastCalledWith('m1', undefined, expect.objectContaining({ after: 'p1' })))
+  })
+
+  it('a refused update warns and leaves the till usable', async () => {
+    await warm()
+    client.bootstrap.mockRejectedValue(new PosApiError('boom', 500))
+    mount()
+    expect(await screen.findByText(/The products could not be updated:/)).toHaveTextContent('boom')
+    await unlock()
+    expect(await screen.findByRole('button', { name: 'New collection' })).toBeInTheDocument()
+  })
+
+  it('an update answered by another database reopens on that database, without syncing this one', async () => {
+    localStorage.clear()
+    rememberDatabase('a')
+    storeName('a')
+    const a = await openPosStore('a')
+    const g = await genesis('dev')
+    await a.saveDevice({ id: 'dev', code: 'T07', key: (await generateDeviceKey()).key, lastNumber: 0, lastHash: g, lastEventSeq: 0, lastEventHash: g, grandTotal: 0 })
+    await a.saveCatalog({ ...boot, database: 'a', synced_at: 't1' })
+    client.bootstrap.mockResolvedValue({ ...boot, database: 'b', synced_at: 't2' })
+    client.registerDevice.mockResolvedValue({ id: 'dev-b', code: 'T01', genesis: 'ignored' })
+    render(<Till marketId="m1" client={client as unknown as PosClient} openStore={openPosStore} />)
+    await waitFor(() => expect(client.registerDevice).toHaveBeenCalled())
+    expect(await screen.findByText('Till locked')).toBeInTheDocument()
+    expect(lastDatabase()).toBe('b')
+    expect((await a.catalog('m1'))!.synced_at).toBe('t1')
+    expect(client.sync.mock.calls.every(([x]) => x.device_id !== 'dev')).toBe(true)
+    localStorage.clear()
+  })
+
+  it('goes to the login on a 401 while still locked, even with a stored catalog', async () => {
+    await warm()
+    client.bootstrap.mockRejectedValue(new PosApiError('no', 401))
+    mount()
+    await waitFor(() => expect(assign).toHaveBeenCalledWith(loginUrl('m1')))
+  })
+
   it('redirects to the login on a 401', async () => {
     client.bootstrap.mockRejectedValue(new PosApiError('no', 401))
     mount()

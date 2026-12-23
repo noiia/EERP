@@ -622,3 +622,12 @@ msgstr "{count} produits sélectionnés"
 
 msgid "{updated} products updated"
 msgstr "{updated} produits mis à jour"
+
+msgid "Updating the products"
+msgstr "Mise à jour des produits"
+
+msgid "Searching…"
+msgstr "Recherche…"
+
+msgid "The products could not be updated:"
+msgstr "Les produits n'ont pas pu être mis à jour :"

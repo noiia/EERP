@@ -8,8 +8,11 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -481,7 +484,7 @@ func TestBootstrap_Since(t *testing.T) {
 	m := seedMarket(t, app, tenant)
 	call(t, app, tenant, "PUT", "/api/v1/pos/markets/"+m.String()+"/password", `{"password":"1234"}`)
 	t.Cleanup(func() {
-		for _, tbl := range []string{"picture", "product_variant", "company"} {
+		for _, tbl := range []string{"picture", "product_variant", "product_tax", "sale_tax", "product", "product_uoms", "company"} {
 			_, _ = app.DB.Exec(ctx, `DELETE FROM `+tbl+` WHERE tenant_id=$1`, tenant)
 		}
 	})
@@ -491,11 +494,25 @@ func TestBootstrap_Since(t *testing.T) {
 	gone := seedProduct(t, app, tenant, "gone", "NULL")
 	varied := seedProduct(t, app, tenant, "varied", "NULL")
 	pictured := seedProduct(t, app, tenant, "pictured", "NULL")
+	taxed := seedProduct(t, app, tenant, "taxed", "NULL")
+	measured := seedProduct(t, app, tenant, "measured", "NULL")
+	tax, uom := uuid.New().String(), uuid.New().String()
+	for _, sql := range []string{
+		`INSERT INTO sale_tax (id, tenant_id, name, kind, rate, amount) VALUES ('` + tax + `','` + tenant.String() + `','VAT','percentage',0.2,0)`,
+		`INSERT INTO product_tax (tenant_id, product_id, sale_tax_id) VALUES ('` + tenant.String() + `','` + taxed.String() + `','` + tax + `')`,
+		`INSERT INTO product_uoms (id, tenant_id, name, type, symbol) VALUES ('` + uom + `','` + tenant.String() + `','Kilogram','weight','kg')`,
+		`UPDATE product SET uom_id='` + uom + `' WHERE id='` + measured.String() + `'`,
+	} {
+		if _, err := app.DB.Exec(ctx, sql); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
 
 	type answer struct {
 		Products []struct {
-			ID        uuid.UUID
-			PictureID *uuid.UUID `json:"picture_id"`
+			ID             uuid.UUID
+			PictureID      *uuid.UUID `json:"picture_id"`
+			PictureVersion string     `json:"picture_version"`
 		}
 		Removed  []uuid.UUID
 		SyncedAt string `json:"synced_at"`
@@ -513,7 +530,7 @@ func TestBootstrap_Since(t *testing.T) {
 		return a
 	}
 	full := get("")
-	if len(full.Products) != 6 || len(full.Removed) != 0 || full.SyncedAt == "" {
+	if len(full.Products) != 8 || len(full.Removed) != 0 || full.SyncedAt == "" {
 		t.Fatalf("full = %+v", full)
 	}
 
@@ -526,6 +543,8 @@ func TestBootstrap_Since(t *testing.T) {
 		`UPDATE product SET picture=true WHERE id='` + pictured.String() + `'`,
 		`INSERT INTO picture (id, tenant_id, table_name, record_id, field, object_key, mime, size)
 			VALUES ('` + pic.String() + `','` + tenant.String() + `','product','` + pictured.String() + `','picture','k','image/png',1)`,
+		`UPDATE sale_tax SET rate=0.1, updated_at=now() WHERE id='` + tax + `'`,
+		`UPDATE product_uoms SET symbol='kilo', updated_at=now() WHERE id='` + uom + `'`,
 	} {
 		// The setup above ran in an earlier statement, so its timestamps are before synced_at.
 		if _, err := app.DB.Exec(ctx, sql); err != nil {
@@ -536,9 +555,12 @@ func TestBootstrap_Since(t *testing.T) {
 	ids := map[uuid.UUID]*uuid.UUID{}
 	for _, p := range delta.Products {
 		ids[p.ID] = p.PictureID
+		if (p.PictureVersion != "") != (p.PictureID != nil) {
+			t.Errorf("%s: picture %v, version %q", p.ID, p.PictureID, p.PictureVersion)
+		}
 	}
-	if _, ok := ids[same]; ok || len(ids) != 3 {
-		t.Errorf("changed = %v, want edited, varied, pictured", ids)
+	if _, ok := ids[same]; ok || len(ids) != 5 {
+		t.Errorf("changed = %v, want edited, varied, pictured, taxed, measured", ids)
 	}
 	if p, ok := ids[pictured]; !ok || p == nil || *p != pic {
 		t.Errorf("picture_id = %v, want %s", p, pic)
@@ -553,7 +575,96 @@ func TestBootstrap_Since(t *testing.T) {
 	if again := get("?since=" + delta.SyncedAt); len(again.Products) != 0 || len(again.Removed) != 0 {
 		t.Errorf("nothing changed, got %+v", again)
 	}
-	if rec := call(t, app, tenant, "GET", "/api/v1/pos/markets/"+m.String()+"/bootstrap?since=yesterday", ""); rec.Code != 400 {
-		t.Errorf("bad since: %d", rec.Code)
+	for _, q := range []string{"since=yesterday", "limit=0", "limit=5001", "limit=x", "after=x"} {
+		if rec := call(t, app, tenant, "GET", "/api/v1/pos/markets/"+m.String()+"/bootstrap?"+q, ""); rec.Code != 400 {
+			t.Errorf("%s: %d", q, rec.Code)
+		}
+	}
+}
+
+func TestBootstrap_PagesAndSearch(t *testing.T) {
+	app, tenant := setup(t)
+	ctx := context.Background()
+	m := seedMarket(t, app, tenant)
+	call(t, app, tenant, "PUT", "/api/v1/pos/markets/"+m.String()+"/password", `{"password":"1234"}`)
+	want := map[uuid.UUID]bool{}
+	for _, n := range []string{"Miel", "Pain", "50% off", "500 off", "Cidre"} {
+		want[seedProduct(t, app, tenant, n, "NULL")] = true
+	}
+	seedProduct(t, app, tenant, "Miel hidden", "true")
+	other := uuid.New()
+	seedProduct(t, app, other, "Miel elsewhere", "NULL")
+	t.Cleanup(func() { _, _ = app.DB.Exec(ctx, `DELETE FROM product WHERE tenant_id=$1`, other) })
+
+	type answer struct {
+		Products []struct {
+			ID   uuid.UUID
+			Name string
+		}
+		Removed  []uuid.UUID
+		Next     *uuid.UUID
+		SyncedAt string `json:"synced_at"`
+	}
+	get := func(q url.Values) answer {
+		t.Helper()
+		rec := call(t, app, tenant, "GET", "/api/v1/pos/markets/"+m.String()+"/bootstrap?"+q.Encode(), "")
+		if rec.Code != 200 {
+			t.Fatalf("%v: %d %s", q, rec.Code, rec.Body)
+		}
+		var a answer
+		if err := json.Unmarshal(rec.Body.Bytes(), &a); err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	// walk follows next until the last page and returns every product and removed id once.
+	walk := func(q url.Values) (products, removed map[uuid.UUID]bool, first string) {
+		t.Helper()
+		products, removed = map[uuid.UUID]bool{}, map[uuid.UUID]bool{}
+		q.Set("limit", "2")
+		for range 10 {
+			a := get(q)
+			if first == "" {
+				first = a.SyncedAt
+			}
+			for _, p := range a.Products {
+				if products[p.ID] {
+					t.Errorf("%s sent twice", p.Name)
+				}
+				products[p.ID] = true
+			}
+			for _, id := range a.Removed {
+				removed[id] = true
+			}
+			if a.Next == nil {
+				return products, removed, first
+			}
+			q.Set("after", a.Next.String())
+		}
+		t.Fatal("the pages never end")
+		return
+	}
+	got, removed, since := walk(url.Values{})
+	if !maps.Equal(got, want) || len(removed) != 0 {
+		t.Errorf("pages = %v removed %v, want %v", got, removed, want)
+	}
+	if _, err := app.DB.Exec(ctx, `UPDATE product SET pos_hidden = (name = 'Pain' OR name = 'Miel hidden'), updated_at=now() WHERE tenant_id=$1`, tenant); err != nil {
+		t.Fatal(err)
+	}
+	if got, removed, _ = walk(url.Values{"since": {since}}); len(got) != 4 || len(removed) != 2 {
+		t.Errorf("paged changes = %v removed %v, want 4 and 2", got, removed)
+	}
+
+	for search, names := range map[string][]string{"MIEL": {"Miel"}, "0% o": {"50% off"}, "off": {"50% off", "500 off"}, "pain": nil, "zzz": nil} {
+		a := get(url.Values{"search": {search}, "limit": {"2"}})
+		var found []string
+		for _, p := range a.Products {
+			found = append(found, p.Name)
+		}
+		slices.Sort(found)
+		slices.Sort(names)
+		if !slices.Equal(found, names) || a.Next != nil {
+			t.Errorf("search %q = %v next %v, want %v", search, found, a.Next, names)
+		}
 	}
 }

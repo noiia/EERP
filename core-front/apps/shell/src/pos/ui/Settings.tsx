@@ -74,9 +74,12 @@ export function Settings({ store, boot, device, online, onBoot, onBack, onLeave,
     })()
   }, [store])
   async function refreshCatalog() {
-    const b = await fetchCatalog(store, client.bootstrap, boot.market.id)
-    await store.saveCatalog(b)
-    onBoot(b)
+    let more = true
+    while (more) {
+      const r = await fetchCatalog(store, client.bootstrap, boot.market.id)
+      onBoot(r.boot)
+      more = r.more
+    }
   }
 
   async function connect(kind: SavedPrinter['kind']) {
