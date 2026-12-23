@@ -4374,3 +4374,6 @@ msgstr ""
 
 msgid "Type an application name followed by \":\" to search inside it."
 msgstr ""
+
+msgid "Resize chatter panel"
+msgstr ""

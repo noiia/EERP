@@ -236,6 +236,65 @@ describe('LayoutForm', () => {
     expect(screen.getByLabelText('B')).toBeInTheDocument()
   })
 
+  // Emotion class names are unique per style definition, so rules for ONE
+  // element's own class never collide with an earlier test's leftover
+  // <style> tags (the cumulative-injectedCss() pitfall the minWidth test
+  // above documents). jsdom never matches container queries, so reading
+  // the generated rule text is what proves the reflow is container-based.
+  function emotionRules(el: Element): { context: string; body: string }[] {
+    const cls = [...el.classList].find((c) => c.startsWith('css-'))
+    expect(cls).toBeDefined()
+    const css = [...document.querySelectorAll('style')].map((s) => s.textContent ?? '').join('\n')
+    const rules: { context: string; body: string }[] = []
+    const re = new RegExp(`(?:((?:@media|@container)[^{]*?)\\{)?\\.${cls}\\{([^}]*)\\}`, 'g')
+    let m: RegExpExecArray | null
+    while ((m = re.exec(css))) rules.push({ context: m[1] ?? '', body: m[2] ?? '' })
+    return rules
+  }
+
+  it('a non-header row stacks by its own container width, not the viewport — a narrow wizard on a wide screen stays single-column', () => {
+    const descriptor: ViewDescriptor = {
+      entity: 'crm',
+      viewType: 'form',
+      fields: [textField('a'), textField('b')],
+      layout: [{ kind: 'row', children: [{ kind: 'field', name: 'a' }, { kind: 'field', name: 'b' }] }],
+    }
+    renderLayout(descriptor)
+    const stack = screen.getByLabelText('A').closest('.MuiStack-root')!
+    const rules = emotionRules(stack)
+    expect(rules.some((r) => !r.context && r.body.includes('flex-direction:column'))).toBe(true)
+    expect(
+      rules.some((r) => r.context.includes('@container (min-width: 640px)') && r.body.includes('flex-direction:row')),
+    ).toBe(true)
+    expect(rules.some((r) => r.context.includes('@media'))).toBe(false)
+  })
+
+  it('a two-column group is one column with a 24px gap below 640px of container width and equal columns at 640px', () => {
+    const descriptor: ViewDescriptor = {
+      entity: 'crm',
+      viewType: 'form',
+      fields: [textField('a'), textField('b')],
+      layout: [
+        { kind: 'group', columns: 2, children: [{ kind: 'field', name: 'a' }, { kind: 'field', name: 'b' }] },
+      ],
+    }
+    const { container } = render(
+      <LayoutForm descriptor={descriptor} draft={{}} onFieldChange={vi.fn()} entity="crm" recordId={null} />,
+    )
+    const outer = [...container.querySelectorAll('div')].find(
+      (el) => getComputedStyle(el).containerType === 'inline-size',
+    )!
+    const grid = outer.firstElementChild as HTMLElement
+    const rules = emotionRules(grid)
+    expect(rules.some((r) => !r.context && r.body.includes('grid-template-columns:1fr'))).toBe(true)
+    expect(rules.some((r) => !r.context && r.body.includes('column-gap:24px'))).toBe(true)
+    expect(
+      rules.some(
+        (r) => r.context.includes('@container (min-width: 640px)') && r.body.includes('grid-template-columns:repeat(2, 1fr)'),
+      ),
+    ).toBe(true)
+  })
+
   it('nested containers (section > row > group) still resolve every leaf', () => {
     const descriptor: ViewDescriptor = {
       entity: 'crm',
@@ -759,6 +818,34 @@ describe('LayoutForm — notebook tab switching preserves draft state', () => {
     expect(screen.getByLabelText('Name')).toHaveValue('Ada')
     fireEvent.click(screen.getByRole('tab', { name: 'Second' }))
     expect(screen.getByLabelText('Notes')).toHaveValue('draft note')
+  })
+
+  it('an unsaved edit on one page survives switching away and back verbatim ("Draft A")', () => {
+    const descriptor: ViewDescriptor = {
+      entity: 'crm',
+      viewType: 'form',
+      fields: [
+        { name: 'name', label: 'Name', type: 'text' },
+        { name: 'notes', label: 'Notes', type: 'text', widget: 'long' },
+      ],
+      layout: [
+        {
+          kind: 'notebook',
+          children: [
+            { kind: 'page', title: 'First', children: [{ kind: 'field', name: 'name' }] },
+            { kind: 'page', title: 'Second', children: [{ kind: 'field', name: 'notes' }] },
+          ],
+        },
+      ],
+    }
+    render(<ControlledLayoutForm descriptor={descriptor} initialDraft={{}} />)
+
+    const input = screen.getByLabelText('Name')
+    fireEvent.change(input, { target: { value: 'Draft A' } })
+    fireEvent.click(screen.getByRole('tab', { name: 'Second' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'First' }))
+
+    expect(screen.getByLabelText('Name')).toHaveValue('Draft A')
   })
 })
 

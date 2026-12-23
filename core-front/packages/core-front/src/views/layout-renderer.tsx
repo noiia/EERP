@@ -607,26 +607,43 @@ function LayoutNodeView({
     // phone — a picture beside a big title reads fine side-by-side even at
     // 360px, and stacking it would bury the title below an avatar-sized
     // image for no benefit. Every OTHER row (hand-authored ones included,
-    // e.g. crminheritdemo's) stacks below `sm`, per the roadmap's "fully
-    // responsive" contract — a non-wrapping row is the thing that actually
-    // overflows on a phone.
+    // e.g. crminheritdemo's) stacks below 640px of its OWN container width,
+    // never the viewport: a narrow relation wizard on a wide screen stacks
+    // like any other narrow container, exactly as `columns` groups do.
     const isHeader = node.id === FORM_HEADER_ID
+    if (isHeader) {
+      return (
+        <Stack direction="row" spacing={2} sx={{ alignItems: 'center', mt: offsetTopSx(node) }}>
+          {node.title ? (
+            <Typography variant="subtitle2" sx={{ width: '100%' }}>
+              {t(node.title)}
+            </Typography>
+          ) : null}
+          {children}
+        </Stack>
+      )
+    }
     return (
-      <Stack
-        direction={isHeader ? 'row' : { xs: 'column', sm: 'row' }}
-        spacing={2}
-        sx={{
-          alignItems: isHeader ? 'center' : { xs: 'stretch', sm: 'flex-start' },
-          mt: offsetTopSx(node),
-        }}
-      >
-        {node.title ? (
-          <Typography variant="subtitle2" sx={{ width: '100%' }}>
-            {t(node.title)}
-          </Typography>
-        ) : null}
-        {children}
-      </Stack>
+      <Box sx={{ containerType: 'inline-size', mt: offsetTopSx(node) }}>
+        <Stack
+          direction="column"
+          spacing={2}
+          sx={{
+            alignItems: 'stretch',
+            [`@container (min-width: ${layoutTokens.formTwoColumnMinWidth}px)`]: {
+              flexDirection: 'row',
+              alignItems: 'flex-start',
+            },
+          }}
+        >
+          {node.title ? (
+            <Typography variant="subtitle2" sx={{ width: '100%' }}>
+              {t(node.title)}
+            </Typography>
+          ) : null}
+          {children}
+        </Stack>
+      </Box>
     )
   }
 

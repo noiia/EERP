@@ -773,7 +773,8 @@ function FormRenderer<T extends HasId>({
         }}
       >
         <Card sx={{ flex: 1, minWidth: 0, width: '100%' }}>
-          <CardContent sx={{ p: 3 }}>
+          {/* DESIGN.md Forms and validation: 24px desktop, 16px below 1200, 12px on phones. */}
+          <CardContent sx={{ p: { xs: 1.5, sm: 2, lg: 3 } }}>
             <Stack spacing={2.5}>
               <ErrorAlert error={error ? serializeError(error) : null} fields={descriptor.fields} />
               <ErrorAlert error={deleteError} />

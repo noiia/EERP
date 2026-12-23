@@ -4482,3 +4482,6 @@ msgstr "Rechercher des applications, des pages et des paramètres…"
 
 msgid "Type an application name followed by \":\" to search inside it."
 msgstr "Tapez le nom d’une application suivi de « : » pour chercher à l’intérieur."
+
+msgid "Resize chatter panel"
+msgstr "Redimensionner le panneau d’activité"

@@ -58,9 +58,22 @@ function useHorizontalResize(width: number, setWidth: (w: number) => void, min: 
     }
   }, [min, max, setWidth])
 
+  const setClamped = (next: number) => setWidth(Math.min(max, Math.max(min, next)))
   return {
     onMouseDown: (e: React.MouseEvent) => {
       dragState.current = { startX: e.clientX, startWidth: width }
+      e.preventDefault()
+    },
+    // Keyboard equivalent of the drag (DESIGN.md: single-pointer actions
+    // keep a keyboard equivalent). The handle sits on the panel's LEFT
+    // edge, so ArrowLeft moves it left — widening, as a drag to the left
+    // does — and ArrowRight narrows. Home/End hit the clamps.
+    onKeyDown: (e: React.KeyboardEvent) => {
+      if (e.key === 'ArrowLeft') setClamped(width + 8)
+      else if (e.key === 'ArrowRight') setClamped(width - 8)
+      else if (e.key === 'Home') setClamped(min)
+      else if (e.key === 'End') setClamped(max)
+      else return
       e.preventDefault()
     },
   }
@@ -152,7 +165,12 @@ export function ChatterPanel({ entity, recordId }: { entity: string; recordId?: 
   const ops = useChatterOps()
   const width = useUiStore((s) => s.chatterWidth)
   const setWidth = useUiStore((s) => s.setChatterWidth)
-  const { onMouseDown } = useHorizontalResize(width, setWidth, layout.chatterWidthMin, layout.chatterWidthMax)
+  const { onMouseDown, onKeyDown } = useHorizontalResize(
+    width,
+    setWidth,
+    layout.chatterWidthMin,
+    layout.chatterWidthMax,
+  )
   const [messages, setMessages] = useState<ChatterMessageRecord[]>([])
   const [draft, setDraft] = useState('')
   const [posting, setPosting] = useState(false)
@@ -206,7 +224,15 @@ export function ChatterPanel({ entity, recordId }: { entity: string; recordId?: 
           beside the form; stacked below it on a narrow screen, dragging
           would have nothing to widen against. */}
       <Box
+        role="separator"
+        tabIndex={0}
+        aria-orientation="vertical"
+        aria-label={t('Resize chatter panel')}
+        aria-valuemin={layout.chatterWidthMin}
+        aria-valuemax={layout.chatterWidthMax}
+        aria-valuenow={width}
         onMouseDown={onMouseDown}
+        onKeyDown={onKeyDown}
         sx={{
           display: 'none',
           [chatterMediaQuery]: {
@@ -219,9 +245,12 @@ export function ChatterPanel({ entity, recordId }: { entity: string; recordId?: 
             cursor: 'col-resize',
             zIndex: 1,
           },
+          '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 1 },
         }}
       />
-      <Card sx={{ height: '100%', [chatterMediaQuery]: { ml: 1.5 } }}>
+      {/* No margin: the flex row's own 16px gap (renderers.tsx) is the one
+          and only form-to-chatter gap at >=1500px. */}
+      <Card sx={{ height: '100%' }}>
         <CardContent>
           <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mb: 1.5 }}>
             <Typography variant="subtitle1" sx={{ flexGrow: 1 }}>

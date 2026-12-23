@@ -1493,6 +1493,80 @@ describe('EntityView', () => {
     })
   })
 
+  describe('record layout', () => {
+    // Emotion class names are unique per style definition, so rules for ONE
+    // element's own class never collide with an earlier test's leftover
+    // <style> tags. jsdom never matches media queries, so reading the
+    // generated rule text is what proves the breakpoint values.
+    function emotionRules(el: Element): { context: string; body: string }[] {
+      const cls = [...el.classList].find((c) => c.startsWith('css-'))
+      expect(cls).toBeDefined()
+      const css = [...document.querySelectorAll('style')].map((s) => s.textContent ?? '').join('\n')
+      const rules: { context: string; body: string }[] = []
+      const re = new RegExp(`(?:((?:@media|@container)[^{]*?)\\{)?\\.${cls}\\{([^}]*)\\}`, 'g')
+      let m: RegExpExecArray | null
+      while ((m = re.exec(css))) rules.push({ context: m[1] ?? '', body: m[2] ?? '' })
+      return rules
+    }
+
+    it('pads the form 12px on phones, 16px below 1200 and 24px on desktop', () => {
+      const { container } = render(
+        <EntityView descriptor={formDescriptor} initialData={[{ id: '1', name: 'Ada' }]} actions={noopActions} />,
+      )
+      const cardContent = container.querySelector('.MuiCardContent-root')!
+      const rules = emotionRules(cardContent)
+      // MUI emits the `xs` step as `@media (min-width:0px)`, not a bare rule.
+      expect(
+        rules.some(
+          (r) => (r.context === '' || r.context === '@media (min-width:0px)') && r.body.includes('padding:12px'),
+        ),
+      ).toBe(true)
+      expect(
+        rules.some((r) => r.context.includes('@media (min-width:600px)') && r.body.includes('padding:16px')),
+      ).toBe(true)
+      expect(
+        rules.some((r) => r.context.includes('@media (min-width:1200px)') && r.body.includes('padding:24px')),
+      ).toBe(true)
+    })
+
+    it('keeps the chatter stacked below 1500px, beside the form at 1500px, with a single 16px gap', () => {
+      const ops = {
+        list: vi.fn(async () => [] as ChatterMessageRecord[]),
+        create: vi.fn(async (_table: string, _record: string, kind: 'message' | 'log', body: string) => ({
+          id: 'm1',
+          author: 'me@x.com',
+          authorId: 'u1',
+          kind,
+          body,
+          createdAt: '2026-01-01T00:00:00Z',
+        })),
+      }
+      const { container } = render(
+        <ChatterOpsProvider ops={ops}>
+          <EntityView
+            descriptor={formDescriptor}
+            initialData={[{ id: '1', name: 'Ada' }]}
+            actions={noopActions}
+          />
+        </ChatterOpsProvider>,
+      )
+      const wrapper = container.querySelector('.MuiCard-root')!.parentElement!
+      const rules = emotionRules(wrapper)
+      expect(rules.some((r) => !r.context && r.body.includes('flex-direction:column'))).toBe(true)
+      expect(rules.some((r) => !r.context && r.body.includes('gap:16px'))).toBe(true)
+      expect(
+        rules.some(
+          (r) => r.context.includes('@media (min-width:1500px)') && r.body.includes('flex-direction:row'),
+        ),
+      ).toBe(true)
+      // The chatter Card itself must not add a second margin on top of the
+      // flex gap — one 16px gap between form and chatter, per DESIGN.md.
+      const chatterBox = container.querySelector('.MuiCard-root')!.parentElement!.lastElementChild!
+      const chatterRules = emotionRules(chatterBox.querySelector('.MuiCard-root')!)
+      expect(chatterRules.some((r) => r.body.includes('margin-left:12px'))).toBe(false)
+    })
+  })
+
   describe('form chatter panel', () => {
     function chatterOps(): ChatterOps {
       return {

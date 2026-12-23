@@ -169,6 +169,41 @@ describe('ChatterPanel', () => {
     expect(await screen.findByText('Quick note')).toBeInTheDocument()
   })
 
+  it('resizes by keyboard from the handle: arrows move 8px (left widens, like dragging), Home/End hit the clamps', async () => {
+    const ops = { list: vi.fn(async () => []), create: vi.fn() }
+    const { container } = render(
+      <ChatterOpsProvider ops={ops}>
+        <ChatterPanel entity="crm" recordId="1" />
+      </ChatterOpsProvider>,
+    )
+    // Query by aria-label directly: Testing Library's role+name lookup does
+    // not expose a name for a `separator` (non-labelable role).
+    const handle = container.querySelector('[aria-label="Resize chatter panel"]') as HTMLElement
+    expect(handle).not.toBeNull()
+    expect(handle).toHaveAttribute('aria-orientation', 'vertical')
+    expect(handle).toHaveAttribute('aria-valuemin', '280')
+    expect(handle).toHaveAttribute('aria-valuemax', '640')
+    expect(handle).toHaveAttribute('aria-valuenow', '360')
+
+    fireEvent.keyDown(handle, { key: 'ArrowLeft' })
+    expect(useUiStore.getState().chatterWidth).toBe(368)
+    expect(handle).toHaveAttribute('aria-valuenow', '368')
+
+    fireEvent.keyDown(handle, { key: 'ArrowRight' })
+    fireEvent.keyDown(handle, { key: 'ArrowRight' })
+    expect(useUiStore.getState().chatterWidth).toBe(352)
+
+    fireEvent.keyDown(handle, { key: 'Home' })
+    expect(useUiStore.getState().chatterWidth).toBe(280)
+    fireEvent.keyDown(handle, { key: 'ArrowRight' })
+    expect(useUiStore.getState().chatterWidth).toBe(280)
+
+    fireEvent.keyDown(handle, { key: 'End' })
+    expect(useUiStore.getState().chatterWidth).toBe(640)
+    fireEvent.keyDown(handle, { key: 'ArrowLeft' })
+    expect(useUiStore.getState().chatterWidth).toBe(640)
+  })
+
   it('the Send button stays disabled for a blank draft', async () => {
     const ops = { list: vi.fn(async () => []), create: vi.fn() }
     render(
