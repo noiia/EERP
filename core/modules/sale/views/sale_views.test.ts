@@ -40,6 +40,27 @@ describe('sale FrontModule', () => {
     expect(taxes.descriptor.hideFromTopBar).toBe(true)
   })
 
+  it('tax list opens ordered by rank with rank inline-editable', () => {
+    const taxes = sale.routes.find((r) => r.path === '/sale/taxes')!
+    expect(taxes.descriptor.listFilter).toEqual({ order: 'rank' })
+    expect(taxes.descriptor.inlineEditFields).toEqual(['rank'])
+    expect(taxes.descriptor.fields.find((f) => f.name === 'rank')).toMatchObject({ type: 'number', widget: 'int' })
+  })
+
+  it('quote and invoice lists open newest first', () => {
+    for (const path of ['/sale/list', '/sale/quote/list']) {
+      const list = sale.routes.find((r) => r.path === path)!
+      expect(list.descriptor.listFilter).toEqual({ order: '-number,-created_at' })
+    }
+  })
+
+  it('a user-chosen order overrides the tax list rank default', async () => {
+    const { mergeListOptions } = await import('@eerp/core-front')
+    const taxes = sale.routes.find((r) => r.path === '/sale/taxes')!
+    expect(mergeListOptions(taxes.descriptor.listFilter!, { order: 'name' })?.order).toBe('name')
+    expect(mergeListOptions(taxes.descriptor.listFilter!, undefined)?.order).toBe('rank')
+  })
+
   it('registers a Taxes line in sale\'s own Configuration header menu', () => {
     const configuration = headerMenuRegistry.forModule('sale').find((m) => m.name === 'configuration')
     expect(configuration?.entries).toContainEqual({
@@ -193,7 +214,7 @@ describe('sale FrontModule', () => {
       'variant_name',
       'quantity',
       'unit_price',
-      'tax_rate',
+      'subtotal',
       'total',
     ])
   })
@@ -218,11 +239,14 @@ describe('sale FrontModule', () => {
       'total',
     ])
     const quoteLines = field('/sale/quote/:id', 'quote_lines').widgetOptions!
+    expect(quoteLines.relatedRelationField).toBe('taxes')
     expect((quoteLines.columns as unknown as { key: string }[]).map((c) => c.key)).toEqual([
       'quantity',
       'unit',
       'unit_price',
-      'tax_rate',
+      'subtotal',
+      'taxes',
+      'total',
     ])
   })
 
@@ -473,6 +497,12 @@ describe('sale — quote workflow (header buttons)', () => {
         variant: 'secondary',
         states: { visible: { field: 'status', op: 'eq', value: 'draft' } },
       },
+      {
+        name: 'sale.recalculateQuote',
+        label: 'Recalculate',
+        variant: 'secondary',
+        states: { visible: { field: 'status', op: 'in', value: ['confirmed', 'sent', 'accepted'] } },
+      },
     ])
   })
 
@@ -510,6 +540,18 @@ describe('sale — quote workflow (header buttons)', () => {
     await headerButtonRegistry.get('sale.acceptQuote')!.handler(ctx)
     expect(ctx.runAction).toHaveBeenCalledWith('accept', { revalidate: ['invoice', 'sale_line', 'invoice_recipient'] })
     expect(ctx.navigate).toHaveBeenCalledWith('/sale/inv1')
+  })
+
+  it.each([
+    [true, 1],
+    [false, 0],
+  ])('sale.acceptQuote names the lines whose taxes changed first; confirmed %s -> %i accept', async (yes, accepts) => {
+    const runAction = vi.fn(async (action: string) => (action === 'tax_check' ? { changed: ['Oak desk'] } : { invoice_id: 'inv1' }))
+    const confirm = vi.fn(async () => yes)
+    await headerButtonRegistry.get('sale.acceptQuote')!.handler(context({ runAction, confirm } as Partial<HeaderButtonContext>))
+    expect(runAction).toHaveBeenCalledWith('tax_check', { revalidate: undefined })
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Oak desk'))
+    expect(runAction.mock.calls.filter(([a]) => a === 'accept')).toHaveLength(accepts)
   })
 
   it('fails loudly where the host binds no record actions', async () => {
@@ -628,7 +670,20 @@ describe('sale — product Taxes (extends the warehouse product form)', () => {
     })
     const columns = normalizeLayout(form).find((n) => n.kind !== 'field' && n.id === '__form_columns')
     const names = columns && columns.kind !== 'field' ? columns.children.map((c) => (c.kind === 'field' ? c.name : c.kind)) : []
-    expect(names).toEqual(['reference', 'unit_price', 'taxes', 'uom_id'])
+    expect(names).toEqual(['reference', 'unit_price', 'taxes', 'type', 'uom_id', 'companies'])
+  })
+
+  it('adds Extra taxes over variant_tax next to the variant\'s price override', () => {
+    const registry = new ModuleRegistry().register(warehouse).register(sale, { depends: ['warehouse'] })
+    const form = registry.buildRegistry().get('/warehouse/variants/:id')!.descriptor
+    expect(form.fields.find((f) => f.name === 'extra_taxes')?.relation).toEqual({
+      entity: 'sale_tax',
+      kind: 'many2many',
+      via: 'variant_tax',
+      viaFields: { own: 'variant_id', related: 'sale_tax_id' },
+      labelField: 'name',
+    })
+    expect(form.fields.find((f) => f.name === 'tax_rate')).toBeUndefined()
   })
 })
 
@@ -702,10 +757,32 @@ describe('sale — price lists (#112)', () => {
     expect(runAction).toHaveBeenCalledWith('reprice', { revalidate: [lines] })
   })
 
+  it('Recalculate on an issued quote re-taxes its lines', async () => {
+    const button = route('/sale/quote/:id').descriptor.headerButtons?.find((b) => b.name === 'sale.recalculateQuote')
+    expect(button).toMatchObject({ label: 'Recalculate', states: { visible: { field: 'status', op: 'in', value: ['confirmed', 'sent', 'accepted'] } } })
+    const runAction = vi.fn(async () => ({}))
+    await headerButtonRegistry.get('sale.recalculateQuote')!.handler({
+      entity: 'quote', recordId: 'r1', draft: {}, setFieldAndCommit: vi.fn(), relationOps: null, runAction,
+    } as unknown as HeaderButtonContext)
+    expect(runAction).toHaveBeenCalledWith('recalculate', { revalidate: ['quote_line', 'quote_line_tax'] })
+  })
+
   it.each(['/sale/quote/lines/:id', '/sale/lines/:id'])('%s: the line shows which price list priced it, read-only', (path) => {
     expect(field(path, 'price_list_id')).toMatchObject({
       readOnly: true,
       relation: { entity: 'price_list', kind: 'many2one', labelField: 'name' },
     })
+  })
+})
+
+describe('report totals', () => {
+  it('print subtotal, tax and total as money, rounded to the currency digits', async () => {
+    const { totalsSection } = await import('../reports/document_parts')
+    const fields = JSON.stringify(totalsSection).match(/"name":"(subtotal|tax_amount|total)","format":"\w+"/g)
+    expect(fields).toEqual([
+      '"name":"subtotal","format":"monetary"',
+      '"name":"tax_amount","format":"monetary"',
+      '"name":"total","format":"monetary"',
+    ])
   })
 })

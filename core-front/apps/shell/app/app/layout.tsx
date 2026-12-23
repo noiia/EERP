@@ -57,6 +57,8 @@ import {
   listRecordsPage,
   removeRelationRecord,
   updateRelationRecord,
+  relationRecordAction,
+  relationRecordRead,
 } from '../../src/lib/relation-actions'
 import {
   createSavedFilter,
@@ -107,7 +109,6 @@ export default async function ErpLayout({ children }: { children: ReactNode }) {
           one instance app-wide, a plain Zustand store underneath so any
           component can trigger it without a context/provider. */}
       <UndoToastHost />
-      <SaveFeedbackHost />
       {/* Hidden when Chrome prints (tools/pdf-service's Page.printToPDF
           always applies @media print, docs/adr/ADR-010) — kept even though
           /print/report/... now sits outside this layout, so printing any
@@ -136,6 +137,8 @@ export default async function ErpLayout({ children }: { children: ReactNode }) {
           listPage: listRecordsPage,
           getViewLayout,
           saveViewLayout,
+          action: relationRecordAction,
+          read: relationRecordRead,
         }}
       >
         {/* Graph mode's app-wide data path: entity-generic Server Action
@@ -202,6 +205,9 @@ export default async function ErpLayout({ children }: { children: ReactNode }) {
                         '& .MuiContainer-root': { px: 0 },
                       },
                       '@media print': { p: 0, overflowX: 'visible' },
+                      // A form pulls itself up into the inset ([...module]/page.tsx); with a
+                      // page banner above it, it keeps the inset instead of sliding under it.
+                      '&:has(> [data-banner-slot]:not(:empty)) .erp-form-page': { mt: 0 },
                     }}
                   >
                     {/* The page's banner scope: errors and notices raised by
@@ -210,6 +216,7 @@ export default async function ErpLayout({ children }: { children: ReactNode }) {
                       Each view opens its own, nearer scope (banner.tsx). */}
                     <BannerScope>
                       <BannerSlot />
+                      <SaveFeedbackHost />
                       {children}
                     </BannerScope>
                   </Box>

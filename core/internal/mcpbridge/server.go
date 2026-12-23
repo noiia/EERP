@@ -254,7 +254,7 @@ func (b *Bridge) record(ctx context.Context, in RecordInput, method, suffix stri
 const guide = `EERP MCP exposes the same business API as the ERP application.
 Start with eerp_list_models, eerp_describe_model and eerp_list_operations.
 Use API field names and filters: page, page_size, order=-created_at,
-filter[project_id], search[name], in[id], gte[date], lte[date].
+filter[project_id], search[name], in[id], nin[status], gte[date], lte[date].
 List results preserve EERP's data/total envelope. Follow pagination; a first page is not a complete export.
 Project tools expose visible projects, tasks, metrics and schedule. Other project entities
 (members, stages, dependencies, milestones, timesheets, OBS, PBS, RACI, capacity, zones,

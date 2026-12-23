@@ -90,3 +90,21 @@ export async function setUsernameAtFormat(usernameAtFormat: boolean): Promise<Sa
     'Could not save the workspace username format.',
   )
 }
+
+/** The workspace's per-currency decimals overrides (Settings → Formats); null when unreadable. */
+export async function getCurrencyDecimals(): Promise<Record<string, number> | null> {
+  try {
+    const res = await apiRequest<{ decimals: Record<string, number> }>('GET', '/settings/format/currencies')
+    return res.decimals ?? {}
+  } catch {
+    return null
+  }
+}
+
+/** Replace the per-currency decimals overrides (settings:format:write; Go validates). */
+export async function setCurrencyDecimals(decimals: Record<string, number>): Promise<SaveResult> {
+  return attempt(
+    () => apiRequest('PUT', '/settings/format/currencies', { decimals }),
+    'Could not save the currency decimals.',
+  )
+}

@@ -1,4 +1,5 @@
 'use client'
+import { matchesTileFilters, tileFilters, tileListOptions } from './graph-tile-filter'
 import { useEffect, useRef, useState } from 'react'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
@@ -14,7 +15,7 @@ import type { SerializedError } from '../api/errors'
 import { usePermission } from '../auth/Can'
 import { useT } from '../i18n/translate'
 import { fieldLabel, type ViewDescriptor } from './descriptor'
-import type { EntityListOptions } from '../api/list-options'
+import { mergeListOptions, type EntityListOptions } from '../api/list-options'
 import { planTile, useServerTileData } from './graph-server'
 import { tileSource, useIndicatorTileData } from './graph-indicators'
 import { byPrefixAndName, FontAwesomeIcon } from './icons'
@@ -118,7 +119,11 @@ function GraphTileCard<T extends HasId>({
       return f ? fieldLabel(f) : name
     },
   )
-  const server = useServerTileData(descriptor.entity, plan, graphOps, listOptions)
+  // The tile's own filters ride along with the search bar's (graph-tile-filter.ts).
+  const filters = tileFilters(tile.config)
+  const tileOptions = filters.length > 0 ? mergeListOptions(listOptions, tileListOptions(filters)) : listOptions
+  const tileRecords = filters.length > 0 ? records.filter((r) => matchesTileFilters(r as Record<string, unknown>, filters)) : records
+  const server = useServerTileData(descriptor.entity, plan, graphOps, tileOptions)
   // A tile reading a module's indicator for the record the list is filtered on.
   const indicator = useIndicatorTileData(tile, listOptions)
   const source = tileSource(tile)
@@ -205,7 +210,7 @@ function GraphTileCard<T extends HasId>({
           <GraphWidgetBody
             tile={tile}
             descriptor={descriptor}
-            records={records}
+            records={tileRecords}
             recordTotal={recordTotal}
             server={indicator ?? server}
           />

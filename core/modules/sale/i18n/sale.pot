@@ -207,3 +207,54 @@ msgstr ""
 
 msgid "Name"
 msgstr ""
+
+msgid "Rank"
+msgstr ""
+
+msgid "Extra taxes"
+msgstr ""
+
+msgid "Recalculate"
+msgstr ""
+
+msgid "Excl. tax"
+msgstr ""
+
+msgid "Subtotal"
+msgstr ""
+
+msgid "These lines' product taxes changed since the quote; the invoice keeps the quoted taxes:"
+msgstr ""
+
+msgid "Documents"
+msgstr ""
+
+msgid "Total excl. tax"
+msgstr ""
+
+msgid "Total incl. tax"
+msgstr ""
+
+msgid "Average basket"
+msgstr ""
+
+msgid "Revenue per month"
+msgstr ""
+
+msgid "By status"
+msgstr ""
+
+msgid "Top customers"
+msgstr ""
+
+#. Home search aliases (comma-separated), not shown.
+msgid "search:Sale"
+msgstr ""
+
+#. Home search aliases (comma-separated), not shown.
+msgid "search:Taxes"
+msgstr ""
+
+#. Home search aliases (comma-separated), not shown.
+msgid "search:Price lists"
+msgstr ""

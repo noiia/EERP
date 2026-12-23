@@ -85,7 +85,7 @@ registerFieldFunction({
 registerMenuAction({
   entity: 'invoice',
   name: 'sale.printInvoice',
-  handler: ({ recordId }) => exportReportPDF('sale.invoice', recordId),
+  handler: ({ recordId, draft }) => exportReportPDF('sale.invoice', recordId, draft),
 })
 
 // Invoice workflow: draft -> confirmed -> sent -> paid. Confirm and Send are
@@ -238,7 +238,7 @@ const formFields: ViewDescriptor['fields'] = [
     type: 'relation',
     relation: { entity: 'sale_line', kind: 'one2many', inverseField: 'invoice_id', labelField: 'variant_name' },
     // Explicit columns: the line's Taxes tags (resolved per row from the line
-    // form's own `taxes` many2many) instead of the raw tax_rate, the unit Go
+    // form's own `taxes` many2many), the unit Go
     // prints from the line's UoM, and no raw ids (variant_id, uom_id).
     widgetOptions: {
       deletable: true,
@@ -264,6 +264,8 @@ const formFields: ViewDescriptor['fields'] = [
     type: 'totals',
     hideLabel: true,
     store: false,
+    // Hovering the Tax row shows each tax rank by rank (GET /invoice/:id/taxes).
+    widgetOptions: { taxDetail: true },
     relation: { entity: 'sale_line', kind: 'one2many', inverseField: 'invoice_id' },
   },
   { name: 'payment_method', label: 'Payment method', type: 'text' },
@@ -285,6 +287,8 @@ const listView: ViewDescriptor = {
   formPath: '/sale/:id',
   createPermission: 'invoice:invoice:write',
   permissions: ['invoice:invoice:read'],
+  // Newest first: numbers come from a yearly sequence, created_at breaks ties.
+  listFilter: { order: '-number,-created_at' },
 }
 
 // The invoice form's options menu (docs/adr/ADR-011): one submenu, Print,

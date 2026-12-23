@@ -4,6 +4,7 @@ import {
   normalizeLayout,
   validateCatalogDescriptor,
   validateDescriptorWidgets,
+  validateInlineEditDescriptor,
   validateSearchDescriptor,
   validateStatusBarDescriptor,
   type ViewDescriptor,
@@ -174,6 +175,7 @@ function validateDescriptor(descriptor: ViewDescriptor): void {
   validateCatalogDescriptor(descriptor)
   validateSearchDescriptor(descriptor)
   validateStatusBarDescriptor(descriptor)
+  validateInlineEditDescriptor(descriptor)
   validateMenuActions(descriptor)
   validateHeaderButtons(descriptor)
   buildBehaviorPlan(descriptor)

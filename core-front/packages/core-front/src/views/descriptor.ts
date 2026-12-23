@@ -533,6 +533,27 @@ export function validateStatusBarDescriptor<T>(descriptor: ViewDescriptor<T>): v
 }
 
 /**
+ * Validate a descriptor's `inlineEditFields`, when declared: tree views
+ * only, each named field must exist and be `type: 'number'` (v1). A no-op
+ * when omitted.
+ */
+export function validateInlineEditDescriptor<T>(descriptor: ViewDescriptor<T>): void {
+  if (!descriptor.inlineEditFields) return
+  if (descriptor.viewType !== 'tree') {
+    throw new Error(`inlineEditFields requires a tree view, got viewType '${descriptor.viewType}'`)
+  }
+  for (const name of descriptor.inlineEditFields) {
+    const field = descriptor.fields.find((f) => f.name === name)
+    if (!field) {
+      throw new Error(`inlineEditFields field "${name}" is not declared in this view's fields`)
+    }
+    if (field.type !== 'number') {
+      throw new Error(`inlineEditFields field "${name}" must be type 'number', got "${field.type}"`)
+    }
+  }
+}
+
+/**
  * The zero default a field seeds with when the record lacks it and the
  * descriptor declares no `default`: the natural empty value of each data type.
  * Relations default null on the m2o FK ("no target"); virtual relations
@@ -1289,6 +1310,13 @@ export interface ViewDescriptor<T = Record<string, unknown>> {
    * unfiltered, as every descriptor before this existed.
    */
   listFilter?: EntityListOptions
+  /**
+   * Tree views only: names of fields editable straight from the list (a
+   * number field edited in its grid cell, written back on commit). v1
+   * supports `type: 'number'` fields only — see
+   * validateInlineEditDescriptor.
+   */
+  inlineEditFields?: string[]
   /**
    * For `viewType: 'form'` only: the built-in status breadcrumb
    * (see StatusBarDescriptor). Omitted ⇒ no breadcrumb renders — opt-in,

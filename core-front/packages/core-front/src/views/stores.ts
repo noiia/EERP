@@ -3,6 +3,8 @@ import { createStore, useStore } from 'zustand'
 import { ApiError, toApiError } from '../api/errors'
 import {
   applyBehaviors,
+  type AsyncOnChange,
+  type OnChangeContext,
   buildBehaviorPlan,
   seedDefaults,
   stripUnstored,
@@ -92,12 +94,57 @@ export function createFormStore<T extends HasId>(
   descriptor: ViewDescriptor<T>,
   actions: EntityActions<T>,
   initial: Partial<T> = {},
+  /** How on_change handlers ask the server (OnChangeContext.action): a POST
+   * /{entity}/{id}/{action} that revalidates nothing, so a preview never
+   * re-renders the page under the draft. */
+  onChangeAction?: (id: string, action: string, body?: unknown) => Promise<unknown>,
 ): FormStoreApi<T> {
   // Resolve compute/on_change/store behaviors once (throws on cycles or unknown
   // function names — a module bug, not a runtime condition). Seeding first fills
   // missing fields with their defaults (declared `default` or the type's zero
   // value — defaults feed the computes).
   const plan = buildBehaviorPlan(descriptor)
+  // Async on_change runs: a patch lands only if no newer run of the same handler
+  // started and the draft wasn't reloaded (edit/reset/commit bump `generation`).
+  // commit() waits for the runs still in flight so it never saves a half-filled draft.
+  let generation = 0
+  const runs = new Map<string, number>()
+  const inflight = new Set<Promise<unknown>>()
+  let setState: ((fn: (s: FormState<T>) => Partial<FormState<T>>) => void) | null = null
+  let getState: (() => FormState<T>) | null = null
+  // on_change handlers ask the server for the form's own entity: the record's
+  // id, or 'new' before its first save.
+  const ctx: OnChangeContext = onChangeAction
+    ? {
+        action: async (name, body) => {
+          const id = (getState?.()?.draft as Partial<HasId> | undefined)?.id
+          return ((await onChangeAction(id != null ? String(id) : 'new', name, body)) ?? {}) as Record<string, unknown>
+        },
+      }
+    : {}
+  const onAsync: AsyncOnChange = (handler, promise) => {
+    const run = (runs.get(handler.name) ?? 0) + 1
+    runs.set(handler.name, run)
+    const gen = generation
+    const tracked: Promise<unknown> = promise
+      .then((patch) => {
+        if (!patch || gen !== generation || runs.get(handler.name) !== run) return
+        setState?.((state) => ({
+          draft: applyBehaviors(
+            plan,
+            { ...state.draft, ...patch } as DraftRecord,
+            Object.keys(patch),
+            onAsync,
+            ctx,
+          ) as Partial<T>,
+        }))
+      })
+      .catch((e: unknown) => {
+        if (gen === generation) setState?.(() => ({ error: toApiError(e) }))
+      })
+      .finally(() => inflight.delete(tracked))
+    inflight.add(tracked)
+  }
   const seed = (record: Partial<T>): Partial<T> => {
     const defaulted = seedDefaults(plan, { ...record } as DraftRecord)
     // A record with an id already has real, possibly user-set values — loading
@@ -113,14 +160,20 @@ export function createFormStore<T extends HasId>(
     // literal default seeding an initial score).
     const hasId = (record as Partial<HasId>).id != null
     const changed = hasId ? null : Object.keys(defaulted)
-    return applyBehaviors(plan, defaulted, changed) as Partial<T>
+    return applyBehaviors(plan, defaulted, changed, onAsync, ctx) as Partial<T>
   }
 
-  return createStore<FormState<T>>((set, get) => ({
+  return createStore<FormState<T>>((set, get) => {
+    setState = set
+    getState = get
+    return {
     draft: seed(initial),
     dirty: false,
     error: null,
-    edit: (record) => set({ draft: seed(record), dirty: false, error: null }),
+    edit: (record) => {
+      generation++
+      set({ draft: seed(record), dirty: false, error: null })
+    },
     setField: (key, value) =>
       set((state) => ({
         // One edit = on_change patches + dependent recomputes, in plan order.
@@ -128,10 +181,13 @@ export function createFormStore<T extends HasId>(
           plan,
           { ...state.draft, [key]: value } as DraftRecord,
           [key as string],
+          onAsync,
+          ctx,
         ) as Partial<T>,
         dirty: true,
       })),
     commit: async () => {
+      if (inflight.size > 0) await Promise.allSettled([...inflight])
       const { draft } = get()
       // Required (static `required` or a states.required condition, among
       // currently VISIBLE fields — Phase 2) blocks commit client-side, the
@@ -161,6 +217,7 @@ export function createFormStore<T extends HasId>(
         // Reconcile with the authoritative server record; revalidation refreshes
         // lists. Re-seed so display-only computed values survive the reconcile
         // (the server response never carries them).
+        generation++
         set({ draft: seed(saved), dirty: false, error: null })
         return saved
       } catch (e) {
@@ -168,8 +225,12 @@ export function createFormStore<T extends HasId>(
         return null
       }
     },
-    reset: () => set({ draft: seed(initial), dirty: false, error: null }),
-  }))
+    reset: () => {
+      generation++
+      set({ draft: seed(initial), dirty: false, error: null })
+    },
+    }
+  })
 }
 
 // --- tree store (hierarchy + expansion) ---

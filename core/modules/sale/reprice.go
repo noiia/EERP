@@ -23,12 +23,12 @@ import (
 // a commitment.
 func repriceDocument(ctx context.Context, tx *orm.Tx, k docKind, tenant, id uuid.UUID, now time.Time, taxIncluded bool) error {
 	if k.table == quoteKind.table {
-		return repriceQuote(ctx, tx, tenant, id, now)
+		return repriceQuote(ctx, tx, tenant, id, now, taxIncluded)
 	}
 	return repriceInvoice(ctx, tx, tenant, id, now, taxIncluded)
 }
 
-func repriceQuote(ctx context.Context, tx *orm.Tx, tenant, id uuid.UUID, now time.Time) error {
+func repriceQuote(ctx context.Context, tx *orm.Tx, tenant, id uuid.UUID, now time.Time, taxIncluded bool) error {
 	quotes := orm.MustRepo[Quote](tx)
 	q, err := findOwned(ctx, quotes, id, tenant)
 	if err != nil || q.Status != "draft" {
@@ -52,6 +52,11 @@ func repriceQuote(ctx context.Context, tx *orm.Tx, tenant, id uuid.UUID, now tim
 		if err := priceLine(ctx, tx, tenant, doc, productID, l.VariantID, l.Quantity, &l.UnitPrice, &l.PriceListID); err != nil {
 			return err
 		}
+		taxes, err := quoteLineTaxes(ctx, tx, tenant, l.ID)
+		if err != nil {
+			return err
+		}
+		l.Subtotal, l.Total = ComputeLineTotal(l.Quantity*l.UnitPrice, taxes, taxIncluded)
 		if _, err := repo.Update(ctx, l, l.ID); err != nil {
 			return err
 		}
@@ -104,7 +109,7 @@ func repriceInvoice(ctx context.Context, tx *orm.Tx, tenant, id uuid.UUID, now t
 		if err != nil {
 			return err
 		}
-		l.Subtotal, l.Total = computeLineTotal(l.Quantity*l.UnitPrice, l.TaxRate, taxes, taxIncluded)
+		l.Subtotal, l.Total = ComputeLineTotal(l.Quantity*l.UnitPrice, taxes, taxIncluded)
 		if _, err := repo.Update(ctx, l, l.ID); err != nil {
 			return err
 		}
@@ -198,4 +203,102 @@ func badPricingDate(body map[string]any) error {
 		return nil
 	}
 	return refuse(http.StatusUnprocessableEntity, "VALIDATION_ERROR", "pricing_date must be now or delivery.")
+}
+
+// RecalculateQuote handles POST /api/v1/quote/:id/recalculate: every line
+// takes its variant's current taxes and is recomputed, prices unchanged — for
+// a quote already sent with taxes that have changed since (a draft is
+// recomputed on its own). A line whose variant is gone keeps its taxes.
+func (h *WorkflowHandler) RecalculateQuote(c *echo.Context) error {
+	ctx := c.Request().Context()
+	identity := auth.MustIdentity(ctx)
+	id, err := pathID(c)
+	if err != nil {
+		return reply(c, err)
+	}
+	included, err := h.taxIncluded(ctx, identity)
+	if err != nil {
+		return reply(c, err)
+	}
+	err = orm.Transact(ctx, h.db, func(tx *orm.Tx) error {
+		if _, err := status(ctx, tx, quoteKind, identity.TenantID, id); err != nil {
+			return err
+		}
+		return retaxQuote(ctx, tx, identity.TenantID, id, included)
+	})
+	if err != nil {
+		return reply(c, err)
+	}
+	return h.answer(c, quoteKind, identity.TenantID, id, nil)
+}
+
+func retaxQuote(ctx context.Context, tx *orm.Tx, tenant, id uuid.UUID, taxIncluded bool) error {
+	repo := orm.MustRepo[QuoteLine](tx)
+	lines, err := repo.FindAll(ctx, orm.Cond("quote_id = $1 AND tenant_id = $2", id, tenant))
+	if err != nil {
+		return err
+	}
+	for i, l := range lines {
+		var taxes []SaleTax
+		productID, _, ok, err := basePrice(ctx, tx, tenant, l.VariantID)
+		if err != nil {
+			return err
+		}
+		if ok {
+			taxes, err = relinkQuoteLineTaxes(ctx, tx, tenant, l.ID, productID, l.VariantID)
+		} else {
+			taxes, err = quoteLineTaxes(ctx, tx, tenant, l.ID)
+		}
+		if err != nil {
+			return err
+		}
+		l.Subtotal, l.Total = ComputeLineTotal(l.Quantity*l.UnitPrice, taxes, taxIncluded)
+		if _, err := repo.Update(ctx, l, l.ID); err != nil {
+			return err
+		}
+		lines[i] = l
+	}
+	quotes := orm.MustRepo[Quote](tx)
+	q, err := findOwned(ctx, quotes, id, tenant)
+	if err != nil {
+		return err
+	}
+	subtotal, taxAmount, total := sumQuoteLines(lines)
+	q.Subtotal, q.TaxAmount, q.Total = &subtotal, &taxAmount, &total
+	_, err = quotes.Update(ctx, q, id)
+	return err
+}
+
+// TaxCheckQuote handles POST /api/v1/quote/:id/tax_check: the lines (variant
+// names) whose quoted taxes differ from their variant's current ones — what
+// Accept will keep and log, asked first so the confirmation can say so.
+func (h *WorkflowHandler) TaxCheckQuote(c *echo.Context) error {
+	ctx := c.Request().Context()
+	identity := auth.MustIdentity(ctx)
+	id, err := pathID(c)
+	if err != nil {
+		return reply(c, err)
+	}
+	if _, err := status(ctx, h.db, quoteKind, identity.TenantID, id); err != nil {
+		return reply(c, err)
+	}
+	lines, err := orm.MustRepo[QuoteLine](h.db).FindAll(ctx, orm.Cond("quote_id = $1 AND tenant_id = $2", id, identity.TenantID))
+	if err != nil {
+		return reply(c, err)
+	}
+	changed := []string{}
+	for _, l := range lines {
+		taxes, err := quoteLineTaxes(ctx, h.db, identity.TenantID, l.ID)
+		if err != nil {
+			return reply(c, err)
+		}
+		differs, err := taxesChanged(ctx, h.db, identity.TenantID, l.VariantID, taxes)
+		if err != nil {
+			return reply(c, err)
+		}
+		if differs {
+			changed = append(changed, l.VariantName)
+		}
+	}
+	return h.answer(c, quoteKind, identity.TenantID, id, map[string]any{"changed": changed})
 }

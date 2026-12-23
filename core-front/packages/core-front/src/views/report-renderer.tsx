@@ -62,7 +62,7 @@ function ReportNodeView({
       )
     case 'field':
       if (node.display && !evaluateCondition(node.display, record)) return null
-      return <div className={node.className}>{formatFieldValue(record[node.name], node.format, record.currency)}</div>
+      return <div className={node.className}>{formatFieldValue(record[node.name], node.format, record.currency, moneyDigits(record))}</div>
     case 'table':
       return <ReportTableView node={node} record={record} locale={locale} />
     case 'text':
@@ -108,7 +108,7 @@ function ReportTableView({
         {rows.map((row, i) => (
           <tr key={i}>
             {columns.map((col) => (
-              <td key={col.name}>{formatFieldValue(row[col.name])}</td>
+              <td key={col.name}>{formatFieldValue(row[col.name], col.format, undefined, moneyDigits(record))}</td>
             ))}
           </tr>
         ))}
@@ -126,13 +126,24 @@ function ReportTableView({
 // follow the same preference; every other value formatter in this engine is
 // already locale-aware (useNumberFormat), this one deliberately isn't yet,
 // since no report has asked for it.
-function formatFieldValue(value: unknown, format?: ReportFieldNode['format'], currency?: unknown): string {
+// The print route sets record.currency_decimals (Settings → Formats); PDFs
+// print money rounded to it, the exact value staying stored.
+function moneyDigits(record: Record<string, unknown>): number {
+  return typeof record.currency_decimals === 'number' ? record.currency_decimals : 2
+}
+
+function formatFieldValue(
+  value: unknown,
+  format?: ReportFieldNode['format'],
+  currency?: unknown,
+  decimals = 2,
+): string {
   if (value == null) return ''
   if (format === 'number' && typeof value === 'number') {
     return formatNumber(value, DEFAULT_NUMBER_FORMAT)
   }
   if (format === 'monetary' && typeof value === 'number') {
-    const amount = formatNumber(value, DEFAULT_NUMBER_FORMAT)
+    const amount = formatNumber(value, DEFAULT_NUMBER_FORMAT, { decimals })
     return currency ? `${amount} ${String(currency)}` : amount
   }
   if ((format === 'date' || format === 'datetime') && typeof value === 'string') {

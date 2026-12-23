@@ -42,9 +42,9 @@ func TestLineUnit_FollowsTheLineThenTheProduct(t *testing.T) {
 	variants := orm.MustRepo[warehouse.ProductVariant](app.DB)
 	invoices := orm.MustRepo[Invoice](app.DB)
 	quotes := orm.MustRepo[Quote](app.DB)
-	h := NewHandler(orm.MustRepo[SaleLine](app.DB), invoices, variants, products, orm.MustRepo[SaleTax](app.DB),
+	h := NewHandler(app.DB, orm.MustRepo[SaleLine](app.DB), invoices, variants, products, orm.MustRepo[SaleTax](app.DB),
 		orm.MustRepo[SaleLineTax](app.DB), orm.MustRepo[ProductTax](app.DB), uoms, settings.NewRepository(app.DB), company.NewRepository(app.DB))
-	qh := NewQuoteHandler(orm.MustRepo[QuoteLine](app.DB), quotes, variants, products,
+	qh := NewQuoteHandler(app.DB, orm.MustRepo[QuoteLine](app.DB), quotes, variants, products,
 		orm.MustRepo[ProductTax](app.DB), orm.MustRepo[SaleTax](app.DB), uoms)
 
 	in := model.BaseModel{TenantID: tenant}

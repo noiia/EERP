@@ -16,6 +16,7 @@ import {
   titleFieldName,
   validateCatalogDescriptor,
   validateDescriptorWidgets,
+  validateInlineEditDescriptor,
   validateSearchDescriptor,
   validateStatusBarDescriptor,
   type CatalogDescriptor,
@@ -176,6 +177,32 @@ describe('isVirtualRelation', () => {
     expect(isVirtualRelation(relationField({ kind: 'many2many', via: 'j' }))).toBe(true)
     expect(isVirtualRelation(relationField({ kind: 'many2one' }))).toBe(false)
     expect(isVirtualRelation(field('text'))).toBe(false)
+  })
+})
+
+describe('validateInlineEditDescriptor', () => {
+  const descriptor = (viewType: ViewDescriptor['viewType'], fields: FieldDescriptor[], inlineEditFields?: string[]): ViewDescriptor => ({
+    entity: 'sale_tax',
+    viewType,
+    fields,
+    ...(inlineEditFields ? { inlineEditFields } : {}),
+  })
+  const rank = (name = 'rank', type: FieldType = 'number'): FieldDescriptor => ({ name, label: 'Rank', type })
+
+  it('passes a tree view editing a number field', () => {
+    expect(() => validateInlineEditDescriptor(descriptor('tree', [rank()], ['rank']))).not.toThrow()
+  })
+
+  it('throws when used on a non-tree view', () => {
+    expect(() => validateInlineEditDescriptor(descriptor('form', [rank()], ['rank']))).toThrowError(/inlineEditFields.*tree.*form/)
+  })
+
+  it('throws when naming a field that does not exist', () => {
+    expect(() => validateInlineEditDescriptor(descriptor('tree', [rank()], ['missing']))).toThrowError(/inlineEditFields.*"missing".*not declared/)
+  })
+
+  it('throws when naming a non-number field', () => {
+    expect(() => validateInlineEditDescriptor(descriptor('tree', [rank('rank', 'text')], ['rank']))).toThrowError(/inlineEditFields.*"rank".*type 'number'/)
   })
 })
 

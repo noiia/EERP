@@ -41,6 +41,9 @@ export default function TaxSettings({
       <Typography color="text.secondary">
         {t(
           'Decides how a line’s tax is computed: whether the price already includes tax, or tax is added on top of it. Applies workspace-wide, to every percentage and fixed tax.',
+        )}{' '}
+        {t(
+          'Taxes are computed by ascending rank: each rank applies to the base plus the taxes of the previous ranks, and taxes sharing a rank share the same base.',
         )}
       </Typography>
 

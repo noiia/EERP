@@ -12,6 +12,22 @@ export interface HomeSearchEntry {
   keywords?: string
 }
 
+/**
+ * The msgid holding an entry's search aliases: `search:<label>`, translated in a
+ * language's .po as comma-separated words (`search:Taxes` → `TVA, taxe`). A
+ * language without it adds nothing.
+ */
+export const aliasMsgid = (label: string) => `search:${label}`
+
+type Translate = (s: string) => string
+
+/** What an entry is found by in one language: its label, then its aliases. */
+function textsIn(tr: Translate, label: string): string[] {
+  const key = aliasMsgid(label)
+  const aliases = tr(key)
+  return [fold(tr(label)), ...(aliases === key ? [] : aliases.split(',').map((a) => fold(a).trim()).filter(Boolean))]
+}
+
 const LIMITS: Record<HomeSearchEntry['kind'], number> = { module: 6, page: 8, setting: 8 }
 const KIND_RANK: Record<HomeSearchEntry['kind'], number> = { module: 0, page: 1, setting: 2 }
 /** A scoped query lists a whole module's content, so it gets a roomier cap. */
@@ -48,10 +64,15 @@ const inScope = (entry: HomeSearchEntry, scope: string) =>
   entry.kind !== 'module' &&
   (entry.moduleName === scope || (scope === 'settings' && entry.href.startsWith('/settings')))
 
+/**
+ * `languages`: the other languages the entries are also found in — every enabled
+ * translation plus the source (English) — beside the active one, `t`.
+ */
 export function searchHome(
   query: string,
   entries: HomeSearchEntry[],
-  t: (s: string) => string,
+  t: Translate,
+  languages: Translate[] = [],
 ): HomeSearchEntry[] {
   const { scope, rest } = resolveScope(query, entries, t)
   const tokens = fold(rest).split(/\s+/).filter(Boolean)
@@ -65,6 +86,7 @@ export function searchHome(
     const extra = [
       ...(entry.kind !== 'module' && !scope ? [fold(t(entry.moduleLabel))] : []),
       ...(entry.keywords ? [fold(t(entry.keywords))] : []),
+      ...[t, ...languages].flatMap((tr) => textsIn(tr, entry.label)),
     ]
     const matches = tokens.every(
       (token) => foldedLabel.includes(token) || extra.some((text) => text.includes(token)),

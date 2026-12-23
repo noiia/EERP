@@ -9,7 +9,7 @@ const products: BootProduct[] = [
   { id: 'p1', name: 'Miel', reference: 'PRD-00001', picture: false, unit_price: 8, uom: '', taxes: vat, variants: [] },
   { id: 'p2', name: 'Crème', reference: 'PRD-00002', picture: false, unit_price: 4, uom: '', taxes: vat, variants: [] },
   { id: 'p3', name: 'Confiture', reference: 'JAM', picture: false, unit_price: 6.5, uom: '', taxes: vat,
-    variants: [{ id: 'v1', name: 'Figue', unit_price: null, tax_rate: null, picture: false }, { id: 'v2', name: 'Abricot', unit_price: 7, tax_rate: null, picture: false }] },
+    variants: [{ id: 'v1', name: 'Figue', unit_price: null, taxes: [], picture: false }, { id: 'v2', name: 'Abricot', unit_price: 7, taxes: [], picture: false }] },
 ]
 const boot = { market: { id: 'm', name: 'Market' }, currency: 'EUR', tax_included: true, products } as unknown as Bootstrap
 

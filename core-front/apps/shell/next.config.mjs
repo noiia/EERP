@@ -53,9 +53,13 @@ const nextConfig = {
   output: 'standalone',
   // Skew protection: a tab still running an older build sends this id with its
   // navigations and Server Action calls, so Next reloads it instead of failing with
-  // "Failed to find Server Action". Local builds share `dev`, so only CI builds differ.
+  // "Failed to find Server Action". A local build is versioned `dev`, so it gets its build
+  // time instead: otherwise a tab opened before a local rebuild never reloads.
   // Next allows only [A-Za-z0-9_-]: `0.224.0` becomes `0-224-0`.
-  deploymentId: serverEnv.EERP_VERSION.replace(/[^A-Za-z0-9_-]/g, '-'),
+  deploymentId:
+    serverEnv.EERP_VERSION === 'dev'
+      ? `dev-${Date.now()}`
+      : serverEnv.EERP_VERSION.replace(/[^A-Za-z0-9_-]/g, '-'),
   // API_VERSION is inlined into BOTH the server and client bundles (Next's `env` config
   // behavior) -- needed so client components can build a versioned BFF URL from
   // `process.env.API_VERSION` without a NEXT_PUBLIC_ prefix (src/lib/auth-url.ts).

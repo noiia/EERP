@@ -47,6 +47,10 @@ export interface HeaderButtonContext {
   ) => Promise<Record<string, unknown>>
   /** Navigate to an ERP path (module-relative, e.g. `/sale/invoice/<id>`). */
   navigate?: (path: string) => void
+  /** Ask a question built at click time (the descriptor's `confirm` is a fixed
+   * msgid) in the same dialog; resolves true on Confirm. Undefined outside the
+   * header button container. */
+  confirm?: (message: string) => Promise<boolean>
 }
 
 export interface HeaderButtonHandler {

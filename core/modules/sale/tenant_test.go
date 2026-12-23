@@ -50,7 +50,7 @@ func TestLineOverrides_AreTenantScoped(t *testing.T) {
 	owner, intruder := uuid.New(), uuid.New()
 	t.Cleanup(func() {
 		for _, table := range []string{
-			"sale_line_tax", "sale_line", "invoice", "quote_line", "quote",
+			"sale_line_tax", "quote_line_tax", "sale_line", "invoice", "quote_line", "quote",
 			"sale_tax", "product_variant", "product", "app_settings",
 		} {
 			_, _ = app.DB.Exec(ctx, `DELETE FROM `+table+` WHERE tenant_id = ANY($1)`, []uuid.UUID{owner, intruder})
@@ -68,8 +68,8 @@ func TestLineOverrides_AreTenantScoped(t *testing.T) {
 	// companies: only the tax price mode needs it, reached past the guards.
 	productTaxLinks := orm.MustRepo[ProductTax](app.DB)
 	uoms := orm.MustRepo[warehouse.ProductUoms](app.DB)
-	h := NewHandler(lines, invoices, variants, products, taxes, lineTaxes, productTaxLinks, uoms, settings.NewRepository(app.DB), nil)
-	qh := NewQuoteHandler(quoteLines, quotes, variants, products, productTaxLinks, taxes, uoms)
+	h := NewHandler(app.DB, lines, invoices, variants, products, taxes, lineTaxes, productTaxLinks, uoms, settings.NewRepository(app.DB), nil)
+	qh := NewQuoteHandler(app.DB, quoteLines, quotes, variants, products, productTaxLinks, taxes, uoms)
 
 	in := func(tenant uuid.UUID) model.BaseModel { return model.BaseModel{TenantID: tenant} }
 	product, err := products.Create(ctx, warehouse.Product{BaseModel: in(owner), Name: "Desk", UnitPrice: 100})
@@ -91,7 +91,7 @@ func TestLineOverrides_AreTenantScoped(t *testing.T) {
 	quote, err := quotes.Create(ctx, Quote{BaseModel: in(owner), Status: "draft", Total: &total})
 	must(t, err)
 	quoteLine, err := quoteLines.Create(ctx, QuoteLine{
-		BaseModel: in(owner), QuoteID: quote.ID, VariantID: variant.ID, VariantName: "Oak", Quantity: 1, UnitPrice: 100,
+		BaseModel: in(owner), QuoteID: quote.ID, VariantID: variant.ID, VariantName: "Oak", Quantity: 1, UnitPrice: 100, Subtotal: 100, Total: 100,
 	})
 	must(t, err)
 	// The intruder's own quote: a line on it may still not use the owner's variant.
@@ -174,7 +174,7 @@ func TestLineOverrides_AreTenantScoped(t *testing.T) {
 	var written int
 	must(t, app.DB.QueryRow(ctx,
 		`SELECT (SELECT count(*) FROM sale_line WHERE tenant_id = $1) + (SELECT count(*) FROM quote_line WHERE tenant_id = $1)
-		 + (SELECT count(*) FROM sale_line_tax WHERE tenant_id = $1)`, intruder).Scan(&written))
+		 + (SELECT count(*) FROM sale_line_tax WHERE tenant_id = $1) + (SELECT count(*) FROM quote_line_tax WHERE tenant_id = $1)`, intruder).Scan(&written))
 	if written != 0 {
 		t.Errorf("%d rows written by the intruder", written)
 	}
