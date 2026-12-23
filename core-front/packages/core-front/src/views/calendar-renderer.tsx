@@ -9,6 +9,7 @@ import CardContent from '@mui/material/CardContent'
 import Collapse from '@mui/material/Collapse'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
+import useMediaQuery from '@mui/material/useMediaQuery'
 import { serializeError, toApiError, type SerializedError } from '../api/errors'
 import { mergeListOptions, type EntityListOptions } from '../api/list-options'
 import { useT } from '../i18n/translate'
@@ -101,6 +102,9 @@ export function CalendarRenderer<T extends HasId>({
 }: CalendarRendererProps<T>) {
   const t = useT()
   const phone = usePhone()
+  // Below this, seven 44px targets plus gaps cannot fit the 12px-inset phone
+  // page, so the grid scrolls locally instead of shrinking targets.
+  const narrowPhone = useMediaQuery('(max-width:359.95px)')
   const canWrite = usePermission(`${descriptor.entity}:${descriptor.entity}:write`)
   const router = useRouter()
   const { formPath } = descriptor
@@ -186,7 +190,42 @@ export function CalendarRenderer<T extends HasId>({
   const [picked, setPicked] = useState<string | null>(null)
   const monthPrefix = isoDate(cursor.year, cursor.month, 1).slice(0, 8)
   const todayIso = isoDate(now.getFullYear(), now.getMonth(), now.getDate())
+  // Keyboard focus is independent of selection (aria-pressed) and of today:
+  // arrows move this, Enter/Space select (phone) or create (desktop).
+  const [focusedDay, setFocusedDay] = useState<string | null>(null)
+  const dayRefs = useRef(new Map<string, HTMLElement>())
   const selectedDay = picked?.startsWith(monthPrefix) ? picked : todayIso.startsWith(monthPrefix) ? todayIso : null
+  const focusDay =
+    focusedDay?.startsWith(monthPrefix) ? focusedDay : (selectedDay ?? isoDate(cursor.year, cursor.month, 1))
+  function shiftDay(isoValue: string, delta: number): string {
+    const [y, m, d] = isoValue.split('-').map(Number)
+    const next = new Date(y, m - 1, d + delta)
+    // Stay inside the shown month: week boundaries and month edges do not roll over.
+    if (next.getFullYear() !== cursor.year || next.getMonth() !== cursor.month) return isoValue
+    return isoDate(next.getFullYear(), next.getMonth(), next.getDate())
+  }
+  function moveFocus(isoValue: string, delta: number) {
+    const next = shiftDay(isoValue, delta)
+    setFocusedDay(next)
+    dayRefs.current.get(next)?.focus()
+  }
+  function handleDayKey(e: React.KeyboardEvent, isoValue: string) {
+    if (e.target !== e.currentTarget) return
+    switch (e.key) {
+      case 'ArrowRight': e.preventDefault(); moveFocus(isoValue, 1); break
+      case 'ArrowLeft': e.preventDefault(); moveFocus(isoValue, -1); break
+      case 'ArrowDown': e.preventDefault(); moveFocus(isoValue, 7); break
+      case 'ArrowUp': e.preventDefault(); moveFocus(isoValue, -7); break
+      case 'Home': e.preventDefault(); { const first = isoDate(cursor.year, cursor.month, 1); setFocusedDay(first); dayRefs.current.get(first)?.focus() } break
+      case 'End': e.preventDefault(); { const last = isoDate(cursor.year, cursor.month, daysInMonth(cursor.year, cursor.month)); setFocusedDay(last); dayRefs.current.get(last)?.focus() } break
+      case 'Enter':
+      case ' ':
+        e.preventDefault()
+        if (phone) { setPicked(isoValue); setFocusedDay(isoValue) }
+        else if (quick.canCreate) quick.open({ [dateField]: isoValue })
+        break
+    }
+  }
   const [dragging, setDragging] = useState<T | null>(null)
   // Set by a valid onDrop (day cell / Unscheduled) before onDragEnd fires; tells
   // onDragEnd whether the drag landed on one of THIS component's own drop targets
@@ -251,12 +290,13 @@ export function CalendarRenderer<T extends HasId>({
     return (record as Record<string, unknown>)[colorField] === true
   }
 
-  function dayCard(record: T, scheduleOn?: string | null) {
+  function dayCard(record: T, scheduleOn?: string | null, unscheduled = false) {
     const flagged = isFlagged(record)
     return (
       <Card
         key={record.id}
         data-testid={`calendar-card-${record.id}`}
+        data-unscheduled={unscheduled ? 'true' : undefined}
         className="erp-appear"
         variant="outlined"
         draggable
@@ -305,7 +345,7 @@ export function CalendarRenderer<T extends HasId>({
                 e.stopPropagation()
                 void moveField(record.id, scheduleOn)
               }}
-              sx={{ minWidth: 40, minHeight: 40 }}
+              sx={{ minWidth: 44, minHeight: 44 }}
             >
               {`${t('Schedule on')} ${dateText(scheduleOn)}`}
             </Button>
@@ -318,6 +358,105 @@ export function CalendarRenderer<T extends HasId>({
   const totalDays = daysInMonth(cursor.year, cursor.month)
   const leadingBlanks = firstWeekday(cursor.year, cursor.month)
   const days = Array.from({ length: totalDays }, (_, i) => i + 1)
+
+  const calendarGrid = (
+          <Box sx={{ display: 'grid', gridTemplateColumns: narrowPhone && phone ? 'repeat(7, 44px)' : 'repeat(7, 1fr)', gap: 0.5, ...(narrowPhone && phone && { width: 'max-content', minWidth: '100%' }) }}>
+            {WEEKDAY_LABELS.map((weekday) => (
+              <Typography key={weekday} variant="caption" align="center" color="text.secondary">
+                {t(weekday)}
+              </Typography>
+            ))}
+            {Array.from({ length: leadingBlanks }, (_, i) => (
+              <Box key={`blank-${i}`} />
+            ))}
+            {days.map((day) => {
+              const iso = isoDate(cursor.year, cursor.month, day)
+              const cards = byDay.get(iso) ?? []
+              if (phone) {
+                return (
+                  <Box
+                    key={iso}
+                    component="button"
+                    type="button"
+                    aria-label={`${dateText(iso)} — ${t('Records: {n}').replace('{n}', String(cards.length))}`}
+                    aria-pressed={selectedDay === iso}
+                    aria-current={iso === todayIso ? 'date' : undefined}
+                    data-today={iso === todayIso ? 'true' : undefined}
+                    tabIndex={iso === focusDay ? 0 : -1}
+                    ref={(el: HTMLElement | null) => { if (el) dayRefs.current.set(iso, el); else dayRefs.current.delete(iso) }}
+                    onFocus={() => setFocusedDay(iso)}
+                    onClick={() => { setPicked(iso); setFocusedDay(iso) }}
+                    onKeyDown={(e) => handleDayKey(e, iso)}
+                    sx={{
+                      aspectRatio: '1',
+                      minHeight: 44,
+                      border: iso === todayIso ? '2px solid' : 0,
+                      ...(iso === todayIso && { borderColor: 'primary.main' }),
+                      borderRadius: 1,
+                      p: 0.5,
+                      font: 'inherit',
+                      color: 'text.primary',
+                      cursor: 'pointer',
+                      bgcolor: selectedDay === iso ? 'primary.main' : 'action.hover',
+                      ...(selectedDay === iso && { color: 'primary.contrastText' }),
+                      display: 'flex',
+                      flexDirection: 'column',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <Typography variant="caption" sx={{ color: 'inherit', fontWeight: iso === todayIso ? 700 : 400 }}>
+                      {day}
+                    </Typography>
+                    {cards.length > 0 ? (
+                      <Box component="span" sx={{ fontSize: 11, fontWeight: 600, px: 0.75, borderRadius: 1, bgcolor: 'primary.light', color: 'primary.contrastText' }}>
+                        {cards.length}
+                      </Box>
+                    ) : null}
+                  </Box>
+                )
+              }
+              return (
+                <Box
+                  key={iso}
+                  role="group"
+                  aria-label={iso}
+                  aria-current={iso === todayIso ? 'date' : undefined}
+                  data-today={iso === todayIso ? 'true' : undefined}
+                  tabIndex={iso === focusDay ? 0 : -1}
+                  ref={(el: HTMLElement | null) => { if (el) dayRefs.current.set(iso, el); else dayRefs.current.delete(iso) }}
+                  onFocus={() => setFocusedDay(iso)}
+                  onKeyDown={(e) => handleDayKey(e, iso)}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => {
+                    e.preventDefault()
+                    droppedRef.current = true
+                    if (dragging) void moveField(dragging.id, iso)
+                  }}
+                  // An empty spot of the day: create a record on it.
+                  onClick={(e) => {
+                    if (quick.canCreate && isEmptyZoneClick(e)) quick.open({ [dateField]: iso })
+                  }}
+                  sx={{
+                    minHeight: 72,
+                    cursor: quick.canCreate ? 'cell' : undefined,
+                    bgcolor: 'action.hover',
+                    borderRadius: 1,
+                    p: 0.5,
+                  }}
+                >
+                  <Typography variant="caption" color="text.secondary" sx={{ fontWeight: iso === todayIso ? 700 : 400 }}>
+                    {day}
+                    {iso === todayIso ? ` (${t('Today')})` : ''}
+                  </Typography>
+                  <Stack spacing={0.5} sx={{ mt: 0.5 }}>
+                    {cards.map((r) => dayCard(r))}
+                  </Stack>
+                </Box>
+              )
+            })}
+          </Box>
+  )
 
   return (
     <Box>
@@ -342,88 +481,13 @@ export function CalendarRenderer<T extends HasId>({
               {t('Next')}
             </Button>
           </Box>
-          <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 0.5 }}>
-            {WEEKDAY_LABELS.map((weekday) => (
-              <Typography key={weekday} variant="caption" align="center" color="text.secondary">
-                {t(weekday)}
-              </Typography>
-            ))}
-            {Array.from({ length: leadingBlanks }, (_, i) => (
-              <Box key={`blank-${i}`} />
-            ))}
-            {days.map((day) => {
-              const iso = isoDate(cursor.year, cursor.month, day)
-              const cards = byDay.get(iso) ?? []
-              if (phone) {
-                return (
-                  <Box
-                    key={iso}
-                    component="button"
-                    type="button"
-                    aria-label={`${dateText(iso)} — ${t('Records: {n}').replace('{n}', String(cards.length))}`}
-                    aria-pressed={selectedDay === iso}
-                    onClick={() => setPicked(iso)}
-                    sx={{
-                      aspectRatio: '1',
-                      minHeight: 40,
-                      border: 0,
-                      borderRadius: 1,
-                      p: 0.5,
-                      font: 'inherit',
-                      color: 'text.primary',
-                      cursor: 'pointer',
-                      bgcolor: selectedDay === iso ? 'primary.main' : 'action.hover',
-                      ...(selectedDay === iso && { color: 'primary.contrastText' }),
-                      display: 'flex',
-                      flexDirection: 'column',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                    }}
-                  >
-                    <Typography variant="caption" sx={{ color: 'inherit' }}>
-                      {day}
-                    </Typography>
-                    {cards.length > 0 ? (
-                      <Box component="span" sx={{ fontSize: 11, fontWeight: 600, px: 0.75, borderRadius: 1, bgcolor: 'primary.light', color: 'primary.contrastText' }}>
-                        {cards.length}
-                      </Box>
-                    ) : null}
-                  </Box>
-                )
-              }
-              return (
-                <Box
-                  key={iso}
-                  role="group"
-                  aria-label={iso}
-                  onDragOver={(e) => e.preventDefault()}
-                  onDrop={(e) => {
-                    e.preventDefault()
-                    droppedRef.current = true
-                    if (dragging) void moveField(dragging.id, iso)
-                  }}
-                  // An empty spot of the day: create a record on it.
-                  onClick={(e) => {
-                    if (quick.canCreate && isEmptyZoneClick(e)) quick.open({ [dateField]: iso })
-                  }}
-                  sx={{
-                    minHeight: 72,
-                    cursor: quick.canCreate ? 'cell' : undefined,
-                    bgcolor: 'action.hover',
-                    borderRadius: 1,
-                    p: 0.5,
-                  }}
-                >
-                  <Typography variant="caption" color="text.secondary">
-                    {day}
-                  </Typography>
-                  <Stack spacing={0.5} sx={{ mt: 0.5 }}>
-                    {cards.map((r) => dayCard(r))}
-                  </Stack>
-                </Box>
-              )
-            })}
-          </Box>
+          {phone && narrowPhone ? (
+            <Box data-testid="calendar-grid-scroll" sx={{ overflowX: 'auto', maxWidth: '100%' }}>
+              {calendarGrid}
+            </Box>
+          ) : (
+            calendarGrid
+          )}
           {phone && selectedDay ? (
             <Box component="ul" aria-label={dateText(selectedDay)} sx={{ listStyle: 'none', m: 0, mt: 1.5, p: 0 }}>
               {(byDay.get(selectedDay) ?? []).map((record) => (
@@ -431,7 +495,7 @@ export function CalendarRenderer<T extends HasId>({
                   <Button
                     fullWidth
                     onClick={formPath ? () => router.push(erpPath(formPath.replace(':id', record.id))) : undefined}
-                    sx={{ justifyContent: 'flex-start', minHeight: 40, textAlign: 'left' }}
+                    sx={{ justifyContent: 'flex-start', minHeight: 44, textAlign: 'left' }}
                   >
                     {label(record)}
                   </Button>
@@ -444,7 +508,7 @@ export function CalendarRenderer<T extends HasId>({
               fullWidth
               variant="outlined"
               onClick={() => quick.open({ [dateField]: selectedDay })}
-              sx={{ mt: 1, minHeight: 40 }}
+              sx={{ mt: 1, minHeight: 44 }}
             >
               {t('Add')}
             </Button>
@@ -466,7 +530,7 @@ export function CalendarRenderer<T extends HasId>({
             <Typography variant="subtitle2" sx={{ mb: 1 }}>
               {t('Unscheduled')} ({formatTotal(unscheduledCount, server?.unscheduledEstimated)})
             </Typography>
-            <Stack spacing={0.5}>{unscheduled.map((r) => dayCard(r, selectedDay))}</Stack>
+            <Stack spacing={0.5}>{unscheduled.map((r) => dayCard(r, selectedDay, true))}</Stack>
           </Box>
         </Collapse>
       </Stack>

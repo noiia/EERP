@@ -190,6 +190,58 @@ describe('CalendarRenderer', () => {
     expect(screen.getByRole('group', { name: day15 })).toHaveTextContent('Alpha')
   })
 
+  it('rolls the month over a year boundary (12 Next returns to the same month, one year later)', () => {
+    render(
+      <CalendarRenderer descriptor={descriptor} initialData={records} actions={actions} dateField="due_date" />,
+    )
+    const expected = new Date(thisYear, thisMonth + 12, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
+    for (let i = 0; i < 12; i++) fireEvent.click(screen.getByRole('button', { name: 'Next month' }))
+    expect(screen.getByText(expected)).toBeInTheDocument()
+    // Non-server mode re-filters the same records: this year's Alpha is gone,
+    // the unscheduled record is not month-scoped and stays.
+    expect(screen.queryByText('Alpha')).not.toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Unscheduled' })).toHaveTextContent('Beta')
+    for (let i = 0; i < 12; i++) fireEvent.click(screen.getByRole('button', { name: 'Previous month' }))
+    expect(screen.getByRole('group', { name: day15 })).toHaveTextContent('Alpha')
+  })
+
+  it('starts the grid on the 1st and shows one cell per day, whatever the weekday', () => {
+    render(
+      <CalendarRenderer descriptor={descriptor} initialData={records} actions={actions} dateField="due_date" />,
+    )
+    const groups = screen.getAllByRole('group').filter((g) => /^\d{4}-\d{2}-\d{2}$/.test(g.getAttribute('aria-label') ?? ''))
+    expect(groups).toHaveLength(new Date(thisYear, thisMonth + 1, 0).getDate())
+    expect(groups[0]).toHaveAttribute('aria-label', iso(thisYear, thisMonth, 1))
+    expect(groups[groups.length - 1]).toHaveAttribute('aria-label', iso(thisYear, thisMonth, groups.length))
+  })
+
+  it('clicking a card opens no quick-create dialog (no duplicate creation)', () => {
+    quickMock.canCreate = true
+    quickMock.open.mockReset()
+    render(
+      <CalendarRenderer descriptor={{ ...descriptor, formPath: '/tasks/:id' }} initialData={records} actions={actions} dateField="due_date" />,
+    )
+    fireEvent.click(screen.getByTestId('calendar-card-1'))
+    expect(pushMock).toHaveBeenCalledTimes(1)
+    expect(quickMock.open).not.toHaveBeenCalled()
+    quickMock.canCreate = false
+  })
+
+  it('moves keyboard focus with arrows on desktop and creates on Enter', () => {
+    quickMock.canCreate = true
+    quickMock.open.mockReset()
+    render(
+      <CalendarRenderer descriptor={descriptor} initialData={records} actions={actions} dateField="due_date" />,
+    )
+    fireEvent.focus(screen.getByRole('group', { name: day15 }))
+    fireEvent.keyDown(screen.getByRole('group', { name: day15 }), { key: 'ArrowRight' })
+    const day16 = iso(thisYear, thisMonth, 16)
+    expect(screen.getByRole('group', { name: day16 })).toHaveFocus()
+    fireEvent.keyDown(screen.getByRole('group', { name: day16 }), { key: 'Enter' })
+    expect(quickMock.open).toHaveBeenCalledWith({ due_date: day16 })
+    quickMock.canCreate = false
+  })
+
   it('clicking a card (no drag) navigates to its form when the descriptor has one', () => {
     render(
       <CalendarRenderer
@@ -491,7 +543,48 @@ describe('CalendarRenderer phone', () => {
       expect(screen.queryByRole('button', { name: /^Schedule on/ })).toBeNull()
     })
 
-    it('keeps the desktop month grid at 1280px', () => {
+    it('marks today distinctly from selection and keyboard focus, and moves focus with arrows', () => {
+    setViewportWidth(390)
+    mount()
+    const today = new Date()
+    const todayLabel = today.toLocaleDateString()
+    const todayBtn = screen.getByRole('button', { name: new RegExp(`^${todayLabel.replace(/[/.]/g, '\\$&')} — Records:`) })
+    expect(todayBtn).toHaveAttribute('aria-current', 'date')
+    // Selecting another day does not clear the today marker.
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${dayLabel.replace(/[/.]/g, '\\$&')} — Records: 3`) }))
+    expect(todayBtn).toHaveAttribute('aria-current', 'date')
+    expect(todayBtn).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.getByRole('button', { name: new RegExp(`^${dayLabel.replace(/[/.]/g, '\\$&')} — Records: 3`) })).toHaveAttribute('aria-pressed', 'true')
+    // ArrowRight moves keyboard focus one day, without changing the selection.
+    const day11Label = new Date(thisYear, thisMonth, 11).toLocaleDateString()
+    fireEvent.keyDown(screen.getByRole('button', { name: new RegExp(`^${dayLabel.replace(/[/.]/g, '\\$&')} — Records: 3`) }), { key: 'ArrowRight' })
+    expect(screen.getByRole('button', { name: new RegExp(`^${day11Label.replace(/[/.]/g, '\\$&')} — Records:`) })).toHaveFocus()
+    expect(screen.getByRole('button', { name: new RegExp(`^${dayLabel.replace(/[/.]/g, '\\$&')} — Records: 3`) })).toHaveAttribute('aria-pressed', 'true')
+    // Enter on the focused day selects it.
+    fireEvent.keyDown(document.activeElement!, { key: 'Enter' })
+    expect(screen.getByRole('button', { name: new RegExp(`^${day11Label.replace(/[/.]/g, '\\$&')} — Records:`) })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('uses a horizontally scrollable 7-column grid with 44px targets at 320px', () => {
+    setViewportWidth(320)
+    mount()
+    expect(screen.getByTestId('calendar-grid-scroll')).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: / — Records:/ })).toHaveLength(new Date(thisYear, thisMonth + 1, 0).getDate())
+  })
+
+  it('rolls back a failed non-drag Schedule and keeps the record unscheduled', async () => {
+    setViewportWidth(390)
+    grant('tasks:tasks:write')
+    update.mockRejectedValue(new ApiError({ code: 'FORBIDDEN', message: 'no', status: 403 }))
+    mount()
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${dayLabel.replace(/[/.]/g, '\\$&')} — Records: 3`) }))
+    fireEvent.click(screen.getByRole('button', { name: `Schedule on ${dayLabel}` }))
+    await screen.findByText('FORBIDDEN')
+    await waitFor(() => expect(update).toHaveBeenCalledWith('4', { due_date: day10 }))
+    expect(screen.getByRole('group', { name: 'Unscheduled' })).toHaveTextContent('Loose')
+  })
+
+  it('keeps the desktop month grid at 1280px', () => {
       setViewportWidth(1280)
       mount()
       expect(screen.getByRole('group', { name: day10 })).toHaveTextContent('Alpha')
