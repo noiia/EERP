@@ -1,6 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_PALETTE } from './palette'
-import { elevation, focusRing, layout, neutral, radius, status, withAlpha } from './tokens'
+import {
+  elevation,
+  erpColors,
+  focusRing,
+  fontFamily,
+  layout,
+  neutral,
+  radius,
+  status,
+  tabularNums,
+  typeScale,
+  withAlpha,
+} from './tokens'
 
 describe('design tokens', () => {
   it('neutral ramp runs light to dark, and the success status is the default palette\'s', () => {
@@ -9,8 +21,122 @@ describe('design tokens', () => {
     expect(status.success).toBe(DEFAULT_PALETTE.successGreen)
   })
 
-  it('uses an 8px corner radius for direction B', () => {
-    expect(radius.md).toBe(8)
+  it('uses the ERP radius scale (sm/md/lg 4/6/8, pill full)', () => {
+    expect(radius.sm).toBe(4)
+    expect(radius.md).toBe(6)
+    expect(radius.lg).toBe(8)
+    expect(radius.pill).toBe(9999)
+  })
+
+  it('pins paired ERP roles: light and dark mirror, all 56 values verbatim from DESIGN.md', () => {
+    expect(Object.keys(erpColors.dark).sort()).toEqual(Object.keys(erpColors.light).sort())
+    expect(Object.keys(erpColors.light)).toHaveLength(28)
+    expect(Object.keys(erpColors.dark)).toHaveLength(28)
+    expect(erpColors.light).toEqual({
+      canvas: '#F5F4F0',
+      surface: '#FFFFFF',
+      raised: '#FFFFFF',
+      subtle: '#EEEDE8',
+      ink: '#202622',
+      secondary: '#505852',
+      divider: '#DADBD4',
+      outline: '#707972',
+      primary: '#00665E',
+      'primary-hover': '#00554F',
+      'primary-pressed': '#00423E',
+      'on-primary': '#FFFFFF',
+      hover: '#F3F4EF',
+      selected: '#D9F0EA',
+      'on-selected': '#004E48',
+      focus: '#005DAB',
+      neutral: '#47514C',
+      'neutral-bg': '#ECEEEB',
+      info: '#19577F',
+      'info-bg': '#E4F1FB',
+      success: '#206334',
+      'success-bg': '#E3F3DF',
+      warning: '#7A4900',
+      'warning-bg': '#FFF0CE',
+      error: '#A12830',
+      'error-bg': '#FDE8E7',
+      scrim: '#151D1C66',
+      shadow: '#151D1C26',
+    })
+    expect(erpColors.dark).toEqual({
+      canvas: '#191C1B',
+      surface: '#222624',
+      raised: '#2B302D',
+      subtle: '#303531',
+      ink: '#F5F4ED',
+      secondary: '#C0C7BD',
+      divider: '#414842',
+      outline: '#959F96',
+      primary: '#77D6C5',
+      'primary-hover': '#94E4D4',
+      'primary-pressed': '#5DC3B1',
+      'on-primary': '#092D2A',
+      hover: '#2B312D',
+      selected: '#164641',
+      'on-selected': '#B7F6E8',
+      focus: '#92CAFF',
+      neutral: '#D7DCD6',
+      'neutral-bg': '#383F3B',
+      info: '#AAD9FF',
+      'info-bg': '#203D52',
+      success: '#ACE5A4',
+      'success-bg': '#24442D',
+      warning: '#FFD38A',
+      'warning-bg': '#4F3716',
+      error: '#FFB9B7',
+      'error-bg': '#55292D',
+      scrim: '#080D0CA6',
+      shadow: '#080D0C66',
+    })
+  })
+
+  it('maps the DESIGN.md type metrics onto the existing MUI variant names', () => {
+    expect(fontFamily).toBe('system-ui, -apple-system, "Segoe UI", Roboto, sans-serif')
+    expect(typeScale.h1).toMatchObject({
+      fontSize: '1.5rem',
+      lineHeight: '2rem',
+      fontWeight: 700,
+      letterSpacing: '-0.02em',
+    })
+    expect(typeScale.h2).toMatchObject({
+      fontSize: '1.125rem',
+      lineHeight: '1.5rem',
+      fontWeight: 700,
+      letterSpacing: '-0.01em',
+    })
+    expect(typeScale.h3).toMatchObject({
+      fontSize: '1rem',
+      lineHeight: '1.5rem',
+      fontWeight: 600,
+      letterSpacing: '0em',
+    })
+    // h4 is the existing page-title slot: it renders at the h1 scale.
+    expect(typeScale.h4).toEqual(typeScale.h1)
+    // body -> body1, helper -> body2/caption, label -> subtitle2, action -> h6.
+    expect(typeScale.body1).toMatchObject({
+      fontSize: '0.875rem',
+      lineHeight: '1.25rem',
+      fontWeight: 400,
+      letterSpacing: '0em',
+    })
+    expect(typeScale.body2).toMatchObject({
+      fontSize: '0.8125rem',
+      lineHeight: '1.125rem',
+      fontWeight: 400,
+      letterSpacing: '0em',
+    })
+    expect(typeScale.caption).toEqual(typeScale.body2)
+    expect(typeScale.subtitle2).toMatchObject({
+      fontSize: '0.8125rem',
+      lineHeight: '1.125rem',
+      fontWeight: 600,
+      letterSpacing: '0em',
+    })
+    expect(tabularNums).toBe('tabular-nums')
   })
 
   it('ships a 3-step elevation tier', () => {

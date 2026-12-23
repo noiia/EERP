@@ -38,12 +38,85 @@ export const status = {
   info: '#0369A1', // sky-700
 } as const
 
-/** Corner radii. md (8) is the default surface radius for direction B. */
+/**
+ * Paired ERP semantic roles (DESIGN.md `colors`), transcribed verbatim: every
+ * role in `light` has a counterpart in `dark`, with hyphenated keys preserved
+ * (`primary-hover`, `on-primary`, …). Light and dark are peers: never invert
+ * or blend one into the other; resolve a role against the active mode.
+ * The historical `neutral` ramp and `status` below stay exported for
+ * compatibility; new ERP surfaces should use these roles.
+ */
+export const erpColors = {
+  light: {
+    canvas: '#F5F4F0',
+    surface: '#FFFFFF',
+    raised: '#FFFFFF',
+    subtle: '#EEEDE8',
+    ink: '#202622',
+    secondary: '#505852',
+    divider: '#DADBD4',
+    outline: '#707972',
+    primary: '#00665E',
+    'primary-hover': '#00554F',
+    'primary-pressed': '#00423E',
+    'on-primary': '#FFFFFF',
+    hover: '#F3F4EF',
+    selected: '#D9F0EA',
+    'on-selected': '#004E48',
+    focus: '#005DAB',
+    neutral: '#47514C',
+    'neutral-bg': '#ECEEEB',
+    info: '#19577F',
+    'info-bg': '#E4F1FB',
+    success: '#206334',
+    'success-bg': '#E3F3DF',
+    warning: '#7A4900',
+    'warning-bg': '#FFF0CE',
+    error: '#A12830',
+    'error-bg': '#FDE8E7',
+    scrim: '#151D1C66',
+    shadow: '#151D1C26',
+  },
+  dark: {
+    canvas: '#191C1B',
+    surface: '#222624',
+    raised: '#2B302D',
+    subtle: '#303531',
+    ink: '#F5F4ED',
+    secondary: '#C0C7BD',
+    divider: '#414842',
+    outline: '#959F96',
+    primary: '#77D6C5',
+    'primary-hover': '#94E4D4',
+    'primary-pressed': '#5DC3B1',
+    'on-primary': '#092D2A',
+    hover: '#2B312D',
+    selected: '#164641',
+    'on-selected': '#B7F6E8',
+    focus: '#92CAFF',
+    neutral: '#D7DCD6',
+    'neutral-bg': '#383F3B',
+    info: '#AAD9FF',
+    'info-bg': '#203D52',
+    success: '#ACE5A4',
+    'success-bg': '#24442D',
+    warning: '#FFD38A',
+    'warning-bg': '#4F3716',
+    error: '#FFB9B7',
+    'error-bg': '#55292D',
+    scrim: '#080D0CA6',
+    shadow: '#080D0C66',
+  },
+} as const
+
+export type ErpColors = Record<keyof typeof erpColors.light, string>
+
+/** Corner radii (DESIGN.md `rounded`). md (6) is the default control radius. */
 export const radius = {
-  sm: 6,
-  md: 8,
-  lg: 12,
-  pill: 999,
+  sm: 4,
+  md: 6,
+  lg: 8,
+  pill: 9999,
 } as const
 
 /**
@@ -58,29 +131,32 @@ export const elevation = {
   header: '0 1px 0 0 rgba(15,23,42,0.08)',
 } as const
 
-/** Font stacks. Inter if present (load via next/font in the shell), else system UI. */
-export const fontFamily =
-  "'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
+/** Font stack (DESIGN.md `typography`): local system UI only, no downloaded type. */
+export const fontFamily = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif'
 export const fontFamilyMono =
   "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
 
 /**
- * Type scale. Data-dense base (body 14px) with a deliberate, compressed hierarchy and
- * tight heading leading. `tabularNums` is applied to numeric data surfaces (grid cells,
- * number inputs) so figures align in columns.
+ * Type scale (DESIGN.md `typography`), mapped onto the existing MUI variant
+ * names so consumers keep their current variant values: h1/h2/h3 directly,
+ * h4 is the existing page-title slot and renders at the h1 scale, body1 is
+ * `body`, body2/caption are `helper`, subtitle2 is `label`, h5/subtitle1 are
+ * `h3` and h6 is `action`. Semantic heading levels stay explicit at callers
+ * (component prop), never inferred from the variant. `tabularNums` is applied
+ * to numeric data surfaces (grid cells, number inputs) so figures align.
  */
 export const typeScale = {
-  h1: { fontSize: '1.75rem', lineHeight: 1.2, fontWeight: 700, letterSpacing: '-0.01em' },
-  h2: { fontSize: '1.5rem', lineHeight: 1.25, fontWeight: 700, letterSpacing: '-0.01em' },
-  h3: { fontSize: '1.25rem', lineHeight: 1.3, fontWeight: 600, letterSpacing: '-0.005em' },
-  h4: { fontSize: '1.125rem', lineHeight: 1.35, fontWeight: 600 },
-  h5: { fontSize: '1rem', lineHeight: 1.4, fontWeight: 600 },
-  h6: { fontSize: '0.875rem', lineHeight: 1.4, fontWeight: 600, letterSpacing: '0.02em' },
-  subtitle1: { fontSize: '0.9375rem', lineHeight: 1.45, fontWeight: 600 },
-  subtitle2: { fontSize: '0.8125rem', lineHeight: 1.45, fontWeight: 600 },
-  body1: { fontSize: '0.875rem', lineHeight: 1.5 },
-  body2: { fontSize: '0.8125rem', lineHeight: 1.5 },
-  caption: { fontSize: '0.75rem', lineHeight: 1.4 },
+  h1: { fontSize: '1.5rem', lineHeight: '2rem', fontWeight: 700, letterSpacing: '-0.02em' },
+  h2: { fontSize: '1.125rem', lineHeight: '1.5rem', fontWeight: 700, letterSpacing: '-0.01em' },
+  h3: { fontSize: '1rem', lineHeight: '1.5rem', fontWeight: 600, letterSpacing: '0em' },
+  h4: { fontSize: '1.5rem', lineHeight: '2rem', fontWeight: 700, letterSpacing: '-0.02em' },
+  h5: { fontSize: '1rem', lineHeight: '1.5rem', fontWeight: 600, letterSpacing: '0em' },
+  h6: { fontSize: '0.875rem', lineHeight: '1.25rem', fontWeight: 600, letterSpacing: '0em' },
+  subtitle1: { fontSize: '1rem', lineHeight: '1.5rem', fontWeight: 600, letterSpacing: '0em' },
+  subtitle2: { fontSize: '0.8125rem', lineHeight: '1.125rem', fontWeight: 600, letterSpacing: '0em' },
+  body1: { fontSize: '0.875rem', lineHeight: '1.25rem', fontWeight: 400, letterSpacing: '0em' },
+  body2: { fontSize: '0.8125rem', lineHeight: '1.125rem', fontWeight: 400, letterSpacing: '0em' },
+  caption: { fontSize: '0.8125rem', lineHeight: '1.125rem', fontWeight: 400, letterSpacing: '0em' },
 } as const
 
 /** Numeric figures align in columns; used by grid cells + number inputs. */

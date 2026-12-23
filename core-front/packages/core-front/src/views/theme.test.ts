@@ -137,8 +137,15 @@ describe('buildAppTheme', () => {
 
   it('applies the token-driven shape + typography', () => {
     const theme = buildAppTheme()
-    expect(theme.shape.borderRadius).toBe(radius.md) // 8 (direction B)
-    expect(theme.typography.fontFamily).toContain('Inter')
+    expect(theme.shape.borderRadius).toBe(radius.md) // 6 (ERP md radius)
+    expect(theme.typography.fontFamily).toBe(
+      'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif',
+    )
+    expect(theme.typography.fontFamily).not.toContain('Inter')
+    expect(theme.typography.h1.fontSize).toBe('1.5rem')
+    // h4 is the existing page-title slot, rendered at the h1 scale.
+    expect(theme.typography.h4.fontSize).toBe(theme.typography.h1.fontSize)
+    expect(theme.typography.body1.fontSize).toBe('0.875rem')
     expect(theme.typography.button.textTransform).toBe('none')
   })
 
