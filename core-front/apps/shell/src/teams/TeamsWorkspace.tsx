@@ -4,12 +4,14 @@ import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import Drawer from '@mui/material/Drawer'
 import Typography from '@mui/material/Typography'
-import useMediaQuery from '@mui/material/useMediaQuery'
 import {
+  byPrefixAndName,
+  FontAwesomeIcon,
   layout,
   onChatFrame,
   onLiveReconnect,
   T,
+  usePhone,
   useRecordLabelStore,
   useSessionStore,
   useT,
@@ -48,8 +50,11 @@ const SIDEBAR_WIDTH = 260
 export function TeamsWorkspace({ teamId, view }: { teamId?: string; view: WorkspaceView }) {
   const t = useT()
   const me = useSessionStore((s) => s.identity?.userId)
-  const phone = useMediaQuery(`(max-width:${layout.phoneMaxWidth - 0.05}px)`)
+  // The one shared phone switch (599.95 px): temporary drawer below 600 px.
+  const phone = usePhone()
   const [drawer, setDrawer] = useState(false)
+  const openerRef = useRef<HTMLButtonElement>(null)
+  const drawerWasOpen = useRef(false)
   const [team, setTeam] = useState<Team | null>(null)
   const [members, setMembers] = useState<Member[]>([])
   const [channels, setChannels] = useState<Channel[]>([])
@@ -159,8 +164,19 @@ export function TeamsWorkspace({ teamId, view }: { teamId?: string; view: Worksp
     [reload],
   )
 
-  // Close the drawer after navigating from it.
-  useEffect(() => setDrawer(false), [view.kind, view.id])
+  const closeDrawer = useCallback(() => {
+    drawerWasOpen.current = false
+    setDrawer(false)
+    openerRef.current?.focus()
+  }, [])
+
+  // Close the drawer after navigating from it, returning focus to the opener.
+  useEffect(() => {
+    if (!drawerWasOpen.current) return
+    drawerWasOpen.current = false
+    setDrawer(false)
+    openerRef.current?.focus()
+  }, [view.kind, view.id])
 
   const direct = view.kind === 'direct' ? directs.find((d) => d.id === view.id) : undefined
   const todo =
@@ -312,17 +328,37 @@ export function TeamsWorkspace({ teamId, view }: { teamId?: string; view: Worksp
     >
       {phone ? (
         <>
-          <Box sx={{ borderBottom: 1, borderColor: 'divider', px: 1 }}>
-            <Button onClick={() => setDrawer(true)} aria-label={t('Open the sidebar')}>
-              ☰ {team?.name ?? t('Teams')}
+          <Box
+            sx={{ borderBottom: 1, borderColor: 'divider', px: 1, minHeight: TOP_BAR, display: 'flex', alignItems: 'center' }}
+          >
+            <Button
+              ref={openerRef}
+              onClick={() => {
+                drawerWasOpen.current = true
+                setDrawer(true)
+              }}
+              aria-label={t('Open the sidebar')}
+              aria-expanded={drawer}
+              aria-controls="teams-sidebar-drawer"
+              sx={{ height: 44, minWidth: 44, justifyContent: 'flex-start', gap: 1 }}
+            >
+              <FontAwesomeIcon icon={byPrefixAndName.fas.bars} aria-hidden />
+              {team?.name ?? t('Teams')}
             </Button>
           </Box>
           <Drawer
+            id="teams-sidebar-drawer"
+            variant="temporary"
             open={drawer}
-            onClose={() => setDrawer(false)}
+            onClose={closeDrawer}
             slotProps={{
               paper: {
-                sx: { width: SIDEBAR_WIDTH, top: TOP_BAR, height: `calc(100% - ${TOP_BAR}px)` },
+                sx: {
+                  // The 260 px Teams exception, capped at viewport minus 32 px.
+                  width: `min(${SIDEBAR_WIDTH}px, calc(100vw - 32px))`,
+                  top: TOP_BAR,
+                  height: `calc(100% - ${TOP_BAR}px)`,
+                },
               },
             }}
           >

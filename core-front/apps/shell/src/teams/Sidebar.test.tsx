@@ -126,6 +126,17 @@ describe('Sidebar', () => {
     expect(screen.getByRole('link', { name: /general/ })).not.toHaveTextContent(/\d/)
   })
 
+  it('marks the current channel as current, with a readable unread badge', () => {
+    render(<Sidebar {...props('member')} />)
+    const current = screen.getByRole('link', { name: /general/ })
+    expect(current).toHaveAttribute('aria-current', 'page')
+    expect(current).toHaveClass('Mui-selected')
+    expect(screen.getByRole('link', { name: /random/ })).not.toHaveAttribute('aria-current')
+    const badge = screen.getByRole('link', { name: /random/ }).querySelector('.MuiBadge-badge')
+    expect(badge).not.toBeNull()
+    expect(badge).toHaveStyle({ height: '24px', fontSize: '13px', fontWeight: '600' })
+  })
+
   it('shows a member photo and a direct chat photo', () => {
     const p = props('member')
     const { container } = render(

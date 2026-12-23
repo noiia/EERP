@@ -211,6 +211,35 @@ describe('TeamsWorkspace', () => {
     await waitFor(() => expect(listDirect).toHaveBeenCalled())
   })
 
+  it('below 600 px the sidebar is a temporary drawer that closes on channel switch and returns focus', async () => {
+    const real = window.matchMedia
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes('599.95'),
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    })) as unknown as typeof window.matchMedia
+    try {
+      const { rerender } = render(<TeamsWorkspace teamId="t1" view={{ kind: 'channel', id: 'c1' }} />)
+      const opener = await screen.findByRole('button', { name: /open the sidebar/i })
+      expect(opener).toHaveAttribute('aria-expanded', 'false')
+      expect(opener).toHaveStyle({ height: '44px', minWidth: '44px' })
+      fireEvent.click(opener)
+      await waitFor(() => expect(opener).toHaveAttribute('aria-expanded', 'true'))
+      expect(await screen.findByRole('navigation', { name: /teams/i })).toBeInTheDocument()
+      rerender(<TeamsWorkspace teamId="t1" view={{ kind: 'channel', id: 'c2' }} />)
+      await waitFor(() => expect(opener).toHaveAttribute('aria-expanded', 'false'))
+      expect(document.activeElement).toBe(opener)
+      await waitFor(() => expect(screen.queryByRole('navigation', { name: /teams/i })).toBeNull())
+    } finally {
+      window.matchMedia = real
+    }
+  })
+
   it('cancels a file drop the pane does not accept, so the browser never opens the file', async () => {
     const { container } = render(
       <TeamsWorkspace teamId="t1" view={{ kind: 'channel', id: 'c1' }} />,

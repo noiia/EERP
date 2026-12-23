@@ -35,7 +35,24 @@ function Tile({
           <Typography variant="h6" component="span">
             {title}
           </Typography>
-          {unread > 0 && <Badge badgeContent={unread} color="primary" sx={{ mr: 1.5 }} />}
+          {unread > 0 && (
+            <Badge
+              badgeContent={unread}
+              color="primary"
+              sx={{
+                mr: 1.5,
+                '& .MuiBadge-badge': {
+                  minWidth: 24,
+                  height: 24,
+                  padding: '0 8px',
+                  borderRadius: 4,
+                  fontSize: '0.8125rem',
+                  fontWeight: 600,
+                  lineHeight: '1.5rem',
+                },
+              }}
+            />
+          )}
         </Stack>
         {subtitle && (
           <Typography variant="body2" color="text.secondary">
@@ -63,11 +80,7 @@ export function TeamsDashboard() {
     <Container maxWidth={false} sx={{ py: { xs: 2, md: 3 } }}>
       <Stack spacing={2}>
         <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center' }}>
-          <Typography
-            variant="h4"
-            component="h1"
-            sx={{ fontSize: { xs: '1.5rem', sm: '2.125rem' } }}
-          >
+          <Typography variant="h4" component="h1">
             <T text="Teams" />
           </Typography>
           <Button variant="contained" onClick={() => setCreating(true)}>
@@ -77,7 +90,7 @@ export function TeamsDashboard() {
         <Box
           sx={{
             display: 'grid',
-            gap: 2,
+            gap: 1,
             gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(4, 1fr)' },
           }}
         >

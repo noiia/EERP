@@ -19,6 +19,7 @@ import Menu from '@mui/material/Menu'
 import MenuItem from '@mui/material/MenuItem'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
+import { useTheme } from '@mui/material/styles'
 import { faBellSlash } from '@fortawesome/free-solid-svg-icons'
 import {
   AvatarWithPresence,
@@ -86,17 +87,52 @@ function NavItem({
   children: ReactNode
   indent?: number
 }) {
+  const theme = useTheme()
   return (
     <ListItemButton
       component={IntentLink}
       href={erpPath(href)}
       selected={selected}
+      aria-current={selected ? 'page' : undefined}
       onClick={() => useBreadcrumbStore.getState().reset()}
       dense
-      sx={{ pl: 2 + indent * 2 }}
+      sx={{
+        pl: 2 + indent * 2,
+        // Phone rows are touch rows (48 px); desktop rows stay dense at 40 px.
+        minHeight: { xs: 48, sm: 40 },
+        '@media (pointer: coarse)': { minHeight: 44 },
+        ...(selected
+          ? {
+              // DESIGN.md nav-current: selected fill with on-selected text,
+              // kept on hover so the current row never reads as a plain hover.
+              backgroundColor: theme.palette.action.selected,
+              color: theme.erp?.['on-selected'] ?? theme.palette.text.primary,
+              '&:hover': { backgroundColor: theme.palette.action.selected },
+              '& .MuiListItemText-primary': { fontWeight: 600 },
+            }
+          : {}),
+      }}
     >
       <ListItemText primary={children} />
-      {unread > 0 && <Badge badgeContent={unread} color="primary" sx={{ mr: 1.5 }} />}
+      {unread > 0 && (
+        <Badge
+          badgeContent={unread}
+          color="primary"
+          sx={{
+            mr: 1.5,
+            // DESIGN.md badge: 24 px, 8 px padding, 4 px radius, label type.
+            '& .MuiBadge-badge': {
+              minWidth: 24,
+              height: 24,
+              padding: '0 8px',
+              borderRadius: 4,
+              fontSize: '0.8125rem',
+              fontWeight: 600,
+              lineHeight: '1.5rem',
+            },
+          }}
+        />
+      )}
     </ListItemButton>
   )
 }
