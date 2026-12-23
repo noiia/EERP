@@ -62,7 +62,7 @@ jobs:
         run: |
           python3 tools/docs-pipeline/sync.py \
             --repo noiia/EERP-Documentation-Wiki \
-            --head-sha "$GITHUB_SHA" \
+            --head-sha "$(git rev-parse HEAD)" \
             --head-date "$(git log -1 --format=%cI HEAD)" \
             --head-subject "$(git log -1 --format=%s HEAD)" \
             --base-sha "${{ steps.checkpoint.outputs.previous_sha }}" \
