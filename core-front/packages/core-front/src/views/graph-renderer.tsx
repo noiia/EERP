@@ -143,7 +143,7 @@ function GraphTileCard<T extends HasId>({
       sx={{
         position: 'absolute',
         inset: '5px',
-        borderRadius: '16px',
+        borderRadius: '8px',
         overflow: 'hidden',
         display: 'flex',
         flexDirection: 'column',

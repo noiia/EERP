@@ -104,6 +104,26 @@ describe('GraphRenderer', () => {
     )
   })
 
+  it('flags a client-side tile as partial when the total exceeds the loaded page', async () => {
+    const countTile: Tile = { ...savedTile, config: { field: 'name', aggregate: 'count' } }
+    const ops = fakeOps({ get: vi.fn(async () => ({ tiles: [countTile] })) })
+    render(
+      <GraphOpsProvider ops={ops}>
+        <GraphRenderer
+          descriptor={descriptor}
+          records={[
+            { id: '1', name: 'a' },
+            { id: '2', name: 'b' },
+            { id: '3', name: 'c' },
+          ]}
+          recordTotal={500}
+        />
+      </GraphOpsProvider>,
+    )
+    expect(await screen.findByText('Partial data: 3 of 500')).toBeInTheDocument()
+    expect(screen.getByText('3.00')).toBeInTheDocument()
+  })
+
   it('renders an inert message with no crash when no GraphOpsProvider is mounted', () => {
     render(<GraphRenderer descriptor={descriptor} records={[]} />)
     expect(screen.getByText(/Graph layouts are not available/)).toBeInTheDocument()
@@ -268,7 +288,7 @@ describe('GraphRenderer', () => {
     expect(rgl().resizeConfig!.handles).toEqual(['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'])
   })
 
-  it('the tile has no header bar, a 5px gap from its occupied cell, and 16px rounded corners', async () => {
+  it('the tile has no header bar, a 5px gap from its occupied cell, and 8px rounded corners', async () => {
     render(
       <GraphOpsProvider ops={fakeOps({ get: vi.fn(async () => ({ tiles: [savedTile] })) })}>
         <GraphRenderer descriptor={descriptor} records={[]} />
@@ -277,7 +297,7 @@ describe('GraphRenderer', () => {
     const cell = await screen.findByTestId('graph-tile-t1')
     expect(screen.queryByTestId('graph-tile-header-t1')).not.toBeInTheDocument()
     const card = cell.firstElementChild as HTMLElement
-    expect(card).toHaveStyle({ borderRadius: '16px', inset: '5px' })
+    expect(card).toHaveStyle({ borderRadius: '8px', inset: '5px' })
     // The title renders at a larger variant than the old header's "caption" one.
     expect(screen.getByText('Revenue')).toHaveClass('MuiTypography-subtitle1')
   })
@@ -497,6 +517,51 @@ describe('GraphRenderer', () => {
       expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument()
       expect(screen.queryByRole('button', { name: 'Hide widget' })).not.toBeInTheDocument()
       expect(screen.queryByRole('button', { name: '+ Add widget' })).not.toBeInTheDocument()
+    })
+
+    it('at exactly 600 the desktop grid mounts: the phone switch is strictly below 600', async () => {
+      measured.containerWidth = 600
+      useSessionStore.setState({ identity: identityWith(['settings:views:write']) })
+      render(
+        <GraphOpsProvider ops={phoneOps()}>
+          <GraphRenderer descriptor={descriptor} records={[]} />
+        </GraphOpsProvider>,
+      )
+      await screen.findByTestId('rgl-mock')
+      expect(screen.queryByTestId('graph-phone-stack')).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument()
+    })
+
+    it('at 599 during an edit the projection writes nothing and parks the draft until 600', async () => {
+      useSessionStore.setState({ identity: identityWith(['settings:views:write']) })
+      const save = vi.fn(async () => ({ ok: true as const }))
+      const ops = fakeOps({ get: vi.fn(async () => ({ tiles: [savedTile] })), save })
+      const tree = () => (
+        <GraphOpsProvider ops={ops}>
+          <GraphRenderer descriptor={descriptor} records={[]} />
+        </GraphOpsProvider>
+      )
+      const { rerender } = render(tree())
+      await screen.findByTestId('graph-tile-t1')
+      fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+      act(() => rgl().onLayoutChange!([{ i: 't1', x: 2, y: 0, w: 6, h: 6 }]))
+
+      measured.containerWidth = 599
+      rerender(tree())
+      await screen.findByTestId('graph-phone-stack')
+      expect(screen.queryByTestId('rgl-mock')).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: '+ Add widget' })).not.toBeInTheDocument()
+      expect(save).not.toHaveBeenCalled()
+
+      measured.containerWidth = 600
+      rerender(tree())
+      await screen.findByTestId('rgl-mock')
+      // The parked draft (not the saved geometry) is still the one being edited.
+      expect(rgl().layout!.find((i: { i: string }) => i.i === 't1')).toMatchObject({ x: 2 })
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+      await waitFor(() => expect(save).toHaveBeenCalledWith('crm', [{ ...savedTile, x: 2 }]))
     })
 
     it('growing back past phoneMaxWidth restores the RGL grid path', async () => {

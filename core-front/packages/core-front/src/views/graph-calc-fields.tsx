@@ -19,7 +19,8 @@ import { BannerScope, BannerSlot, ViewBanner } from './banner'
 import { CALC_KEY_PREFIX } from './graph-aggregate'
 
 // Calculated-field UI for the Graph view's edit mode: the left-hand list
-// (delete button visible on hover only) and the "new field" dialog. Fields are
+// (delete button visible on hover or keyboard focus) and the "new field"
+// dialog. Fields are
 // chart-only and shared by every tile type — see graph-aggregate.ts's
 // evalFormula for the formula language and internal/graphfield (Go) for the
 // role-gated, hard-deleted storage.
@@ -27,7 +28,9 @@ import { CALC_KEY_PREFIX } from './graph-aggregate'
 /**
  * Edit-mode left column: "+ Add widget" on top, then the Variables bloc —
  * "+ Add field" first, then one sub-bloc per calculated field, its × visible
- * only while hovering that sub-bloc.
+ * while hovering or keyboard-focusing that sub-bloc. Rows are keyboard
+ * operable (Enter/Space edits), and the delete button stays in the tab order
+ * (opacity, not visibility) so Tab can reach it too.
  */
 export function CalcFieldsPanel({
   fields,
@@ -50,7 +53,7 @@ export function CalcFieldsPanel({
         {t('+ Add widget')}
       </Button>
       {onAdd ? (
-        <Box sx={{ border: 1, borderColor: 'divider', borderRadius: 2, p: 1 }}>
+        <Box sx={{ border: 1, borderColor: 'divider', borderRadius: 1, p: 1 }}>
           <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
             {t('Variables')}
           </Typography>
@@ -63,7 +66,16 @@ export function CalcFieldsPanel({
                 key={f.id}
                 data-testid={`graph-calc-field-${f.key}`}
                 title={f.formula}
+                role="button"
+                tabIndex={0}
+                aria-label={f.label}
                 onClick={() => onEdit(f)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault()
+                    onEdit(f)
+                  }
+                }}
                 sx={{
                   display: 'flex',
                   alignItems: 'center',
@@ -73,8 +85,9 @@ export function CalcFieldsPanel({
                   pl: 1,
                   cursor: 'pointer',
                   minHeight: 32,
-                  '& .calc-delete': { visibility: 'hidden' },
-                  '&:hover .calc-delete': { visibility: 'visible' },
+                  '& .calc-delete': { opacity: 0, pointerEvents: 'none' },
+                  '&:hover .calc-delete, &:focus-within .calc-delete': { opacity: 1, pointerEvents: 'auto' },
+                  '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 1 },
                 }}
               >
                 <Typography variant="body2" noWrap sx={{ flex: 1, minWidth: 0 }}>

@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { GraphField, GraphFieldDraft } from '../api/graph'
@@ -14,6 +15,17 @@ describe('CalcFieldsPanel', () => {
     expect(screen.queryByText('Variables')).toBeNull()
   })
 
+  it('edits a field from the keyboard: the row is focusable and Enter/Space open it', () => {
+    const onEdit = vi.fn()
+    render(<CalcFieldsPanel fields={[field]} onAddWidget={vi.fn()} onAdd={vi.fn()} onEdit={onEdit} onDelete={vi.fn()} />)
+    const row = screen.getByTestId('graph-calc-field-calc_margin_ab12')
+    expect(row).toHaveAttribute('tabindex', '0')
+    fireEvent.keyDown(row, { key: 'Enter' })
+    expect(onEdit).toHaveBeenCalledWith(field)
+    fireEvent.keyDown(row, { key: ' ' })
+    expect(onEdit).toHaveBeenCalledTimes(2)
+  })
+
   it('lists the fields: a click edits one, its × deletes it without editing', () => {
     const onAdd = vi.fn()
     const onEdit = vi.fn()
@@ -27,6 +39,36 @@ describe('CalcFieldsPanel', () => {
     fireEvent.click(screen.getByLabelText('Delete field')) // shown on hover only
     expect(onDelete).toHaveBeenCalledWith(field)
     expect(onEdit).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('CalcFieldDialog: closing focus', () => {
+  function Harness() {
+    const [open, setOpen] = useState(false)
+    return (
+      <>
+        <button type="button" onClick={() => setOpen(true)}>
+          Open field dialog
+        </button>
+        <CalcFieldDialog
+          open={open}
+          numberFieldNames={[]}
+          onClose={() => setOpen(false)}
+          onSubmit={async () => null}
+        />
+      </>
+    )
+  }
+
+  it('returns focus to the opener when cancelled', async () => {
+    render(<Harness />)
+    const opener = screen.getByRole('button', { name: 'Open field dialog' })
+    opener.focus()
+    fireEvent.click(opener)
+    await screen.findByRole('dialog')
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(document.activeElement).toBe(opener)
   })
 })
 
