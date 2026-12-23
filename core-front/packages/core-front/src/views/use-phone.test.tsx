@@ -5,7 +5,58 @@ import { useRef } from 'react'
 import { describe, expect, it } from 'vitest'
 import { setViewportWidth } from '../test/viewport'
 import { layout } from './tokens'
-import { useFillHeight, usePhone } from './use-phone'
+import { useFillHeight, useGridMetrics, usePhone } from './use-phone'
+
+// The viewport stub only evaluates width queries, so `(pointer: coarse)` would
+// always read as matching. Override matchMedia for that one query only and
+// delegate everything else to the stub; restore the previous implementation
+// after the assertion.
+function setPointerCoarse(coarse: boolean): () => void {
+  const previous = window.matchMedia
+  window.matchMedia = ((query: string) => {
+    if (query.includes('(pointer: coarse)')) {
+      return {
+        get matches() { return coarse },
+        media: query,
+        onchange: null,
+        addListener: () => {},
+        removeListener: () => {},
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        dispatchEvent: () => false,
+      } as MediaQueryList
+    }
+    return previous(query)
+  }) as typeof window.matchMedia
+  return () => { window.matchMedia = previous }
+}
+
+describe('useGridMetrics', () => {
+  it('is 40/36 on a fine pointer at 1280px', () => {
+    // setViewportWidth reinstalls the stub, so the pointer override goes after it.
+    setViewportWidth(1280)
+    const restore = setPointerCoarse(false)
+    try {
+      expect(renderHook(useGridMetrics).result.current).toEqual({ rowHeight: 40, columnHeaderHeight: 36 })
+    } finally { restore() }
+  })
+
+  it('is 48/44 on a fine pointer at 390px (phone width)', () => {
+    setViewportWidth(390)
+    const restore = setPointerCoarse(false)
+    try {
+      expect(renderHook(useGridMetrics).result.current).toEqual({ rowHeight: 48, columnHeaderHeight: 44 })
+    } finally { restore() }
+  })
+
+  it('is 48/44 on a coarse pointer at 1280px, independently of width', () => {
+    setViewportWidth(1280)
+    const restore = setPointerCoarse(true)
+    try {
+      expect(renderHook(useGridMetrics).result.current).toEqual({ rowHeight: 48, columnHeaderHeight: 44 })
+    } finally { restore() }
+  })
+})
 
 describe('usePhone', () => {
   it('is false at 1280px and true at 390px', () => {

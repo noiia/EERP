@@ -1387,3 +1387,37 @@ describe('relation/list server paging', () => {
     expect(listPage).toHaveBeenLastCalledWith('receipt', { filter: { property_id: 'p1' }, page: 1, pageSize: 10 })
   })
 })
+
+describe('embedded grid density (useGridMetrics)', () => {
+  // The viewport stub only evaluates width queries, so `(pointer: coarse)`
+  // would always read as matching. Override that one query only, restore after.
+  function setPointerCoarse(coarse: boolean): () => void {
+    const previous = window.matchMedia
+    window.matchMedia = ((query: string) => {
+      if (query.includes('(pointer: coarse)')) {
+        return {
+          get matches() { return coarse },
+          media: query,
+          onchange: null,
+          addListener: () => {},
+          removeListener: () => {},
+          addEventListener: () => {},
+          removeEventListener: () => {},
+          dispatchEvent: () => false,
+        } as MediaQueryList
+      }
+      return previous(query)
+    }) as typeof window.matchMedia
+    return () => { window.matchMedia = previous }
+  }
+
+  it('renders 40px rows on a fine pointer at 1280px', async () => {
+    const restore = setPointerCoarse(false)
+    try {
+      renderWidget(listField, stubOps())
+      await screen.findByText('Acme')
+      const row = document.querySelector('.MuiDataGrid-row')!
+      expect(row.style.minHeight).toBe('40px')
+    } finally { restore() }
+  })
+})

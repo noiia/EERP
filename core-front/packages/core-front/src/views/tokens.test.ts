@@ -156,6 +156,13 @@ describe('design tokens', () => {
     expect(layout.gridRowHeight).toBeGreaterThan(0)
   })
 
+  it('pins grid density: desktop 40/36, touch 48/44 (DESIGN.md Data tables and trees)', () => {
+    expect(layout.gridRowHeight).toBe(40)
+    expect(layout.gridHeaderHeight).toBe(36)
+    expect(layout.gridTouchRowHeight).toBe(48)
+    expect(layout.gridTouchHeaderHeight).toBe(44)
+  })
+
   it('exposes a single page-content inset per breakpoint, in px', () => {
     // RootLayout applies these ONCE, around everything but the top bar — a view
     // (list/form/dashboard) must never re-derive its own width/margin constant.

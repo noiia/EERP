@@ -177,7 +177,10 @@ export const layout = {
   contentMaxWidth: 1280,
   /** Compact grid row height (px) for data density. */
   gridRowHeight: 40,
-  gridHeaderHeight: 42,
+  gridHeaderHeight: 36,
+  /** Touch grid heights (px): phone width or a coarse pointer (DESIGN.md Data tables and trees). */
+  gridTouchRowHeight: 48,
+  gridTouchHeaderHeight: 44,
   /** Page-content inset — applied once, around everything except the fixed top bar
    * (RootLayout), so no view (list, form, dashboard, settings) ever touches or crosses
    * the screen edge. Fixed px per breakpoint (DESIGN.md Layout): `pageInsetPhone`

@@ -2151,3 +2151,56 @@ describe('List on phone (390px)', () => {
     expect(screen.queryByRole('button', { name: 'Actions' })).not.toBeInTheDocument()
   })
 })
+
+describe('grid density (useGridMetrics)', () => {
+  const list: ViewDescriptor<Contact> = {
+    entity: 'crm',
+    viewType: 'tree',
+    formPath: '/crm/:id',
+    createPermission: 'crm:crm:write',
+    fields: [{ name: 'name', label: 'Name', type: 'text' }],
+  }
+  // The viewport stub only evaluates width queries, so `(pointer: coarse)`
+  // would always read as matching. Override that one query only, restore after.
+  function setPointerCoarse(coarse: boolean): () => void {
+    const previous = window.matchMedia
+    window.matchMedia = ((query: string) => {
+      if (query.includes('(pointer: coarse)')) {
+        return {
+          get matches() { return coarse },
+          media: query,
+          onchange: null,
+          addListener: () => {},
+          removeListener: () => {},
+          addEventListener: () => {},
+          removeEventListener: () => {},
+          dispatchEvent: () => false,
+        } as MediaQueryList
+      }
+      return previous(query)
+    }) as typeof window.matchMedia
+    return () => { window.matchMedia = previous }
+  }
+
+  it('renders 40px rows on a fine pointer at 1280px', async () => {
+    const restore = setPointerCoarse(false)
+    try {
+      useSessionStore.setState({ identity: identityWith(['*:*:*']) })
+      render(<EntityView descriptor={list} initialData={[{ id: '1', name: 'Ada' }]} actions={noopActions} title="Contacts" />)
+      await screen.findByText('Ada')
+      const row = document.querySelector('.MuiDataGrid-row')!
+      expect(row.style.minHeight).toBe('40px')
+    } finally { restore() }
+  })
+
+  it('renders 48px rows on a coarse pointer at 1280px', async () => {
+    const restore = setPointerCoarse(true)
+    try {
+      useSessionStore.setState({ identity: identityWith(['*:*:*']) })
+      render(<EntityView descriptor={list} initialData={[{ id: '1', name: 'Ada' }]} actions={noopActions} title="Contacts" />)
+      await screen.findByText('Ada')
+      const row = document.querySelector('.MuiDataGrid-row')!
+      expect(row.style.minHeight).toBe('48px')
+    } finally { restore() }
+  })
+})

@@ -46,6 +46,7 @@ import { useRelationOps, type RelationOps, type RelationRecord } from './relatio
 import { useHasLinksStore } from './required-relation-store'
 import { createFormStore, useFormDraft, useFormError } from './stores'
 import { layout, tabularNums } from './tokens'
+import { useGridMetrics } from './use-phone'
 import type { WidgetProps } from './widgets'
 
 // Both wizard dialogs (search + create-from-search) share this width: 95% of
@@ -539,6 +540,7 @@ function RelationMultiCreateWizard({
   onCreated: (records: RelationRecord[]) => void
 }) {
   const t = useT()
+  const gridMetrics = useGridMetrics()
   const targetRel = (() => {
     const child = moduleRegistry.formDescriptorFor(rel.entity)
     const field = child?.fields.find((f) => f.name === targetField)
@@ -664,10 +666,13 @@ function RelationMultiCreateWizard({
               rows={visible}
               columns={relatedColumns(visible, targetLabelField, t)}
               autoHeight
+              rowHeight={gridMetrics.rowHeight}
+              columnHeaderHeight={gridMetrics.columnHeaderHeight}
               hideFooter
               checkboxSelection
               rowSelectionModel={selection}
               onRowSelectionModelChange={setSelection}
+              sx={{ '& .MuiDataGrid-cell, & .MuiDataGrid-columnHeader': { px: 12 } }}
             />
           </Stack>
         </DialogContent>
@@ -720,6 +725,7 @@ function RelationWizard({
   excludeId?: string | null
 }) {
   const t = useT()
+  const gridMetrics = useGridMetrics()
   const labelField = rel.labelField ?? 'name'
   const [text, setText] = useState('')
   const [rows, setRows] = useState<RelationRecord[]>([])
@@ -760,12 +766,17 @@ function RelationWizard({
             rows={rows}
             columns={relatedColumns(rows, labelField, t)}
             autoHeight
+            rowHeight={gridMetrics.rowHeight}
+            columnHeaderHeight={gridMetrics.columnHeaderHeight}
             hideFooter
             onRowClick={(params) => {
               onPick(params.row as RelationRecord)
               onClose()
             }}
-            sx={{ '& .MuiDataGrid-row': { cursor: 'pointer' } }}
+            sx={{
+              '& .MuiDataGrid-cell, & .MuiDataGrid-columnHeader': { px: 12 },
+              '& .MuiDataGrid-row': { cursor: 'pointer' },
+            }}
           />
         </Stack>
       </DialogContent>
@@ -1406,6 +1417,7 @@ const PREVIEW_ROW_ID = '__preview__'
 
 export function RelationListWidget({ field, disabled, entity, recordId, draft }: WidgetProps) {
   const t = useT()
+  const gridMetrics = useGridMetrics()
   const router = useRouter()
   const ops = useRelationOps()
   const rel = relationOf(field)
@@ -1696,6 +1708,8 @@ export function RelationListWidget({ field, disabled, entity, recordId, draft }:
               : columns
           }
           autoHeight
+          rowHeight={gridMetrics.rowHeight}
+          columnHeaderHeight={gridMetrics.columnHeaderHeight}
           hideFooter={!showFooter}
           {...(paged
             ? {
@@ -1737,9 +1751,10 @@ export function RelationListWidget({ field, disabled, entity, recordId, draft }:
                 }
               : undefined
           }
-          sx={
-            rel.formPath || editable ? { '& .MuiDataGrid-row': { cursor: 'pointer' } } : undefined
-          }
+          sx={{
+            '& .MuiDataGrid-cell, & .MuiDataGrid-columnHeader': { px: 12 },
+            ...(rel.formPath || editable ? { '& .MuiDataGrid-row': { cursor: 'pointer' } } : {}),
+          }}
         />
       </Box>
       <ViewBanner status="error" open={Boolean(deleteError)}>

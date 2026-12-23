@@ -61,7 +61,7 @@ import { FormActionsMenu } from './form-actions-menu'
 import { HeaderButtonContainer } from './header-button-container'
 import { byPrefixAndName, FontAwesomeIcon } from './icons'
 import { KanbanRenderer } from './kanban-renderer'
-import { usePhone } from './use-phone'
+import { useGridMetrics, usePhone } from './use-phone'
 import { LayoutForm } from './layout-renderer'
 import { orderLabel } from './layout-fields'
 import { useListNavStore, type ListNav } from './list-nav-store'
@@ -1041,6 +1041,7 @@ function TreeRenderer<T extends HasId>({
 }: EntityViewProps<T>) {
   const t = useT()
   const phone = usePhone()
+  const gridMetrics = useGridMetrics()
   const unitSystem = useUnitStore((s) => s.system)
   const i18nLocale = useI18nStore((s) => s.locale)
   const router = useRouter()
@@ -1436,6 +1437,8 @@ function TreeRenderer<T extends HasId>({
             rows={liveRecords}
             columns={columns}
             autoHeight
+            rowHeight={gridMetrics.rowHeight}
+            columnHeaderHeight={gridMetrics.columnHeaderHeight}
             checkboxSelection
             disableRowSelectionOnClick
             rowSelectionModel={selectionModel}
@@ -1445,7 +1448,10 @@ function TreeRenderer<T extends HasId>({
                 ? (params) => router.push(erpPath(formPath.replace(':id', String(params.id))))
                 : undefined
             }
-            sx={formPath ? { '& .MuiDataGrid-row': { cursor: 'pointer' } } : undefined}
+            sx={{
+              '& .MuiDataGrid-cell, & .MuiDataGrid-columnHeader': { px: 12 },
+              ...(formPath ? { '& .MuiDataGrid-row': { cursor: 'pointer' } } : {}),
+            }}
             // Server-paged: rowCount is Go's total over every matching row and
             // each page change fetches that page (the effect above). An
             // estimated total is shown, never trusted (gridApiRef's effect).
