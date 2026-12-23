@@ -173,7 +173,7 @@ func (s *PurgeService) Schedule(ctx context.Context, name string, tenant, user u
 		tables = s.reg.OwnedTables(name)
 		b, _ := json.Marshal(tables)
 		p, err = s.purges.WithTx(tx).Create(ctx, ModulePurge{
-			ID: uuid.New(), ModuleName: name, Tables: string(b),
+			ID: uuid.Must(uuid.NewV7()), ModuleName: name, Tables: string(b),
 			PurgeAt:     time.Now().Add(time.Duration(days) * 24 * time.Hour),
 			RequestedBy: user, RequestedTenant: tenant, Status: "pending",
 		})

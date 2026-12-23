@@ -20,7 +20,7 @@ func (h *Handler) RegisterDevice(ctx context.Context, tenant uuid.UUID, name, pu
 		return Device{}, fmt.Errorf("%w: %v", ErrBadPublicKey, err)
 	}
 	d := Device{Name: name, PublicKey: publicKey}
-	d.ID = uuid.New()
+	d.ID = uuid.Must(uuid.NewV7())
 	d.Genesis = Genesis(d.ID)
 	err := orm.Transact(ctx, h.db, func(tx *orm.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('pos_device:'||$1::text))`, tenant); err != nil {

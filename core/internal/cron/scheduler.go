@@ -215,7 +215,7 @@ func (s *Scheduler) begin(ctx context.Context, c Cron) (CronHistory, error) {
 	s.running[c.ID] = true
 	s.mu.Unlock()
 	h := CronHistory{TenantID: c.TenantID, CronID: c.ID}
-	h.ID = uuid.New()
+	h.ID = uuid.Must(uuid.NewV7())
 	h.LogsFilepath = LogPath(s.logDir, c.TenantID, c.ID, h.ID)
 	created, err := s.histories.Create(ctx, h)
 	if err != nil {

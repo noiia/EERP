@@ -26,11 +26,17 @@ export function checkOpenSession(cur: SessionDraft, marketId: string, now = new 
   if (cur.market_id !== marketId) throw new PosRefusal('OTHER_MARKET_SESSION', 'Close the session of the other market first')
 }
 
+/** A UUIDv7 like the server's ids: the millisecond, then randomUUID's random bits and variant. */
+export function uuidv7(now = Date.now()): string {
+  const t = now.toString(16).padStart(12, '0')
+  return `${t.slice(0, 8)}-${t.slice(8)}-7${crypto.randomUUID().slice(15)}`
+}
+
 /** Today's session of this market: the open one, else a new one with its opening float. */
 export async function openSession(store: PosStore, marketId: string, openingFloat: number): Promise<SessionDraft> {
   const cur = await store.currentSession()
   if (cur) { checkOpenSession(cur, marketId); return cur }
-  const s: SessionDraft = { id: crypto.randomUUID(), market_id: marketId, opened_at: new Date().toISOString(), opening_float: openingFloat }
+  const s: SessionDraft = { id: uuidv7(), market_id: marketId, opened_at: new Date().toISOString(), opening_float: openingFloat }
   await store.openSession(s)
   // Best-effort: the session is open either way, the event only records it.
   store.logEvent('session_open', { session: s.id, float: openingFloat }).catch(() => undefined)

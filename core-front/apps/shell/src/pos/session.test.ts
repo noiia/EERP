@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { generateDeviceKey, genesis, type WireTicket } from './chain'
-import { cancelTicket, closeSession, NeedsConnection, NotSynced, PosRefusal, PreviousSessionOpen, openSession, printLines, reprint } from './session'
+import { cancelTicket, closeSession, NeedsConnection, NotSynced, PosRefusal, PreviousSessionOpen, openSession, printLines, reprint, uuidv7 } from './session'
 import { AlreadyCancelled, openPosStore, type PosStore, type TicketDraft } from './store'
 import { PosApiError, SessionClosing, type ZReport } from './types'
 
@@ -28,6 +28,10 @@ beforeEach(async () => {
   printLinesHtml.mockReset(); reconnectPrinter.mockReset()
 })
 const events = async () => (await s.pending()).events.map((e) => [e.kind, JSON.parse(e.payload)])
+
+it('uuidv7 carries the time, the version and the variant', () => {
+  expect(uuidv7(0x0123456789ab)).toMatch(/^01234567-89ab-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+})
 
 describe('openSession', () => {
   it('opens a session with its float and logs session_open', async () => {

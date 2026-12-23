@@ -114,7 +114,7 @@ func (s *Service) GetByID(ctx context.Context, id any) (map[string]any, error) {
 func (s *Service) Create(ctx context.Context, data map[string]any) (map[string]any, error) {
 	if s.meta.HasField("id") {
 		if _, exists := data["id"]; !exists {
-			data["id"] = uuid.New()
+			data["id"] = uuid.Must(uuid.NewV7())
 		}
 	}
 	now := time.Now()

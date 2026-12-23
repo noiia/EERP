@@ -138,7 +138,7 @@ type Invoice struct {
 
 | Field       | Column       | Behaviour                              |
 |-------------|--------------|----------------------------------------|
-| `ID`        | `id`         | UUID primary key, auto-generated       |
+| `ID`        | `id`         | UUIDv7 primary key, auto-generated ([ADR-055](../../docs/adr/ADR-055-uuidv7-ids.md)) |
 | `CreatedAt` | `created_at` | Set on INSERT                          |
 | `UpdatedAt` | `updated_at` | Set on INSERT and UPDATE               |
 | `DeletedAt` | `deleted_at` | `nil` = active; non-nil = soft-deleted |
