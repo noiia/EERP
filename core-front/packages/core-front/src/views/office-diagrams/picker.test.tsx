@@ -55,7 +55,14 @@ afterEach(() => {
   useSessionStore.setState({ identity: null })
 })
 
-function renderPicker(initial: string, onInsert: ReturnType<typeof vi.fn>) {
+function renderPicker(
+  initial: string,
+  onInsert: ReturnType<
+    typeof vi.fn<
+      (value: { image: string; width: number; height: number; data: string }) => Promise<void>
+    >
+  >,
+) {
   useSessionStore.setState({
     identity: { userId: 'u1', tenantId: 't1', roles: [], permissions: ['*:*:*'] },
   })
@@ -79,7 +86,9 @@ describe('DiagramPicker payload', () => {
       title: '  Planning  ',
       residual: false,
     })
-    const onInsert = vi.fn(async () => undefined)
+    const onInsert = vi.fn<
+      (value: { image: string; width: number; height: number; data: string }) => Promise<void>
+    >(async () => undefined)
     renderPicker(initial, onInsert)
     const update = await screen.findByRole('button', { name: 'Update diagram' })
     await waitFor(() => expect(update).not.toBeDisabled())
