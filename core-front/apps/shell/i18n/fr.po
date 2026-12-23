@@ -8,6 +8,15 @@ msgstr ""
 msgid "Menu"
 msgstr "Menu"
 
+msgid "Module pages"
+msgstr "Pages du module"
+
+msgid "Breadcrumb trail"
+msgstr "Fil d'Ariane"
+
+msgid "Account menu"
+msgstr "Menu du compte"
+
 msgid "Settings"
 msgstr "Paramètres"
 

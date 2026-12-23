@@ -11,6 +11,18 @@ msgstr ""
 msgid "Menu"
 msgstr ""
 
+#: src/components/AppTopBar.tsx
+msgid "Module pages"
+msgstr ""
+
+#: src/components/AppTopBar.tsx
+msgid "Breadcrumb trail"
+msgstr ""
+
+#: src/components/AppTopBar.tsx
+msgid "Account menu"
+msgstr ""
+
 #: src/components/AppTopBar.tsx app/settings/SettingsHub.tsx
 msgid "Settings"
 msgstr ""

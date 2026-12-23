@@ -46,7 +46,7 @@ export function CompanyLogo({ companyId }: { companyId: string }) {
   return (
     <>
       <Tooltip title={t(src ? 'Change the company logo' : 'Add the company logo')}>
-        <IconButton color="inherit" size="small" disabled={busy} onClick={() => input.current?.click()} sx={{ mr: 1, borderRadius: 1 }}
+        <IconButton color="inherit" disabled={busy} onClick={() => input.current?.click()} sx={{ mr: 1, borderRadius: 1, width: 44, height: 44 }}
           aria-label={t(src ? 'Change the company logo' : 'Add the company logo')}>
           {img || <FontAwesomeIcon icon={byPrefixAndName.fas['image']} />}
         </IconButton>

@@ -134,6 +134,21 @@ function crumbForPath(pathname: string, t: (msgid: string) => string): Crumb | n
   return { label: SEGMENT_LABEL_OVERRIDES[lastSegment] ?? titleize(lastSegment), href: pathname }
 }
 
+/** The DESIGN.md `nav-current` treatment shared by the root "Menu" crumb
+ * (current on /app) and the last trail crumb: weight 700, selected fill
+ * with on-selected text, 4 px radius. */
+const currentCrumbSx = (theme: {
+  palette: { action: { selected: string }; text: { primary: string } }
+  erp?: { 'on-selected': string }
+}) => ({
+  fontWeight: 700,
+  backgroundColor: theme.palette.action.selected,
+  color: theme.erp?.['on-selected'] ?? theme.palette.text.primary,
+  borderRadius: 4,
+  px: 1,
+  py: 0.25,
+})
+
 function PathBreadcrumbs({ pathname }: { pathname: string }) {
   const t = useT()
 
@@ -257,7 +272,12 @@ function PathBreadcrumbs({ pathname }: { pathname: string }) {
       {trail.length === 0 ? (
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
           <FontAwesomeIcon icon={byPrefixAndName.fas['house']} size="sm" />
-          <Typography variant="subtitle2" component="span">
+          <Typography
+            variant="subtitle2"
+            component="span"
+            aria-current="page"
+            sx={currentCrumbSx}
+          >
             {t('Menu')}
           </Typography>
         </Box>
@@ -286,14 +306,7 @@ function PathBreadcrumbs({ pathname }: { pathname: string }) {
             variant="subtitle2"
             component="span"
             aria-current="page"
-            sx={(theme) => ({
-              fontWeight: 700,
-              backgroundColor: theme.palette.action.selected,
-              color: theme.erp?.['on-selected'] ?? theme.palette.text.primary,
-              borderRadius: 4,
-              px: 1,
-              py: 0.25,
-            })}
+            sx={currentCrumbSx}
           >
             {/* The record's own name is never a translatable msgid, unlike every
                 other crumb segment (module/page slugs) — skip t() for it. */}
@@ -503,8 +516,9 @@ function CompanySwitcher({
           display: 'flex',
           alignItems: 'center',
           gap: 0.5,
-          minWidth: 32,
-          minHeight: 32,
+          // 44 px touch target (global minimum); fits the 48 px bar.
+          minWidth: 44,
+          minHeight: 44,
           // The same gap the notification bell keeps before this switcher.
           mr: 3,
           color: 'inherit',

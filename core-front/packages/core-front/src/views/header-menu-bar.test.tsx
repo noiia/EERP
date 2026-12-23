@@ -62,6 +62,28 @@ const configurationMenu: HeaderMenu = {
   ],
 }
 
+const longFrenchMenus: HeaderMenu[] = [
+  {
+    name: 'factures',
+    label: 'Gestion des factures fournisseurs très longues',
+    entries: [
+      { kind: 'line', label: 'Factures fournisseurs en attente de validation', path: '/facturation/factures' },
+      { kind: 'line', label: 'Factures clients émises ce mois-ci', path: '/facturation/factures-clients' },
+      {
+        kind: 'line',
+        label: 'Rapprochements bancaires réservés aux comptables',
+        path: '/facturation/rapprochements',
+        permission: 'facturation:rapprochement:read',
+      },
+    ],
+  },
+  {
+    name: 'clients',
+    label: 'Fiches clients et historique des paiements anciens',
+    entries: [{ kind: 'line', label: 'Fiches clients', path: '/facturation/clients' }],
+  },
+]
+
 describe('HeaderMenuButton', () => {
   it('navigates directly on click for a single-line menu — no dropdown for a list of one', () => {
     setIdentity([])
@@ -282,6 +304,36 @@ describe('AppHeaderMenuBar', () => {
 
     expect(await screen.findByRole('menuitem', { name: 'Products' })).toBeInTheDocument()
     expect(screen.getByRole('menuitem', { name: 'Configuration' })).toBeInTheDocument()
+    expect(pushMock).not.toHaveBeenCalled()
+  })
+
+  it('pins long French labels with restricted permissions in the collapsed drilldown: gated line absent, current marked, Back returns', async () => {
+    setIdentity([])
+    pathnameMock.mockReturnValue('/app/facturation/factures')
+    useContainerWidthMock.mockReturnValue({
+      width: 1000,
+      containerRef: { current: null },
+      mounted: true,
+    })
+    const { container, rerender } = render(<AppHeaderMenuBar menus={longFrenchMenus} />)
+    collapse(container)
+    rerender(<AppHeaderMenuBar menus={longFrenchMenus} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'App menus' }))
+    const factures = await screen.findByRole('menuitem', { name: 'Gestion des factures fournisseurs très longues' })
+    expect(factures).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('menuitem', { name: 'Fiches clients et historique des paiements anciens' })).not.toHaveAttribute('aria-current')
+
+    fireEvent.click(factures)
+    await waitFor(() =>
+      expect(screen.getByRole('menuitem', { name: 'Factures fournisseurs en attente de validation' })).toBeInTheDocument(),
+    )
+    expect(screen.getByRole('menuitem', { name: 'Factures fournisseurs en attente de validation' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.queryByRole('menuitem', { name: /rapprochements bancaires/i })).not.toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: 'Back' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Back' }))
+    expect(await screen.findByRole('menuitem', { name: 'Fiches clients et historique des paiements anciens' })).toBeInTheDocument()
     expect(pushMock).not.toHaveBeenCalled()
   })
 

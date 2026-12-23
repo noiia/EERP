@@ -57,6 +57,34 @@ const crmHeaderMenus: ModuleHeaderMenus[] = [
   },
 ]
 
+// Long French labels, one permission-gated line the default identity lacks.
+const longFrenchHeaderMenus: ModuleHeaderMenus[] = [
+  {
+    module: 'facturation',
+    menus: [
+      {
+        name: 'factures',
+        label: 'Gestion des factures fournisseurs très longues',
+        entries: [
+          { kind: 'line', label: 'Factures fournisseurs en attente de validation', path: '/facturation/factures' },
+          { kind: 'line', label: 'Factures clients émises ce mois-ci', path: '/facturation/factures-clients' },
+          {
+            kind: 'line',
+            label: 'Rapprochements bancaires réservés aux comptables',
+            path: '/facturation/rapprochements',
+            permission: 'facturation:rapprochement:read',
+          },
+        ],
+      },
+      {
+        name: 'clients',
+        label: 'Fiches clients et historique des paiements anciens',
+        entries: [{ kind: 'line', label: 'Fiches clients', path: '/facturation/clients' }],
+      },
+    ],
+  },
+]
+
 beforeEach(() => {
   searchMock.mockReturnValue(new URLSearchParams())
   pushMock.mockReset()
@@ -95,6 +123,40 @@ describe('AppTopBar', () => {
     expect(breadcrumb.getByRole('link', { name: 'Crm - List' })).not.toHaveStyle({
       fontWeight: '700',
     })
+  })
+
+  it('marks the root Menu crumb as current on /app, like the last trail crumb', () => {
+    pathnameMock.mockReturnValue('/app')
+    render(<AppTopBar identity={identity} />)
+    const breadcrumb = within(screen.getByRole('navigation', { name: 'breadcrumb' }))
+    const root = breadcrumb.getByText('Menu')
+    expect(root).toHaveAttribute('aria-current', 'page')
+    expect(root).toHaveStyle({ fontWeight: '700', backgroundColor: 'rgba(0, 0, 0, 0.08)' })
+    expect(breadcrumb.queryByRole('link', { name: 'Menu' })).not.toBeInTheDocument()
+  })
+
+  it('keeps long French menus with restricted permissions: bell and company reachable, unauthorized destination absent, previous path kept', () => {
+    pathnameMock.mockReturnValue('/app/facturation/accueil')
+    const { rerender } = render(
+      <AppTopBar identity={identity} headerMenus={longFrenchHeaderMenus} activeCompany={acme} companies={[acme]} />,
+    )
+    pathnameMock.mockReturnValue('/app/facturation/factures')
+    rerender(
+      <AppTopBar identity={identity} headerMenus={longFrenchHeaderMenus} activeCompany={acme} companies={[acme]} />,
+    )
+    expect(screen.getByRole('button', { name: 'Gestion des factures fournisseurs très longues' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Fiches clients et historique des paiements anciens' })).toBeInTheDocument()
+    const bell = screen.getByRole('button', { name: 'Notifications' })
+    const company = screen.getByRole('button', { name: /acme corp/i })
+    const nav = screen.getByRole('navigation', { name: /module pages/i })
+    expect(nav.compareDocumentPosition(bell) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(bell.nextElementSibling).toBe(company)
+    // Previous path remains a reachable ancestor crumb.
+    expect(within(screen.getByRole('navigation', { name: 'breadcrumb' })).getByRole('link', { name: 'Accueil' })).toHaveAttribute('href', '/app/facturation/accueil')
+    // The gated line is absent from the dropdown; the permitted line is present.
+    fireEvent.click(screen.getByRole('button', { name: 'Gestion des factures fournisseurs très longues' }))
+    expect(screen.getByRole('menuitem', { name: 'Factures fournisseurs en attente de validation' })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: /rapprochements bancaires/i })).not.toBeInTheDocument()
   })
 
   it('renders a surface bar at 48 px with an equal flow spacer and the page inset per breakpoint', () => {
@@ -348,6 +410,31 @@ describe('AppTopBar', () => {
       expect(screen.getByTestId('company-building-icon')).toHaveStyle({ fontSize: '14px' })
     })
 
+    it('keeps bell and company reachable with long French labels at the 768 compact breakpoint, unauthorized destination absent', () => {
+      window.matchMedia = ((query: string) => ({
+        matches: query.includes('768'),
+        media: query,
+        onchange: null,
+        addListener: () => {},
+        removeListener: () => {},
+        addEventListener: () => {},
+        removeEventListener: () => {},
+        dispatchEvent: () => false,
+      })) as typeof window.matchMedia
+      pathnameMock.mockReturnValue('/app/facturation/factures')
+      render(
+        <AppTopBar identity={identity} headerMenus={longFrenchHeaderMenus} activeCompany={acme} companies={[acme]} />,
+      )
+      expect(screen.getByRole('button', { name: 'Gestion des factures fournisseurs très longues' })).toBeInTheDocument()
+      const bell = screen.getByRole('button', { name: 'Notifications' })
+      const company = screen.getByRole('button', { name: /acme corp/i })
+      expect(bell.nextElementSibling).toBe(company)
+      expect(screen.queryByText('Acme Corp')).not.toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Gestion des factures fournisseurs très longues' }))
+      expect(screen.getByRole('menuitem', { name: 'Factures fournisseurs en attente de validation' })).toBeInTheDocument()
+      expect(screen.queryByRole('menuitem', { name: /rapprochements bancaires/i })).not.toBeInTheDocument()
+    })
+
     it('drops the company-name text, keeping the building icon accessible via aria-label', () => {
       pathnameMock.mockReturnValue('/app/crm/contacts')
       render(<AppTopBar identity={identity} activeCompany={acme} companies={[acme]} />)
@@ -506,6 +593,15 @@ describe('AppTopBar', () => {
     render(<AppTopBar identity={identity} activeCompany={acme} companies={[acme]} />)
     expect(screen.getByRole('button', { name: /acme corp/i })).toHaveStyle({ marginRight: '24px' })
     expect(screen.getByTestId('company-building-icon')).toHaveStyle({ fontSize: '14px' })
+  })
+
+  it('gives the company switcher a 44 px touch target inside the 48 px bar', () => {
+    pathnameMock.mockReturnValue('/app/crm/contacts')
+    render(<AppTopBar identity={identity} activeCompany={acme} companies={[acme]} />)
+    expect(screen.getByRole('button', { name: /acme corp/i })).toHaveStyle({
+      minWidth: '44px',
+      minHeight: '44px',
+    })
   })
 
   it('renders no company switcher when the active company is unknown', () => {
