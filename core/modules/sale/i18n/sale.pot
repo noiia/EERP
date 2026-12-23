@@ -246,3 +246,15 @@ msgstr ""
 
 msgid "Top customers"
 msgstr ""
+
+#. Home search aliases (comma-separated), not shown.
+msgid "search:Sale"
+msgstr ""
+
+#. Home search aliases (comma-separated), not shown.
+msgid "search:Taxes"
+msgstr ""
+
+#. Home search aliases (comma-separated), not shown.
+msgid "search:Price lists"
+msgstr ""

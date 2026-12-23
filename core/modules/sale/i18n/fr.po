@@ -328,3 +328,15 @@ msgstr "Par statut"
 
 msgid "Top customers"
 msgstr "Meilleurs clients"
+
+#. Home search aliases (comma-separated), not shown.
+msgid "search:Sale"
+msgstr "ventes, commercial, facturation, devis"
+
+#. Home search aliases (comma-separated), not shown.
+msgid "search:Taxes"
+msgstr "TVA, impôt"
+
+#. Home search aliases (comma-separated), not shown.
+msgid "search:Price lists"
+msgstr "tarifs, grille tarifaire, remise"
