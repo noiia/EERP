@@ -11,8 +11,10 @@ export interface QuoteLine {
   variant_name?: string
   quantity: number
   unit?: string
-  tax_rate?: number
   unit_price?: number
+  /** Server-computed, like SaleLine's — from the line's `taxes` (quote_line_tax). */
+  subtotal?: number
+  total?: number
 }
 
 // quote_line's own descriptor — needed for the quote form's one2many
@@ -41,9 +43,17 @@ const quoteLineFields: ViewDescriptor['fields'] = [
     type: 'relation',
     relation: { entity: 'product_uoms', kind: 'many2one', labelField: 'name' },
   },
-  { name: 'tax_rate', label: 'Tax', type: 'number', widget: 'percent', readOnly: true },
   { name: 'unit_price', label: 'Unit price (excl. tax)', type: 'number', widget: 'float', readOnly: true },
   linePriceListField,
+  // The line's taxes: they start as its variant's (variant_tax.go); quote_line_tax
+  // Create/Delete are hand-mounted so (un)tagging recomputes total below.
+  {
+    name: 'taxes',
+    label: 'Taxes',
+    type: 'relation',
+    relation: { entity: 'sale_tax', kind: 'many2many', via: 'quote_line_tax', labelField: 'name' },
+  },
+  { name: 'total', label: 'Total', type: 'number', widget: 'monetary', readOnly: true },
 ]
 
 const quoteLineFormView: ViewDescriptor = {

@@ -1262,6 +1262,7 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	// into a product-price/tax/unit snapshot and roll the invoice's totals back
 	// up. See modules/sale/handler.go.
 	saleLineHandler := sale.NewHandler(
+		app.DB,
 		orm.MustRepo[sale.SaleLine](app.DB),
 		orm.MustRepo[sale.Invoice](app.DB),
 		orm.MustRepo[warehouse.ProductVariant](app.DB),
@@ -1327,6 +1328,8 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	srv.Echo().POST("/api/v1/invoice/:id/confirm", saleWorkflow.ConfirmInvoice, jwtMw, permMw, gate)
 	srv.Echo().POST("/api/v1/invoice/:id/send", saleWorkflow.SendInvoice, jwtMw, permMw, gate)
 	srv.Echo().POST("/api/v1/quote/:id/reprice", saleWorkflow.RepriceQuote, jwtMw, permMw, gate)
+	srv.Echo().POST("/api/v1/quote/:id/recalculate", saleWorkflow.RecalculateQuote, jwtMw, permMw, gate)
+	srv.Echo().POST("/api/v1/quote/:id/tax_check", saleWorkflow.TaxCheckQuote, jwtMw, permMw, gate)
 	srv.Echo().POST("/api/v1/invoice/:id/reprice", saleWorkflow.RepriceInvoice, jwtMw, permMw, gate)
 	// Price lists (#112): item consistency, and a list's first client moves it
 	// from the general default priority (10) to the client default (20).
@@ -1336,6 +1339,7 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	srv.Echo().POST("/api/v1/price_list_client", handlers["price_list_client"].Create, jwtMw, permMw, gate, priceLists.BumpPriority)
 
 	quoteLineHandler := sale.NewQuoteHandler(
+		app.DB,
 		orm.MustRepo[sale.QuoteLine](app.DB),
 		orm.MustRepo[sale.Quote](app.DB),
 		orm.MustRepo[warehouse.ProductVariant](app.DB),
@@ -1348,6 +1352,10 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	quoteLineGroup.POST("", quoteLineHandler.Create)
 	quoteLineGroup.PUT("/:id", quoteLineHandler.Update)
 	quoteLineGroup.DELETE("/:id", quoteLineHandler.Delete)
+	// quote_line_tax: same recompute cascade as sale_line_tax above.
+	quoteLineTaxGroup := srv.Echo().Group("/api/v1/quote_line_tax", jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
+	quoteLineTaxGroup.POST("", quoteLineHandler.CreateLineTax)
+	quoteLineTaxGroup.DELETE("/:id", quoteLineHandler.DeleteLineTax)
 
 	// ── propertymanagement: property_management GET + equipment-status
 	// Create + rent-receipt Delete override ──────────────────────────────────

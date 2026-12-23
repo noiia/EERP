@@ -41,12 +41,12 @@ func TestSaleHandlers_RefusalsAndDatabaseDown(t *testing.T) {
 		t.Fatalf("register: %v", err)
 	}
 	db := testdb.Closed(t).DB
-	lines := NewHandler(
+	lines := NewHandler(db,
 		orm.MustRepo[SaleLine](db), orm.MustRepo[Invoice](db), orm.MustRepo[warehouse.ProductVariant](db),
 		orm.MustRepo[warehouse.Product](db), orm.MustRepo[SaleTax](db), orm.MustRepo[SaleLineTax](db),
 		orm.MustRepo[ProductTax](db), orm.MustRepo[warehouse.ProductUoms](db), settings.NewRepository(db), company.NewRepository(db),
 	)
-	quotes := NewQuoteHandler(
+	quotes := NewQuoteHandler(db,
 		orm.MustRepo[QuoteLine](db), orm.MustRepo[Quote](db), orm.MustRepo[warehouse.ProductVariant](db),
 		orm.MustRepo[warehouse.Product](db), orm.MustRepo[ProductTax](db), orm.MustRepo[SaleTax](db), orm.MustRepo[warehouse.ProductUoms](db),
 	)
@@ -76,6 +76,14 @@ func TestSaleHandlers_RefusalsAndDatabaseDown(t *testing.T) {
 		{"update quote line: database down", quotes.Update, id, `{}`, false},
 		{"delete quote line: bad id", quotes.Delete, "nope", "", true},
 		{"delete quote line: database down", quotes.Delete, id, "", false},
+		{"quote line tax: malformed", quotes.CreateLineTax, "", `{`, true},
+		{"quote line tax: database down", quotes.CreateLineTax, "", `{"quote_line_id":"` + id + `","sale_tax_id":"` + id + `"}`, false},
+		{"delete quote line tax: bad id", quotes.DeleteLineTax, "nope", "", true},
+		{"delete quote line tax: database down", quotes.DeleteLineTax, id, "", false},
+		{"recalculate quote: bad id", flow.RecalculateQuote, "nope", "", true},
+		{"recalculate quote: database down", flow.RecalculateQuote, id, "", false},
+		{"tax check: bad id", flow.TaxCheckQuote, "nope", "", true},
+		{"tax check: database down", flow.TaxCheckQuote, id, "", false},
 		{"confirm quote: bad id", flow.ConfirmQuote, "nope", "", true},
 		{"confirm invoice: database down", flow.ConfirmInvoice, id, "", false},
 		{"send quote: bad id", flow.SendQuote, "nope", "", true},

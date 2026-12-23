@@ -12,12 +12,10 @@ export interface SaleLine {
   variant_name?: string
   quantity: number
   unit?: string
-  /** 0..1 ratio, snapshotted from the product; the percent widget displays it ×100. */
-  tax_rate?: number
   unit_price?: number
-  /** Server-computed final price — quantity × unit_price, plus tax_rate
-   * above, plus every tag in `taxes` below (percentage or fixed) — see
-   * core/modules/sale/handler.go's computeLineTotal. Whether this already
+  /** Server-computed final price — quantity × unit_price plus every tax in
+   * `taxes` (percentage or fixed, cascaded by rank) — see
+   * core/modules/sale/handler.go's ComputeLineTotal. Whether this already
    * has tax baked in or tax sits on top of quantity×unit_price depends on
    * the workspace's Settings -> Tax price mode. Never hand-typed. */
   total?: number
@@ -36,8 +34,8 @@ export interface SaleLine {
 // "product.variant many2one" first column, and unit_price is read-only
 // because the backend snapshots it from the chosen variant's product
 // (core/modules/sale/handler.go) — never hand-typed. The line's taxes are
-// the Taxes tags (they start as its product's — product_tax.go); tax_rate,
-// a variant's own extra rate, isn't shown: Go still adds it into Total.
+// the Taxes tags (they start as its variant's: the product's taxes plus the
+// variant's extra ones — variant_tax.go).
 const saleLineFields: ViewDescriptor['fields'] = [
   {
     name: 'invoice_id',

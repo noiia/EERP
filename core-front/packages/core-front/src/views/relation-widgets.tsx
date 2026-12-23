@@ -1812,9 +1812,9 @@ export function RelationListWidget({ field, disabled, entity, recordId, draft }:
 /**
  * type: 'totals' / widget: 'recap' — the sale/quote/property-management
  * form's totals block: Untaxed Amount, one Tax row (the aggregate, not
- * per-rate — a line's tax can now be a mix of its own tax_rate PLUS any
- * number of tagged sale_tax rows, percentage or fixed, which no longer
- * collapses into "one rate per line" the way a per-rate breakdown needs —
+ * per-rate — a line's tax is any number of tagged sale_tax rows, percentage
+ * or fixed, cascaded by rank, which doesn't collapse into "one rate per
+ * line" the way a per-rate breakdown needs —
  * see core/modules/sale/module.go's SaleLine.Total doc comment), a divider,
  * then the grand Total. Replaces three bare readOnly fields (subtotal/
  * tax_amount/total) that used to sit in the form body: this widget reads
@@ -1872,18 +1872,11 @@ export function TaxTotalsWidget({ field, recordId, draft }: WidgetProps) {
     // sale_line/quote_line always intended.
     const quantity = row.quantity === undefined ? 1 : Number(row.quantity) || 0
     const amount = quantity * (Number(row.unit_price) || 0)
-    subtotal += amount
-    // row.total is the line's own final price, already computed server-side
-    // (see this widget's own doc comment) — absent only for an entity that
-    // predates this column (quote_line, which this widget also still reads
-    // for sale.quote_totals, and never got the many2many taxes/Total this
-    // feature added — out of scope, see sale/module.go's own doc comment);
-    // fall back to its own tax_rate applied inline, the exact math this
-    // widget used everywhere before Total existed.
-    total +=
-      row.total === undefined
-        ? amount + amount * (Number(row.tax_rate) || 0)
-        : Number(row.total) || 0
+    // row.subtotal/row.total are the line's own figures, computed server-side
+    // (see this widget's own doc comment); a line entity without them is
+    // untaxed.
+    subtotal += row.subtotal === undefined ? amount : Number(row.subtotal) || 0
+    total += row.total === undefined ? amount : Number(row.total) || 0
   }
   // widgetOptions.previewAmountField (opt-in, e.g. propertymanagement's
   // rent_price): a SIBLING draft field folded into subtotal/total alongside

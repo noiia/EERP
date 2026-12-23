@@ -238,7 +238,7 @@ const formFields: ViewDescriptor['fields'] = [
     type: 'relation',
     relation: { entity: 'sale_line', kind: 'one2many', inverseField: 'invoice_id', labelField: 'variant_name' },
     // Explicit columns: the line's Taxes tags (resolved per row from the line
-    // form's own `taxes` many2many) instead of the raw tax_rate, the unit Go
+    // form's own `taxes` many2many), the unit Go
     // prints from the line's UoM, and no raw ids (variant_id, uom_id).
     widgetOptions: {
       deletable: true,

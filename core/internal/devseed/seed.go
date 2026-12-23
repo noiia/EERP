@@ -255,23 +255,29 @@ JOIN sale_tax t ON t.tenant_id = p.tenant_id AND t.kind = 'percentage' AND t.del
 WHERE p.tenant_id = $1 AND p.reference LIKE 'SEED-%' AND $2::int IS NOT NULL`},
 
 	{"product_variant", `
-INSERT INTO product_variant (tenant_id, product_id, name, unit_price, tax_rate, created_at)
+INSERT INTO product_variant (tenant_id, product_id, name, unit_price, created_at)
 SELECT $1, p.id, p.name || ' — ' || (ARRAY['S','M','L','XL','Standard','Plus'])[1 + (row_number() OVER (ORDER BY p.reference))::int % 6],
   CASE WHEN random() < 0.3 THEN round((p.unit_price * (0.9 + random() * 0.3))::numeric, 2) END,
-  CASE WHEN random() < 0.05 THEN 0.055 END,
   p.created_at
 FROM product p WHERE p.tenant_id = $1 AND p.reference LIKE 'SEED-%' AND $2::int IS NOT NULL`},
 
+	// ~5% of the variants carry an extra tax of their own (sale's variant_tax).
+	{"variant_tax", `
+INSERT INTO variant_tax (tenant_id, variant_id, sale_tax_id)
+SELECT $1, v.id, t.id
+FROM product_variant v JOIN product p ON p.id = v.product_id
+JOIN LATERAL (SELECT id FROM sale_tax WHERE tenant_id = $1 AND name = 'VAT 5.5%' AND deleted_at IS NULL ORDER BY created_at LIMIT 1) t ON true
+WHERE v.tenant_id = $1 AND p.reference LIKE 'SEED-%' AND abs(hashtext(v.id::text)) % 100 < 5
+  AND NOT EXISTS (SELECT 1 FROM product_tax pt WHERE pt.product_id = p.id AND pt.sale_tax_id = t.id AND pt.deleted_at IS NULL)
+  AND $2::int IS NOT NULL`},
+
 	{"", `
 CREATE TEMP TABLE seed_variants ON COMMIT DROP AS
-SELECT row_number() OVER (ORDER BY p.reference) AS idx, v.id, v.name, ''::text AS unit,
-  COALESCE(v.unit_price, p.unit_price) AS price,
-  -- A line's rate: the product's percentage taxes plus the variant's own.
-  COALESCE(v.tax_rate, 0) + COALESCE((SELECT sum(t.rate) FROM product_tax pt JOIN sale_tax t ON t.id = pt.sale_tax_id
-    WHERE pt.product_id = p.id AND pt.deleted_at IS NULL AND t.kind = 'percentage' AND t.deleted_at IS NULL), 0) AS rate
+SELECT row_number() OVER (ORDER BY p.reference) AS idx, v.id, p.id AS product_id, v.name, ''::text AS unit,
+  COALESCE(v.unit_price, p.unit_price) AS price
 FROM product_variant v JOIN product p ON p.id = v.product_id
 WHERE v.tenant_id = $1 AND p.reference LIKE 'SEED-%' AND $2::int IS NOT NULL`},
-}, analyze("seed_variants", "product", "product_variant"), []step{
+}, append(analyze("seed_variants", "product", "product_variant"), step{sql: "CREATE UNIQUE INDEX ON seed_variants (id)"}), []step{
 
 	{"contact", `
 INSERT INTO contact (tenant_id, name, email, company, status, kind, created_at)
@@ -342,15 +348,31 @@ SELECT row_number() OVER (ORDER BY number) AS idx, id, status FROM quote WHERE t
 }, analyze("seed_quotes", "quote"), []step{
 
 	{"quote_line", `
-INSERT INTO quote_line (tenant_id, quote_id, variant_id, variant_name, quantity, unit, tax_rate, unit_price)
-SELECT $1, q.id, v.id, v.name, 1 + (random() * 9)::int, v.unit, v.rate, v.price
+INSERT INTO quote_line (tenant_id, quote_id, variant_id, variant_name, quantity, unit, unit_price, subtotal, total)
+SELECT $1, q.id, v.id, v.name, l.qty, v.unit, v.price, round((l.qty * v.price)::numeric, 2), round((l.qty * v.price)::numeric, 2)
 FROM seed_quotes q CROSS JOIN generate_series(1, 2) AS k
-JOIN seed_variants v ON v.idx = 1 + (q.idx * 31 + k * 7919) % $2`},
+JOIN seed_variants v ON v.idx = 1 + (q.idx * 31 + k * 7919) % $2
+CROSS JOIN LATERAL (SELECT 1 + (q.idx * 5 + k * 3) % 10 AS qty) l`},
 }, analyze2("quote_line"), []step{
+	// A line's taxes are its variant's: the product's plus the variant's own.
+	{"quote_line_tax", `
+INSERT INTO quote_line_tax (tenant_id, quote_line_id, sale_tax_id)
+SELECT $1, l.id, x.sale_tax_id
+FROM quote_line l JOIN seed_quotes sq ON sq.id = l.quote_id JOIN seed_variants v ON v.id = l.variant_id
+JOIN LATERAL (SELECT sale_tax_id FROM product_tax WHERE product_id = v.product_id AND deleted_at IS NULL
+              UNION SELECT sale_tax_id FROM variant_tax WHERE variant_id = v.id AND deleted_at IS NULL) x ON true
+WHERE $2::int IS NOT NULL`},
 	{"", `
-UPDATE quote q SET subtotal = s.sub, tax_amount = s.tax, total = s.sub + s.tax
-FROM (SELECT l.quote_id, round(sum(l.quantity * l.unit_price)::numeric, 2)::float8 AS sub,
-             round(sum(l.quantity * l.unit_price * l.tax_rate)::numeric, 2)::float8 AS tax
+UPDATE quote_line l SET total = round((l.subtotal * (1 + x.rate) + x.fixed)::numeric, 2)
+FROM (SELECT qlt.quote_line_id,
+             sum(CASE WHEN t.kind = 'fixed' THEN 0 ELSE t.rate END) AS rate,
+             sum(CASE WHEN t.kind = 'fixed' THEN t.amount ELSE 0 END) AS fixed
+      FROM quote_line_tax qlt JOIN sale_tax t ON t.id = qlt.sale_tax_id
+      WHERE qlt.tenant_id = $1 GROUP BY qlt.quote_line_id) x
+WHERE l.id = x.quote_line_id AND $2::int IS NOT NULL`},
+	{"", `
+UPDATE quote q SET subtotal = s.sub, tax_amount = round((s.tot - s.sub)::numeric, 2), total = s.tot
+FROM (SELECT l.quote_id, sum(l.subtotal) AS sub, sum(l.total) AS tot
       FROM quote_line l JOIN seed_quotes sq ON sq.id = l.quote_id GROUP BY l.quote_id) s
 WHERE q.id = s.quote_id AND q.tenant_id = $1 AND $2::int IS NOT NULL`},
 
@@ -382,19 +404,27 @@ SELECT row_number() OVER (ORDER BY number) AS idx, id FROM invoice WHERE tenant_
 }, analyze("seed_invoices", "invoice"), []step{
 
 	{"sale_line", `
-INSERT INTO sale_line (tenant_id, invoice_id, variant_id, variant_name, quantity, unit, tax_rate, unit_price, subtotal, total)
-SELECT $1, inv.id, v.id, v.name, l.qty, v.unit, v.rate, v.price,
-  round((l.qty * v.price)::numeric, 2), round((l.qty * v.price * (1 + v.rate))::numeric, 2)
+INSERT INTO sale_line (tenant_id, invoice_id, variant_id, variant_name, quantity, unit, unit_price, subtotal, total)
+SELECT $1, inv.id, v.id, v.name, l.qty, v.unit, v.price,
+  round((l.qty * v.price)::numeric, 2), round((l.qty * v.price)::numeric, 2)
 FROM seed_invoices inv CROSS JOIN generate_series(1, 2) AS k
 JOIN seed_variants v ON v.idx = 1 + (inv.idx * 17 + k * 104729) % $2
 CROSS JOIN LATERAL (SELECT 1 + (inv.idx * 7 + k * 3) % 10 AS qty) l`},
 
-	// Multiple taxes: a quarter of the lines also carry the 1% local levy,
-	// ~15% the fixed eco-participation — tags on top of the line's own VAT
-	// rate, exactly how sale.computeLineTotal stacks them. The pick hashes
+	// A line's taxes are its variant's (product's + variant's own); a quarter
+	// of the lines also carry the 1% local levy, ~15% the fixed
+	// eco-participation — tags on top, all at rank 0, so they sum like
+	// sale.ComputeLineTotal. The pick hashes
 	// the line id rather than calling random(): the planner pushes a
 	// volatile random() filter down into the 6-row sale_tax scan, drawing
 	// once per TAX instead of once per line (all lines or none).
+	{"sale_line_tax", `
+INSERT INTO sale_line_tax (tenant_id, sale_line_id, sale_tax_id)
+SELECT $1, l.id, x.sale_tax_id
+FROM sale_line l JOIN seed_invoices si ON si.id = l.invoice_id JOIN seed_variants v ON v.id = l.variant_id
+JOIN LATERAL (SELECT sale_tax_id FROM product_tax WHERE product_id = v.product_id AND deleted_at IS NULL
+              UNION SELECT sale_tax_id FROM variant_tax WHERE variant_id = v.id AND deleted_at IS NULL) x ON true
+WHERE $2::int IS NOT NULL`},
 	{"sale_line_tax", `
 INSERT INTO sale_line_tax (tenant_id, sale_line_id, sale_tax_id)
 SELECT $1, l.id, t.id
@@ -405,7 +435,7 @@ WHERE ((t.name = 'Local levy 1%' AND abs(hashtext(l.id::text)) % 100 < 25)
   AND $2::int IS NOT NULL`},
 }, analyze2("sale_line", "sale_line_tax"), []step{
 	{"", `
-UPDATE sale_line l SET total = round((l.subtotal * (1 + l.tax_rate + x.rate) + x.fixed)::numeric, 2)
+UPDATE sale_line l SET total = round((l.subtotal * (1 + x.rate) + x.fixed)::numeric, 2)
 FROM (SELECT slt.sale_line_id,
              sum(CASE WHEN t.kind = 'fixed' THEN 0 ELSE t.rate END) AS rate,
              sum(CASE WHEN t.kind = 'fixed' THEN t.amount ELSE 0 END) AS fixed

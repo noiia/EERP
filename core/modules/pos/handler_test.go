@@ -256,7 +256,7 @@ func TestBootstrap_MapsCatalogAndIssuer(t *testing.T) {
 	}
 	co, uom, pid, vid, t1, t2 := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	t.Cleanup(func() {
-		for _, tbl := range []string{"picture", "app_settings", "product_tax", "sale_tax", "product_variant", "product", "product_uoms", "company"} {
+		for _, tbl := range []string{"picture", "app_settings", "product_tax", "variant_tax", "sale_tax", "product_variant", "product", "product_uoms", "company"} {
 			_, _ = app.DB.Exec(ctx, `DELETE FROM `+tbl+` WHERE tenant_id=$1`, tenant)
 		}
 	})
@@ -268,9 +268,12 @@ func TestBootstrap_MapsCatalogAndIssuer(t *testing.T) {
 	exec(`INSERT INTO picture (id, tenant_id, table_name, record_id, field, object_key, mime, size) VALUES ($1,$2,'company',$3,'logo','k','image/png',1)`, logo, tenant, co)
 	exec(`INSERT INTO product_uoms (id, tenant_id, name, type, symbol) VALUES ($1,$2,'Kilogram','weight','kg')`, uom, tenant)
 	exec(`INSERT INTO product (id, tenant_id, name, reference, unit_price, uom_id) VALUES ($1,$2,'Apple','PRD-1',2.5,$3)`, pid, tenant, uom)
-	exec(`INSERT INTO product_variant (id, tenant_id, product_id, name, unit_price, tax_rate) VALUES ($1,$2,$3,'Big',3.5,0.1)`, vid, tenant, pid)
+	exec(`INSERT INTO product_variant (id, tenant_id, product_id, name, unit_price) VALUES ($1,$2,$3,'Big',3.5)`, vid, tenant, pid)
 	exec(`INSERT INTO sale_tax (id, tenant_id, name, kind, rate, amount) VALUES ($1,$3,'VAT','percentage',0.2,0),($2,$3,'Eco','fixed',0,0.05)`, t1, t2, tenant)
 	exec(`INSERT INTO product_tax (tenant_id, product_id, sale_tax_id) VALUES ($1,$2,$3),($1,$2,$4)`, tenant, pid, t1, t2)
+	t3 := uuid.New()
+	exec(`INSERT INTO sale_tax (id, tenant_id, name, kind, rate, amount) VALUES ($1,$2,'Extra','percentage',0.1,0)`, t3, tenant)
+	exec(`INSERT INTO variant_tax (tenant_id, variant_id, sale_tax_id) VALUES ($1,$2,$3)`, tenant, vid, t3)
 	m := seedMarket(t, app, tenant)
 	call(t, app, tenant, "PUT", "/api/v1/pos/markets/"+m.String()+"/password", `{"password":"1234"}`)
 
@@ -312,7 +315,7 @@ func TestBootstrap_MapsCatalogAndIssuer(t *testing.T) {
 	if kinds["percentage"].Rate != 0.2 || kinds["fixed"].Amount != 0.05 {
 		t.Errorf("taxes = %+v", p.Taxes)
 	}
-	if len(p.Variants) != 1 || *p.Variants[0].UnitPrice != 3.5 || *p.Variants[0].TaxRate != 0.1 || p.Variants[0].ID != vid {
+	if len(p.Variants) != 1 || *p.Variants[0].UnitPrice != 3.5 || len(p.Variants[0].Taxes) != 1 || p.Variants[0].Taxes[0].ID != t3 || p.Variants[0].Taxes[0].Rate != 0.1 || p.Variants[0].ID != vid {
 		t.Errorf("variants = %+v", p.Variants)
 	}
 }

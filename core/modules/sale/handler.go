@@ -27,7 +27,7 @@ import (
 // unmodified, same "override only what needs it" shape as
 // modules/crminheritdemo/handler.go.
 //
-// Every mutation needs interception because a line's Unit/TaxRate/UnitPrice
+// Every mutation needs interception because a line's Unit/UnitPrice
 // must be resolved from its product/variant (Create), possibly re-resolved
 // (Update), and the parent invoice's Subtotal/TaxAmount/Total rollups must
 // stay in sync with whichever lines exist afterward — see
@@ -36,6 +36,7 @@ import (
 // TenantID is forced from the JWT identity by hand, same as
 // crminheritdemo/notebook/pictures already do.
 type Handler struct {
+	db            orm.Executor
 	lines         *orm.Repository[SaleLine]
 	invoices      *orm.Repository[Invoice]
 	variants      *orm.Repository[warehouse.ProductVariant]
@@ -58,6 +59,7 @@ func (h *Handler) WithPriceLists(ex orm.Executor) *Handler {
 }
 
 func NewHandler(
+	db orm.Executor,
 	lines *orm.Repository[SaleLine],
 	invoices *orm.Repository[Invoice],
 	variants *orm.Repository[warehouse.ProductVariant],
@@ -70,7 +72,7 @@ func NewHandler(
 	companies *company.Repository,
 ) *Handler {
 	return &Handler{
-		lines: lines, invoices: invoices, variants: variants, products: products,
+		db: db, lines: lines, invoices: invoices, variants: variants, products: products,
 		taxes: taxes, lineTaxes: lineTaxes, productTaxes: productTaxes, uoms: uoms,
 		settingsStore: settingsStore, companies: companies,
 	}
@@ -107,9 +109,9 @@ func (h *Handler) Create(c *echo.Context) error {
 	if err := priceLine(ctx, h.pricing, identity.TenantID, doc, productID, body.VariantID, body.Quantity, &body.UnitPrice, &body.PriceListID); err != nil {
 		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not read the price lists.")
 	}
-	// The line starts with its product's taxes (product_tax.go), linked
+	// The line starts with its variant's taxes (variant_tax.go), linked
 	// right after the insert — a sale_line_tax row needs the line's id.
-	taxes, err := productTaxes(ctx, h.productTaxes, h.taxes, identity.TenantID, productID)
+	taxes, err := variantLineTaxes(ctx, h.db, identity.TenantID, productID, body.VariantID)
 	if err != nil {
 		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not read the product's taxes.")
 	}
@@ -117,7 +119,7 @@ func (h *Handler) Create(c *echo.Context) error {
 	if err != nil {
 		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not resolve the tax price mode.")
 	}
-	body.Subtotal, body.Total = ComputeLineTotal(body.Quantity*body.UnitPrice, body.TaxRate, taxes, included)
+	body.Subtotal, body.Total = ComputeLineTotal(body.Quantity*body.UnitPrice, taxes, included)
 
 	created, err := h.lines.Create(ctx, body)
 	if err != nil {
@@ -134,7 +136,7 @@ func (h *Handler) Create(c *echo.Context) error {
 }
 
 // Update handles PUT /api/v1/sale_line/:id. VariantID and/or Quantity may
-// change; Unit/TaxRate/UnitPrice are always re-snapshotted from the
+// change; Unit/UnitPrice are always re-snapshotted from the
 // (possibly new) variant's product — never left stale from a prior edit.
 func (h *Handler) Update(c *echo.Context) error {
 	identity := auth.MustIdentity(c.Request().Context())
@@ -192,23 +194,22 @@ func (h *Handler) Update(c *echo.Context) error {
 	} else {
 		merged.UnitPrice, merged.PriceListID = existing.UnitPrice, existing.PriceListID
 	}
-	// Another variant: the line's taxes become the new product's. A plain
+	// Another variant: the line's taxes become the new variant's. A plain
 	// quantity edit keeps whatever taxes are linked (the user may have
 	// tagged or untagged some since).
-	if merged.VariantID != existing.VariantID {
-		if err := h.relinkProductTaxes(ctx, identity.TenantID, id, productID); err != nil {
+	var taxes []SaleTax
+	if variantChanged {
+		if taxes, err = relinkSaleLineTaxes(ctx, h.db, identity.TenantID, id, productID, merged.VariantID); err != nil {
 			return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not link the line's taxes.")
 		}
-	}
-	taxes, err := h.linkedTaxes(ctx, identity.TenantID, id)
-	if err != nil {
+	} else if taxes, err = h.linkedTaxes(ctx, identity.TenantID, id); err != nil {
 		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not read the line's taxes.")
 	}
 	included, err := h.taxIncluded(ctx, identity)
 	if err != nil {
 		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not resolve the tax price mode.")
 	}
-	merged.Subtotal, merged.Total = ComputeLineTotal(merged.Quantity*merged.UnitPrice, merged.TaxRate, taxes, included)
+	merged.Subtotal, merged.Total = ComputeLineTotal(merged.Quantity*merged.UnitPrice, taxes, included)
 
 	updated, err := h.lines.Update(ctx, merged, id)
 	if err != nil {
@@ -322,7 +323,7 @@ func (h *Handler) recomputeLineAndInvoice(ctx context.Context, identity auth.Ide
 	if err != nil {
 		return err
 	}
-	line.Subtotal, line.Total = ComputeLineTotal(line.Quantity*line.UnitPrice, line.TaxRate, taxes, included)
+	line.Subtotal, line.Total = ComputeLineTotal(line.Quantity*line.UnitPrice, taxes, included)
 	if _, err := h.lines.Update(ctx, line, lineID); err != nil {
 		return err
 	}
@@ -379,8 +380,8 @@ type taxLevel struct {
 	rate, fixed float64
 }
 
-// taxLevels groups the taxes by rank, ascending. The line's legacy rate joins DefaultTaxRank.
-func taxLevels(legacyRate float64, taxes []SaleTax) []taxLevel {
+// taxLevels groups the taxes by rank, ascending.
+func taxLevels(taxes []SaleTax) []taxLevel {
 	byRank := map[int]*taxLevel{}
 	level := func(rank int) *taxLevel {
 		l, ok := byRank[rank]
@@ -389,9 +390,6 @@ func taxLevels(legacyRate float64, taxes []SaleTax) []taxLevel {
 			byRank[rank] = l
 		}
 		return l
-	}
-	if legacyRate != 0 {
-		level(DefaultTaxRank).rate += legacyRate
 	}
 	for _, t := range taxes {
 		l := level(t.Rank)
@@ -411,25 +409,20 @@ func taxLevels(legacyRate float64, taxes []SaleTax) []taxLevel {
 
 // ComputeLineTotal is the pure money math behind a line's own Subtotal/Total
 // — pulled out so it's testable without a DB (see handler_test.go). base is
-// quantity × unit_price; legacyRate is the line's own product-resolved
-// TaxRate (module.go's SaleLine.Total doc comment: kept, not replaced);
-// taxes are the tags on top, each either a percentage or a flat fixed
-// amount. Taxes cascade by ascending rank: each rank is computed on the
-// base plus the taxes of the previous ranks; taxes sharing a rank share
-// the same base and are summed. The legacy rate joins DefaultTaxRank.
+// quantity × unit_price; taxes are the line's tax links, each a percentage or
+// a flat fixed amount. Taxes cascade by ascending rank: each rank is computed
+// on the base plus the taxes of the previous ranks; taxes sharing a rank share
+// the same base and are summed.
 //
 // included selects which of base's two possible meanings applies (Settings
 // -> Global settings -> Tax, internal/settings.TaxPriceModeKey):
-//   - false (tax_excluded, the original behavior): base is already
-//     tax-free — total is base plus every rank's tax computed on top of it
-//     ("12€ + 20% tax" -> 14.40€).
-//   - true (tax_included): base is the FINAL, tax-inclusive price as
-//     entered/resolved — total is simply base, and subtotal is solved for
-//     backwards, highest rank first, so the tax breakdown
-//     (invoice Subtotal/TaxAmount) still adds up ("12€ including 20% tax"
-//     stays 12€, of which 10€ is the pre-tax subtotal and 2€ is tax).
-func ComputeLineTotal(base, legacyRate float64, taxes []SaleTax, included bool) (subtotal, total float64) {
-	levels := taxLevels(legacyRate, taxes)
+//   - false (tax_excluded): base is tax-free — total is base plus every
+//     rank's tax on top of it ("12€ + 20% tax" -> 14.40€).
+//   - true (tax_included): base is the final, tax-inclusive price — total is
+//     base, and subtotal is solved for backwards, highest rank first ("12€
+//     including 20% tax" stays 12€, of which 10€ is the pre-tax subtotal).
+func ComputeLineTotal(base float64, taxes []SaleTax, included bool) (subtotal, total float64) {
+	levels := taxLevels(taxes)
 	if included {
 		sub := base
 		for i := len(levels) - 1; i >= 0; i-- {
@@ -444,31 +437,8 @@ func ComputeLineTotal(base, legacyRate float64, taxes []SaleTax, included bool) 
 	return base, acc
 }
 
-// effectiveRate is the single rate reproducing a quote line's percentage taxes (quotes ignore
-// fixed amounts, as before). One rate-bearing level -> the plain sum, identical to the old
-// percentageRate(taxes)+legacyRate; several -> compounded.
-func effectiveRate(legacyRate float64, taxes []SaleTax) float64 {
-	var levels []taxLevel
-	for _, l := range taxLevels(legacyRate, taxes) {
-		if l.rate != 0 {
-			levels = append(levels, l)
-		}
-	}
-	switch len(levels) {
-	case 0:
-		return 0
-	case 1:
-		return percentageRate(taxes) + legacyRate
-	}
-	f := 1.0
-	for _, l := range levels {
-		f *= 1 + l.rate
-	}
-	return f - 1
-}
-
 // snapshotFromVariant resolves line.VariantID -> ProductVariant -> Product
-// and copies Unit/TaxRate/UnitPrice onto the line — "each product
+// and copies Unit/UnitPrice onto the line — "each product
 // automatically references a variant" made concrete on the sale side: a
 // line never carries stale or hand-typed pricing, only what its product (or,
 // when the variant carries its own UnitPrice override, the variant) says
@@ -492,29 +462,8 @@ func (h *Handler) snapshotFromVariant(ctx context.Context, tenant uuid.UUID, lin
 	if line.UomID, line.Unit, err = resolveLineUnit(ctx, h.uoms, tenant, line.UomID, product.UomID); err != nil {
 		return uuid.Nil, err
 	}
-	// The product's taxes are linked separately (sale_line_tax); tax_rate
-	// carries only the variant's own extra rate.
-	line.TaxRate = variantRate(variant)
 	line.UnitPrice = resolveUnitPrice(product, variant)
 	return product.ID, nil
-}
-
-// relinkProductTaxes replaces a line's tax links with its (new) product's.
-func (h *Handler) relinkProductTaxes(ctx context.Context, tenant, lineID, productID uuid.UUID) error {
-	old, err := h.lineTaxes.FindAll(ctx, orm.Cond("sale_line_id = $1 AND tenant_id = $2", lineID, tenant))
-	if err != nil {
-		return err
-	}
-	for _, l := range old {
-		if _, err := h.lineTaxes.Delete(ctx, l.ID); err != nil {
-			return err
-		}
-	}
-	taxes, err := productTaxes(ctx, h.productTaxes, h.taxes, tenant, productID)
-	if err != nil {
-		return err
-	}
-	return linkLineTaxes(ctx, h.lineTaxes, tenant, lineID, taxes)
 }
 
 // resolveUnitPrice is pulled out as a pure function (no DB, no HTTP) so the

@@ -57,6 +57,8 @@ export function HeaderButtonContainer({
   const [runningName, setRunningName] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [asking, setAsking] = useState<HeaderButtonDescriptor | null>(null)
+  // A handler's own question (HeaderButtonContext.confirm), answered by the same dialog.
+  const [question, setQuestion] = useState<{ message: string; answer: (yes: boolean) => void } | null>(null)
   const permissions = useSessionStore((s) => s.identity?.permissions ?? NO_PERMISSIONS)
 
   if (recordId === 'new' || buttons.length === 0) return null
@@ -82,6 +84,7 @@ export function HeaderButtonContainer({
         relationOps,
         runAction: onRunAction,
         navigate: onNavigate,
+        confirm: (message) => new Promise<boolean>((answer) => setQuestion({ message, answer })),
       }),
     )
       // Go's refusal says why (e.g. "Add at least one line…"); anything
@@ -116,6 +119,34 @@ export function HeaderButtonContainer({
           </Button>
         )
       })}
+      <Dialog
+        open={question !== null}
+        onClose={() => {
+          question?.answer(false)
+          setQuestion(null)
+        }}
+      >
+        <DialogContent sx={{ whiteSpace: 'pre-line' }}>{question?.message}</DialogContent>
+        <DialogActions>
+          <Button
+            onClick={() => {
+              question?.answer(false)
+              setQuestion(null)
+            }}
+          >
+            {t('Cancel')}
+          </Button>
+          <Button
+            variant="contained"
+            onClick={() => {
+              question?.answer(true)
+              setQuestion(null)
+            }}
+          >
+            {t('Confirm')}
+          </Button>
+        </DialogActions>
+      </Dialog>
       <Dialog open={asking !== null} onClose={() => setAsking(null)}>
         <DialogContent>{asking?.confirm ? t(asking.confirm) : null}</DialogContent>
         <DialogActions>

@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"core/modules/warehouse"
+
+	"github.com/google/uuid"
 )
 
 // TestPOSPricingFixture pins the till's tax-included unit prices to the line
@@ -21,7 +23,7 @@ func TestPOSPricingFixture(t *testing.T) {
 		Name             string    `json:"name"`
 		UnitPrice        float64   `json:"unit_price"`
 		VariantPrice     *float64  `json:"variant_price"`
-		VariantRate      *float64  `json:"variant_rate"`
+		VariantTaxes     []SaleTax `json:"variant_taxes"`
 		Taxes            []SaleTax `json:"taxes"`
 		Included         bool      `json:"included"`
 		WantUnitTTCCents int64     `json:"want_unit_ttc_cents"`
@@ -37,10 +39,11 @@ func TestPOSPricingFixture(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.Name, func(t *testing.T) {
 			product := warehouse.Product{UnitPrice: c.UnitPrice}
-			variant := warehouse.ProductVariant{UnitPrice: c.VariantPrice, TaxRate: c.VariantRate}
+			variant := warehouse.ProductVariant{UnitPrice: c.VariantPrice}
 			price := resolveUnitPrice(product, variant)
-			rate := effectiveRate(variantRate(variant), c.Taxes)
-			subtotal, total := ComputeLineTotal(price, variantRate(variant), c.Taxes, c.Included)
+			taxes := mergeTaxes(c.Taxes, c.VariantTaxes)
+			rate := effectiveRate(taxes)
+			subtotal, total := ComputeLineTotal(price, taxes, c.Included)
 			gotTTC := int64(math.Round(total * 100))
 			gotTax := int64(math.Round((total - subtotal) * 100))
 			gotBP := int64(math.Round(rate * 10000))
@@ -55,4 +58,40 @@ func TestPOSPricingFixture(t *testing.T) {
 			}
 		})
 	}
+}
+
+// mergeTaxes is variantLineTaxes without the database: the product's taxes,
+// then the variant's ones it doesn't already carry.
+func mergeTaxes(product, variant []SaleTax) []SaleTax {
+	out := append([]SaleTax{}, product...)
+	seen := map[uuid.UUID]bool{}
+	for _, t := range product {
+		seen[t.ID] = true
+	}
+	for _, t := range variant {
+		if !seen[t.ID] {
+			seen[t.ID] = true
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// effectiveRate is the till's single rate for a line (its ticket's per-rate
+// groups): the percentage taxes, compounded across ranks.
+func effectiveRate(taxes []SaleTax) float64 {
+	var levels []taxLevel
+	for _, l := range taxLevels(taxes) {
+		if l.rate != 0 {
+			levels = append(levels, l)
+		}
+	}
+	f := 1.0
+	for _, l := range levels {
+		f *= 1 + l.rate
+	}
+	if len(levels) == 1 {
+		return levels[0].rate
+	}
+	return f - 1
 }

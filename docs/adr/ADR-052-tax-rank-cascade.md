@@ -25,11 +25,8 @@ parcel tax and 20% VAT, the flat sum gives 12.50 while the business wants
   `sale.ComputeLineTotal` (with its `taxLevels` grouping), computes both
   `tax_excluded` (accumulate forward) and `tax_included` (solve the subtotal
   backwards, highest rank first); `propertymanagement` delegates to it.
-- The line's legacy rate (a variant's extra `tax_rate`) joins rank
-  `DefaultTaxRank` (0).
-- Quote lines store a single rate: `effectiveRate` returns the plain sum for
-  a single rate-bearing level and the compounded product minus 1 for
-  several; fixed taxes stay ignored on quotes, as before.
+- Lines no longer carry a rate of their own: quote and invoice lines alike
+  are taxed by links ([ADR-053](ADR-053-line-tax-links.md)).
 - The POS computes offline in TypeScript: `pricing.ts` ports the algorithm
   line for line, pinned to Go by the shared `pricing_fixture.json` (a
   missing `rank`, from an old cached catalog, means 0).

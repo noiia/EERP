@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 
-	"core/modules/warehouse"
 	"core/orm"
 	"core/orm/model"
 
@@ -17,10 +16,8 @@ import (
 // which sale depends on, can't know sale_tax), and adds the Taxes field to
 // warehouse's product form by a view extension (sale_views.ts).
 //
-// A line created from a variant inherits its product's taxes: an invoice line
-// gets one sale_line_tax link per product tax; a quote line (no tax links of
-// its own) folds the product's percentage taxes into its tax_rate. Either way
-// a variant's own tax_rate, when set, adds on top.
+// A line created from a variant inherits its product's taxes plus the
+// variant's extra ones (variant_tax.go) as its own tax links.
 
 // ProductTax links a product to one of its taxes — generic CRUD (the form's
 // tags widget writes it), unique (product, tax) index hand-written in Migrate.
@@ -28,38 +25,6 @@ type ProductTax struct {
 	model.BaseModel
 	ProductID uuid.UUID `db:"product_id,index" json:"product_id"`
 	SaleTaxID uuid.UUID `db:"sale_tax_id" json:"sale_tax_id"`
-}
-
-// productTaxes resolves a product's taxes, within the tenant.
-func productTaxes(ctx context.Context, links *orm.Repository[ProductTax], taxes *orm.Repository[SaleTax], tenant, productID uuid.UUID) ([]SaleTax, error) {
-	rows, err := links.FindAll(ctx, orm.Cond("product_id = $1 AND tenant_id = $2", productID, tenant))
-	if err != nil {
-		return nil, err
-	}
-	ids := make([]uuid.UUID, len(rows))
-	for i, l := range rows {
-		ids[i] = l.SaleTaxID
-	}
-	return ResolveTaxes(ctx, taxes, tenant, ids)
-}
-
-// variantRate is a variant's own extra tax rate (0 when it has none).
-func variantRate(v warehouse.ProductVariant) float64 {
-	if v.TaxRate != nil {
-		return *v.TaxRate
-	}
-	return 0
-}
-
-// percentageRate sums the percentage taxes (fixed amounts can't be a rate).
-func percentageRate(taxes []SaleTax) float64 {
-	var rate float64
-	for _, t := range taxes {
-		if t.Kind != "fixed" {
-			rate += t.Rate
-		}
-	}
-	return rate
 }
 
 // linkLineTaxes gives an invoice line one sale_line_tax link per tax.

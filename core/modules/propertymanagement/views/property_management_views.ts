@@ -80,10 +80,8 @@ function formatPropertyAddress(draft: Record<string, unknown>): string {
 // resolveLineTaxLabel prints what a billing line's own `taxes` many2many
 // actually carries (property_management_billing_line_tax junction ->
 // sale_tax) as a single comma-joined label — "VAT (20%), Eco-tax (2)" — the
-// receipt-line snapshot's replacement for the old, now-unused TaxRate scalar
-// (property_management_billing_line_views.ts's own `tax_rate` field doc
-// comment: no longer editable through the form, real tax comes from `taxes`
-// exclusively). A dangling/unresolvable link is silently skipped, same
+// receipt-line snapshot of the line's taxes (a billing line's tax comes from
+// `taxes` exclusively). A dangling/unresolvable link is silently skipped, same
 // posture generateRentReceipt already takes for a deleted contact.
 async function resolveLineTaxLabel(ops: RelationOps, billingLineId: string): Promise<string> {
   const links = await ops.list('property_management_billing_line_tax', {
@@ -142,7 +140,7 @@ registerMenuAction({
     // even if the lines change later. subtotal/tax_amount/total below are
     // just a SUM of each line's own `subtotal`/`total` — already fully
     // computed server-side (handler.go's computeBillingLineTotal, covering
-    // tax_rate, every tagged sale_tax, AND the workspace's tax.price_mode
+    // every tagged sale_tax AND the workspace's tax.price_mode
     // setting), never re-derived here. `subtotal` (not `unit_price`) is what
     // sums correctly regardless of that setting — once prices can be
     // tax-inclusive, unit_price alone no longer tells you the tax-excluded
@@ -248,9 +246,7 @@ registerMenuAction({
       // Copy the same billing lines onto this child (report-table's own
       // source, rent_receipt_report.ts) — every tenant's receipt shows the
       // property's full billing-lines table, same as the parent summary.
-      // tax_label resolves the line's OWN `taxes` many2many (the plain
-      // tax_rate scalar is legacy, no longer settable through the form —
-      // see property_management_billing_line_views.ts's own doc comment).
+      // tax_label resolves the line's OWN `taxes` many2many.
       for (const line of billingLines) {
         const taxLabel = await resolveLineTaxLabel(ops, String(line.id))
         await ops.create('property_management_rent_receipt_line', {
@@ -445,8 +441,7 @@ const formFields: ViewDescriptor['fields'] = [
   // "Create a new..." wizard (property_management_billing_line_views.ts's
   // own descriptor is what the wizard renders). An EXPLICIT widgetOptions.
   // columns (relation-widgets.tsx's own doc comment) replaces the generic
-  // row-key derivation, which would otherwise surface the legacy tax_rate
-  // scalar as a raw, unlabeled column — `taxes` here is resolved by
+  // row-key derivation, which would otherwise surface raw columns — `taxes` here is resolved by
   // widgetOptions.relatedRelationField from the line's own `taxes` many2many
   // (billingLineFields' own tags field), and `quantity` is a plain literal
   // 1 on every row: a billing line has no quantity concept of its own (same

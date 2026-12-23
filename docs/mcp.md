@@ -227,7 +227,10 @@ attachments, images, PDF reports (including every recorded output,
 `GET /api/v1/reports/outputs/:id`, the PDF a chatter `report` entry points at —
 [ADR-051](adr/ADR-051-issued-report-retention.md)), mail, filters, preferences, settings, users,
 the sale workflow steps (confirm, send, accept, and Update prices:
-`POST /api/v1/{quote|invoice}/:id/reprice`, which re-prices a draft from its price lists),
+`POST /api/v1/{quote|invoice}/:id/reprice`, which re-prices a draft from its price lists,
+and Recalculate, `POST /api/v1/quote/:id/recalculate`, which gives a quote's lines their
+variants' current taxes, prices unchanged), the tax links of quote lines and variants
+(`quote_line_tax`, `variant_tax`),
 roles, module management and automated backups (`/api/v1/backups`: status,
 settings, history, run, cancel and clean-up, [ADR-044](adr/ADR-044-automated-backups.md);
 only `*:*:*` holds `backups:backups:*` by default), module data purges
