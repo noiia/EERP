@@ -24,5 +24,5 @@ export function useFillHeight(ref: RefObject<HTMLElement | null>, on: boolean): 
     window.addEventListener('resize', measure)
     return () => window.removeEventListener('resize', measure)
   }, [on])
-  return on ? `calc(100dvh - ${top ?? 0}px - 8px)` : undefined
+  return on ? `calc(100dvh - ${top ?? 0}px - ${layout.pageInsetPhone})` : undefined
 }

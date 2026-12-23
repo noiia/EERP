@@ -180,12 +180,16 @@ export const layout = {
   gridHeaderHeight: 42,
   /** Page-content inset — applied once, around everything except the fixed top bar
    * (RootLayout), so no view (list, form, dashboard, settings) ever touches or crosses
-   * the screen edge. 5% of the viewport on each axis; horizontal is the one an
-   * overflowing child (e.g. Graph's canvas) must never be allowed to escape. */
-  pageInsetX: '5vw',
-  pageInsetY: '5vh',
-  /** Page inset on a phone (below `phoneMaxWidth`): 5vw/5vh would waste the small screen. */
-  pageInsetPhone: '8px',
+   * the screen edge. Fixed px per breakpoint (DESIGN.md Layout): `pageInsetPhone`
+   * below 600, `pageInsetTablet` from 600, `pageInsetX`/`pageInsetY` from 1200.
+   * Horizontal is the one an overflowing child (e.g. Graph's canvas) must never
+   * be allowed to escape. */
+  pageInsetX: '24px',
+  pageInsetY: '24px',
+  /** Page inset on a phone (below `phoneMaxWidth`). */
+  pageInsetPhone: '12px',
+  /** Page inset from `phoneMaxWidth` (600) up to the `lg` breakpoint (1200). */
+  pageInsetTablet: '16px',
   /** "Phone" boundary (px), pinned to MUI's `sm` breakpoint (600) so the CSS side
    * (`sx` breakpoint values, which keep using `xs`/`sm` directly) and the JS side can
    * never drift apart. The ONE named number for JavaScript phone-width branches —

@@ -52,16 +52,21 @@ describe('ModulePage', () => {
     expect(viewProps().listViews).toBeUndefined()
   })
 
-  it("a form's top margin cancels the phone page inset on a phone, not the desktop one", async () => {
+  it('a form adds no inset of its own: the layout owns the single inset', async () => {
     const { container } = await show()
     const cls = [...(container.querySelector('.MuiContainer-root') as Element).classList]
     // MUI emits xs under @media (min-width:0px); jsdom matches @media at 1024px, so read the rules.
-    const rules = (list: CSSRuleList, media = ''): string[] => [...list].flatMap((r) =>
-      r instanceof CSSMediaRule ? rules(r.cssRules, r.conditionText)
-        : r instanceof CSSStyleRule && cls.some((c) => r.selectorText === `.${c}`) && r.style.marginTop
-          ? [`${media || 'all'} => ${r.style.marginTop}`] : [])
-    const margins = [...document.styleSheets].flatMap((sheet) => rules(sheet.cssRules))
-    expect(margins).toEqual(['(min-width: 0px) => calc(12px)', '(min-width: 600px) => calc(20px - 5vh)'])
+    // The Container must carry no margin or positive padding of its own at any
+    // breakpoint: layout.tsx supplies exactly one 12/16/24px inset, and a form
+    // margin cancellation (calc(... - inset)) or py double-padding is a bug.
+    const rules = (list: CSSRuleList): string[] => [...list].flatMap((r) =>
+      r instanceof CSSMediaRule ? rules(r.cssRules)
+        : r instanceof CSSStyleRule && cls.some((c) => r.selectorText.includes(c))
+          ? (['marginTop', 'marginBottom', 'paddingTop', 'paddingBottom', 'paddingLeft', 'paddingRight'] as const)
+              .filter((p) => r.style[p as keyof CSSStyleDeclaration])
+              .map((p) => `${p}: ${r.style[p as keyof CSSStyleDeclaration]}`) : [])
+    const found = new Set([...document.styleSheets].flatMap((sheet) => rules(sheet.cssRules)))
+    expect([...found].filter((d) => !/(margin|padding)(Top|Bottom|Left|Right): 0(px)?$/.test(d))).toEqual([])
   })
 
   it('a list hands its title to the view; a dashboard shows it and rolls up the list views', async () => {

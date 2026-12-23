@@ -4,7 +4,8 @@ import { act, render, renderHook, screen } from '@testing-library/react'
 import { useRef } from 'react'
 import { describe, expect, it } from 'vitest'
 import { setViewportWidth } from '../test/viewport'
-import { usePhone } from './use-phone'
+import { layout } from './tokens'
+import { useFillHeight, usePhone } from './use-phone'
 
 describe('usePhone', () => {
   it('is false at 1280px and true at 390px', () => {
@@ -27,6 +28,18 @@ describe('usePhone', () => {
     act(() => setViewportWidth(390))
     expect(screen.getByText('phone')).toBeInTheDocument()
     expect(mounts).toBe(1)
+  })
+
+  it('useFillHeight leaves the phone inset at the bottom, not 8px', () => {
+    const ref = { current: document.createElement('div') }
+    const { result } = renderHook(() => useFillHeight(ref as never, true))
+    expect(layout.pageInsetPhone).toBe('12px')
+    expect(result.current).toBe('calc(100dvh - 0px - 12px)')
+  })
+
+  it('useFillHeight is undefined when off', () => {
+    const ref = { current: document.createElement('div') }
+    expect(renderHook(() => useFillHeight(ref as never, false)).result.current).toBeUndefined()
   })
 
   // Defect (390px live check): without the directive, the shell's server layout,

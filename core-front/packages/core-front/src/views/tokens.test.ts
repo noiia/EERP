@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_PALETTE } from './palette'
 import {
@@ -154,11 +156,20 @@ describe('design tokens', () => {
     expect(layout.gridRowHeight).toBeGreaterThan(0)
   })
 
-  it('exposes a single page-content inset, one value per axis', () => {
+  it('exposes a single page-content inset per breakpoint, in px', () => {
     // RootLayout applies these ONCE, around everything but the top bar — a view
     // (list/form/dashboard) must never re-derive its own width/margin constant.
-    expect(layout.pageInsetX).toBe('5vw')
-    expect(layout.pageInsetY).toBe('5vh')
+    // 12px below 600, 16px from 600, 24px from 1200 (DESIGN.md Layout).
+    expect(layout.pageInsetPhone).toBe('12px')
+    expect(layout.pageInsetTablet).toBe('16px')
+    expect(layout.pageInsetX).toBe('24px')
+    expect(layout.pageInsetY).toBe('24px')
+  })
+
+  it('shell layout applies the inset via xs/sm/lg, once, for both axes', () => {
+    const src = readFileSync(join(__dirname, '../../../../apps/shell/app/app/layout.tsx'), 'utf8')
+    expect(src).toContain('px: { xs: layout.pageInsetPhone, sm: layout.pageInsetTablet, lg: layout.pageInsetX }')
+    expect(src).toContain('py: { xs: layout.pageInsetPhone, sm: layout.pageInsetTablet, lg: layout.pageInsetY }')
   })
 
   it('withAlpha expands hex (incl. shorthand) to rgba', () => {
@@ -170,7 +181,7 @@ describe('design tokens', () => {
     expect(focusRing('#00ADD8')).toBe('0 0 0 3px rgba(0, 173, 216, 0.4)')
   })
 
-  it('has an 8px phone page inset', () => {
-    expect(layout.pageInsetPhone).toBe('8px')
+  it('has a 12px phone page inset', () => {
+    expect(layout.pageInsetPhone).toBe('12px')
   })
 })

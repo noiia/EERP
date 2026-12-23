@@ -192,13 +192,12 @@ export default async function ErpLayout({ children }: { children: ReactNode }) {
                   <Box
                     className="erp-page"
                     sx={{
-                      px: { xs: layout.pageInsetPhone, sm: layout.pageInsetX },
-                      py: { xs: layout.pageInsetPhone, sm: layout.pageInsetY },
+                      px: { xs: layout.pageInsetPhone, sm: layout.pageInsetTablet, lg: layout.pageInsetX },
+                      py: { xs: layout.pageInsetPhone, sm: layout.pageInsetTablet, lg: layout.pageInsetY },
                       overflowX: 'auto',
-                      // On phone the inset IS the gutter: every page's MUI Container drops its own 16px.
-                      [`@media (max-width:${layout.phoneMaxWidth - 0.05}px)`]: {
-                        '& .MuiContainer-root': { px: 0 },
-                      },
+                      // The inset above IS the gutter at every breakpoint: a page's
+                      // MUI Container must not add its own 16px on top of it.
+                      '& .MuiContainer-root': { px: 0 },
                       '@media print': { p: 0, overflowX: 'visible' },
                     }}
                   >

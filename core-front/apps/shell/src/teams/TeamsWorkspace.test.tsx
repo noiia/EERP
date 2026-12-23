@@ -58,6 +58,34 @@ const message = (id: string, channel_id: string) => ({
 })
 
 describe('TeamsWorkspace', () => {
+  it('full-bleeds by cancelling the single inset at xs/sm/lg and fills viewport minus the 48px bar', async () => {
+    const { container } = render(<TeamsWorkspace teamId="t1" view={{ kind: 'channel', id: 'c1' }} />)
+    await screen.findByRole('heading', { name: '# general' })
+    const cls = [...(container.firstElementChild as Element).classList]
+    const rules = (list: CSSRuleList, media = ''): string[] => [...list].flatMap((r) =>
+      r instanceof CSSMediaRule ? rules(r.cssRules, r.conditionText)
+        : r instanceof CSSStyleRule && cls.some((c) => r.selectorText.includes(c))
+          ? (['marginLeft', 'marginRight', 'marginTop', 'marginBottom', 'height'] as const)
+              .filter((p) => r.style[p as keyof CSSStyleDeclaration])
+              .map((p) => `${media || 'all'} ${p}: ${r.style[p as keyof CSSStyleDeclaration]}`) : [])
+    const found = new Set([...document.styleSheets].flatMap((sheet) => rules(sheet.cssRules)))
+    expect([...found].sort()).toEqual([
+      '(min-width: 0px) marginBottom: calc(-12px)',
+      '(min-width: 0px) marginLeft: calc(-12px)',
+      '(min-width: 0px) marginRight: calc(-12px)',
+      '(min-width: 0px) marginTop: calc(-12px)',
+      '(min-width: 1200px) marginBottom: calc(-24px)',
+      '(min-width: 1200px) marginLeft: calc(-24px)',
+      '(min-width: 1200px) marginRight: calc(-24px)',
+      '(min-width: 1200px) marginTop: calc(-24px)',
+      '(min-width: 600px) marginBottom: calc(-16px)',
+      '(min-width: 600px) marginLeft: calc(-16px)',
+      '(min-width: 600px) marginRight: calc(-16px)',
+      '(min-width: 600px) marginTop: calc(-16px)',
+      'all height: calc(100dvh - 48px)',
+    ])
+  })
+
   beforeEach(() => {
     useChatStore.setState({ open: null, messages: {}, hasMore: {}, unread: {} })
     listDirect.mockReset().mockResolvedValue([])
