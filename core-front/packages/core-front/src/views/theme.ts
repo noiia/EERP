@@ -1,5 +1,5 @@
 'use client'
-import Grow from '@mui/material/Grow'
+import Fade from '@mui/material/Fade'
 import { createTheme, type Theme } from '@mui/material/styles'
 import { DEFAULT_PALETTE, isHexColor, type BrandColorKey, type ThemePalette } from './palette'
 import type { ThemeMode } from './ui-store'
@@ -180,16 +180,16 @@ export function buildAppTheme(
       ...typeScale,
       button: { fontSize: '0.875rem', lineHeight: 1.5, fontWeight: 600, textTransform: 'none' },
     },
-    // Every MUI transition (dialogs, menus, popovers, snackbars, collapses, tooltips)
-    // takes its timing from the motion tokens, so appearing/disappearing feels the same
-    // everywhere: decelerate in, accelerate out.
+    // Every MUI transition takes its timing from the DESIGN.md motion tokens:
+    // state changes 120 ms ease-out, overlays enter 160 ms ease-out and exit
+    // 120 ms ease-in (opacity only, no Grow/scale). No other durations.
     transitions: {
       duration: {
-        shortest: motion.duration.short,
-        shorter: motion.duration.short + 30,
-        short: motion.duration.standard - 20,
-        standard: motion.duration.standard,
-        complex: motion.duration.page,
+        shortest: motion.duration.state,
+        shorter: motion.duration.state,
+        short: motion.duration.state,
+        standard: motion.duration.state,
+        complex: motion.duration.enter,
         enteringScreen: motion.duration.enter,
         leavingScreen: motion.duration.exit,
       },
@@ -206,6 +206,10 @@ export function buildAppTheme(
 
   const focusColor = resolved.focus
   const surfaceBorder = `1px solid ${theme.palette.divider}`
+  // The one overlay shadow (DESIGN.md Elevation): 0 8px 24px 0 with the
+  // active mode's `shadow` role, on floating menus, temporary drawers and
+  // dialogs only. Modal surfaces add the single `scrim` backdrop below.
+  const overlayShadow = `0 8px 24px 0 ${resolved.shadow}`
   // The one keyboard-focus treatment (DESIGN.md Controls and keyboard): a 2 px
   // solid focus outline with a 2 px surface gap, drawn independently of any
   // border or shadow so a focused invalid control keeps its error border.
@@ -339,7 +343,22 @@ export function buildAppTheme(
     },
     MuiMenu: {
       styleOverrides: {
-        paper: { borderRadius: 6, boxShadow: elevation.overlay },
+        paper: { borderRadius: 6, boxShadow: overlayShadow },
+      },
+    },
+    MuiPopover: {
+      styleOverrides: {
+        paper: { borderRadius: 6, boxShadow: overlayShadow },
+      },
+    },
+    MuiBackdrop: {
+      styleOverrides: {
+        root: { backgroundColor: resolved.scrim },
+      },
+    },
+    MuiDrawer: {
+      styleOverrides: {
+        paper: { width: 360, maxWidth: 'calc(100vw - 32px)', boxShadow: overlayShadow },
       },
     },
     MuiMenuItem: {
@@ -465,10 +484,13 @@ export function buildAppTheme(
       styleOverrides: { root: { boxShadow: elevation.header } },
     },
     MuiDialog: {
-      // A dialog grows out of the page instead of only fading (and shrinks back on close).
-      defaultProps: { slots: { transition: Grow } },
+      // Overlays fade (opacity only) on enter/exit; no Grow/scale.
+      defaultProps: { slots: { transition: Fade } },
       styleOverrides: {
-        paper: { borderRadius: 8, boxShadow: elevation.overlay },
+        paper: { borderRadius: 8, boxShadow: overlayShadow },
+        // The default (sm) width is the 480 px standard dialog; explicit
+        // maxWidth props (xs/md/lg, maxWidth={false} wizards) keep theirs.
+        paperWidthSm: { maxWidth: 480 },
       },
     },
     MuiTooltip: {

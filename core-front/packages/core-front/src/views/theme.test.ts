@@ -3,6 +3,7 @@ import { createElement } from 'react'
 import { render } from '@testing-library/react'
 import { createTheme, getContrastRatio, ThemeProvider } from '@mui/material/styles'
 import CssBaseline from '@mui/material/CssBaseline'
+import Fade from '@mui/material/Fade'
 import Switch from '@mui/material/Switch'
 import {
   DEFAULT_PALETTE,
@@ -295,10 +296,36 @@ describe('buildAppTheme', () => {
     expect(getContrastRatio(theme.palette.primary.main, erpColors.dark.surface)).toBeGreaterThanOrEqual(4.5)
   })
 
-  it('times every MUI transition from the motion tokens (in slower than out)', () => {
-    const { duration } = buildAppTheme().transitions
-    expect(duration.enteringScreen).toBeGreaterThan(duration.leavingScreen)
-    expect(buildAppTheme().components?.MuiDialog?.defaultProps?.slots?.transition).toBeDefined()
+  it('times every MUI transition from the DESIGN.md motion tokens (state 120, enter 160, exit 120)', () => {
+    const { duration, easing } = buildAppTheme().transitions
+    expect(duration.shortest).toBe(120)
+    expect(duration.shorter).toBe(120)
+    expect(duration.short).toBe(120)
+    expect(duration.standard).toBe(120)
+    expect(duration.complex).toBe(160)
+    expect(duration.enteringScreen).toBe(160)
+    expect(duration.leavingScreen).toBe(120)
+    expect(easing.easeOut).toBe('ease-out')
+    expect(easing.easeIn).toBe('ease-in')
+    // Dialogs fade (opacity only) instead of growing out of the page.
+    expect(buildAppTheme().components?.MuiDialog?.defaultProps?.slots?.transition).toBe(Fade)
+  })
+
+  it('uses one scrim and one overlay shadow, a 480 px dialog and a 360 px drawer', () => {
+    for (const mode of ['light', 'dark'] as const) {
+      const theme = buildAppTheme(DEFAULT_PALETTE, mode)
+      const shadow = `0 8px 24px 0 ${erpColors[mode].shadow}`
+      const paper = (name: string) =>
+        theme.components?.[name as keyof typeof theme.components]?.styleOverrides?.paper as Record<string, unknown> | undefined
+      expect(paper('MuiMenu')).toMatchObject({ boxShadow: shadow })
+      expect(paper('MuiPopover')).toMatchObject({ boxShadow: shadow })
+      expect(paper('MuiDialog')).toMatchObject({ boxShadow: shadow })
+      expect(paper('MuiDrawer')).toMatchObject({ boxShadow: shadow, width: 360 })
+      const backdrop = theme.components?.MuiBackdrop?.styleOverrides?.root as Record<string, unknown> | undefined
+      expect(backdrop).toMatchObject({ backgroundColor: erpColors[mode].scrim })
+      const dialog = theme.components?.MuiDialog?.styleOverrides as Record<string, unknown> | undefined
+      expect(dialog?.paperWidthSm).toMatchObject({ maxWidth: 480 })
+    }
   })
 
   it('does NOT cross-wire light-only role colors into dark text', () => {

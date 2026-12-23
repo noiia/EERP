@@ -26,7 +26,7 @@ import {
 import { markNotificationsRead } from '@/lib/notification-actions'
 
 // The top bar's bell (just left of the company switcher): unread badge, a
-// breathing red dot while a live arrival is unseen, and a panel — running
+// static red dot while a live arrival is unseen, and a panel — running
 // activities with their progress, then personal and finished notifications.
 // Resting the pointer on one marks it read; clicking one opens its ERP page.
 // On a phone the panel opens centered, over 90% of the screen.
@@ -249,10 +249,11 @@ export function NotificationBell() {
           />
         </Badge>
         {hasNew ? (
+          // Static new indicator: reduced motion and performance keep the
+          // feedback, only the pulse is gone. Cleared only by opening (open()).
           <Box
             component="span"
             data-testid="notification-dot"
-            className="erp-breathe"
             aria-label={t('New notifications')}
             sx={{
               position: 'absolute',
@@ -268,9 +269,10 @@ export function NotificationBell() {
       </IconButton>
       {phone ? (
         // A phone gets the panel in front of the page, centered over 90% of the
-        // screen with the page blurred behind it. A Dialog centers it with its
-        // own flex container — a Popover can't: its open animation overwrites
-        // the paper's transform, which is what centering would rely on.
+        // screen over the plain scrim (data behind an overlay is never
+        // blurred). A Dialog centers it with its own flex container — a
+        // Popover can't: its open animation overwrites the paper's transform,
+        // which is what centering would rely on.
         <Dialog
           open={Boolean(anchor)}
           onClose={close}
@@ -278,7 +280,6 @@ export function NotificationBell() {
           slotProps={{
             backdrop: {
               'data-testid': 'notification-backdrop',
-              sx: { backdropFilter: 'blur(6px)' },
             } as object,
             paper: {
               'data-testid': 'notification-panel',
@@ -307,7 +308,9 @@ export function NotificationBell() {
             paper: {
               'data-testid': 'notification-panel',
               'data-layout': 'anchored',
-              sx: { width: 360, maxWidth: 'calc(100vw - 32px)', maxHeight: 480 },
+              // Capped and scrollable inside itself so overflow never pushes
+              // the panel past the viewport (menu survives overflow).
+              sx: { width: 360, maxWidth: 'calc(100vw - 32px)', maxHeight: 480, overflowY: 'auto' },
             } as object,
           }}
         >

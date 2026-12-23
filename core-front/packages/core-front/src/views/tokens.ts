@@ -129,7 +129,9 @@ export const radius = {
 export const elevation = {
   none: 'none',
   card: 'none',
-  overlay: '0 4px 12px -2px rgba(15,23,42,0.12), 0 2px 6px -2px rgba(15,23,42,0.08)',
+  // Light-mode form of the single DESIGN.md overlay shadow (0 8px 24px 0 with
+  // the `shadow` role); buildAppTheme substitutes the active mode's shadow.
+  overlay: '0 8px 24px 0 rgba(21, 29, 28, 0.15)',
   header: '0 1px 0 0 rgba(15,23,42,0.08)',
 } as const
 
@@ -272,16 +274,20 @@ export const layout = {
 } as const
 
 /**
- * Motion. Short and restrained; the theme also disables it under prefers-reduced-motion
- * and the "performance" UI style collapses it entirely. Things ENTER a little slower than
- * they LEAVE (the eye follows an arrival, not a departure), on a decelerating curve; exits
- * accelerate away. `easing` stays the general-purpose curve for state changes.
+ * Motion (DESIGN.md Motion and micro-interaction): only foreground/fill state
+ * changes (120 ms, ease-out) and overlay enter (160 ms, ease-out) / exit
+ * (120 ms, ease-in) opacity. No staggered entrance, zoom, bounce, looping
+ * decoration or hover displacement; focus, typing, selection and validation
+ * respond immediately. The theme collapses it under prefers-reduced-motion
+ * and the "performance" UI style collapses it entirely while keeping
+ * status text, final positions and completion handlers. `short`/`standard`
+ * alias the state duration and `page` aliases enter for existing callers.
  */
 export const motion = {
-  duration: { short: 120, standard: 200, enter: 240, exit: 160, page: 320 },
-  easing: 'cubic-bezier(0.4, 0, 0.2, 1)',
-  easingEnter: 'cubic-bezier(0.2, 0, 0, 1)',
-  easingExit: 'cubic-bezier(0.4, 0, 1, 1)',
+  duration: { state: 120, short: 120, standard: 120, enter: 160, exit: 120, page: 160 },
+  easing: 'ease-out',
+  easingEnter: 'ease-out',
+  easingExit: 'ease-in',
 } as const
 
 /** Convert a hex color to an rgba() string (used for focus rings / tints). */
