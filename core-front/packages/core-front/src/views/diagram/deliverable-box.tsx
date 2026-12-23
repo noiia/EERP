@@ -41,7 +41,10 @@ function DeliverableBoxImpl({ data, positionAbsoluteX, positionAbsoluteY }: Node
       elevation={0}
       onClick={data.onOpen}
       onKeyDown={(e) => {
-        if (e.key === 'Enter') data.onOpen()
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault()
+          data.onOpen()
+        }
       }}
       sx={{
         width: '100%',
@@ -61,12 +64,12 @@ function DeliverableBoxImpl({ data, positionAbsoluteX, positionAbsoluteY }: Node
       {/* The arrow from the task ends here; no hand-drawn link starts or ends on it. */}
       <Handle type="target" position={Position.Top} isConnectable={false} style={{ opacity: 0 }} />
       {empty ? (
-        <Typography variant="subtitle2" color="text.secondary" noWrap={far} sx={{ textAlign: 'center', ...(far ? FAR_LABEL_SX : {}) }}>
+        <Typography variant="subtitle2" color="text.secondary" sx={{ textAlign: 'center', whiteSpace: 'normal', overflowWrap: 'anywhere', ...(far ? FAR_LABEL_SX : {}) }}>
           {t('No milestone yet for {name}').replace('{name}', data.taskName)}
         </Typography>
       ) : (
         <>
-          <Typography variant="subtitle2" noWrap sx={far ? FAR_LABEL_SX : undefined}>
+          <Typography variant="subtitle2" sx={far ? { ...FAR_LABEL_SX, lineHeight: 1.2, overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' } : { whiteSpace: 'normal', overflowWrap: 'anywhere' }}>
             {data.label}
           </Typography>
           {!far && data.counts ? (

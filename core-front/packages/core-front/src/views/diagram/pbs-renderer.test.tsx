@@ -18,7 +18,7 @@ type RfProps = {
   nodesConnectable?: boolean
   children?: ReactNode
 }
-const rf = vi.hoisted(() => ({ props: null as unknown as RfProps }))
+const rf = vi.hoisted(() => ({ props: null as unknown as RfProps, zoom: 1 }))
 vi.mock('@xyflow/react', () => ({
   ReactFlow: (props: RfProps) => {
     rf.props = props
@@ -36,7 +36,7 @@ vi.mock('@xyflow/react', () => ({
   Controls: () => null,
   ViewportPortal: ({ children }: { children?: React.ReactNode }) => children,
   Handle: () => null,
-  useStore: (select: (s: { transform: [number, number, number] }) => unknown) => select({ transform: [0, 0, 1] }),
+  useStore: (select: (s: { transform: [number, number, number] }) => unknown) => select({ transform: [0, 0, rf.zoom] }),
   Position: { Left: 'left', Right: 'right', Top: 'top', Bottom: 'bottom' },
   getNodesBounds: () => ({ x: 0, y: 0, width: 100, height: 50 }),
 }))
@@ -119,6 +119,7 @@ afterEach(() => {
   cleanup()
   vi.clearAllMocks()
   rf.props = null as unknown as RfProps
+  rf.zoom = 1
   setViewportWidth(1280)
 })
 
@@ -322,6 +323,42 @@ describe('PbsRenderer', () => {
     fireEvent.doubleClick(screen.getByTestId('node-i2').querySelector('[data-testid="pbs-box"]')!)
     expect(screen.getByLabelText('Parent')).toBeInTheDocument()
     expect(ops.update).not.toHaveBeenCalled()
+  })
+
+  it('announces progress as a progressbar and opens tasks from the keyboard', async () => {
+    setup()
+    await ready()
+    const bar = within(screen.getByTestId('node-i1')).getByRole('progressbar')
+    expect(bar).toHaveAttribute('aria-valuenow', '75')
+    expect(bar).toHaveAttribute('aria-valuemin', '0')
+    expect(bar).toHaveAttribute('aria-valuemax', '100')
+    expect(bar).toHaveAttribute('aria-valuetext', '3 / 4')
+    fireEvent.keyDown(within(screen.getByTestId('node-i1')).getByTestId('pbs-count'), { key: 'Enter' })
+    expect(nav.push).toHaveBeenCalledTimes(1)
+    expect(nav.push.mock.calls[0][0]).toContain('filter%5Bpbs_item_id%5D=i1')
+  })
+
+  it('gives box actions 44px touch targets on a phone', async () => {
+    setViewportWidth(390)
+    try {
+      setup()
+      await ready()
+      const i1 = within(screen.getByTestId('node-i1'))
+      for (const name of ['Color', 'Delete']) {
+        expect(i1.getByRole('button', { name })).toHaveStyle({ minWidth: '44px', minHeight: '44px' })
+      }
+    } finally {
+      setViewportWidth(1280)
+    }
+  })
+
+  it('clamps a long name in the zoomed-out face instead of clipping it on one line', async () => {
+    rf.zoom = 0.1
+    setup({ items: [item('long', { name: 'A very long deliverable name that must stay readable' })], tasks: [] })
+    await ready()
+    const el = within(screen.getByTestId('node-long')).getByText('A very long deliverable name that must stay readable')
+    expect(el).not.toHaveStyle({ whiteSpace: 'nowrap' })
+    expect(el).toHaveStyle({ overflow: 'hidden', WebkitLineClamp: '2' })
   })
 
   it('exports PNG and PDF like OBS', async () => {

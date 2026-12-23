@@ -10,6 +10,7 @@ import { Handle, Position, type Node, type NodeProps } from '@xyflow/react'
 import { useT } from '../../i18n/translate'
 import { byPrefixAndName, FontAwesomeIcon } from '../icons'
 import { markOf, PBS } from '../legend/legend'
+import { usePhone } from '../use-phone'
 import { useDetailed } from './task-box'
 
 // One box of a PBS chart: a deliverable the project's tasks produce, with its
@@ -47,6 +48,7 @@ export interface PbsBoxData extends Record<string, unknown> {
 export const PbsBox = memo(function PbsBox({ data, positionAbsoluteX, positionAbsoluteY, targetPosition }: NodeProps<Node<PbsBoxData>>) {
   const t = useT()
   const theme = useTheme()
+  const phone = usePhone()
   const detailed = useDetailed({ x: positionAbsoluteX, y: positionAbsoluteY, ...PBS_BOX_SIZE })
   const [menu, setMenu] = useState<HTMLElement | null>(null)
   // The color being picked shows at once; one write goes out when the pick is committed.
@@ -75,35 +77,36 @@ export const PbsBox = memo(function PbsBox({ data, positionAbsoluteX, positionAb
       variant="outlined"
       data-testid="pbs-box"
       onDoubleClick={editable ? data.onEdit : undefined}
-      sx={{ width: PBS_BOX_SIZE.w, height: PBS_BOX_SIZE.h, boxSizing: 'border-box', overflow: 'hidden', position: 'relative', p: 1, pr: editable ? 4 : 1 }}
-      style={{ backgroundColor: bg, color: fg }}
+      // Background and ink go through sx, not an inline style, so the canvas's
+      // hover and selection rules (higher specificity) can still restyle the box.
+      sx={{ width: PBS_BOX_SIZE.w, height: PBS_BOX_SIZE.h, boxSizing: 'border-box', overflow: 'hidden', position: 'relative', p: 1, pr: editable ? 4 : 1, backgroundColor: bg, color: fg }}
     >
       <Handle type="target" position={targetPosition ?? Position.Top} />
       {detailed ? (
         <>
-          <Typography variant="subtitle2" sx={{ fontWeight: 700 }} noWrap>{row.name}</Typography>
+          <Typography variant="subtitle2" sx={{ fontWeight: 700, whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{row.name}</Typography>
           {progress.total > 0 ? (
             <>
-              <Box sx={{ mt: 0.5, height: 8, borderRadius: 1, bgcolor: 'action.disabledBackground', overflow: 'hidden' }}>
-                <Box sx={{ width: `${pct}%`, height: '100%' }} style={{ backgroundColor: markOf(PBS, 'pbs.progress', theme).color }} />
+              <Box role="progressbar" aria-label={row.name} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-valuetext={`${progress.done} / ${progress.total}`} sx={{ mt: 0.5, height: 8, borderRadius: 1, bgcolor: 'action.disabledBackground', overflow: 'hidden' }}>
+                <Box sx={{ width: `${pct}%`, height: '100%', backgroundColor: markOf(PBS, 'pbs.progress', theme).color }} />
               </Box>
-              <Typography data-testid="pbs-count" variant="caption" sx={{ cursor: 'pointer' }} onClick={data.onOpenTasks}>
+              <Typography data-testid="pbs-count" variant="caption" role="button" tabIndex={0} sx={{ cursor: 'pointer' }} onClick={data.onOpenTasks} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); data.onOpenTasks() } }}>
                 {progress.done} / {progress.total}
               </Typography>
             </>
           ) : (
             // A leaf no task produces yet: the warning, not a bar (single hue plus the
             // label — never color alone).
-            <Typography data-testid="pbs-count" variant="caption" sx={{ cursor: 'pointer' }} style={{ color: markOf(PBS, 'pbs.noTask', theme).color }} onClick={data.onOpenTasks}>
+            <Typography data-testid="pbs-count" variant="caption" role="button" tabIndex={0} sx={{ cursor: 'pointer', color: markOf(PBS, 'pbs.noTask', theme).color }} onClick={data.onOpenTasks} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); data.onOpenTasks() } }}>
               {t('No task produces this')}
             </Typography>
           )}
           {editable ? (
             <Box className="nodrag" onDoubleClick={stop} sx={{ position: 'absolute', top: 2, right: 2, display: 'flex', flexDirection: 'column' }}>
-              <IconButton size="small" aria-label={t('Color')} onClick={(e) => setMenu(e.currentTarget)} sx={{ color: 'inherit' }}>
+              <IconButton size="small" aria-label={t('Color')} onClick={(e) => setMenu(e.currentTarget)} sx={{ color: 'inherit', ...(phone ? { minWidth: 44, minHeight: 44 } : {}) }}>
                 <FontAwesomeIcon icon={byPrefixAndName.fas['palette']} />
               </IconButton>
-              <IconButton size="small" aria-label={t('Delete')} onClick={data.onDelete} sx={{ color: 'inherit' }}>
+              <IconButton size="small" aria-label={t('Delete')} onClick={data.onDelete} sx={{ color: 'inherit', ...(phone ? { minWidth: 44, minHeight: 44 } : {}) }}>
                 <FontAwesomeIcon icon={byPrefixAndName.fas['trash']} />
               </IconButton>
               <Menu open={!!menu} anchorEl={menu} onClose={() => setMenu(null)}>
@@ -116,7 +119,9 @@ export const PbsBox = memo(function PbsBox({ data, positionAbsoluteX, positionAb
           ) : null}
         </>
       ) : (
-        <Typography noWrap sx={{ fontSize: 28, lineHeight: 1.4, fontWeight: 600 }}>{row.name}</Typography>
+        // Zoomed out: the shared far face — 28px, clamped to two lines in the
+        // 110px box, never clipped on one line.
+        <Typography sx={{ fontSize: 28, lineHeight: 1.2, fontWeight: 600, overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>{row.name}</Typography>
       )}
       <Handle type="source" position={Position.Bottom} />
     </Paper>

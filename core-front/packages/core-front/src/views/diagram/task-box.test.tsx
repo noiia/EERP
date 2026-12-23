@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { setViewportWidth } from '../../test/viewport'
 import type { ComponentProps } from 'react'
 import type { FieldDescriptor } from '../descriptor'
@@ -99,6 +99,22 @@ describe('milestone and label text size', () => {
     deliverable(true)
     expect(screen.getByText('Go live')).toHaveStyle({ fontSize: '28px' })
     expect(screen.queryByText('1 / 2')).toBeNull()
+  })
+
+  it('opens a milestone with Space as well as Enter, and wraps a long label', () => {
+    const onOpen = vi.fn()
+    render(
+      <ForceDetail.Provider value>
+        <SimpleExport.Provider value={false}>
+          <DeliverableBox {...({ id: 'D', data: { label: 'A very long milestone label that must wrap', taskName: 'T', counts: '1 / 2', onOpen } } as unknown as ComponentProps<typeof DeliverableBox>)} />
+        </SimpleExport.Provider>
+      </ForceDetail.Provider>,
+    )
+    const tile = screen.getByTestId('deliverable-box')
+    expect(screen.getByText('A very long milestone label that must wrap')).toHaveStyle({ whiteSpace: 'normal', overflowWrap: 'anywhere' })
+    fireEvent.keyDown(tile, { key: ' ' })
+    fireEvent.keyDown(tile, { key: 'Enter' })
+    expect(onOpen).toHaveBeenCalledTimes(2)
   })
 
   it('a group label takes the same 28px title in the simple export, like the tasks', () => {
