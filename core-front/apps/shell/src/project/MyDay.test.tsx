@@ -169,6 +169,17 @@ describe('MyDay', () => {
     expect(screen.getByText('No open tasks')).toBeInTheDocument()
   })
 
+  it('shows a structured empty state, not a bare line, with no open tasks', async () => {
+    stubMyDay([])
+    render(<MyDay />)
+    expect(await screen.findByRole('heading', { name: 'No open tasks' })).toBeInTheDocument()
+    expect(screen.getByText('Nothing is assigned to you right now.')).toBeInTheDocument()
+    // The empty state is a padded outlined card, like the other work surfaces.
+    const card = screen.getByText('No open tasks').closest('.MuiCard-root')
+    expect(card).not.toBeNull()
+    expect(card).toHaveStyle({ padding: '32px' })
+  })
+
   it('the top bar shows the Project menus on /project/my-day', async () => {
     const registry = new ModuleRegistry()
     registry.register(projectModule, { appMode: true })

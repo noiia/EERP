@@ -2,7 +2,9 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
+import Card from '@mui/material/Card'
 import Drawer from '@mui/material/Drawer'
+import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
 import {
   byPrefixAndName,
@@ -266,18 +268,36 @@ export function TeamsWorkspace({ teamId, view }: { teamId?: string; view: Worksp
       />
     )
   } else if (view.kind === 'todo') {
+    // The workspace cancels the .erp-page inset for full-bleed panes; this
+    // placeholder is not one, so restore the page inset here and present the
+    // message as a structured empty state.
     main = (
-      <Typography color="text.secondary" sx={{ p: 3 }}>
-        <T
-          text={
-            !view.id
-              ? 'Create a list with the + next to To do lists.'
-              : todosRead.has(teamId ?? 'me')
-                ? 'This list no longer exists.'
-                : 'Loading…'
-          }
-        />
-      </Typography>
+      <Box
+        data-testid="teams-todo-empty"
+        sx={{
+          px: { xs: layout.pageInsetPhone, sm: layout.pageInsetTablet, lg: layout.pageInsetX },
+          py: { xs: layout.pageInsetPhone, sm: layout.pageInsetTablet, lg: layout.pageInsetY },
+        }}
+      >
+        <Card variant="outlined" sx={{ p: 4 }}>
+          <Stack spacing={1}>
+            <Typography variant="h2" component="h2">
+              <T text="To do lists" />
+            </Typography>
+            <Typography color="text.secondary">
+              <T
+                text={
+                  !view.id
+                    ? 'Create a list with the + next to To do lists.'
+                    : todosRead.has(teamId ?? 'me')
+                      ? 'This list no longer exists.'
+                      : 'Loading…'
+                }
+              />
+            </Typography>
+          </Stack>
+        </Card>
+      </Box>
     )
   } else {
     main = (

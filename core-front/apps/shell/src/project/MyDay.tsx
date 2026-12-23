@@ -214,7 +214,14 @@ export function MyDay() {
       ) : null}
 
       {empty ? (
-        <Typography sx={{ mt: 4 }}>{t('No open tasks')}</Typography>
+        <Card variant="outlined" sx={{ mt: 4, p: 4 }}>
+          <Stack spacing={1}>
+            <Typography variant="h2" component="h2">
+              {t('No open tasks')}
+            </Typography>
+            <Typography color="text.secondary">{t('Nothing is assigned to you right now.')}</Typography>
+          </Stack>
+        </Card>
       ) : (
         GROUPS.map((group) => {
           const rows = rowsByGroup(group)

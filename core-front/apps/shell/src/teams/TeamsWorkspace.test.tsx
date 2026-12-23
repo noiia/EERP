@@ -145,6 +145,36 @@ describe('TeamsWorkspace', () => {
     expect(await screen.findByText(/this list no longer exists/i)).toBeInTheDocument()
   })
 
+  it('restores the page inset and a structured empty state on the to-do lists hub', async () => {
+    render(<TeamsWorkspace view={{ kind: 'todo' }} />)
+    expect(await screen.findByRole('heading', { name: 'To do lists' })).toBeInTheDocument()
+    expect(screen.getByText(/create a list with the \+ next to to do lists/i)).toBeInTheDocument()
+    const pane = screen.getByTestId('teams-todo-empty')
+    // The workspace cancels the .erp-page inset for full-bleed panes; the
+    // hub placeholder must re-apply it (12 / 16 / 24 px at xs / sm / lg).
+    const cls = [...pane.classList]
+    const rules = (list: CSSRuleList, media = ''): string[] =>
+      [...list].flatMap((r) =>
+        r instanceof CSSMediaRule
+          ? rules(r.cssRules, r.conditionText)
+          : r instanceof CSSStyleRule && cls.some((c) => r.selectorText.includes(c))
+            ? (['paddingLeft', 'paddingRight'] as const)
+                .filter((p) => r.style[p as keyof CSSStyleDeclaration])
+                .map((p) => `${media || 'all'} ${p}: ${r.style[p as keyof CSSStyleDeclaration]}`)
+            : [],
+      )
+    const found = new Set([...document.styleSheets].flatMap((sheet) => rules(sheet.cssRules)))
+    expect([...found].sort()).toEqual([
+      '(min-width: 0px) paddingLeft: 12px',
+      '(min-width: 0px) paddingRight: 12px',
+      '(min-width: 1200px) paddingLeft: 24px',
+      '(min-width: 1200px) paddingRight: 24px',
+      '(min-width: 600px) paddingLeft: 16px',
+      '(min-width: 600px) paddingRight: 16px',
+    ])
+    expect(pane.querySelector('.MuiCard-root')).toHaveStyle({ padding: '32px' })
+  })
+
   it('opens a personal to-do list', async () => {
     render(<TeamsWorkspace view={{ kind: 'todo', id: 'l2' }} />)
     expect(await screen.findByRole('heading', { name: 'Groceries' })).toBeInTheDocument()
