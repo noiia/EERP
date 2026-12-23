@@ -170,6 +170,29 @@ describe('SearchBar', () => {
     )
   })
 
+  it('a failed structured-filter read keeps the previous results instead of claiming zero matches', async () => {
+    urlParams.current = new URLSearchParams('filter[status]=open')
+    const list = vi.fn(async () => {
+      throw new Error('boom')
+    })
+    const { onResults, onFiltersChange } = renderBar({ list })
+    await waitFor(() => expect(onFiltersChange).toHaveBeenLastCalledWith({ filter: { status: 'open' } }))
+    expect(screen.getByText('Status = open')).toBeInTheDocument()
+    expect(onResults).not.toHaveBeenCalled()
+  })
+
+  it('a live search whose every field fails keeps the previous results instead of claiming zero matches', async () => {
+    const list = vi.fn(async () => {
+      throw new Error('boom')
+    })
+    const { onResults } = renderBar({ list })
+    fireEvent.change(screen.getByPlaceholderText('Search…'), { target: { value: 'Ada' } })
+    await waitFor(() => expect(list).toHaveBeenCalled())
+    // Give the debounced fan-out time to settle: no empty result may be reported.
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    expect(onResults).not.toHaveBeenCalled()
+  })
+
   it('a field gated to a group the caller lacks never appears as a group-by option', () => {
     useSessionStore.setState({ identity: identityWith(['someone_else']) })
     renderBar()

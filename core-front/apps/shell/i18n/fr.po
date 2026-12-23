@@ -1117,6 +1117,15 @@ msgstr "Nombre maximum d'enregistrements"
 msgid "No records"
 msgstr "Aucun enregistrement"
 
+msgid "No matches"
+msgstr "Aucune correspondance"
+
+msgid "Remove a filter to see more records."
+msgstr "Retirez un filtre pour voir plus d'enregistrements."
+
+msgid "Try a different search."
+msgstr "Essayez une autre recherche."
+
 msgid "Picture position"
 msgstr "Position de l'image"
 

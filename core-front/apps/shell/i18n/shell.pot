@@ -908,6 +908,15 @@ msgstr ""
 msgid "No records"
 msgstr ""
 
+msgid "No matches"
+msgstr ""
+
+msgid "Remove a filter to see more records."
+msgstr ""
+
+msgid "Try a different search."
+msgstr ""
+
 msgid "Picture position"
 msgstr ""
 

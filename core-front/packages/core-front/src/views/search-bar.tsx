@@ -438,12 +438,14 @@ export function SearchBar<T extends HasId>({
       void (async () => {
         const seen = new Set<string>()
         const merged: T[] = []
+        let anyFieldSucceeded = false
         for (const field of liveFields) {
           try {
             const page = await relationOps.list(descriptor.entity, {
               search: { [field]: text },
               pageSize: LIVE_SEARCH_PAGE_SIZE,
             })
+            anyFieldSucceeded = true
             for (const record of page) {
               if (!seen.has(record.id)) {
                 seen.add(record.id)
@@ -455,7 +457,9 @@ export function SearchBar<T extends HasId>({
             // shouldn't blank out matches the other fields already found.
           }
         }
-        onResults(merged)
+        // Every field failing is a failed read, not zero matches: keep the
+        // previous results instead of reporting an empty set.
+        if (anyFieldSucceeded) onResults(merged)
       })()
     }, LIVE_SEARCH_DEBOUNCE_MS)
   }
@@ -497,7 +501,14 @@ export function SearchBar<T extends HasId>({
       if (next.length === 0) onResults(fallback)
       return
     }
-    const records = await relationOps.list(descriptor.entity, toListOptions(next, FETCH_LIMIT))
+    let records: unknown[]
+    try {
+      records = await relationOps.list(descriptor.entity, toListOptions(next, FETCH_LIMIT))
+    } catch {
+      // A failed filtered read is not zero matches: keep the previous
+      // results (and the chips, already set above) instead of blanking them.
+      return
+    }
     onResults(records as unknown as T[])
   }
 

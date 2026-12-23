@@ -1032,6 +1032,31 @@ function DisplayModeSwitcher({
   )
 }
 
+/** The DataGrid's no-rows overlay, split by outcome: an unfiltered empty
+ * collection, a removable criterion (structured filter or live search) that
+ * matched nothing, and (suppressed by the caller) a failed read. Headers stay
+ * visible either way; only the message differs. */
+function GridNoRowsOverlay({ variant }: { variant: 'empty' | 'filtered' | 'search' }) {
+  const t = useT()
+  return (
+    <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 1, px: 4, py: 4, textAlign: 'center' }}>
+      <Typography variant="h3" component="p">
+        {t(variant === 'empty' ? 'No records' : 'No matches')}
+      </Typography>
+      {variant === 'filtered' ? (
+        <Typography variant="body2" color="text.secondary">
+          {t('Remove a filter to see more records.')}
+        </Typography>
+      ) : null}
+      {variant === 'search' ? (
+        <Typography variant="body2" color="text.secondary">
+          {t('Try a different search.')}
+        </Typography>
+      ) : null}
+    </Box>
+  )
+}
+
 function TreeRenderer<T extends HasId>({
   descriptor,
   initialData,
@@ -1067,8 +1092,13 @@ function TreeRenderer<T extends HasId>({
   // The search bar's structured filters — Graph mode aggregates server-side
   // over every row matching them (ADR-023).
   const [activeFilters, setActiveFilters] = useState<EntityListOptions | undefined>(undefined)
+  // A live-typed quick-find result (SearchBar calls onResults with a fresh
+  // array; clearing restores `initialData` by identity). Distinct from a
+  // structured filter: it is a query, not a removable chip.
+  const [hasLiveSearch, setHasLiveSearch] = useState(false)
   useEffect(() => {
     setLiveRecords(initialData)
+    setHasLiveSearch(false)
   }, [initialData])
   // The DataGrid's pagination state (page + rows per page). Server-paged (see
   // below) it drives the page request; otherwise it's a client-side view over
@@ -1102,6 +1132,7 @@ function TreeRenderer<T extends HasId>({
   const onFiltersChange = (options: EntityListOptions | undefined) => {
     setActiveFilters(options)
     setLiveResults(null)
+    setHasLiveSearch(false)
     setPaginationModel((p) => ({ ...p, page: 0 }))
   }
   useEffect(() => {
@@ -1138,8 +1169,10 @@ function TreeRenderer<T extends HasId>({
   // Quick-find results (or the cleared-query fallback, SearchBar's `fallback`
   // — initialData by identity) feed every mode exactly as before.
   const onSearchResults = (records: T[]) => {
+    const isFallback = records === initialData
+    setHasLiveSearch(!isFallback)
     if (!paged) return setLiveRecords(records)
-    if (records === initialData) {
+    if (isFallback) {
       setLiveResults(null)
       return
     }
@@ -1496,6 +1529,19 @@ function TreeRenderer<T extends HasId>({
           valueFormatter: (v: unknown) => formatDistance(v as number | null, unitSystem, i18nLocale),
         })
       }
+      // Empty advice only for a completed read: a failed page keeps the
+      // ErrorAlert above and suppresses the overlay, and an empty result
+      // under a removable criterion (structured filter or live search) is
+      // "no matches", not an empty collection. descriptor.listFilter is an
+      // immutable route constraint, not a removable criterion, so it never
+      // turns an empty page into "no matches".
+      const noRowsVariant: 'empty' | 'filtered' | 'search' | null = pageError
+        ? null
+        : activeFilters
+          ? 'filtered'
+          : hasLiveSearch || liveResults != null
+            ? 'search'
+            : 'empty'
       const focusColor = theme.erp?.focus ?? theme.palette.primary.main
       content = (
         <Box data-testid="list-grid" sx={{ width: '100%', ...(phone && { overflowX: 'auto' }) }}>
@@ -1590,6 +1636,7 @@ function TreeRenderer<T extends HasId>({
                 : undefined
             }
             loading={pageLoading}
+            slots={{ noRowsOverlay: () => (noRowsVariant ? <GridNoRowsOverlay variant={noRowsVariant} /> : null) }}
             paginationModel={paginationModel}
             onPaginationModelChange={setPaginationModel}
             pageSizeOptions={ALL_PAGE_SIZES}

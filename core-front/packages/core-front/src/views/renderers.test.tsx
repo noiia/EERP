@@ -1033,6 +1033,112 @@ describe('EntityView', () => {
     })
   })
 
+  describe('grid outcomes and paging', () => {
+    const treeDescriptor: ViewDescriptor<Contact> = { ...formDescriptor, viewType: 'tree' }
+    const page = (from: number, n: number) =>
+      Array.from({ length: n }, (_, i) => ({ id: `r${from + i}`, name: `Row ${from + i}` }))
+
+    it('distinguishes an unfiltered empty collection from no matches, keeping headers', () => {
+      render(<EntityView descriptor={treeDescriptor} initialData={[]} actions={noopActions} />)
+      expect(screen.getByRole('grid')).toBeInTheDocument()
+      expect(screen.getByText('Name')).toBeInTheDocument()
+      expect(screen.getByText('No records')).toBeInTheDocument()
+      expect(screen.queryByText('No matches')).not.toBeInTheDocument()
+    })
+
+    it('shows no matches (not no records) for a filtered read that returns nothing', async () => {
+      const listPage = vi.fn(async () => ({ records: [], total: 0 }))
+      mockSearchParams = new URLSearchParams('filter[name]=Ada')
+      render(
+        <RelationOpsProvider ops={{ list: vi.fn(), listPage, get: vi.fn(), create: vi.fn(), remove: vi.fn() }}>
+          <EntityView descriptor={treeDescriptor} initialData={page(1, 20)} actions={noopActions} />
+        </RelationOpsProvider>,
+      )
+      expect(await screen.findByText('No matches')).toBeInTheDocument()
+      expect(screen.getByText(/Remove a filter/)).toBeInTheDocument()
+      expect(screen.queryByText('No records')).not.toBeInTheDocument()
+      expect(screen.getByText('Name = Ada')).toBeInTheDocument()
+    })
+
+    it('does not claim zero matches when a filtered read fails: alert, header and Create stay', async () => {
+      const listPage = vi.fn(async () => {
+        throw new Error('boom')
+      })
+      useSessionStore.setState({ identity: identityWith(['crm:contacts:write']) })
+      mockSearchParams = new URLSearchParams('filter[name]=Ada')
+      render(
+        <RelationOpsProvider ops={{ list: vi.fn(), listPage, get: vi.fn(), create: vi.fn(), remove: vi.fn() }}>
+          <EntityView
+            descriptor={{ ...treeDescriptor, formPath: '/crm/:id', createPermission: 'crm:contacts:write' }}
+            initialData={[]}
+            actions={noopActions}
+            title="Contacts"
+          />
+        </RelationOpsProvider>,
+      )
+      expect(await screen.findByRole('alert')).toBeVisible()
+      expect(screen.queryByText('No matches')).not.toBeInTheDocument()
+      expect(screen.queryByText('No records')).not.toBeInTheDocument()
+      expect(screen.getByRole('grid')).toBeInTheDocument()
+      expect(screen.getByText('Name')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Create' })).toBeInTheDocument()
+    })
+
+    it('keeps existing rows visible while a page refresh is pending, then replaces them', async () => {
+      let resolvePage!: (value: { records: Contact[]; total: number }) => void
+      const listPage = vi.fn(
+        () =>
+          new Promise<{ records: Contact[]; total: number }>((resolve) => {
+            resolvePage = resolve
+          }),
+      )
+      render(
+        <RelationOpsProvider ops={{ list: vi.fn(), listPage, get: vi.fn(), create: vi.fn(), remove: vi.fn() }}>
+          <EntityView descriptor={treeDescriptor} initialData={page(1, 20)} recordTotal={100} actions={noopActions} />
+        </RelationOpsProvider>,
+      )
+      fireEvent.click(screen.getByRole('button', { name: /next page/i }))
+      await waitFor(() => expect(listPage).toHaveBeenCalled())
+      expect(screen.getByText('Row 1')).toBeInTheDocument()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      resolvePage({ records: page(21, 1), total: 100 })
+      expect(await screen.findByText('Row 21')).toBeInTheDocument()
+      expect(screen.queryByText('Row 1')).not.toBeInTheDocument()
+    })
+
+    it('keeps the previous page on a failed refresh instead of claiming zero matches', async () => {
+      const listPage = vi.fn(async () => {
+        throw new Error('boom')
+      })
+      render(
+        <RelationOpsProvider ops={{ list: vi.fn(), listPage, get: vi.fn(), create: vi.fn(), remove: vi.fn() }}>
+          <EntityView descriptor={treeDescriptor} initialData={page(1, 20)} recordTotal={100} actions={noopActions} />
+        </RelationOpsProvider>,
+      )
+      fireEvent.click(screen.getByRole('button', { name: /next page/i }))
+      expect(await screen.findByRole('alert')).toBeVisible()
+      expect(screen.getByText('Row 1')).toBeInTheDocument()
+      expect(screen.queryByText('No matches')).not.toBeInTheDocument()
+      expect(screen.queryByText('No records')).not.toBeInTheDocument()
+    })
+
+    it('guards the first and last pages with exact totals', async () => {
+      const listPage = vi.fn(async () => ({ records: page(21, 1), total: 21 }))
+      render(
+        <RelationOpsProvider ops={{ list: vi.fn(), listPage, get: vi.fn(), create: vi.fn(), remove: vi.fn() }}>
+          <EntityView descriptor={treeDescriptor} initialData={page(1, 20)} recordTotal={21} actions={noopActions} />
+        </RelationOpsProvider>,
+      )
+      expect(screen.getByRole('button', { name: /previous page/i })).toBeDisabled()
+      expect(screen.getByRole('button', { name: /next page/i })).toBeEnabled()
+      fireEvent.click(screen.getByRole('button', { name: /next page/i }))
+      await screen.findByText('Row 21')
+      expect(screen.getByRole('button', { name: /previous page/i })).toBeEnabled()
+      expect(screen.getByRole('button', { name: /next page/i })).toBeDisabled()
+      expect(screen.getByText('21–21 of 21')).toBeInTheDocument()
+    })
+  })
+
   describe('built-in form Delete (docs/adr/ADR-015-undo-toast.md)', () => {
     it('hidden with no crm:crm:delete permission, even with remove bound', () => {
       const remove = vi.fn(async () => {})
