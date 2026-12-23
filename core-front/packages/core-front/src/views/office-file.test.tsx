@@ -23,7 +23,9 @@ async function session(editable: boolean) {
     .mockResolvedValue(new Response(JSON.stringify({ apiUrl, editable, config })))
   vi.stubGlobal('fetch', fetch)
   render(<OfficeFileLink name="Plan.docx" url="/download" source={source} />)
-  fireEvent.click(screen.getByRole('link', { name: 'Plan.docx' }))
+  const opener = screen.getByRole('link', { name: 'Plan.docx' })
+  opener.focus()
+  fireEvent.click(opener)
   expect(screen.getByRole('dialog')).toBeInTheDocument()
   await waitFor(() => expect(document.querySelector(`script[src="${apiUrl}"]`)).not.toBeNull())
   class DocEditor {
@@ -264,6 +266,26 @@ describe('OfficeDialog auto-hiding bar', () => {
       expect(bar()).toHaveAttribute('data-shown', 'true')
       fireEvent.click(screen.getByLabelText('Hide the document bar'))
       expect(bar()).toHaveAttribute('data-shown', 'false')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('reveals by keyboard from the named pull tab and returns focus to the opener on close', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const { calls } = await session(false)
+      act(() => (calls[0]!.events as Events).onDocumentReady())
+      act(() => vi.advanceTimersByTime(1500))
+      expect(bar()).toHaveAttribute('data-shown', 'false')
+      const tab = screen.getByRole('button', { name: 'Show the document bar' })
+      tab.focus()
+      expect(document.activeElement).toBe(tab)
+      fireEvent.click(tab) // keyboard activation of the focused named control
+      expect(bar()).toHaveAttribute('data-shown', 'true')
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      expect(document.activeElement).toBe(screen.getByRole('link', { name: 'Plan.docx' }))
     } finally {
       vi.useRealTimers()
     }

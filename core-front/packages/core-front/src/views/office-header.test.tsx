@@ -65,6 +65,17 @@ describe('useAutoHideHeader', () => {
     expect(result.current.shown).toBe(false)
   })
 
+  it('a toggle keeps the bar shown past a pending hide', () => {
+    const { result } = renderHook(() => useAutoHideHeader(false))
+    act(() => result.current.reveal())
+    act(() => result.current.scheduleHide())
+    act(() => result.current.toggle())
+    act(() => vi.advanceTimersByTime(600))
+    expect(result.current.shown).toBe(true)
+    act(() => result.current.toggle())
+    expect(result.current.shown).toBe(false)
+  })
+
   it('leaves no timer behind on unmount', () => {
     const { result, unmount } = renderHook(() => useAutoHideHeader(false))
     act(() => result.current.scheduleHide())

@@ -90,7 +90,10 @@ function Picker({ initial, editing, onClose, onInsert }: DiagramPickerProps) {
           source: source.path,
           projectId: project.id,
           kind,
-          title: title.trim() || t(diagramLabels[kind]),
+          // An untouched title keeps the embedded payload verbatim (no trim or
+          // label fallback); only a new or edited title is normalized.
+          title:
+            saved && title === saved.title ? saved.title : title.trim() || t(diagramLabels[kind]),
           residual,
         }
       : null

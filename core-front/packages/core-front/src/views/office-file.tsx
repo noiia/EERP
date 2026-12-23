@@ -314,13 +314,16 @@ export function OfficeDialog({
               component="a"
               href={url}
               onClick={download}
+              aria-label={t('Download')}
               aria-busy={preparing}
               startIcon={
                 preparing ? <CircularProgress size={14} /> : <FontAwesomeIcon icon={faArrowDown} />
               }
-              sx={{ display: { xs: 'none', sm: 'inline-flex' } }}
+              sx={{ minHeight: 44, minWidth: 44, px: { xs: 1.5, sm: 2 } }}
             >
-              {t('Download')}
+              <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>
+                {t('Download')}
+              </Box>
             </Button>
             <IconButton aria-label={t('Close')} onClick={() => requestClose.current()}>
               <FontAwesomeIcon icon={faXmark} />
