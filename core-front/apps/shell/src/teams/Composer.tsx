@@ -107,6 +107,15 @@ export function Composer({
     selection.current = null
   }, [text])
 
+  const query = MENTION_AT_CARET.exec(text.slice(0, caret))?.[2]
+  const matches = query === undefined ? [] : members.filter((m) => m.display_name.toLowerCase().includes(query.toLowerCase())).slice(0, 6)
+  const active = matches.length > 0 ? Math.min(activeMention, matches.length - 1) : 0
+
+  // A fresh query restarts the highlight at the first suggestion.
+  // Hooks must run before the readOnly early return below so toggling
+  // readOnly during the component's life keeps the hook count stable.
+  useEffect(() => setActiveMention(0), [query])
+
   if (readOnly) {
     return (
       <Typography color="text.secondary" sx={{ p: 2, borderTop: 1, borderColor: 'divider' }}>
@@ -114,13 +123,6 @@ export function Composer({
       </Typography>
     )
   }
-
-  const query = MENTION_AT_CARET.exec(text.slice(0, caret))?.[2]
-  const matches = query === undefined ? [] : members.filter((m) => m.display_name.toLowerCase().includes(query.toLowerCase())).slice(0, 6)
-  const active = matches.length > 0 ? Math.min(activeMention, matches.length - 1) : 0
-
-  // A fresh query restarts the highlight at the first suggestion.
-  useEffect(() => setActiveMention(0), [query])
 
   const onChange = (e: ChangeEvent<HTMLTextAreaElement | HTMLInputElement>) => {
     setText(e.target.value)
@@ -175,12 +177,12 @@ export function Composer({
     if (matches.length > 0) {
       if (e.key === 'ArrowDown') {
         e.preventDefault()
-        setActiveMention((active + 1) % matches.length)
+        setActiveMention((prev) => (Math.min(prev, matches.length - 1) + 1) % matches.length)
         return
       }
       if (e.key === 'ArrowUp') {
         e.preventDefault()
-        setActiveMention((active - 1 + matches.length) % matches.length)
+        setActiveMention((prev) => (Math.min(prev, matches.length - 1) - 1 + matches.length) % matches.length)
         return
       }
       if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
@@ -200,7 +202,7 @@ export function Composer({
     <Box sx={{ p: 1.5, borderTop: 1, borderColor: 'divider', position: 'relative' }}>
       {matches.length > 0 && (
         <Paper elevation={4} sx={{ position: 'absolute', bottom: '100%', left: 12, minWidth: 200, zIndex: 1 }}>
-          <List id="mention-listbox" dense role="listbox" aria-label={t('Mention someone')} aria-activedescendant={`mention-option-${matches[active].user_id}`}>
+          <List id="mention-listbox" dense role="listbox" aria-label={t('Mention someone')}>
             {matches.map((m, i) => (
               <ListItemButton key={m.user_id} id={`mention-option-${m.user_id}`} role="option" aria-selected={i === active} onMouseEnter={() => setActiveMention(i)} onClick={() => pick(m)}>
                 {m.display_name}

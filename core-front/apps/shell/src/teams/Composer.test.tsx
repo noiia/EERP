@@ -106,6 +106,33 @@ describe('Composer', () => {
     expect(screen.getByText(/read only/i)).toBeInTheDocument()
   })
 
+  it('keeps hook order when readOnly toggles during its lifetime', () => {
+    const { rerender } = render(<Composer members={members} canAttach onSend={vi.fn()} />)
+    expect(box()).toBeInTheDocument()
+    rerender(<Composer members={members} canAttach readOnly onSend={vi.fn()} />)
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(screen.getByText(/read only/i)).toBeInTheDocument()
+    rerender(<Composer members={members} canAttach onSend={vi.fn()} />)
+    expect(box()).toBeInTheDocument()
+    rerender(<Composer members={members} canAttach readOnly onSend={vi.fn()} />)
+    expect(screen.queryByRole('textbox')).toBeNull()
+    rerender(<Composer members={members} canAttach onSend={vi.fn()} />)
+    expect(box()).toBeInTheDocument()
+  })
+
+  it('keeps aria-activedescendant only on the input and wraps arrow navigation', () => {
+    render(<Composer members={members} canAttach onSend={vi.fn()} />)
+    type('hi @')
+    expect(screen.getByRole('listbox')).not.toHaveAttribute('aria-activedescendant')
+    expect(box()).toHaveAttribute('aria-activedescendant', 'mention-option-a')
+    fireEvent.keyDown(box(), { key: 'ArrowDown' })
+    fireEvent.keyDown(box(), { key: 'ArrowDown' })
+    expect(box()).toHaveAttribute('aria-activedescendant', 'mention-option-a')
+    fireEvent.keyDown(box(), { key: 'ArrowUp' })
+    expect(box()).toHaveAttribute('aria-activedescendant', 'mention-option-b')
+    expect(screen.getByRole('option', { name: 'Bob' })).toHaveAttribute('aria-selected', 'true')
+  })
+
   it('sends picked files and lets one be removed first', async () => {
     const onSend = vi.fn().mockResolvedValue(undefined)
     const { container } = render(<Composer members={members} canAttach onSend={onSend} />)
