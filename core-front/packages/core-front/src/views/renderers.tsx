@@ -19,6 +19,7 @@ import ToggleButtonGroup from '@mui/material/ToggleButtonGroup'
 import Menu from '@mui/material/Menu'
 import MenuItem from '@mui/material/MenuItem'
 import Typography from '@mui/material/Typography'
+import { useTheme } from '@mui/material/styles'
 import type { DataGridProps, GridColDef, GridRowSelectionModel } from '@mui/x-data-grid'
 import { DataGrid, GraphRenderer, InsightsRenderer, MatrixRenderer, ObsRenderer, PbsRenderer, PertRenderer, RichTreeView, RiskRenderer, WbsRenderer } from './lazy-widgets'
 import type { TreeViewDefaultItemModelProperties } from '@mui/x-tree-view/models'
@@ -1040,6 +1041,7 @@ function TreeRenderer<T extends HasId>({
   title,
 }: EntityViewProps<T>) {
   const t = useT()
+  const theme = useTheme()
   const phone = usePhone()
   const gridMetrics = useGridMetrics()
   const unitSystem = useUnitStore((s) => s.system)
@@ -1379,15 +1381,38 @@ function TreeRenderer<T extends HasId>({
       // for the common (no explicit `layout`) descriptor this is identical to
       // fields declaration order (the "Tree columns keep using fields order"
       // contract), but an explicit layout's field order now drives it too.
+      const { formPath } = descriptor
       const fieldsByName = new Map(descriptor.fields.map((f) => [f.name, f]))
-      const columns: GridColDef[] = layoutFieldOrder(normalizeLayout(descriptor))
+      // Visible columns in layout order. A geo field is a map, not a cell:
+      // it stays in a tree's fields for the search bar's near/inside/covers
+      // filters but never becomes a column.
+      const orderedFields = layoutFieldOrder(normalizeLayout(descriptor))
         .map((name) => fieldsByName.get(name))
-        // A geo field is a map, not a cell: it stays in a tree's fields for
-        // the search bar's near/inside/covers filters but never becomes a column.
         .filter((f): f is FieldDescriptor => f != null && f.type !== 'geo')
-        .map((f) => {
-          // Phone: columns keep a readable width and the grid scrolls sideways instead.
-          const col: GridColDef = { field: f.name, headerName: t(fieldLabel(f)), flex: 1, ...(phone && { minWidth: 140 }) }
+      // Only navigable rows open a record, through the first visible
+      // identifying cell: the layout's title field when one is designated,
+      // else the first visible column. A status (or any other) column that
+      // happens to come first is never the route.
+      const identifyingField =
+        orderedFields.find((f) => f.name === titleFieldName(normalizeLayout(descriptor)))?.name ?? orderedFields[0]?.name
+      const openRecord = (id: string | number) => {
+        if (formPath) router.push(erpPath(formPath.replace(':id', String(id))))
+      }
+      const columns: GridColDef[] = orderedFields.map((f) => {
+        const isIdentifying = Boolean(formPath) && f.name === identifyingField
+        const isNumeric = f.type === 'number' || f.type === 'distance'
+        // Phone: columns keep a readable width and the grid scrolls sideways instead.
+        const col: GridColDef = {
+          field: f.name,
+          headerName: t(fieldLabel(f)),
+          flex: 1,
+          ...(phone && { minWidth: 140 }),
+          // Numeric figures align to the end with tabular digits; the
+          // formatters below stay untouched (no renderCell override here).
+          ...(isNumeric
+            ? { align: 'right', headerAlign: 'right', cellClassName: 'erp-numeric-cell', headerClassName: 'erp-numeric-header' }
+            : {}),
+        }
           // 'user-presence' is display-only: the row IS a user record (its
           // own id is the user id), so this renders that row's avatar + live
           // presence bubble beside the field's own value instead of the bare
@@ -1418,6 +1443,27 @@ function TreeRenderer<T extends HasId>({
               </Stack>
             )
           }
+          // The identifying cell is the row's keyboard/pointer route: an
+          // underlined primary link, tabbable through the grid's own cell
+          // focus (tabIndex -1, so it adds no second tab stop). Special
+          // renderCells above keep their own presentation; Enter/click on
+          // the cell still open the record via the handlers below.
+          if (isIdentifying && !col.renderCell) {
+            col.renderCell = (params) => (
+              <Typography
+                component="a"
+                href={formPath ? erpPath(formPath.replace(':id', String(params.id))) : undefined}
+                tabIndex={-1}
+                onClick={(event) => {
+                  event.preventDefault()
+                  openRecord(params.id)
+                }}
+                sx={{ color: 'primary.main', textDecoration: 'underline', fontWeight: 600, cursor: 'pointer' }}
+              >
+                {params.formattedValue ?? params.value ?? ''}
+              </Typography>
+            )
+          }
           return col
         })
       // Rows from a `near` search carry `_distance_m` (meters from the center).
@@ -1426,11 +1472,14 @@ function TreeRenderer<T extends HasId>({
           field: '_distance_m',
           headerName: t('Distance'),
           sortable: false,
+          align: 'right',
+          headerAlign: 'right',
+          cellClassName: 'erp-numeric-cell',
+          headerClassName: 'erp-numeric-header',
           valueFormatter: (v: unknown) => formatDistance(v as number | null, unitSystem, i18nLocale),
         })
       }
-      // A formPath makes rows navigable: clicking one opens that record's form.
-      const { formPath } = descriptor
+      const focusColor = theme.erp?.focus ?? theme.palette.primary.main
       content = (
         <Box data-testid="list-grid" sx={{ width: '100%', ...(phone && { overflowX: 'auto' }) }}>
           <DataGrid
@@ -1444,14 +1493,62 @@ function TreeRenderer<T extends HasId>({
             disableRowSelectionOnClick
             rowSelectionModel={selectionModel}
             onRowSelectionModelChange={setSelectionModel}
-            onRowClick={
+            // Activation lives on the identifying cell only, never the row:
+            // checkbox clicks and Space keep selecting (the selection model
+            // is untouched), and nested controls inside a cell are never
+            // treated as row navigation, so a link click cannot double-fire.
+            onCellClick={
               formPath
-                ? (params) => router.push(erpPath(formPath.replace(':id', String(params.id))))
+                ? (params, event) => {
+                    if (params.field !== identifyingField) return
+                    if (
+                      (event.target as HTMLElement).closest(
+                        'a, button, input, select, textarea, [role="button"], [role="checkbox"], [role="switch"], [role="menuitem"]',
+                      )
+                    )
+                      return
+                    openRecord(params.id)
+                  }
+                : undefined
+            }
+            onCellKeyDown={
+              formPath
+                ? (params, event) => {
+                    if (params.field !== identifyingField || event.key !== 'Enter') return
+                    event.preventDefault()
+                    event.stopPropagation()
+                    openRecord(params.id)
+                    // Space is deliberately not handled here: the grid's own
+                    // selection behavior owns it.
+                  }
                 : undefined
             }
             sx={{
               '& .MuiDataGrid-cell, & .MuiDataGrid-columnHeader': { px: 12 },
-              ...(formPath ? { '& .MuiDataGrid-row': { cursor: 'pointer' } } : {}),
+              '& .erp-numeric-cell, & .erp-numeric-header': {
+                justifyContent: 'flex-end',
+                textAlign: 'right',
+                fontVariantNumeric: tabularNums,
+              },
+              '& .erp-numeric-header .MuiDataGrid-columnHeaderTitle': {
+                textAlign: 'right',
+                fontVariantNumeric: tabularNums,
+              },
+              // Selected tint and keyboard focus are independent: the row
+              // keeps its selected fill on hover, and only the focused
+              // cell draws the 2 px inset focus outline.
+              '& .MuiDataGrid-row.Mui-selected, & .MuiDataGrid-row.Mui-selected:hover': {
+                backgroundColor: theme.palette.action.selected,
+                color: theme.erp?.['on-selected'] ?? theme.palette.text.primary,
+              },
+              '& .MuiDataGrid-cell:focus, & .MuiDataGrid-cell:focus-within': {
+                outline: 'none',
+                boxShadow: `inset 0 0 0 2px ${focusColor}`,
+                zIndex: 1,
+              },
+              '& .MuiDataGrid-row.Mui-selected .MuiDataGrid-cell:focus, & .MuiDataGrid-row.Mui-selected .MuiDataGrid-cell:focus-within': {
+                boxShadow: `inset 0 0 0 2px ${focusColor}`,
+              },
             }}
             // Server-paged: rowCount is Go's total over every matching row and
             // each page change fetches that page (the effect above). An

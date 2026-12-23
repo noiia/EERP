@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
 // The flat list navigates to a record's form on row click via the App Router.
 // mockPathname backs FormRenderer's own handleDelete (its own doc comment) —
@@ -562,6 +562,101 @@ describe('EntityView', () => {
     )
     fireEvent.click(screen.getByText('Ada'))
     expect(pushMock).not.toHaveBeenCalled()
+  })
+
+  describe('keyboard activation, selection and numeric columns', () => {
+    interface LeadRow {
+      id: string
+      name: string
+      status: string
+      total: number
+    }
+    // Custom order: status first, identifying name second (variant 'title'),
+    // numeric total last. Identifying must be name, not the first column.
+    const crmList: ViewDescriptor<LeadRow> = {
+      entity: 'crm',
+      viewType: 'tree',
+      formPath: '/crm/:id',
+      fields: [
+        { name: 'status', label: 'Status', type: 'selection', selection: { options: ['incoming', 'won'] } },
+        { name: 'name', label: 'Name', type: 'text' },
+        { name: 'total', label: 'Total', type: 'number' },
+      ],
+      layout: [
+        {
+          kind: 'group',
+          children: [
+            { kind: 'field', name: 'status' },
+            { kind: 'field', name: 'name', variant: 'title' },
+            { kind: 'field', name: 'total' },
+          ],
+        },
+      ],
+    }
+    const rows: LeadRow[] = [
+      { id: 'c1', name: 'Ada', status: 'incoming', total: 9876543210.5 },
+      { id: 'c2', name: 'Grace', status: 'won', total: 42 },
+    ]
+    const cell = (rowId: string, field: string) =>
+      document.querySelector<HTMLElement>(`.MuiDataGrid-row[data-id="${rowId}"] .MuiDataGrid-cell[data-field="${field}"]`)!
+
+    it('checkbox click selects only; Enter on the identifying cell opens one record', () => {
+      render(<EntityView descriptor={crmList} initialData={rows} actions={noopActions as unknown as EntityActions<LeadRow>} />)
+      const row = document.querySelector<HTMLElement>('.MuiDataGrid-row[data-id="c1"]')!
+      fireEvent.click(within(row).getByRole('checkbox'))
+      expect(pushMock).not.toHaveBeenCalled()
+      expect(row.classList.contains('Mui-selected')).toBe(true)
+
+      fireEvent.keyDown(cell('c1', 'name'), { key: 'Space' })
+      expect(pushMock).not.toHaveBeenCalled()
+
+      fireEvent.keyDown(cell('c1', 'name'), { key: 'Enter' })
+      expect(pushMock).toHaveBeenCalledTimes(1)
+      expect(pushMock).toHaveBeenCalledWith('/app/crm/c1')
+    })
+
+    it('clicking a non-identifying cell does not navigate; clicking the identifying link navigates once', () => {
+      render(<EntityView descriptor={crmList} initialData={rows} actions={noopActions as unknown as EntityActions<LeadRow>} />)
+      fireEvent.click(cell('c1', 'status'))
+      fireEvent.click(cell('c1', 'total'))
+      expect(pushMock).not.toHaveBeenCalled()
+      fireEvent.click(screen.getByRole('link', { name: 'Ada' }))
+      expect(pushMock).toHaveBeenCalledTimes(1)
+      expect(pushMock).toHaveBeenCalledWith('/app/crm/c1')
+    })
+
+    it('Enter on the status cell does not navigate when the field order is customized', () => {
+      render(<EntityView descriptor={crmList} initialData={rows} actions={noopActions as unknown as EntityActions<LeadRow>} />)
+      fireEvent.keyDown(cell('c1', 'status'), { key: 'Enter' })
+      expect(pushMock).not.toHaveBeenCalled()
+      expect(screen.queryByRole('link', { name: 'incoming' })).not.toBeInTheDocument()
+      expect(screen.getByRole('link', { name: 'Ada' })).toBeInTheDocument()
+    })
+
+    it('aligns numeric cells and headers to the end with tabular digits and keeps long totals whole', () => {
+      render(<EntityView descriptor={crmList} initialData={rows} actions={noopActions as unknown as EntityActions<LeadRow>} />)
+      const totalCell = cell('c1', 'total')
+      expect(totalCell.textContent).toContain('9876543210.5')
+      expect(totalCell.classList.contains('erp-numeric-cell')).toBe(true)
+      const header = document.querySelector<HTMLElement>('.MuiDataGrid-columnHeader[data-field="total"]')!
+      expect(header.classList.contains('erp-numeric-header')).toBe(true)
+      expect(cell('c1', 'name').classList.contains('erp-numeric-cell')).toBe(false)
+      expect(cell('c1', 'status').classList.contains('erp-numeric-cell')).toBe(false)
+    })
+
+    it('renders no identifying link and does not navigate on Enter without formPath', () => {
+      render(
+        <EntityView
+          descriptor={{ ...crmList, formPath: undefined }}
+          initialData={rows}
+          actions={noopActions as unknown as EntityActions<LeadRow>}
+        />,
+      )
+      fireEvent.keyDown(cell('c1', 'name'), { key: 'Enter' })
+      fireEvent.click(cell('c1', 'name'))
+      expect(pushMock).not.toHaveBeenCalled()
+      expect(screen.queryByRole('link', { name: 'Ada' })).not.toBeInTheDocument()
+    })
   })
 
   describe('list selection (checkboxes, Select all, bulk actions)', () => {
