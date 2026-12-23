@@ -158,6 +158,46 @@ describe('boolean/file', () => {
     expect(screen.getByRole('button', { name: 'Upload' })).toBeInTheDocument()
   })
 
+  it('keeps a long filename fully readable as a download link to the attachment', async () => {
+    const longName =
+      'a-very-long-contract-name-that-should-wrap-instead-of-overflowing-the-form.pdf'
+    renderWidget(
+      billingField,
+      stubClient({ find: vi.fn(async () => ({ ...meta, filename: longName })) }),
+      { value: true },
+    )
+    const link = await screen.findByText(longName)
+    expect(link.closest('a')).toHaveAttribute('href', '/api/attachments/a1')
+    expect(screen.getByRole('button', { name: 'Delete' })).not.toHaveClass(
+      'MuiIconButton-sizeSmall',
+    )
+    expect(screen.getByRole('button', { name: 'Replace' })).not.toHaveClass('MuiButton-sizeSmall')
+  })
+
+  it('returns focus to Upload after deleting the attachment', async () => {
+    const client = stubClient({ find: vi.fn(async () => meta) })
+    renderWidget(billingField, client, { value: true })
+    await screen.findByText('invoice.pdf')
+    screen.getByRole('button', { name: 'Delete' }).focus()
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Upload' })),
+    )
+  })
+
+  it('surfaces a rejected upload without flipping the flag', async () => {
+    const client = stubClient({ upload: vi.fn(async () => Promise.reject(new Error('too big'))) })
+    const { onChange } = renderWidget(billingField, client)
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement
+    fireEvent.change(input, {
+      target: { files: [new File(['pdf'], 'invoice.pdf', { type: 'application/pdf' })] },
+    })
+    expect(await screen.findByText('too big')).toBeInTheDocument()
+    expect(client.upload).toHaveBeenCalledTimes(1)
+    expect(onChange).not.toHaveBeenCalledWith(true)
+    expect(screen.getByRole('button', { name: 'Upload' })).toBeInTheDocument()
+  })
+
   it('surfaces a failed find as an inline error', async () => {
     const client = stubClient({ find: vi.fn(async () => Promise.reject(new Error('boom'))) })
     renderWidget(billingField, client)

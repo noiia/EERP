@@ -1,9 +1,10 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import IconButton from '@mui/material/IconButton'
 import Stack from '@mui/material/Stack'
+import Tooltip from '@mui/material/Tooltip'
 import Typography from '@mui/material/Typography'
 import type { PictureAnchor } from '../api/pictures-client'
 import { useT } from '../i18n/translate'
@@ -58,6 +59,7 @@ function CarouselSlide({
   const [pictureId, setPictureId] = useState<string | null>(null)
   const [loaded, setLoaded] = useState(false)
   const [busy, setBusy] = useState(false)
+  const inputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -109,27 +111,36 @@ function CarouselSlide({
             alt={t('Photo')}
             sx={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 1 }}
           />
-          <IconButton
-            aria-label={t('Delete')}
-            size="small"
-            onClick={onDeleteSlide}
-            disabled={!interactive}
-            sx={{
-              position: 'absolute',
-              top: 4,
-              right: 4,
-              bgcolor: 'error.light',
-              color: 'error.dark',
-              '&:hover': { bgcolor: 'error.light' },
-            }}
-          >
-            <FontAwesomeIcon icon={byPrefixAndName.fas['xmark']} size="sm" />
-          </IconButton>
+          <Tooltip title={t('Delete')}>
+            <span>
+              <IconButton
+                aria-label={t('Delete')}
+                onClick={onDeleteSlide}
+                disabled={!interactive}
+                sx={{
+                  position: 'absolute',
+                  top: 4,
+                  right: 4,
+                  bgcolor: 'error.light',
+                  color: 'error.dark',
+                  '&:hover': { bgcolor: 'error.light' },
+                }}
+              >
+                <FontAwesomeIcon icon={byPrefixAndName.fas['xmark']} size="sm" />
+              </IconButton>
+            </span>
+          </Tooltip>
         </>
       ) : (
         <Box
           component="label"
           aria-label={t('Upload')}
+          tabIndex={interactive ? 0 : -1}
+          onKeyDown={(e: React.KeyboardEvent) => {
+            if (!interactive || (e.key !== 'Enter' && e.key !== ' ')) return
+            e.preventDefault()
+            inputRef.current?.click()
+          }}
           sx={{
             width: '100%',
             height: '100%',
@@ -147,6 +158,7 @@ function CarouselSlide({
           </Box>
           <Box
             component="input"
+            ref={inputRef}
             hidden
             type="file"
             accept="image/png,image/jpeg,image/webp"
@@ -155,15 +167,18 @@ function CarouselSlide({
           />
           {/* This slide's own row still has no picture — deletable without
               the picture-removal round trip onDeleteSlide takes. */}
-          <IconButton
-            aria-label={t('Delete')}
-            size="small"
-            onClick={onRemoveRow}
-            disabled={!interactive}
-            sx={{ position: 'absolute', top: 4, right: 4 }}
-          >
-            <FontAwesomeIcon icon={byPrefixAndName.fas['xmark']} size="sm" />
-          </IconButton>
+          <Tooltip title={t('Delete')}>
+            <span>
+              <IconButton
+                aria-label={t('Delete')}
+                onClick={onRemoveRow}
+                disabled={!interactive}
+                sx={{ position: 'absolute', top: 4, right: 4 }}
+              >
+                <FontAwesomeIcon icon={byPrefixAndName.fas['xmark']} size="sm" />
+              </IconButton>
+            </span>
+          </Tooltip>
         </Box>
       )}
     </Box>
@@ -181,6 +196,20 @@ export function RelationCarouselWidget({ field, disabled, recordId }: WidgetProp
 
   const [rows, setRows] = useState<RelationRecord[]>([])
   const [index, setIndex] = useState(0)
+  const addPhotoRef = useRef<HTMLButtonElement>(null)
+  const deleteRequested = useRef(false)
+  const previousRowCount = useRef(0)
+
+  // Deleting unmounts the delete control with its slide: hand focus to the
+  // surviving Add photo control (enabled again below the cap) instead of
+  // dropping it on body.
+  useEffect(() => {
+    if (deleteRequested.current && rows.length < previousRowCount.current) {
+      deleteRequested.current = false
+      addPhotoRef.current?.focus()
+    }
+    previousRowCount.current = rows.length
+  }, [rows])
 
   useEffect(() => {
     if (!ops || !recordId) return
@@ -214,10 +243,23 @@ export function RelationCarouselWidget({ field, disabled, recordId }: WidgetProp
 
   const removeCurrent = () => {
     if (!current || !ops) return
+    deleteRequested.current = true
     void ops.remove(rel.entity, current.id).then(() => {
       setRows((prev) => prev.filter((r) => r.id !== current.id))
       setIndex((i) => Math.min(i, Math.max(0, rows.length - 2)))
     })
+  }
+
+  // Arrow keys move between slides from anywhere in the navigation row,
+  // complementing the Previous/Next buttons (which stay tab stops).
+  const onNavKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === 'ArrowRight' && index < rows.length - 1) {
+      e.preventDefault()
+      setIndex((i) => i + 1)
+    } else if (e.key === 'ArrowLeft' && index > 0) {
+      e.preventDefault()
+      setIndex((i) => i - 1)
+    }
   }
 
   return (
@@ -232,14 +274,23 @@ export function RelationCarouselWidget({ field, disabled, recordId }: WidgetProp
           {t('No photos yet.')}
         </Typography>
       ) : (
-        <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mb: 1 }}>
-          <IconButton
-            aria-label={t('Previous')}
-            disabled={index === 0}
-            onClick={() => setIndex((i) => i - 1)}
-          >
-            <FontAwesomeIcon icon={byPrefixAndName.fas['chevron-left']} />
-          </IconButton>
+        <Stack
+          direction="row"
+          spacing={1}
+          sx={{ alignItems: 'center', mb: 1 }}
+          onKeyDown={onNavKeyDown}
+        >
+          <Tooltip title={t('Previous')}>
+            <span>
+              <IconButton
+                aria-label={t('Previous')}
+                disabled={index === 0}
+                onClick={() => setIndex((i) => i - 1)}
+              >
+                <FontAwesomeIcon icon={byPrefixAndName.fas['chevron-left']} />
+              </IconButton>
+            </span>
+          </Tooltip>
           {current && (
             <CarouselSlide
               anchor={{ table: rel.entity, recordId: current.id, field: pictureField }}
@@ -247,20 +298,24 @@ export function RelationCarouselWidget({ field, disabled, recordId }: WidgetProp
               onRemoveRow={removeCurrent}
             />
           )}
-          <IconButton
-            aria-label={t('Next')}
-            disabled={index >= rows.length - 1}
-            onClick={() => setIndex((i) => i + 1)}
-          >
-            <FontAwesomeIcon icon={byPrefixAndName.fas['chevron-right']} />
-          </IconButton>
+          <Tooltip title={t('Next')}>
+            <span>
+              <IconButton
+                aria-label={t('Next')}
+                disabled={index >= rows.length - 1}
+                onClick={() => setIndex((i) => i + 1)}
+              >
+                <FontAwesomeIcon icon={byPrefixAndName.fas['chevron-right']} />
+              </IconButton>
+            </span>
+          </Tooltip>
         </Stack>
       )}
       <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
         <Typography variant="caption" color="text.secondary">
           {rows.length} / {max}
         </Typography>
-        <Button size="small" onClick={addPhoto} disabled={disabled || atMax}>
+        <Button ref={addPhotoRef} onClick={addPhoto} disabled={disabled || atMax}>
           {t('Add photo')}
         </Button>
       </Stack>

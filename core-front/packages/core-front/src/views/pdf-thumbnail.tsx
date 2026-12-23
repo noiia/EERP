@@ -51,8 +51,10 @@ export function PdfThumbnail({ url, width }: { url: string; width: number }) {
 
   return (
     <Box
+      aria-busy={!drawn}
       sx={{
         width,
+        maxWidth: '100%',
         minHeight: drawn ? 0 : width * 1.3,
         display: 'grid',
         placeItems: 'center',

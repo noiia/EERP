@@ -1,9 +1,18 @@
 'use client'
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import IconButton from '@mui/material/IconButton'
 import Stack from '@mui/material/Stack'
+import Tooltip from '@mui/material/Tooltip'
 import {
   createAttachmentClient,
   type AttachmentAnchor,
@@ -103,6 +112,17 @@ export function BooleanFileWidget(props: WidgetProps) {
   const t = useT()
   const { field, disabled } = props
   const { client, anchor, meta, busy, error, sync, run } = useAttachmentState(props)
+  const uploadRef = useRef<HTMLButtonElement>(null)
+  const deleteRequested = useRef(false)
+
+  // Deleting unmounts the delete control: hand focus to the surviving
+  // Upload control instead of dropping it on body.
+  useEffect(() => {
+    if (!meta && deleteRequested.current) {
+      deleteRequested.current = false
+      uploadRef.current?.focus()
+    }
+  }, [meta])
 
   const onFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -115,6 +135,7 @@ export function BooleanFileWidget(props: WidgetProps) {
 
   const onDelete = () => {
     if (!meta) return
+    deleteRequested.current = true
     void run(async () => {
       await client.remove(meta.id)
       sync(null)
@@ -128,18 +149,26 @@ export function BooleanFileWidget(props: WidgetProps) {
       {!anchor ? (
         <UnsavedRecordHint />
       ) : (
-        <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+        // Wrapping + minWidth: 0 lets a long filename wrap (OfficeFileLink
+        // already breaks anywhere) instead of pushing the actions off-screen.
+        <Stack
+          direction="row"
+          spacing={1}
+          sx={{ alignItems: 'center', flexWrap: 'wrap', minWidth: 0 }}
+        >
           {meta ? (
             <>
-              <OfficeFileLink
-                name={meta.filename}
-                url={client.url(meta.id)}
-                source={{ kind: 'attachment', id: meta.id }}
-              >
-                <FontAwesomeIcon icon={byPrefixAndName.fas['file']} size="sm" />
-                {meta.filename}
-              </OfficeFileLink>
-              <Button component="label" size="small" disabled={!interactive}>
+              <Box sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+                <OfficeFileLink
+                  name={meta.filename}
+                  url={client.url(meta.id)}
+                  source={{ kind: 'attachment', id: meta.id }}
+                >
+                  <FontAwesomeIcon icon={byPrefixAndName.fas['file']} size="sm" />
+                  {meta.filename}
+                </OfficeFileLink>
+              </Box>
+              <Button component="label" disabled={!interactive}>
                 {t('Replace')}
                 <Box
                   component="input"
@@ -149,17 +178,27 @@ export function BooleanFileWidget(props: WidgetProps) {
                   sx={{ display: 'none' }}
                 />
               </Button>
-              <IconButton
-                aria-label={t('Delete')}
-                onClick={onDelete}
-                disabled={!interactive}
-                size="small"
-              >
-                <FontAwesomeIcon icon={byPrefixAndName.fas['xmark']} size="sm" />
-              </IconButton>
+              <Tooltip title={t('Delete')}>
+                <span>
+                  <IconButton
+                    aria-label={t('Delete')}
+                    onClick={onDelete}
+                    disabled={!interactive}
+                  >
+                    <FontAwesomeIcon icon={byPrefixAndName.fas['xmark']} size="sm" />
+                  </IconButton>
+                </span>
+              </Tooltip>
             </>
           ) : (
-            <Button component="label" variant="outlined" size="small" disabled={!interactive}>
+            <Button
+              ref={(el) => {
+                uploadRef.current = el as unknown as HTMLButtonElement | null
+              }}
+              component="label"
+              variant="outlined"
+              disabled={!interactive}
+            >
               {t('Upload')}
               <Box
                 component="input"

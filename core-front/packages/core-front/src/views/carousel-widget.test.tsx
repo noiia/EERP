@@ -149,6 +149,51 @@ describe('relation/carousel', () => {
     await waitFor(() => expect(ops.remove).toHaveBeenCalledWith('property_management_photo', 'p1'))
   })
 
+  it('arrow keys move between slides while the carousel has focus', async () => {
+    const rows: RelationRecord[] = [
+      { id: 'p1', position: 0 },
+      { id: 'p2', position: 1 },
+    ]
+    const pictureClient = stubPictureClient({
+      find: vi.fn(async (anchor) => ({ id: `pic-${anchor.recordId}` }) as PictureMeta),
+    })
+    renderWidget(stubOps({ list: vi.fn(async () => rows) }), pictureClient)
+    const next = await screen.findByRole('button', { name: 'Next' })
+    expect(await screen.findByRole('img')).toHaveAttribute('src', '/api/pictures/pic-p1')
+    fireEvent.keyDown(next, { key: 'ArrowRight' })
+    await waitFor(() => expect(screen.getByRole('img')).toHaveAttribute('src', '/api/pictures/pic-p2'))
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Previous' }), { key: 'ArrowLeft' })
+    await waitFor(() => expect(screen.getByRole('img')).toHaveAttribute('src', '/api/pictures/pic-p1'))
+  })
+
+  it('delete buttons use the shared icon-button size and Add photo the shared button height', async () => {
+    const rows: RelationRecord[] = [{ id: 'p1', position: 0 }]
+    renderWidget(stubOps({ list: vi.fn(async () => rows) }), stubPictureClient())
+    await screen.findByLabelText('Upload')
+    expect(screen.getByRole('button', { name: 'Delete' })).not.toHaveClass(
+      'MuiIconButton-sizeSmall',
+    )
+    expect(screen.getByRole('button', { name: 'Add photo' })).not.toHaveClass('MuiButton-sizeSmall')
+  })
+
+  it('returns focus to Add photo after deleting the current slide', async () => {
+    const rows: RelationRecord[] = [
+      { id: 'p1', position: 0 },
+      { id: 'p2', position: 1 },
+    ]
+    const ops = stubOps({ list: vi.fn(async () => rows) })
+    renderWidget(ops, stubPictureClient({ find: vi.fn(async () => null) }))
+    await screen.findByLabelText('Upload')
+    screen.getByRole('button', { name: 'Delete' }).focus()
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    await waitFor(() =>
+      expect(ops.remove).toHaveBeenCalledWith('property_management_photo', 'p1'),
+    )
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Add photo' })),
+    )
+  })
+
   it('uploading into an empty slide sets its picture', async () => {
     const rows: RelationRecord[] = [{ id: 'p1', position: 0 }]
     const pictureClient = stubPictureClient()

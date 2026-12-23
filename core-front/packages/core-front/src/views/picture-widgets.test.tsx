@@ -160,6 +160,61 @@ describe('boolean/picture', () => {
     expect(screen.queryByTestId('picture-delete')).not.toBeInTheDocument()
   })
 
+  it('placeholder is keyboard-focusable and Enter opens the file picker', async () => {
+    const client = stubClient()
+    renderWidget(pictureField, client)
+    const placeholder = await screen.findByTestId('picture-placeholder')
+    expect(placeholder).toHaveAttribute('tabindex', '0')
+    const input = placeholder.querySelector('input[type="file"]') as HTMLInputElement
+    const click = vi.spyOn(input, 'click').mockImplementation(() => {})
+    fireEvent.keyDown(placeholder, { key: 'Enter' })
+    expect(click).toHaveBeenCalledTimes(1)
+  })
+
+  it('delete cross is visible at rest at the shared icon-button size, not hover-only small', async () => {
+    const client = stubClient({ find: vi.fn(async () => meta) })
+    renderWidget(pictureField, client, { value: true })
+    await screen.findByRole('img', { name: 'Photo' })
+    const deleteButton = screen.getByTestId('picture-delete')
+    expect(deleteButton).not.toHaveClass('MuiIconButton-sizeSmall')
+    expect(deleteButton).toHaveStyle({ opacity: '1' })
+  })
+
+  it('returns focus to the placeholder after deleting the picture', async () => {
+    const client = stubClient({ find: vi.fn(async () => meta) })
+    renderWidget(pictureField, client, { value: true })
+    await screen.findByRole('img', { name: 'Photo' })
+    screen.getByTestId('picture-delete').focus()
+    fireEvent.click(screen.getByTestId('picture-delete'))
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByTestId('picture-placeholder')),
+    )
+  })
+
+  it('shows the placeholder icon again when the stored image fails to load', async () => {
+    const client = stubClient({ find: vi.fn(async () => meta) })
+    renderWidget(pictureField, client, { value: true })
+    const img = await screen.findByRole('img', { name: 'Photo' })
+    fireEvent.error(img)
+    await waitFor(() => expect(screen.queryByRole('img', { name: 'Photo' })).not.toBeInTheDocument())
+    expect(screen.getByTestId('picture-placeholder')).toHaveAttribute('aria-label', 'Replace')
+    expect(screen.getByTestId('picture-delete')).toBeInTheDocument()
+  })
+
+  it('surfaces a rejected upload without flipping the flag or losing the placeholder', async () => {
+    const client = stubClient({ upload: vi.fn(async () => Promise.reject(new Error('upload rejected'))) })
+    const { onChange } = renderWidget(pictureField, client)
+    const placeholder = await screen.findByTestId('picture-placeholder')
+    const input = placeholder.querySelector('input[type="file"]')!
+    fireEvent.change(input, {
+      target: { files: [new File(['png'], 'me.png', { type: 'image/png' })] },
+    })
+    expect(await screen.findByText('upload rejected')).toBeInTheDocument()
+    expect(client.upload).toHaveBeenCalledTimes(1)
+    expect(onChange).not.toHaveBeenCalledWith(true)
+    expect(screen.getByTestId('picture-placeholder')).toHaveAttribute('aria-label', 'Upload')
+  })
+
   it('has no delete cross while disabled — nothing to click even if a picture exists', async () => {
     const client = stubClient({ find: vi.fn(async () => meta) })
     renderWidget(pictureField, client, { value: true, disabled: true })

@@ -12,6 +12,7 @@ import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import IconButton from '@mui/material/IconButton'
 import Stack from '@mui/material/Stack'
+import Tooltip from '@mui/material/Tooltip'
 import Typography from '@mui/material/Typography'
 import type { Theme } from '@mui/material/styles'
 import {
@@ -210,6 +211,23 @@ export function BooleanPictureWidget(props: WidgetProps) {
   const { client, anchor, meta, busy, error, sync, run } = usePictureState(props)
   const sizeOverride = useContext(PictureSizeContext)
   const { width, height } = pictureSize(field, sizeOverride)
+  const placeholderRef = useRef<HTMLElement>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const [imageFailed, setImageFailed] = useState(false)
+  const deleteRequested = useRef(false)
+
+  // A stored picture whose bytes no longer load falls back to the empty-state
+  // glyph; the meta (and its delete control) still reflects the service.
+  useEffect(() => setImageFailed(false), [meta?.id])
+
+  // Deleting unmounts the delete control: hand focus to the placeholder
+  // (the surviving upload/replace control) instead of dropping it on body.
+  useEffect(() => {
+    if (!meta && deleteRequested.current) {
+      deleteRequested.current = false
+      placeholderRef.current?.focus()
+    }
+  }, [meta])
 
   const onFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -222,6 +240,7 @@ export function BooleanPictureWidget(props: WidgetProps) {
 
   const onDelete = () => {
     if (!meta) return
+    deleteRequested.current = true
     void run(async () => {
       await client.remove(meta.id)
       sync(null)
@@ -241,23 +260,23 @@ export function BooleanPictureWidget(props: WidgetProps) {
         // overflow:hidden (needed there to clip the image to the rounded
         // corners) — and so it never lands inside the <label>, which would
         // otherwise also fire the file picker on click.
-        <Box
-          data-testid="picture-tile"
-          sx={{
-            position: 'relative',
-            width,
-            height,
-            '&:hover .picture-delete-icon': { opacity: 1 },
-          }}
-        >
+        <Box data-testid="picture-tile" sx={{ position: 'relative', width, height }}>
           {/* The box itself IS the upload/replace control — a <label> wrapping
               the hidden file input, so clicking anywhere in it (the thumbnail
               or the empty-state icon) opens the file picker. No separate
-              Upload/Replace button. */}
+              Upload/Replace button. The label is focusable and Enter/Space
+              open the picker too: the hidden input is not a tab stop. */}
           <Box
+            ref={placeholderRef}
             component="label"
             data-testid="picture-placeholder"
             aria-label={t(meta ? 'Replace' : 'Upload')}
+            tabIndex={interactive ? 0 : -1}
+            onKeyDown={(e: React.KeyboardEvent) => {
+              if (!interactive || (e.key !== 'Enter' && e.key !== ' ')) return
+              e.preventDefault()
+              inputRef.current?.click()
+            }}
             sx={{
               width: '100%',
               height: '100%',
@@ -270,11 +289,12 @@ export function BooleanPictureWidget(props: WidgetProps) {
               ...(interactive ? { '&:hover': { borderColor: 'primary.main' } } : {}),
             }}
           >
-            {meta ? (
+            {meta && !imageFailed ? (
               <Box
                 component="img"
                 src={client.url(meta.id)}
                 alt={t(fieldLabel(field))}
+                onError={() => setImageFailed(true)}
                 sx={{ width: '100%', height: '100%', objectFit: 'cover' }}
               />
             ) : (
@@ -283,6 +303,7 @@ export function BooleanPictureWidget(props: WidgetProps) {
               </Box>
             )}
             <input
+              ref={inputRef}
               hidden
               type="file"
               accept={PICTURE_ACCEPT}
@@ -291,27 +312,23 @@ export function BooleanPictureWidget(props: WidgetProps) {
             />
           </Box>
           {meta && interactive ? (
-            <IconButton
-              className="picture-delete-icon"
-              data-testid="picture-delete"
-              aria-label={t('Delete')}
-              onClick={onDelete}
-              size="small"
-              sx={{
-                position: 'absolute',
-                top: -8,
-                right: -8,
-                width: 22,
-                height: 22,
-                bgcolor: 'error.light',
-                color: 'error.dark',
-                opacity: 0,
-                transition: 'opacity 120ms',
-                '&:hover': { bgcolor: 'error.light' },
-              }}
-            >
-              <FontAwesomeIcon icon={byPrefixAndName.fas['xmark']} size="sm" />
-            </IconButton>
+            <Tooltip title={t('Delete')}>
+              <IconButton
+                data-testid="picture-delete"
+                aria-label={t('Delete')}
+                onClick={onDelete}
+                sx={{
+                  position: 'absolute',
+                  top: -8,
+                  right: -8,
+                  bgcolor: 'error.light',
+                  color: 'error.dark',
+                  '&:hover': { bgcolor: 'error.light' },
+                }}
+              >
+                <FontAwesomeIcon icon={byPrefixAndName.fas['xmark']} size="sm" />
+              </IconButton>
+            </Tooltip>
           ) : null}
         </Box>
       )}
@@ -440,18 +457,13 @@ export function BooleanSignatureWidget(props: WidgetProps) {
           )}
           <Stack direction="row" spacing={1}>
             {meta ? null : (
-              <Button
-                variant="outlined"
-                size="small"
-                disabled={disabled || busy || !hasStrokes}
-                onClick={onDone}
-              >
+              <Button variant="outlined" disabled={disabled || busy || !hasStrokes} onClick={onDone}>
                 {t('Done')}
               </Button>
             )}
             <Button
+              variant="text"
               color="error"
-              size="small"
               disabled={disabled || busy || (!hasStrokes && !meta)}
               onClick={onReset}
             >
