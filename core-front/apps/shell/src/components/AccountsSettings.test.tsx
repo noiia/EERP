@@ -33,6 +33,14 @@ describe('AccountsSettings', () => {
     expect(await screen.findByText('Missing permission settings:accounts:write')).toBeInTheDocument()
   })
 
+  it('lets the long hint wrap inside the settings column', () => {
+    render(<AccountsSettings canEdit initialUsernameAtFormat={false} />)
+    // jsdom resolves the 70ch cap to px, so assert the wrap behavior here.
+    expect(screen.getByText(/Decides whether usernames always render/)).toHaveStyle({
+      overflowWrap: 'anywhere',
+    })
+  })
+
   it('renders read-only without the write permission', () => {
     render(<AccountsSettings canEdit={false} initialUsernameAtFormat={false} />)
     expect(screen.getByLabelText(/display usernames with a leading/i)).toBeDisabled()

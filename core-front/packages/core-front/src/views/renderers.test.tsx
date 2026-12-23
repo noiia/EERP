@@ -473,6 +473,13 @@ describe('EntityView', () => {
     expect(save).toBeEnabled()
   })
 
+  it('inherits full-width record sizing for a form descriptor (settings record pages)', () => {
+    render(<EntityView descriptor={formDescriptor} initialData={[]} actions={noopActions} />)
+    const form = document.querySelector('form')
+    expect(form).not.toBeNull()
+    expect(form).toHaveStyle({ maxWidth: '100%', width: '100%' })
+  })
+
   it('reports the record\'s title-field value to record-label-store, for the shell breadcrumb', async () => {
     render(
       <EntityView

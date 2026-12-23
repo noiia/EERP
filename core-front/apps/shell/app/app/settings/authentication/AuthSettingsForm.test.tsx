@@ -243,6 +243,30 @@ it('never duplicates a provider id after a removal', async () => {
   expect(ids).toEqual(['oidc2', 'oidc3'])
 })
 
+it('keeps a disabled provider configured while removing it from enabled', async () => {
+  render(<AuthSettingsForm initial={{ ...base, enabled: ['ldap', 'oidc:google'] }} roles={roles} />)
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Google' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(saveAuthSettings).toHaveBeenCalled())
+  const body = saveAuthSettings.mock.calls[0][0]
+  expect(body.enabled).not.toContain('oidc:google')
+  expect(body.oidc).toHaveLength(1)
+  expect(body.oidc[0].id).toBe('google')
+})
+
+it('wraps provider actions and role mapping rows, with an 8px provider surface', () => {
+  render(<AuthSettingsForm initial={base} roles={roles} />)
+  const card = screen.getByLabelText('Identifier').closest('.MuiStack-root')
+  expect(card).toHaveStyle({ borderRadius: '8px' })
+  expect(screen.getByRole('button', { name: 'Test discovery' }).closest('.MuiStack-root')).toHaveStyle({
+    flexWrap: 'wrap',
+  })
+  const domains = screen.getByLabelText('Allowed email domains').closest('.MuiFormControl-root')
+  expect(domains?.querySelector('.MuiFormHelperText-root')).toHaveStyle({ overflowWrap: 'anywhere' })
+  fireEvent.click(screen.getByRole('button', { name: 'Add mapping' }))
+  expect(screen.getByLabelText('Group').closest('.MuiStack-root')).toHaveStyle({ flexWrap: 'wrap' })
+})
+
 it('clears typed secrets after a successful save and flags them stored', async () => {
   const fresh = {
     ...base,

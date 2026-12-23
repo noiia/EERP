@@ -28,7 +28,7 @@ export default async function UsersSettingsPage() {
   return (
     // maxWidth={false}: the page's width bound is RootLayout's pageInsetX/pageInsetY
     // inset, not MUI's own default "lg" cap — see [...module]/page.tsx's note.
-    <Container maxWidth={false} sx={{ py: 4 }}>
+    <Container maxWidth={false} disableGutters>
       <Stack spacing={3}>
         <Box
           sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2 }}

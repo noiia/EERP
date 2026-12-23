@@ -22,9 +22,10 @@ export default async function CompanyFormPage({ params }: { params: Promise<{ id
   } as unknown as EntityActions<CompanyRecord>
 
   return (
-    // maxWidth={false}: the page's width bound is RootLayout's pageInsetX/pageInsetY
-    // inset, not MUI's own default "lg" cap — see [...module]/page.tsx's note.
-    <Container maxWidth={false} sx={{ py: 4 }}>
+    // maxWidth={false} + disableGutters: the single page inset is RootLayout's,
+    // and FormRenderer already sizes itself full width inside it — this record
+    // page inherits that sizing, with no second gutter or width cap of its own.
+    <Container maxWidth={false} disableGutters>
       <Stack spacing={3}>
         <Typography variant="h4" component="h1">
           <T text={id === 'new' ? 'New company' : 'Edit company'} />

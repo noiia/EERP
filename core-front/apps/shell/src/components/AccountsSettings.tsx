@@ -33,7 +33,7 @@ export default function AccountsSettings({
 
   return (
     <Stack spacing={2}>
-      <Typography color="text.secondary">
+      <Typography color="text.secondary" sx={{ maxWidth: '70ch', overflowWrap: 'anywhere' }}>
         {t(
           'Decides whether usernames always render with a leading "@" (like a handle) across the workspace. The stored username itself is never changed.',
         )}
@@ -55,7 +55,7 @@ export default function AccountsSettings({
       />
 
       {!canEdit && (
-        <Typography variant="body2" color="text.secondary">
+        <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
           {t('Changing the username display format requires the settings:accounts:write permission.')}
         </Typography>
       )}
