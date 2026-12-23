@@ -398,6 +398,11 @@ describe('selection/radio', () => {
     renderWidget(kindField, 'other')
     expect(screen.getAllByRole('radio').every((r) => !(r as HTMLInputElement).checked)).toBe(true)
   })
+
+  it('propagates aria-required from the field to the radio group', () => {
+    renderWidget({ ...kindField, required: true }, 'contact')
+    expect(screen.getByRole('radiogroup', { name: 'Type' })).toHaveAttribute('aria-required', 'true')
+  })
 })
 
 describe('selection/linked', () => {
@@ -686,6 +691,12 @@ describe('standard field labels', () => {
     const toggle = screen.getByRole('switch', { name: 'Ok' })
     const label = view.container.querySelector('label[for]') as HTMLLabelElement
     expect(label.getAttribute('for')).toBe(toggle.id)
+    // aria-labelledby must point at the label element itself, not at the
+    // switch's own id (which would leave the switch nameless).
+    expect(label.id).not.toBe('')
+    expect(label.id).not.toBe(toggle.id)
+    // MUI puts aria-* on the inner switch base, not the hidden input.
+    expect(view.container.querySelector('.MuiSwitch-switchBase')).toHaveAttribute('aria-labelledby', label.id)
     expect(label.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 

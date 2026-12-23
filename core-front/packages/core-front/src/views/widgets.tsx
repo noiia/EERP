@@ -566,6 +566,7 @@ const RadioRowInput = forwardRef<HTMLDivElement, InputBaseComponentProps>(functi
     labels,
     onPick,
     'aria-labelledby': labelledBy,
+    'aria-required': ariaRequired,
   },
   ref,
 ) {
@@ -575,6 +576,7 @@ const RadioRowInput = forwardRef<HTMLDivElement, InputBaseComponentProps>(functi
       row
       id={id}
       aria-labelledby={labelledBy}
+      aria-required={ariaRequired}
       name={name}
       className={className}
       value={value}
@@ -762,15 +764,16 @@ function DateTimeWidget({ field, value, onChange, disabled }: WidgetProps) {
 function BooleanSwitchWidget({ field, value, onChange, disabled }: WidgetProps) {
   const t = useT()
   const id = useId()
+  const labelId = useId()
   return (
     <Box>
-      <FieldLabel field={field} htmlFor={id} disabled={disabled} />
+      <FieldLabel field={field} id={labelId} htmlFor={id} disabled={disabled} />
       <Switch
         id={id}
         checked={Boolean(value)}
         onChange={(e) => onChange(e.target.checked)}
         disabled={disabled}
-        aria-labelledby={field.hideLabel ? undefined : id}
+        aria-labelledby={field.hideLabel ? undefined : labelId}
         aria-label={field.hideLabel ? t(fieldLabel(field)) : undefined}
       />
     </Box>
