@@ -13,6 +13,8 @@ import CircularProgress from '@mui/material/CircularProgress'
 import Grid from '@mui/material/Grid'
 import IconButton from '@mui/material/IconButton'
 import Stack from '@mui/material/Stack'
+import { useCompanyStore } from './company-store'
+import { exactIfRounded, useNumberFormat } from './format-store'
 import TextField from '@mui/material/TextField'
 import ToggleButton from '@mui/material/ToggleButton'
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup'
@@ -1043,6 +1045,8 @@ function TreeRenderer<T extends HasId>({
   const t = useT()
   const phone = usePhone()
   const unitSystem = useUnitStore((s) => s.system)
+  const currencyDecimals = useCompanyStore((s) => s.currencyDecimals)
+  const numberFormat = useNumberFormat()
   const i18nLocale = useI18nStore((s) => s.locale)
   const router = useRouter()
   const storedMode = useUiStore((s) => s.viewMode[descriptor.entity] ?? 'list')
@@ -1432,6 +1436,16 @@ function TreeRenderer<T extends HasId>({
           }
           if (f.type === 'relation' && f.relation?.kind === 'many2one') {
             col.valueFormatter = (v: unknown) => relationLabel(f.name, v)
+          }
+          // Money shows the currency's digits; the hover has the exact stored value.
+          if (f.widget === 'monetary' && !col.editable) {
+            const digits = typeof f.widgetOptions?.decimals === 'number' ? f.widgetOptions.decimals : currencyDecimals
+            col.renderCell = (params) =>
+              typeof params.value === 'number' ? (
+                <span title={exactIfRounded(params.value, numberFormat, digits) ?? undefined}>
+                  {numberFormat.format(params.value, { decimals: digits })}
+                </span>
+              ) : null
           }
           // text/color: a swatch beside the hex (an invalid value stays plain text).
           if (f.type === 'text' && f.widget === 'color') {

@@ -334,7 +334,7 @@ export interface ServerApiClient {
    * bootstrapped one server-side; only absent if this read itself failed.
    * Never cached, same posture as getReportsLayout.
    */
-  getMyActiveCompany(): Promise<{ id: string; name: string } | null>
+  getMyActiveCompany(): Promise<{ id: string; name: string; currency_decimals?: number } | null>
   /**
    * The caller's language preferences — same `/me/preferences` response as
    * getMyActiveCompany, just the preferred_locale/default_locale pair
@@ -554,8 +554,8 @@ class ServerApiClientImpl implements ServerApiClient {
     )
   }
 
-  async getMyActiveCompany(): Promise<{ id: string; name: string } | null> {
-    const raw = await request<{ active_company: { id: string; name: string } | null }>(
+  async getMyActiveCompany(): Promise<{ id: string; name: string; currency_decimals?: number } | null> {
+    const raw = await request<{ active_company: { id: string; name: string; currency_decimals?: number } | null }>(
       'GET',
       '/me/preferences',
       null,

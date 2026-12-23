@@ -15,6 +15,7 @@ import InputLabel from '@mui/material/InputLabel'
 import MenuItem from '@mui/material/MenuItem'
 import Select from '@mui/material/Select'
 import Stack from '@mui/material/Stack'
+import Tooltip from '@mui/material/Tooltip'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
 import type {
@@ -42,7 +43,7 @@ import { serializeError } from '../api/errors'
 import { BannerScope, BannerSlot, ViewBanner } from './banner'
 import { ErrorAlert } from './error-alert'
 import { LayoutForm } from './layout-renderer'
-import { useNumberFormat } from './format-store'
+import { exactIfRounded, useNumberFormat } from './format-store'
 import { useRelationOps, type RelationOps, type RelationRecord } from './relation-ops'
 import { useHasLinksStore } from './required-relation-store'
 import { createFormStore, useFormDraft, useFormError } from './stores'
@@ -1826,10 +1827,49 @@ export function RelationListWidget({ field, disabled, entity, recordId, draft }:
  * round-trip behind what's actually on the form, and never reimplements tax
  * math on the client — only sums numbers Go already computed.
  */
-export function TaxTotalsWidget({ field, recordId, draft }: WidgetProps) {
+interface TaxDetail {
+  name: string
+  rank: number
+  kind: string
+  rate: number
+  amount: number
+  lines: number
+  base: number
+  tax: number
+}
+
+/** The tax hover: each tax rank by rank, with its exact base and amount. */
+function TaxDetailLines({ taxes }: { taxes: TaxDetail[] | null }) {
+  const t = useT()
+  const { format } = useNumberFormat()
+  if (!taxes) return <>{t('Loading…')}</>
+  if (taxes.length === 0) return <>{t('No tax')}</>
+  const exact = (n: number) => format(Number(n.toPrecision(15)))
+  return (
+    <Stack spacing={0.25}>
+      {taxes.map((tax) => (
+        <span key={`${tax.rank}-${tax.name}`}>
+          {t('Rank')} {tax.rank} · {tax.name}:{' '}
+          {tax.kind === 'fixed'
+            ? `${tax.lines} × ${exact(tax.amount)}`
+            : `${exact(tax.base)} × ${exact(tax.rate * 100)} %`}{' '}
+          = {exact(tax.tax)}
+        </span>
+      ))}
+    </Stack>
+  )
+}
+
+export function TaxTotalsWidget({ field, entity, recordId, draft }: WidgetProps) {
   const t = useT()
   const ops = useRelationOps()
-  const { format } = useNumberFormat()
+  const numberConfig = useNumberFormat()
+  const { format } = numberConfig
+  // Totals show the currency's digits; the sum is rounded once, never per line.
+  const decimals = useCompanyStore((s) => s.currencyDecimals)
+  // widgetOptions.taxDetail: GET /{entity}/:id/taxes, read when the Tax row is hovered.
+  const detailEnabled = field.widgetOptions?.taxDetail === true && Boolean(ops?.read) && Boolean(entity)
+  const [taxes, setTaxes] = useState<TaxDetail[] | null>(null)
   // Same active-company currency code every number/monetary field already
   // decorates its value with (widgets.tsx's NumberMonetaryWidget) — this
   // recap is three more monetary figures with nowhere else to pick it up
@@ -1859,6 +1899,16 @@ export function TaxTotalsWidget({ field, recordId, draft }: WidgetProps) {
       cancelled = true
     }
   }, [ops, rel.entity, inverseField, recordId, refreshSignal])
+
+  // A line change makes the last detail stale.
+  useEffect(() => setTaxes(null), [recordId, refreshSignal])
+
+  const loadTaxes = () => {
+    if (!detailEnabled || taxes || !recordId) return
+    ops!.read!(entity!, recordId, 'taxes')
+      .then((res) => setTaxes(((res as { taxes?: TaxDetail[] }).taxes ?? []) as TaxDetail[]))
+      .catch(() => setTaxes([]))
+  }
 
   if (!ops || !recordId) return null
 
@@ -1891,6 +1941,7 @@ export function TaxTotalsWidget({ field, recordId, draft }: WidgetProps) {
     total += previewAmount
   }
   const taxAmount = total - subtotal
+  const exactTitle = (n: number) => exactIfRounded(n, numberConfig, decimals) ?? undefined
 
   return (
     // alignSelf (not ml: 'auto') is what reliably pushes this to the right
@@ -1906,21 +1957,29 @@ export function TaxTotalsWidget({ field, recordId, draft }: WidgetProps) {
           space-between has left to work with. */}
       <Stack direction="row" sx={{ justifyContent: 'space-between', gap: 1 }}>
         <Typography variant="body2">{t('Untaxed Amount')}:</Typography>
-        <Typography variant="body2" sx={{ fontVariantNumeric: tabularNums }}>
-          {format(subtotal, { decimals: 2 })} {currency}
+        <Typography variant="body2" sx={{ fontVariantNumeric: tabularNums }} title={exactTitle(subtotal)}>
+          {format(subtotal, { decimals })} {currency}
         </Typography>
       </Stack>
       <Stack direction="row" sx={{ justifyContent: 'space-between', gap: 1 }}>
         <Typography variant="body2">{t('Tax')}:</Typography>
-        <Typography variant="body2" sx={{ fontVariantNumeric: tabularNums }}>
-          {format(taxAmount, { decimals: 2 })} {currency}
-        </Typography>
+        {detailEnabled ? (
+          <Tooltip title={<TaxDetailLines taxes={taxes} />} onOpen={loadTaxes}>
+            <Typography variant="body2" sx={{ fontVariantNumeric: tabularNums, cursor: 'help' }}>
+              {format(taxAmount, { decimals })} {currency}
+            </Typography>
+          </Tooltip>
+        ) : (
+          <Typography variant="body2" sx={{ fontVariantNumeric: tabularNums }} title={exactTitle(taxAmount)}>
+            {format(taxAmount, { decimals })} {currency}
+          </Typography>
+        )}
       </Stack>
       <Box sx={{ borderTop: '0.5px solid', borderColor: 'divider' }} />
       <Stack direction="row" sx={{ justifyContent: 'space-between', gap: 1 }}>
         <Typography variant="subtitle2">{t('Total')}:</Typography>
-        <Typography variant="subtitle2" sx={{ fontVariantNumeric: tabularNums }}>
-          {format(total, { decimals: 2 })} {currency}
+        <Typography variant="subtitle2" sx={{ fontVariantNumeric: tabularNums }} title={exactTitle(total)}>
+          {format(total, { decimals })} {currency}
         </Typography>
       </Stack>
     </Stack>

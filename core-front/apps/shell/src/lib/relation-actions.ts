@@ -45,6 +45,10 @@ export async function relationRecordAction(
   )
 }
 
+export async function relationRecordRead(entity: string, id: string, name: string): Promise<unknown> {
+  return settleAction(() => apiRequest('GET', `/${entity}/${encodeURIComponent(id)}/${encodeURIComponent(name)}`))
+}
+
 export async function getRecord(entity: string, id: string): Promise<RelationRecord | ActionError> {
   return settleAction(() => createServerApiClient().get<RelationRecord>(entity, id))
 }

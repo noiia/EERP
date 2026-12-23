@@ -380,7 +380,11 @@ func (h *WorkflowHandler) send(c *echo.Context, k docKind) error {
 		attachments = []eerpmail.Attachment{{Filename: number + ".pdf", ContentType: "application/pdf", Data: pdf}}
 	}
 
-	vars := map[string]string{"number": number, "subject": subject, "company": co.Name, "total": formatTotal(total, co.Currency)}
+	decimals, err := settings.ResolveCurrencyDecimals(ctx, settings.Source{Store: settings.NewRepository(h.db)}, identity.TenantID, co.Currency)
+	if err != nil {
+		return reply(c, err)
+	}
+	vars := map[string]string{"number": number, "subject": subject, "company": co.Name, "total": formatTotal(total, co.Currency, decimals)}
 	err = orm.Transact(ctx, h.db, func(tx *orm.Tx) error {
 		if err := move(ctx, tx, k, identity.TenantID, id, "confirmed", "sent"); err != nil {
 			return err
@@ -416,12 +420,14 @@ func (h *WorkflowHandler) send(c *echo.Context, k docKind) error {
 	return h.answer(c, k, identity.TenantID, id, map[string]any{"sent_to": emails})
 }
 
-func formatTotal(total *float64, currency string) string {
+// formatTotal is the document total as the email shows it: rounded to the
+// currency's digits.
+func formatTotal(total *float64, currency string, decimals int) string {
 	v := 0.0
 	if total != nil {
 		v = *total
 	}
-	return strings.TrimSpace(fmt.Sprintf("%.2f %s", v, currency))
+	return strings.TrimSpace(fmt.Sprintf("%.*f %s", decimals, settings.RoundMoney(v, decimals), currency))
 }
 
 // SendQuote handles POST /api/v1/quote/:id/send.

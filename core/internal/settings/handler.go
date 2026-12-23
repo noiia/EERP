@@ -179,6 +179,9 @@ type activeCompanyRef struct {
 	ID       uuid.UUID `json:"id"`
 	Name     string    `json:"name"`
 	Currency string    `json:"currency"`
+	// CurrencyDecimals: the digits Currency shows (Settings → Formats, else
+	// its ISO 4217 minor units) — money displays and inputs round to it.
+	CurrencyDecimals int `json:"currency_decimals"`
 }
 
 // numberFormat is both the stored value of NumberFormatKey and the request
@@ -262,6 +265,12 @@ func (h *Handler) GetMyPreferences(c *echo.Context) error {
 	if ok && DateFormats[dateFormat] {
 		resp.DateFormat = &dateFormat
 	}
+
+	decimals, err := currencyDecimalsDef.Load(c.Request().Context(), h.source(), identity.TenantID, identity.UserID)
+	if err != nil {
+		return fmt.Errorf("preferences: read currency decimals: %w", err)
+	}
+	resp.ActiveCompany.CurrencyDecimals = decimals.For(active.Currency)
 
 	accounts, err := accountsDef.Load(c.Request().Context(), h.source(), identity.TenantID, identity.UserID)
 	if err != nil {

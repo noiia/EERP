@@ -230,7 +230,8 @@ the sale workflow steps (confirm, send, accept, and Update prices:
 `POST /api/v1/{quote|invoice}/:id/reprice`, which re-prices a draft from its price lists,
 and Recalculate, `POST /api/v1/quote/:id/recalculate`, which gives a quote's lines their
 variants' current taxes, prices unchanged, and the line preview
-`POST /api/v1/{sale_line|quote_line}/:id/onchange`, which writes nothing), the tax links of quote lines and variants
+`POST /api/v1/{sale_line|quote_line}/:id/onchange`, which writes nothing, and the tax detail
+`GET /api/v1/{quote|invoice}/:id/taxes`, each tax rank by rank with its exact base and amount), the tax links of quote lines and variants
 (`quote_line_tax`, `variant_tax`),
 roles, module management and automated backups (`/api/v1/backups`: status,
 settings, history, run, cancel and clean-up, [ADR-044](adr/ADR-044-automated-backups.md);

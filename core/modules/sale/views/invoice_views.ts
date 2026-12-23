@@ -264,6 +264,8 @@ const formFields: ViewDescriptor['fields'] = [
     type: 'totals',
     hideLabel: true,
     store: false,
+    // Hovering the Tax row shows each tax rank by rank (GET /invoice/:id/taxes).
+    widgetOptions: { taxDetail: true },
     relation: { entity: 'sale_line', kind: 'one2many', inverseField: 'invoice_id' },
   },
   { name: 'payment_method', label: 'Payment method', type: 'text' },

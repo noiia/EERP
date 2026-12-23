@@ -144,6 +144,16 @@ func TestApp_SaleFlow(t *testing.T) {
 
 	lineTax := f.create("sale_line_tax", map[string]any{"sale_line_id": line, "sale_tax_id": tax})
 	f.expect(http.MethodPut, "/api/v1/sale_line/"+line, map[string]any{"quantity": 3}, http.StatusOK)
+	// The routes the line forms and the totals hover read, as the seeded admin.
+	if got := string(f.expect(http.MethodGet, "/api/v1/invoice/"+invoice+"/taxes", nil, http.StatusOK)); !strings.Contains(got, `"taxes":[{`) {
+		t.Errorf("invoice taxes = %s, want the line's taxes", got)
+	}
+	if got := string(f.expect(http.MethodPost, "/api/v1/sale_line/"+line+"/onchange", map[string]any{"variant_id": variant, "quantity": 5}, http.StatusOK)); !strings.Contains(got, `"unit_price"`) {
+		t.Errorf("line preview = %s", got)
+	}
+	if got := string(f.expect(http.MethodGet, "/api/v1/settings/format/currencies", nil, http.StatusOK)); !strings.Contains(got, `"decimals"`) {
+		t.Errorf("currency decimals = %s", got)
+	}
 	f.expect(http.MethodPut, "/api/v1/sale_line/not-a-uuid", map[string]any{"quantity": 3}, http.StatusBadRequest)
 
 	// 3 × 10 with a 20% tax: 36 on top of the price, or 30 with tax already included.
@@ -454,6 +464,16 @@ func TestApp_ProductFlow(t *testing.T) {
 	// product's (here none); a plain quantity edit keeps them.
 	chairVariant := f.create("product_variant", map[string]any{"product_id": p2})
 	f.expect(http.MethodPut, "/api/v1/sale_line/"+line, map[string]any{"quantity": 3}, http.StatusOK)
+	// The routes the line forms and the totals hover read, as the seeded admin.
+	if got := string(f.expect(http.MethodGet, "/api/v1/invoice/"+invoice+"/taxes", nil, http.StatusOK)); !strings.Contains(got, `"taxes":[{`) {
+		t.Errorf("invoice taxes = %s, want the line's taxes", got)
+	}
+	if got := string(f.expect(http.MethodPost, "/api/v1/sale_line/"+line+"/onchange", map[string]any{"variant_id": variant, "quantity": 5}, http.StatusOK)); !strings.Contains(got, `"unit_price"`) {
+		t.Errorf("line preview = %s", got)
+	}
+	if got := string(f.expect(http.MethodGet, "/api/v1/settings/format/currencies", nil, http.StatusOK)); !strings.Contains(got, `"decimals"`) {
+		t.Errorf("currency decimals = %s", got)
+	}
 	if got := string(f.expect(http.MethodGet, "/api/v1/sale_line_tax?filter[sale_line_id]="+line, nil, http.StatusOK)); !strings.Contains(got, vat) {
 		t.Errorf("a quantity edit dropped the line's taxes: %s", got)
 	}

@@ -58,6 +58,7 @@ import {
   removeRelationRecord,
   updateRelationRecord,
   relationRecordAction,
+  relationRecordRead,
 } from '../../src/lib/relation-actions'
 import {
   createSavedFilter,
@@ -137,6 +138,7 @@ export default async function ErpLayout({ children }: { children: ReactNode }) {
           getViewLayout,
           saveViewLayout,
           action: relationRecordAction,
+          read: relationRecordRead,
         }}
       >
         {/* Graph mode's app-wide data path: entity-generic Server Action

@@ -19,6 +19,7 @@ import TableHead from '@mui/material/TableHead'
 import TableContainer from '@mui/material/TableContainer'
 import TableRow from '@mui/material/TableRow'
 import TextField from '@mui/material/TextField'
+import Tooltip from '@mui/material/Tooltip'
 import Typography from '@mui/material/Typography'
 import { HtmlEditor } from './lazy-widgets'
 import { useT } from '../i18n/translate'
@@ -44,7 +45,7 @@ import {
   RelationTagsWidget,
   TaxTotalsWidget,
 } from './relation-widgets'
-import { useNumberFormat } from './format-store'
+import { exactIfRounded, useNumberFormat } from './format-store'
 import { tabularNums } from './tokens'
 
 // The widget layer: one component per (type, widget) pair of the FIELD_WIDGETS
@@ -630,14 +631,17 @@ function useNumericInput({
   decimals,
   scale = 1,
   integer = false,
+  maxDecimals,
 }: {
   value: unknown
   onChange: (value: unknown) => void
   decimals?: number
   scale?: number
   integer?: boolean
+  /** Typing more fraction digits than this is refused (money: the currency's digits). */
+  maxDecimals?: number
 }) {
-  const { format, parse, decimalSeparator } = useNumberFormat()
+  const { format, parse, decimalSeparator, thousandsSeparator } = useNumberFormat()
   const [editing, setEditing] = useState<string | null>(null)
 
   const stored = typeof value === 'number' && Number.isFinite(value) ? value : null
@@ -649,7 +653,12 @@ function useNumericInput({
     onFocus: () =>
       setEditing(displayed != null ? String(displayed).replace('.', decimalSeparator) : ''),
     onBlur: () => setEditing(null),
+    exact:
+      editing == null && displayed != null && decimals != null
+        ? exactIfRounded(displayed, { decimalSeparator, thousandsSeparator }, decimals)
+        : null,
     onInput: (raw: string) => {
+      if (maxDecimals != null && (raw.split(decimalSeparator)[1] ?? '').replace(/\D/g, '').length > maxDecimals) return
       setEditing(raw)
       if (raw.trim() === '') {
         onChange(null)
@@ -676,25 +685,33 @@ function NumberInput({
 }) {
   const t = useT()
   return (
-    <TextField
-      label={field.hideLabel ? undefined : t(fieldLabel(field))}
-      required={field.required}
-      disabled={disabled}
-      fullWidth
-      value={input.text}
-      onFocus={input.onFocus}
-      onBlur={input.onBlur}
-      onChange={(e) => input.onInput(e.target.value)}
-      slotProps={{
-        input: {
-          endAdornment: endAdornment ? (
-            <InputAdornment position="end">{endAdornment}</InputAdornment>
-          ) : undefined,
-        },
-        htmlInput: { inputMode: 'decimal' },
-      }}
-      sx={{ '& input': { fontVariantNumeric: tabularNums } }}
-    />
+    // The hover shows the stored value's every digit when the display rounds it.
+    <Tooltip
+      title={input.exact ?? ''}
+      disableHoverListener={!input.exact}
+      disableFocusListener
+      disableTouchListener
+    >
+      <TextField
+        label={field.hideLabel ? undefined : t(fieldLabel(field))}
+        required={field.required}
+        disabled={disabled}
+        fullWidth
+        value={input.text}
+        onFocus={input.onFocus}
+        onBlur={input.onBlur}
+        onChange={(e) => input.onInput(e.target.value)}
+        slotProps={{
+          input: {
+            endAdornment: endAdornment ? (
+              <InputAdornment position="end">{endAdornment}</InputAdornment>
+            ) : undefined,
+          },
+          htmlInput: { inputMode: 'decimal' },
+        }}
+        sx={{ '& input': { fontVariantNumeric: tabularNums } }}
+      />
+    </Tooltip>
   )
 }
 
@@ -716,10 +733,12 @@ function NumberFloatWidget({ field, value, onChange, disabled }: WidgetProps) {
  * field is still fully usable, just undecorated until the mirror catches up.
  */
 function NumberMonetaryWidget({ field, value, onChange, disabled }: WidgetProps) {
-  const decimals =
-    typeof field.widgetOptions?.decimals === 'number' ? field.widgetOptions.decimals : 2
   const currency = useCompanyStore((s) => s.currency)
-  const input = useNumericInput({ value, onChange, decimals })
+  const currencyDecimals = useCompanyStore((s) => s.currencyDecimals)
+  // The currency's digits (Settings → Formats) unless the field names its own.
+  const decimals =
+    typeof field.widgetOptions?.decimals === 'number' ? field.widgetOptions.decimals : currencyDecimals
+  const input = useNumericInput({ value, onChange, decimals, maxDecimals: decimals })
   return (
     <NumberInput
       field={field}

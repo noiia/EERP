@@ -293,6 +293,8 @@ const quoteFormFields: ViewDescriptor['fields'] = [
     type: 'totals',
     hideLabel: true,
     store: false,
+    // Hovering the Tax row shows each tax rank by rank (GET /quote/:id/taxes).
+    widgetOptions: { taxDetail: true },
     relation: { entity: 'quote_line', kind: 'one2many', inverseField: 'quote_id' },
   },
   { name: 'payment_method', label: 'Payment method', type: 'text' },

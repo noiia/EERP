@@ -4389,3 +4389,24 @@ msgstr ""
 
 msgid "is none of"
 msgstr ""
+
+msgid "No tax"
+msgstr ""
+
+msgid "Rank"
+msgstr ""
+
+msgid "Currency decimals"
+msgstr ""
+
+msgid "Currency default"
+msgstr ""
+
+msgid "Currency code"
+msgstr ""
+
+msgid "Digits shown for amounts in each currency. Stored values stay exact; only their display, PDFs and card charges are rounded."
+msgstr ""
+
+msgid "Could not save the currency decimals."
+msgstr ""

@@ -402,6 +402,8 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	settingsGroup.PUT("/i18n", settingsHandler.PutI18nSettings)
 	settingsGroup.PUT("/format", settingsHandler.PutFormatSettings)
 	settingsGroup.PUT("/format/date", settingsHandler.PutDateFormatSettings)
+	settingsGroup.GET("/format/currencies", settingsHandler.GetCurrencyDecimals)
+	settingsGroup.PUT("/format/currencies", settingsHandler.PutCurrencyDecimals)
 	settingsGroup.GET("/views/:entity/fields", settingsHandler.GetViewFieldsSettings)
 	settingsGroup.PUT("/views/:entity/fields", settingsHandler.PutViewFieldsSettings)
 	settingsGroup.GET("/views/:entity/graph", settingsHandler.GetGraphLayoutSettings)
@@ -1332,6 +1334,8 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	srv.Echo().POST("/api/v1/quote/:id/reprice", saleWorkflow.RepriceQuote, jwtMw, permMw, gate)
 	srv.Echo().POST("/api/v1/quote/:id/recalculate", saleWorkflow.RecalculateQuote, jwtMw, permMw, gate)
 	srv.Echo().POST("/api/v1/quote/:id/tax_check", saleWorkflow.TaxCheckQuote, jwtMw, permMw, gate)
+	srv.Echo().GET("/api/v1/quote/:id/taxes", saleWorkflow.TaxesQuote, jwtMw, permMw, gate)
+	srv.Echo().GET("/api/v1/invoice/:id/taxes", saleWorkflow.TaxesInvoice, jwtMw, permMw, gate)
 	srv.Echo().POST("/api/v1/invoice/:id/reprice", saleWorkflow.RepriceInvoice, jwtMw, permMw, gate)
 	// Price lists (#112): item consistency, and a list's first client moves it
 	// from the general default priority (10) to the client default (20).

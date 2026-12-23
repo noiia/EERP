@@ -1302,6 +1302,44 @@ describe('totals/recap', () => {
       useCompanyStore.getState().setCurrency('')
     }
   })
+
+  it("rounds the exact sums to the currency's digits and keeps the exact value in the hover", async () => {
+    useCompanyStore.getState().setCurrency('JPY', 0)
+    try {
+      const lines: RelationRecord[] = [
+        { id: 'l1', subtotal: 10.4, total: 12.48 },
+        { id: 'l2', subtotal: 10.4, total: 12.48 },
+      ]
+      renderWidget(totalsField, stubOps({ list: vi.fn(async () => lines) }), { recordId: 'inv1' })
+      // 20.8 → 21, not 10 + 10: the total is the rounding of the exact sum.
+      const subtotal = await screen.findByText('21 JPY')
+      expect(subtotal).toHaveAttribute('title', '20.8')
+      expect(screen.getByText('25 JPY')).toHaveAttribute('title', '24.96')
+    } finally {
+      useCompanyStore.getState().setCurrency('')
+    }
+  })
+
+  it('reads the tax detail rank by rank when the Tax row is hovered', async () => {
+    const read = vi.fn(async () => ({
+      taxes: [
+        { name: 'Parcel', rank: 0, kind: 'fixed', rate: 0, amount: 0.5, lines: 2, base: 20, tax: 1 },
+        { name: 'VAT', rank: 1, kind: 'percentage', rate: 0.2, amount: 0, lines: 2, base: 21, tax: 4.2 },
+      ],
+    }))
+    const lines: RelationRecord[] = [{ id: 'l1', subtotal: 20, total: 25.2 }]
+    const field: FieldDescriptor = { ...totalsField, widgetOptions: { taxDetail: true } }
+    const Widget = fieldWidget(field)
+    render(
+      <RelationOpsProvider ops={stubOps({ list: vi.fn(async () => lines), read })}>
+        <Widget field={field} value={null} onChange={vi.fn()} entity="invoice" recordId="inv1" />
+      </RelationOpsProvider>,
+    )
+    fireEvent.mouseOver(await screen.findByText('5.20'))
+    expect(await screen.findByText(/Rank 0 · Parcel: 2 × 0.5 = 1/)).toBeInTheDocument()
+    expect(screen.getByText(/Rank 1 · VAT: 21 × 20 % = 4.2/)).toBeInTheDocument()
+    expect(read).toHaveBeenCalledWith('invoice', 'inv1', 'taxes')
+  })
 })
 
 describe('relation/list by zone (inside)', () => {

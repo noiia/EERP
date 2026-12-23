@@ -577,6 +577,27 @@ describe('EntityView', () => {
     expect(screen.getByText('not-a-color').parentElement!.querySelector('[data-testid="color-dot"]')).toBeNull()
   })
 
+  it("rounds a money column to the currency's digits, the exact value on hover", () => {
+    type Line = { id: string; name: string; total: number }
+    const lines: ViewDescriptor<Line> = {
+      entity: 'sale_line',
+      viewType: 'tree',
+      fields: [
+        { name: 'name', label: 'Name', type: 'text' },
+        { name: 'total', label: 'Total', type: 'number', widget: 'monetary' },
+      ],
+    }
+    render(
+      <EntityView
+        descriptor={lines}
+        initialData={[{ id: '1', name: 'A', total: 12.345 }, { id: '2', name: 'B', total: 3 }]}
+        actions={noopActions as unknown as EntityActions<Line>}
+      />,
+    )
+    expect(screen.getByText('12.35')).toHaveAttribute('title', '12.345')
+    expect(screen.getByText('3.00')).not.toHaveAttribute('title')
+  })
+
   it('server-pages a list: footer counts every row and a page change fetches that page', async () => {
     const treeDescriptor: ViewDescriptor<Contact> = { ...formDescriptor, viewType: 'tree' }
     const firstPage = Array.from({ length: 20 }, (_, i) => ({ id: String(i), name: `Row ${i}` }))
