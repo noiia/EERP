@@ -1440,6 +1440,7 @@ function TreeRenderer<T extends HasId>({
             rowHeight={gridMetrics.rowHeight}
             columnHeaderHeight={gridMetrics.columnHeaderHeight}
             checkboxSelection
+            checkboxColDef={{ width: 48, minWidth: 48 }}
             disableRowSelectionOnClick
             rowSelectionModel={selectionModel}
             onRowSelectionModelChange={setSelectionModel}

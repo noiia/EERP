@@ -2182,25 +2182,31 @@ describe('grid density (useGridMetrics)', () => {
     return () => { window.matchMedia = previous }
   }
 
-  it('renders 40px rows on a fine pointer at 1280px', async () => {
+  it('renders 40px rows and a 36px header on a fine pointer at 1280px', async () => {
+    setViewportWidth(1280)
     const restore = setPointerCoarse(false)
     try {
       useSessionStore.setState({ identity: identityWith(['*:*:*']) })
       render(<EntityView descriptor={list} initialData={[{ id: '1', name: 'Ada' }]} actions={noopActions} title="Contacts" />)
       await screen.findByText('Ada')
-      const row = document.querySelector('.MuiDataGrid-row')!
+      const row = document.querySelector<HTMLElement>('.MuiDataGrid-row')!
       expect(row.style.minHeight).toBe('40px')
+      const gridRoot = document.querySelector<HTMLElement>('.MuiDataGrid-root')!
+      expect(gridRoot.style.getPropertyValue('--DataGrid-headerHeight').trim()).toBe('36px')
     } finally { restore() }
   })
 
-  it('renders 48px rows on a coarse pointer at 1280px', async () => {
+  it('renders 48px rows and a 44px header on a coarse pointer at 1280px', async () => {
+    setViewportWidth(1280)
     const restore = setPointerCoarse(true)
     try {
       useSessionStore.setState({ identity: identityWith(['*:*:*']) })
       render(<EntityView descriptor={list} initialData={[{ id: '1', name: 'Ada' }]} actions={noopActions} title="Contacts" />)
       await screen.findByText('Ada')
-      const row = document.querySelector('.MuiDataGrid-row')!
+      const row = document.querySelector<HTMLElement>('.MuiDataGrid-row')!
       expect(row.style.minHeight).toBe('48px')
+      const gridRoot = document.querySelector<HTMLElement>('.MuiDataGrid-root')!
+      expect(gridRoot.style.getPropertyValue('--DataGrid-headerHeight').trim()).toBe('44px')
     } finally { restore() }
   })
 })

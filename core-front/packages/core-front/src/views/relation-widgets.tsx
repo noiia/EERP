@@ -670,6 +670,7 @@ function RelationMultiCreateWizard({
               columnHeaderHeight={gridMetrics.columnHeaderHeight}
               hideFooter
               checkboxSelection
+              checkboxColDef={{ width: 48, minWidth: 48 }}
               rowSelectionModel={selection}
               onRowSelectionModelChange={setSelection}
               sx={{ '& .MuiDataGrid-cell, & .MuiDataGrid-columnHeader': { px: 12 } }}

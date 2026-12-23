@@ -56,6 +56,32 @@ describe('useGridMetrics', () => {
       expect(renderHook(useGridMetrics).result.current).toEqual({ rowHeight: 48, columnHeaderHeight: 44 })
     } finally { restore() }
   })
+
+  it('dilates heights with the effective text scale (200% text at 1280px)', () => {
+    // jsdom has no ResizeObserver: install a fake that captures the probe
+    // callback, then report a 32px rem (2x the 16px browser default base).
+    setViewportWidth(1280)
+    const previous = globalThis.ResizeObserver
+    let fire: ((entries: Array<{ contentRect: { height: number } }>) => void) | null = null
+    class FakeResizeObserver {
+      constructor(cb: typeof fire) { fire = cb as never }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    }
+    globalThis.ResizeObserver = FakeResizeObserver as never
+    const restore = setPointerCoarse(false)
+    try {
+      const { result } = renderHook(useGridMetrics)
+      expect(result.current).toEqual({ rowHeight: 40, columnHeaderHeight: 36 })
+      act(() => fire?.([{ contentRect: { height: 32 } }]))
+      expect(result.current).toEqual({ rowHeight: 80, columnHeaderHeight: 72 })
+    } finally {
+      restore()
+      if (previous === undefined) delete (globalThis as { ResizeObserver?: unknown }).ResizeObserver
+      else globalThis.ResizeObserver = previous
+    }
+  })
 })
 
 describe('usePhone', () => {

@@ -15,6 +15,7 @@ import { useCompanyStore } from './company-store'
 import { useEntityRefreshStore } from './entity-refresh-store'
 import { RelationOpsProvider, type RelationOps, type RelationRecord } from './relation-ops'
 import { useHasLinksStore } from './required-relation-store'
+import { setViewportWidth } from '../test/viewport'
 import { fieldWidget, type WidgetProps } from './widgets'
 
 // Relation widgets against stubbed RelationOps (the bound Server Actions the
@@ -1411,13 +1412,29 @@ describe('embedded grid density (useGridMetrics)', () => {
     return () => { window.matchMedia = previous }
   }
 
-  it('renders 40px rows on a fine pointer at 1280px', async () => {
+  it('renders 40px rows and a 36px header on a fine pointer at 1280px', async () => {
+    setViewportWidth(1280)
     const restore = setPointerCoarse(false)
     try {
       renderWidget(listField, stubOps())
       await screen.findByText('Acme')
-      const row = document.querySelector('.MuiDataGrid-row')!
+      const row = document.querySelector<HTMLElement>('.MuiDataGrid-row')!
       expect(row.style.minHeight).toBe('40px')
+      const gridRoot = document.querySelector<HTMLElement>('.MuiDataGrid-root')!
+      expect(gridRoot.style.getPropertyValue('--DataGrid-headerHeight').trim()).toBe('36px')
+    } finally { restore() }
+  })
+
+  it('renders 48px rows and a 44px header on a coarse pointer at 1280px', async () => {
+    setViewportWidth(1280)
+    const restore = setPointerCoarse(true)
+    try {
+      renderWidget(listField, stubOps())
+      await screen.findByText('Acme')
+      const row = document.querySelector<HTMLElement>('.MuiDataGrid-row')!
+      expect(row.style.minHeight).toBe('48px')
+      const gridRoot = document.querySelector<HTMLElement>('.MuiDataGrid-root')!
+      expect(gridRoot.style.getPropertyValue('--DataGrid-headerHeight').trim()).toBe('44px')
     } finally { restore() }
   })
 })
