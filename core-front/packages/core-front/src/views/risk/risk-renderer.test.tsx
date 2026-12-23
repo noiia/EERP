@@ -235,6 +235,70 @@ describe('RiskRenderer', () => {
     await waitFor(() => expect(screen.queryByTestId('register-export')).toBeNull())
   })
 
+  it('labels the export dialog, caps its width and scopes the empty-selection error inside it', async () => {
+    setup(rows())
+    fireEvent.click(await screen.findByRole('tab', { name: 'Register' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Export XLSX' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Risks to export' })
+    const paper = dialog.closest('.MuiDialog-paper') as HTMLElement
+    expect(parseFloat(getComputedStyle(paper).maxWidth) || parseFloat(getComputedStyle(paper).width)).toBeLessThanOrEqual(480)
+    expect(screen.queryByRole('alert')).toBeNull()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Clear selection' }))
+    const alert = await within(dialog).findByRole('alert')
+    expect(alert.textContent).toMatch(/at least one risk/i)
+    expect(within(dialog).getByRole('button', { name: 'Export' })).toBeDisabled()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Select all' }))
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('shows the scoped empty-selection error when there are no risks to export', async () => {
+    setup([])
+    fireEvent.click(await screen.findByRole('tab', { name: 'Register' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Export XLSX' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'Risks to export' }))
+    expect(await dialog.findByRole('alert')).toBeTruthy()
+    expect(dialog.queryAllByRole('checkbox')).toHaveLength(0)
+    expect(dialog.getByRole('button', { name: 'Export' })).toBeDisabled()
+  })
+
+  it('returns focus to the Export button after cancelling the export dialog', async () => {
+    setup(rows())
+    fireEvent.click(await screen.findByRole('tab', { name: 'Register' }))
+    const opener = screen.getByRole('button', { name: 'Export' })
+    opener.focus()
+    fireEvent.click(opener)
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Export XLSX' }))
+    const dialog = within(await screen.findByRole('dialog'))
+    expect(document.activeElement).not.toBe(opener)
+    fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(document.activeElement).toBe(opener)
+  })
+
+  it('aligns numeric sheet headers with their cells and keeps scrolling inside the 1600px sheet', async () => {
+    let capturedEl: HTMLElement | null = null
+    vi.mocked(exportPng).mockImplementationOnce(async (el: HTMLElement) => { capturedEl = el })
+    setup(rows())
+    fireEvent.click(await screen.findByRole('tab', { name: 'Register' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Export PNG' }))
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Export' }))
+    await waitFor(() => expect(exportPng).toHaveBeenCalledTimes(1))
+    const el = capturedEl as unknown as HTMLElement
+    expect(el.style.width).toBe('1600px')
+    expect(el.style.overflowX).toBe('auto')
+    const heads = [...el.querySelectorAll('th')]
+    expect(heads).toHaveLength(6)
+    for (const h of heads) expect(h).toHaveAttribute('scope', 'col')
+    expect(heads[4].style.textAlign).toBe('right')
+    expect(heads[5].style.textAlign).toBe('right')
+    const firstRowCells = el.querySelectorAll('tbody tr')[0].querySelectorAll('td')
+    expect(firstRowCells[4].style.textAlign).toBe('right')
+    expect(firstRowCells[5].style.textAlign).toBe('right')
+  })
+
   it('exports the matrix with the current and after-remediation versions in one image', async () => {
     let captured = ''
     vi.mocked(exportPng).mockImplementationOnce(async (el: HTMLElement) => {

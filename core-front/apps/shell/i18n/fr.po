@@ -3673,6 +3673,9 @@ msgstr "Aucun jalon pour l'instant."
 msgid "Risks to export"
 msgstr "Risques à exporter"
 
+msgid "Select at least one risk to export."
+msgstr "Sélectionnez au moins un risque à exporter."
+
 msgid "Clear selection"
 msgstr "Effacer la sélection"
 

@@ -22,4 +22,16 @@ describe('registerSheet', () => {
     expect([none.num_fill, none.body_fill, none.residual_fill]).toEqual([null, null, null])
     expect(registerSheet([]).range).toBeNull()
   })
+
+  it('renumbers a filtered sheet from R1 and spans only the filtered criticities', () => {
+    const s = registerSheet([row({ name: 'Only', criticity: 18, residual_criticity: 8 })])
+    expect(s.rows.map((r) => r.num)).toEqual(['R1'])
+    expect(s.range).toEqual([18, 18])
+  })
+
+  it('keeps an empty sheet header-only with no criticity range', () => {
+    const s = registerSheet([])
+    expect(s.rows).toEqual([])
+    expect(s.range).toBeNull()
+  })
 })
