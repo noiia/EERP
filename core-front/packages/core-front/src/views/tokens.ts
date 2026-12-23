@@ -28,17 +28,6 @@ export const neutral = {
 } as const
 
 /**
- * Status colors. Kept distinct from the brand accent and tuned so MUI's auto-contrast
- * (contrastThreshold raised to 4.5 in the theme) picks an AA-compliant text color.
- */
-export const status = {
-  success: '#0A7F5A', // == the default palette's successGreen
-  warning: '#B45309', // amber-700 — AA under white text, unlike amber-600
-  error: '#DC2626', // red-600
-  info: '#0369A1', // sky-700
-} as const
-
-/**
  * Paired ERP semantic roles (DESIGN.md `colors`), transcribed verbatim: every
  * role in `light` has a counterpart in `dark`, with hyphenated keys preserved
  * (`primary-hover`, `on-primary`, …). Light and dark are peers: never invert
@@ -110,6 +99,18 @@ export const erpColors = {
 } as const
 
 export type ErpColors = Record<keyof typeof erpColors.light, string>
+
+/**
+ * Status colors. Kept distinct from the brand accent and tuned so MUI's auto-contrast
+ * (contrastThreshold raised to 4.5 in the theme) picks an AA-compliant text color.
+ * `success` is the light ERP success role (the default palette's successGreen).
+ */
+export const status = {
+  success: erpColors.light.success,
+  warning: '#B45309', // amber-700 — AA under white text, unlike amber-600
+  error: '#DC2626', // red-600
+  info: '#0369A1', // sky-700
+} as const
 
 /** Corner radii (DESIGN.md `rounded`). md (6) is the default control radius. */
 export const radius = {

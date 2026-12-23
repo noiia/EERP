@@ -19,6 +19,8 @@ describe('design tokens', () => {
     expect(neutral[0]).toBe('#FFFFFF')
     expect(neutral[900]).toBe('#0F172A')
     expect(status.success).toBe(DEFAULT_PALETTE.successGreen)
+    expect(status.success).toBe(erpColors.light.success)
+    expect(status.success).toBe('#206334')
   })
 
   it('uses the ERP radius scale (sm/md/lg 4/6/8, pill full)', () => {

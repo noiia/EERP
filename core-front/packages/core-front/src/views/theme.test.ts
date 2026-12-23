@@ -1,17 +1,90 @@
 import { describe, expect, it } from 'vitest'
 import { getContrastRatio } from '@mui/material/styles'
-import { DEFAULT_PALETTE, isHexColor } from './palette'
+import {
+  DEFAULT_PALETTE,
+  LEGACY_DEFAULT_PALETTE,
+  PREVIOUS_DEFAULT_PALETTE,
+  isHexColor,
+  normalizePalette,
+  type ThemePalette,
+} from './palette'
 import { buildAppTheme } from './theme'
-import { neutral, radius } from './tokens'
+import { erpColors, neutral, radius } from './tokens'
 
 describe('palette', () => {
   it('ships the five brand defaults', () => {
     expect(DEFAULT_PALETTE).toEqual({
+      deepOcean: '#202622',
+      goBlue: '#00665E',
+      softWhite: '#F5F4F0',
+      steelGrey: '#505852',
+      successGreen: '#206334',
+    })
+  })
+
+  it('sources all five defaults from the light ERP roles', () => {
+    expect(DEFAULT_PALETTE).toEqual({
+      deepOcean: erpColors.light.ink,
+      goBlue: erpColors.light.primary,
+      softWhite: erpColors.light.canvas,
+      steelGrey: erpColors.light.secondary,
+      successGreen: erpColors.light.success,
+    })
+  })
+
+  it('retains both historical default palettes verbatim', () => {
+    expect(LEGACY_DEFAULT_PALETTE).toEqual({
+      deepOcean: '#1E293B',
+      goBlue: '#00ADD8',
+      softWhite: '#F8FAFC',
+      steelGrey: '#64748B',
+      successGreen: '#10B981',
+    })
+    expect(PREVIOUS_DEFAULT_PALETTE).toEqual({
       deepOcean: '#1A2238',
       goBlue: '#4F46E5',
       softWhite: '#F5F6FA',
       steelGrey: '#5E6B85',
       successGreen: '#0A7F5A',
+    })
+  })
+
+  describe('normalizePalette', () => {
+    const lowercased = (palette: ThemePalette): ThemePalette =>
+      Object.fromEntries(Object.entries(palette).map(([k, v]) => [k, v.toLowerCase()])) as ThemePalette
+
+    it.each([
+      ['the slate/cyan legacy default', LEGACY_DEFAULT_PALETTE],
+      ['the indigo previous default', PREVIOUS_DEFAULT_PALETTE],
+    ])('upgrades a complete lowercase %s to the new default', (_label, old) => {
+      expect(normalizePalette(lowercased(old))).toEqual(DEFAULT_PALETTE)
+      expect(normalizePalette(old)).toEqual(DEFAULT_PALETTE)
+    })
+
+    it.each([
+      ['the slate/cyan legacy default', LEGACY_DEFAULT_PALETTE],
+      ['the indigo previous default', PREVIOUS_DEFAULT_PALETTE],
+    ])('keeps one edited color (and every other stored color) on %s', (_label, old) => {
+      const custom: ThemePalette = { ...old, goBlue: '#123456' }
+      expect(normalizePalette(custom)).toEqual(custom)
+    })
+
+    it('fills missing keys with the new defaults and keeps provided colors verbatim', () => {
+      expect(normalizePalette({ goBlue: '#123456' })).toEqual({ ...DEFAULT_PALETTE, goBlue: '#123456' })
+      expect(normalizePalette()).toEqual(DEFAULT_PALETTE)
+      expect(normalizePalette({})).toEqual(DEFAULT_PALETTE)
+      expect(normalizePalette({ goBlue: '#abcdef' }).goBlue).toBe('#abcdef')
+    })
+
+    it('does not upgrade a historical palette missing a key: the gap takes the new default', () => {
+      const { successGreen: _omitted, ...partial } = LEGACY_DEFAULT_PALETTE
+      expect(normalizePalette(partial)).toEqual({ ...DEFAULT_PALETTE, ...partial })
+    })
+
+    it('falls back to the default for a non-hex slot instead of propagating it', () => {
+      expect(normalizePalette({ ...DEFAULT_PALETTE, goBlue: 'not-a-color' }).goBlue).toBe(
+        DEFAULT_PALETTE.goBlue,
+      )
     })
   })
 
