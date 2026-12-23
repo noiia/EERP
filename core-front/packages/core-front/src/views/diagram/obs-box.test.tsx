@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
 import { Position, type EdgeProps } from '@xyflow/react'
 import { setViewportWidth } from '../../test/viewport'
-import { BusEdge, ObsBox, type ObsBoxData } from './obs-box'
+import { BusEdge, ObsBox, type BusEdgeType, type ObsBoxData } from './obs-box'
 import type { ComponentProps } from 'react'
 
 vi.mock('@xyflow/react', () => ({

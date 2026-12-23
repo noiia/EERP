@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { CriticalFilterSelect, CriticalityBadge, CriticalPathSettings, CriticalPathSummary, passesFilter } from './critical-path-controls'
 import { parseSchedule } from './criticality'
-import { RelationOpsProvider, type RelationOps } from './relation-ops'
+import { RelationOpsProvider, type RelationOps, type RelationRecord } from './relation-ops'
 
 afterEach(cleanup)
 const sched = (over: Record<string, unknown> = {}) =>
@@ -60,8 +60,8 @@ describe('CriticalPathSettings', () => {
   })
 
   it('disables both controls while a save is pending', async () => {
-    let resolveUpdate: (v: unknown) => void = () => {}
-    const update = vi.fn(() => new Promise((resolve) => (resolveUpdate = resolve)))
+    let resolveUpdate: (v: RelationRecord) => void = () => {}
+    const update = vi.fn<NonNullable<RelationOps['update']>>(() => new Promise<RelationRecord>((resolve) => { resolveUpdate = resolve }))
     const { onSaved } = settings(true, update)
     const input = screen.getByLabelText('Near-critical within (days)')
     await waitFor(() => expect(input).toBeEnabled())
@@ -69,7 +69,7 @@ describe('CriticalPathSettings', () => {
     fireEvent.blur(input)
     expect(input).toBeDisabled()
     expect(screen.getByRole('combobox', { name: 'Critical path mode' })).toHaveAttribute('aria-disabled', 'true')
-    resolveUpdate({})
+    resolveUpdate({ id: 'p1' })
     await waitFor(() => expect(onSaved).toHaveBeenCalled())
     await waitFor(() => expect(input).toBeEnabled())
   })
