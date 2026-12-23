@@ -122,6 +122,63 @@ func TestGet_BucketFallback(t *testing.T) {
 	}
 }
 
+func TestNewS3Store_HostlessEndpoint(t *testing.T) {
+	for _, endpoint := range []string{"http:///bucket", "https:///bucket", "/bucket"} {
+		_, err := NewS3Store(Config{Endpoint: endpoint, Bucket: "b"})
+		if err == nil {
+			t.Errorf("NewS3Store(%q): expected host-less endpoint error, got nil", endpoint)
+			continue
+		}
+		if !strings.Contains(err.Error(), "has no host") {
+			t.Errorf("NewS3Store(%q): error %v should mention missing host", endpoint, err)
+		}
+	}
+}
+
+func TestGet_NotFoundStatError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Has("location") {
+			w.Header().Set("Content-Type", "application/xml")
+			_, _ = w.Write([]byte(`<?xml version="1.0" encoding="UTF-8"?><LocationConstraint xmlns="http://s3.amazonaws.com/doc/2006-03-01/"></LocationConstraint>`))
+			return
+		}
+		// HEAD (Stat) and GET both 404: GetObject is lazy, so the
+		// failure must surface as a stat error, not a successful Get.
+		w.Header().Set("Content-Type", "application/xml")
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`<?xml version="1.0" encoding="UTF-8"?><Error><Code>NoSuchKey</Code></Error>`))
+	}))
+	defer srv.Close()
+
+	s, err := NewS3Store(Config{
+		Endpoint: srv.URL, Bucket: "docs",
+		AccessKey: "key", SecretKey: "secret",
+	})
+	if err != nil {
+		t.Fatalf("NewS3Store: %v", err)
+	}
+	if _, _, err := s.Get(context.Background(), "docs", "missing.pdf"); err == nil {
+		t.Fatal("expected error for 404 object, got nil")
+	} else if !strings.Contains(err.Error(), "stat") {
+		t.Errorf("error %v should come from the Stat path", err)
+	}
+}
+
+func TestGet_EmptyBucketAndNoDefault(t *testing.T) {
+	s, err := NewS3Store(Config{
+		Endpoint: "http://127.0.0.1:1", Bucket: "",
+		AccessKey: "key", SecretKey: "secret",
+	})
+	if err != nil {
+		t.Fatalf("NewS3Store: %v", err)
+	}
+	if _, _, err := s.Get(context.Background(), "", "x.png"); err == nil {
+		t.Fatal("expected error for empty bucket with no default, got nil")
+	} else if !strings.Contains(err.Error(), "bucket is required") {
+		t.Errorf("error %v should mention bucket is required", err)
+	}
+}
+
 func TestGet_Unreachable(t *testing.T) {
 	s, err := NewS3Store(Config{
 		Endpoint: "http://127.0.0.1:1", Bucket: "docs",

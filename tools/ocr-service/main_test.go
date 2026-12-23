@@ -67,6 +67,50 @@ func testExtractConfig() extractConfig {
 	}
 }
 
+func TestEnvInt(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		value string
+		want  int
+	}{
+		{"valid", "42", 42},
+		{"valid one", "1", 1},
+		{"zero falls back", "0", 99},
+		{"negative falls back", "-5", 99},
+		{"non-numeric falls back", "abc", 99},
+		{"empty falls back", "", 99},
+		{"float falls back", "4.2", 99},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := envInt(env(map[string]string{"MAX_PAGES": tc.value}), "MAX_PAGES", 99); got != tc.want {
+				t.Errorf("envInt(%q) = %d, want %d", tc.value, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestEnvInt64(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		value string
+		want  int64
+	}{
+		{"valid", "33554432", 33554432},
+		{"valid one", "1", 1},
+		{"zero falls back", "0", 99},
+		{"negative falls back", "-5", 99},
+		{"non-numeric falls back", "abc", 99},
+		{"empty falls back", "", 99},
+		{"float falls back", "4.2", 99},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := envInt64(env(map[string]string{"MAX_INPUT_BYTES": tc.value}), "MAX_INPUT_BYTES", 99); got != tc.want {
+				t.Errorf("envInt64(%q) = %d, want %d", tc.value, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestHealthcheck(t *testing.T) {
 	ok := httptest.NewServer(newMux(&fakeExtractor{}, &fakeStore{}, testExtractConfig()))
 	defer ok.Close()

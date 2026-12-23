@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -333,5 +334,197 @@ func TestExtract_RealBinariesPDF(t *testing.T) {
 	}
 	if !strings.Contains(got.Text, "Hello") {
 		t.Errorf("real-binary PDF OCR text = %q, want it to contain %q", got.Text, "Hello")
+	}
+}
+
+func TestExtForMime(t *testing.T) {
+	for _, tc := range []struct {
+		mime string
+		want string
+	}{
+		{"image/png", ".png"},
+		{"image/jpeg", ".jpg"},
+		{"image/tiff", ".tif"},
+		{"image/gif", ".gif"},
+		{"image/bmp", ".bmp"},
+		{"image/webp", ".webp"},
+		{"IMAGE/JPEG", ".jpg"},
+		{" Image/Png ", ".png"},
+		{"\timage/webp\n", ".webp"},
+		{"application/pdf", ".png"},
+		{"application/octet-stream", ".png"},
+		{"", ".png"},
+		{"text/plain", ".png"},
+	} {
+		if got := extForMime(tc.mime); got != tc.want {
+			t.Errorf("extForMime(%q) = %q, want %q", tc.mime, got, tc.want)
+		}
+	}
+}
+
+func TestPageNumber(t *testing.T) {
+	for _, tc := range []struct {
+		path string
+		want int
+		ok   bool
+	}{
+		{"page-1.png", 1, true},
+		{"page-2.png", 2, true},
+		{"page-10.png", 10, true},
+		{"dir/sub/page-42.jpg", 42, true},
+		{"page-007.png", 7, true},
+		{"page.png", 0, false},       // no dash
+		{"input.png", 0, false},      // no dash, extension stripped first
+		{"page-abc.png", 0, false},   // non-numeric suffix
+		{"page-.png", 0, false},      // empty suffix
+		{"page-1x.png", 0, false},    // trailing junk after number
+		{"-3.png", 3, true},          // dash at start, numeric suffix
+		{"page-2.tar.png", 0, false}, // only last extension stripped, "2.tar" is non-numeric
+		{"noext-5", 5, true},         // no extension at all
+		{"page-2", 2, true},          // no extension, numeric suffix
+	} {
+		n, ok := pageNumber(tc.path)
+		if ok != tc.ok || (ok && n != tc.want) {
+			t.Errorf("pageNumber(%q) = (%d, %v), want (%d, %v)", tc.path, n, ok, tc.want, tc.ok)
+		}
+	}
+}
+
+func TestSortPageFiles(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		in   []string
+		want []string
+	}{
+		{
+			name: "numeric order, not lexical",
+			in:   []string{"page-10.png", "page-2.png", "page-1.png"},
+			want: []string{"page-1.png", "page-2.png", "page-10.png"},
+		},
+		{
+			name: "lexical fallback without numbers",
+			in:   []string{"b.png", "a.png", "c.png"},
+			want: []string{"a.png", "b.png", "c.png"},
+		},
+		{
+			name: "mixed numeric and non-numeric falls back to lexical for the pair",
+			in:   []string{"page-2.png", "apple.png"},
+			want: []string{"apple.png", "page-2.png"},
+		},
+		{
+			name: "equal page numbers fall back to lexical",
+			in:   []string{"b-1.png", "a-1.png"},
+			want: []string{"a-1.png", "b-1.png"},
+		},
+		{
+			name: "single element",
+			in:   []string{"page-9.png"},
+			want: []string{"page-9.png"},
+		},
+		{
+			name: "empty",
+			in:   nil,
+			want: nil,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := append([]string(nil), tc.in...)
+			sortPageFiles(got)
+			if len(got) != len(tc.want) {
+				t.Fatalf("sortPageFiles(%v) = %v, want %v", tc.in, got, tc.want)
+			}
+			for i := range tc.want {
+				if got[i] != tc.want[i] {
+					t.Fatalf("sortPageFiles(%v) = %v, want %v", tc.in, got, tc.want)
+				}
+			}
+		})
+	}
+}
+
+func TestExtract_PDFNoPagesFromPdftoppm(t *testing.T) {
+	// pdftoppm exits 0 but rasterizes nothing: the extractor must
+	// report that rather than returning an empty successful result.
+	pdftoppm := writeFakeScript(t, "pdftoppm", `exit 0`)
+	tess := writeFakeScript(t, "tesseract", `echo should-not-run`)
+	ex := NewTesseractExtractor(tess, pdftoppm)
+	_, err := ex.Extract(context.Background(), ExtractRequest{
+		Data: []byte("%PDF-fake"), Mime: "application/pdf", Language: "eng",
+		MaxPages: 5, DPI: 150,
+	})
+	if err == nil {
+		t.Fatal("expected error when pdftoppm produces no pages, got nil")
+	}
+	if !strings.Contains(err.Error(), "no pages") {
+		t.Errorf("error %v should mention no pages", err)
+	}
+}
+
+func TestExtract_PDFTesseractFailurePropagates(t *testing.T) {
+	pdftoppm := writeFakeScript(t, "pdftoppm", `
+last=""
+for a in "$@"; do last="$a"; done
+: > "$last-1.png"
+`)
+	tess := writeFakeScript(t, "tesseract", `echo boom >&2; exit 3`)
+	ex := NewTesseractExtractor(tess, pdftoppm)
+	_, err := ex.Extract(context.Background(), ExtractRequest{
+		Data: []byte("%PDF-fake"), Mime: "application/pdf", Language: "eng",
+		MaxPages: 1, DPI: 150,
+	})
+	if err == nil {
+		t.Fatal("expected error when tesseract fails on a PDF page, got nil")
+	}
+	if !strings.Contains(err.Error(), "tesseract") || !strings.Contains(err.Error(), "boom") {
+		t.Errorf("error %v should mention tesseract and its stderr", err)
+	}
+}
+
+func TestExtract_PDFDefaultsWhenMaxPagesAndDPIZero(t *testing.T) {
+	record := t.TempDir()
+	dpiFile := filepath.Join(record, "dpi")
+	lastFile := filepath.Join(record, "last")
+	pdftoppm := writeFakeScript(t, "pdftoppm", `
+last=""
+prev=""
+dpi=""
+l=""
+for a in "$@"; do
+  if [ "$prev" = "-r" ]; then dpi="$a"; fi
+  if [ "$prev" = "-l" ]; then l="$a"; fi
+  prev="$a"; last="$a"
+done
+printf '%s' "$dpi" > `+dpiFile+`
+printf '%s' "$l" > `+lastFile+`
+i=1
+while [ "$i" -le "$l" ]; do
+  : > "$last-$i.png"
+  i=$((i+1))
+done
+`)
+	tess := writeFakeScript(t, "tesseract", `basename "$1"`)
+
+	ex := NewTesseractExtractor(tess, pdftoppm)
+	got, err := ex.Extract(context.Background(), ExtractRequest{
+		Data: []byte("%PDF-fake"), Mime: "application/pdf",
+		// MaxPages, DPI and Language intentionally zero/empty.
+	})
+	if err != nil {
+		t.Fatalf("Extract with zero MaxPages/DPI: %v", err)
+	}
+	if got.Pages != defaultMaxPages {
+		t.Errorf("Pages = %d, want default %d", got.Pages, defaultMaxPages)
+	}
+	if got.Language != defaultLanguage {
+		t.Errorf("Language = %q, want default %q", got.Language, defaultLanguage)
+	}
+	if !strings.HasSuffix(got.Text, "page-"+strconv.Itoa(defaultMaxPages)+".png") {
+		t.Errorf("Text = %q, want last page %q", got.Text, "page-"+strconv.Itoa(defaultMaxPages)+".png")
+	}
+	if dpi, err := os.ReadFile(dpiFile); err != nil || string(dpi) != "300" {
+		t.Errorf("pdftoppm -r = %q, %v; want 300 (defaultDPI)", dpi, err)
+	}
+	if last, err := os.ReadFile(lastFile); err != nil || string(last) != "20" {
+		t.Errorf("pdftoppm -l = %q, %v; want 20 (defaultMaxPages)", last, err)
 	}
 }
