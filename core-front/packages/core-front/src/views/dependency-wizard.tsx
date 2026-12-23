@@ -2,6 +2,7 @@
 import { useMemo, useState } from 'react'
 import Autocomplete from '@mui/material/Autocomplete'
 import Box from '@mui/material/Box'
+import CircularProgress from '@mui/material/CircularProgress'
 import Button from '@mui/material/Button'
 import ButtonBase from '@mui/material/ButtonBase'
 import Dialog from '@mui/material/Dialog'
@@ -18,6 +19,7 @@ import Typography from '@mui/material/Typography'
 import { serializeError, toApiError, type SerializedError } from '../api/errors'
 import { useT } from '../i18n/translate'
 import { BannerScope, BannerSlot } from './banner'
+import { layout } from './tokens'
 import { ErrorAlert } from './error-alert'
 
 // The one place a dependency link is created or edited (task form, Gantt, PERT): three steps,
@@ -233,7 +235,22 @@ export function DependencyWizard({
   const reachable = (i: number) => i === 0 || (i === 1 ? true : otherValid)
 
   return (
-    <Dialog open={open} onClose={busy ? undefined : onClose} aria-labelledby="dependency-wizard-title" maxWidth="sm" fullWidth>
+    <Dialog
+      open={open}
+      onClose={busy ? undefined : onClose}
+      aria-labelledby="dependency-wizard-title"
+      aria-busy={busy}
+      slotProps={{ paper: { 'aria-busy': busy } }}
+      maxWidth={false}
+      fullWidth
+      sx={{
+        '& .MuiDialog-paper': {
+          width: layout.wizardWidth,
+          maxWidth: layout.wizardWidth,
+          [`@media (min-width: ${layout.wizardWideBreakpoint}px)`]: { width: layout.wizardWideWidth, maxWidth: layout.wizardWideWidth },
+        },
+      }}
+    >
       <DialogTitle id="dependency-wizard-title">{editing ? t('Edit dependency') : t('Add dependency')}</DialogTitle>
       <BannerScope>
         <BannerSlot />
@@ -263,6 +280,7 @@ export function DependencyWizard({
                       flexDirection: 'column',
                       gap: 0.5,
                       p: 1.5,
+                      minHeight: 44,
                       borderRadius: 1,
                       border: 2,
                       borderColor: on ? 'primary.main' : 'divider',
@@ -351,6 +369,7 @@ export function DependencyWizard({
         </DialogContent>
       </BannerScope>
       <DialogActions>
+        {busy ? <CircularProgress size={16} aria-label={t('Saving…')} sx={{ alignSelf: 'center' }} /> : null}
         {onDelete ? (
           <Button color="error" disabled={busy} onClick={() => run(onDelete)} sx={{ mr: 'auto' }}>
             {t('Delete')}

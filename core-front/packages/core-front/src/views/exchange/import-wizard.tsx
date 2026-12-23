@@ -2,6 +2,7 @@
 import { useRef, useState } from 'react'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
+import CircularProgress from '@mui/material/CircularProgress'
 import Checkbox from '@mui/material/Checkbox'
 import Chip from '@mui/material/Chip'
 import Collapse from '@mui/material/Collapse'
@@ -298,11 +299,16 @@ export function ImportWizard({ open, onClose, onApplied, config, scopeId, format
   return (
     <Dialog
       open={open}
-      onClose={close}
+      onClose={busy ? undefined : close}
       fullWidth
       maxWidth="md"
       fullScreen={phone}
       aria-labelledby="exchange-import-title"
+      aria-busy={busy}
+      // The opener (a menu item) unmounts before this dialog opens, so MUI's
+      // own restore would land on the body: ExchangeMenu refocuses its button.
+      disableRestoreFocus
+      slotProps={{ paper: { 'aria-busy': busy } }}
     >
       <BannerScope>
         <DialogTitle id="exchange-import-title">
@@ -515,11 +521,15 @@ export function ImportWizard({ open, onClose, onApplied, config, scopeId, format
           ) : null}
         </DialogContent>
         <DialogActions>
+          {busy ? <CircularProgress size={16} aria-label={t('Loading…')} sx={{ alignSelf: 'center' }} /> : null}
           {step === 1 ? (
-            <Button onClick={close}>{t('Cancel')}</Button>
+            <Button disabled={busy} onClick={close}>
+              {t('Cancel')}
+            </Button>
           ) : step === 2 ? (
             <>
               <Button
+                disabled={busy}
                 onClick={() => {
                   setStep(1)
                   setRefused(null)
@@ -537,6 +547,7 @@ export function ImportWizard({ open, onClose, onApplied, config, scopeId, format
             <>
               {stale ? (
                 <Button
+                  disabled={busy}
                   onClick={() => {
                     if (file) void runPreview(file)
                   }}
@@ -544,7 +555,7 @@ export function ImportWizard({ open, onClose, onApplied, config, scopeId, format
                   {t('Preview again')}
                 </Button>
               ) : null}
-              <Button variant="contained" onClick={close}>
+              <Button variant="contained" disabled={busy} onClick={close}>
                 {t('Done')}
               </Button>
             </>

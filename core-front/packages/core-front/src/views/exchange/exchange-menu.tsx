@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Menu from '@mui/material/Menu'
 import MenuItem from '@mui/material/MenuItem'
 import { useT } from '../../i18n/translate'
@@ -59,10 +59,26 @@ export function ExchangeMenu({ config, scopeId, variant, onImported }: ExchangeM
   const canImport = useCanImport(config, scopeId)
   const [anchor, setAnchor] = useState<HTMLElement | null>(null)
   const [format, setFormat] = useState<ExchangeFormat | null>(null)
+  // The menu item that opened the wizard unmounts with the menu, so the
+  // dialog's own focus restore has nowhere to land: keep the opener itself.
+  const openerRef = useRef<HTMLElement | null>(null)
   const pick = (f: ExchangeFormat) => {
+    openerRef.current = anchor
     setAnchor(null)
     setFormat(f)
   }
+  const closeWizard = () => setFormat(null)
+  // Refocus only once the wizard has unmounted: focusing during the close
+  // handler is undone by the dialog's teardown, which runs after it.
+  const wasOpen = useRef(false)
+  useEffect(() => {
+    if (format) {
+      wasOpen.current = true
+    } else if (wasOpen.current) {
+      wasOpen.current = false
+      if (openerRef.current?.isConnected) openerRef.current.focus()
+    }
+  }, [format])
 
   let button = null
   let items: React.ReactNode[] = []
@@ -100,7 +116,7 @@ export function ExchangeMenu({ config, scopeId, variant, onImported }: ExchangeM
         {items}
       </Menu>
       {format ? (
-        <ImportWizard open onClose={() => setFormat(null)} onApplied={onImported} config={config} scopeId={scopeId} format={format} />
+        <ImportWizard open onClose={closeWizard} onApplied={onImported} config={config} scopeId={scopeId} format={format} />
       ) : null}
     </>
   )

@@ -46,6 +46,34 @@ describe('CriticalPathSettings', () => {
     await waitFor(() => expect(onError).toHaveBeenCalledWith('forbidden'))
   })
 
+  it('labels the threshold with its default and rejects an invalid value without saving', async () => {
+    const { ops } = settings(true)
+    const input = screen.getByLabelText('Near-critical within (days)')
+    await waitFor(() => expect(input).toBeEnabled())
+    expect(screen.getByText('Leave empty to use the default.')).toBeInTheDocument()
+    fireEvent.change(input, { target: { value: '-1' } })
+    fireEvent.blur(input)
+    expect(screen.getByText('Enter a number of 0 or more days.')).toBeInTheDocument()
+    expect(input).toHaveAttribute('aria-invalid', 'true')
+    expect(input).toHaveValue(2)
+    expect(ops.update).not.toHaveBeenCalled()
+  })
+
+  it('disables both controls while a save is pending', async () => {
+    let resolveUpdate: (v: unknown) => void = () => {}
+    const update = vi.fn(() => new Promise((resolve) => (resolveUpdate = resolve)))
+    const { onSaved } = settings(true, update)
+    const input = screen.getByLabelText('Near-critical within (days)')
+    await waitFor(() => expect(input).toBeEnabled())
+    fireEvent.change(input, { target: { value: '5' } })
+    fireEvent.blur(input)
+    expect(input).toBeDisabled()
+    expect(screen.getByRole('combobox', { name: 'Critical path mode' })).toHaveAttribute('aria-disabled', 'true')
+    resolveUpdate({})
+    await waitFor(() => expect(onSaved).toHaveBeenCalled())
+    await waitFor(() => expect(input).toBeEnabled())
+  })
+
   it('is read-only for someone who cannot manage the project', async () => {
     const { ops } = settings(false)
     await waitFor(() => expect(ops.get).toHaveBeenCalledWith('project', 'p1/can_manage'))

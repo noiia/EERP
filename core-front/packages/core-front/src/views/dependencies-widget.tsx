@@ -190,13 +190,13 @@ export function RelationDependenciesWidget({ field, disabled, entity, recordId, 
                       <>
                         {ops.update && typeField ? (
                           <Tooltip title={t('Edit dependency')}>
-                            <IconButton size="small" aria-label={`${t('Edit dependency')} ${name}`} onClick={() => void openWizard(r)}>
+                            <IconButton size="small" aria-label={`${t('Edit dependency')} ${name}`} onClick={() => void openWizard(r)} sx={{ width: 44, height: 44 }}>
                               <FontAwesomeIcon icon={byPrefixAndName.fas['pen']} />
                             </IconButton>
                           </Tooltip>
                         ) : null}
                         <Tooltip title={t('Remove dependency')}>
-                          <IconButton size="small" aria-label={`${t('Remove dependency')} ${name}`} onClick={() => void remove(r)}>
+                          <IconButton size="small" aria-label={`${t('Remove dependency')} ${name}`} onClick={() => void remove(r)} sx={{ width: 44, height: 44 }}>
                             <FontAwesomeIcon icon={byPrefixAndName.fas['trash']} />
                           </IconButton>
                         </Tooltip>

@@ -4300,6 +4300,12 @@ msgstr ""
 msgid "Near-critical within (days)"
 msgstr ""
 
+msgid "Leave empty to use the default."
+msgstr ""
+
+msgid "Enter a number of 0 or more days."
+msgstr ""
+
 msgid "Show tasks"
 msgstr ""
 

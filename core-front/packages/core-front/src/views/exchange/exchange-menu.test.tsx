@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 import { ExchangeMenu } from './exchange-menu'
 import { registerKanbanColumnsGuard } from '../kanban-columns'
@@ -48,6 +48,18 @@ describe('ExchangeMenu', () => {
       'Export GanttProject (.gan)',
       'Export Microsoft Project (.xml)',
     ])
+  })
+
+  it('returns focus to the Plan file button when the wizard is cancelled', async () => {
+    renderMenu('menuItems', true)
+    await act(async () => {})
+    const opener = screen.getByRole('button', { name: 'Plan file' })
+    fireEvent.click(opener)
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Import GanttProject (.gan)' }))
+    await screen.findByText('Import GanttProject (.gan)', { selector: 'h2' })
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(document.activeElement).toBe(opener)
   })
 
   it('toolbar shows Import with both formats, only when the guard passes', async () => {

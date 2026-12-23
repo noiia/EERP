@@ -4408,6 +4408,12 @@ msgstr "Mode du chemin critique"
 msgid "Near-critical within (days)"
 msgstr "Quasi critique sous (jours)"
 
+msgid "Leave empty to use the default."
+msgstr "Laissez vide pour utiliser la valeur par défaut."
+
+msgid "Enter a number of 0 or more days."
+msgstr "Entrez un nombre de 0 jour ou plus."
+
 msgid "Show tasks"
 msgstr "Tâches affichées"
 
