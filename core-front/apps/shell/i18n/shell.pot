@@ -4521,3 +4521,39 @@ msgstr ""
 
 msgid "No active projects"
 msgstr ""
+
+#: src/teams/AccessDialog.tsx src/teams/ShareDialog.tsx src/teams/GroupsDialog.tsx
+msgid "selected person"
+msgstr ""
+
+#: src/teams/AccessDialog.tsx src/teams/ShareDialog.tsx src/teams/GroupsDialog.tsx
+msgid "selected people"
+msgstr ""
+
+#: src/teams/AccessDialog.tsx
+msgid "selected group"
+msgstr ""
+
+#: src/teams/AccessDialog.tsx
+msgid "selected groups"
+msgstr ""
+
+#: src/teams/AccessDialog.tsx src/teams/MembersDialog.tsx
+msgid "member"
+msgstr ""
+
+#: src/teams/AccessDialog.tsx src/teams/MembersDialog.tsx
+msgid "members"
+msgstr ""
+
+#: src/teams/TodoPane.tsx
+msgid "Overdue"
+msgstr ""
+
+#: src/teams/TodoPane.tsx
+msgid "Personal list"
+msgstr ""
+
+#: src/teams/TodoPane.tsx
+msgid "Team list"
+msgstr ""

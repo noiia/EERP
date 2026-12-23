@@ -4629,3 +4629,39 @@ msgstr "Criticité maximale"
 
 msgid "No active projects"
 msgstr "Aucun projet actif"
+
+#: src/teams/AccessDialog.tsx src/teams/ShareDialog.tsx src/teams/GroupsDialog.tsx
+msgid "selected person"
+msgstr "personne sélectionnée"
+
+#: src/teams/AccessDialog.tsx src/teams/ShareDialog.tsx src/teams/GroupsDialog.tsx
+msgid "selected people"
+msgstr "personnes sélectionnées"
+
+#: src/teams/AccessDialog.tsx
+msgid "selected group"
+msgstr "groupe sélectionné"
+
+#: src/teams/AccessDialog.tsx
+msgid "selected groups"
+msgstr "groupes sélectionnés"
+
+#: src/teams/AccessDialog.tsx src/teams/MembersDialog.tsx
+msgid "member"
+msgstr "membre"
+
+#: src/teams/AccessDialog.tsx src/teams/MembersDialog.tsx
+msgid "members"
+msgstr "membres"
+
+#: src/teams/TodoPane.tsx
+msgid "Overdue"
+msgstr "En retard"
+
+#: src/teams/TodoPane.tsx
+msgid "Personal list"
+msgstr "Liste personnelle"
+
+#: src/teams/TodoPane.tsx
+msgid "Team list"
+msgstr "Liste d'équipe"

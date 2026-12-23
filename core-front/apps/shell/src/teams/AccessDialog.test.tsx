@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
 const getAccess = vi.fn()
 const setAccess = vi.fn()
@@ -82,6 +82,22 @@ describe('AccessDialog', () => {
     await screen.findByText('Open to the whole team')
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(setAccess).toHaveBeenCalledWith('t1', 'c1', { user_ids: [], group_ids: [] }))
+  })
+
+  it('shows named checkboxes and localized selection counts', async () => {
+    open()
+    expect(await screen.findByText('1 selected person')).toBeInTheDocument()
+    expect(screen.getByText('1 selected group')).toBeInTheDocument()
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'People' }))
+    const alice = await screen.findByRole('option', { name: 'Alice' })
+    expect(within(alice).getByRole('checkbox', { name: 'Alice' })).not.toBeChecked()
+    expect(alice.getAttribute('aria-selected')).toBe('false')
+    fireEvent.click(within(alice).getByRole('checkbox', { name: 'Alice' }))
+    await waitFor(() => expect(screen.getByText('2 selected people')).toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect(setAccess).toHaveBeenCalledWith('t1', 'c1', { user_ids: ['u2', 'u1'], group_ids: ['g1'] }),
+    )
   })
 
   it('saves a private conversation with a selection at once', async () => {

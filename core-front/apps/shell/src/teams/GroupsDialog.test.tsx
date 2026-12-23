@@ -39,6 +39,19 @@ describe('GroupsDialog', () => {
     await waitFor(() => expect(createGroup).toHaveBeenCalledWith('t1', { name: 'Ops', user_ids: ['u2'] }))
   })
 
+  it('shows named checkboxes and a localized count in a group editor', async () => {
+    open()
+    await screen.findByDisplayValue('Sales')
+    const form = screen.getByRole('group', { name: 'Sales' })
+    expect(within(form).getByText('1 selected person')).toBeInTheDocument()
+    fireEvent.mouseDown(within(form).getByRole('combobox', { name: 'Members' }))
+    const bob = await screen.findByRole('option', { name: 'Bob' })
+    expect(within(bob).getByRole('checkbox', { name: 'Bob' })).not.toBeChecked()
+    expect(bob.getAttribute('aria-selected')).toBe('false')
+    fireEvent.click(within(bob).getByRole('checkbox', { name: 'Bob' }))
+    await waitFor(() => expect(within(form).getByText('2 selected people')).toBeInTheDocument())
+  })
+
   it('renames a group', async () => {
     open()
     const input = await screen.findByDisplayValue('Sales')
@@ -64,6 +77,6 @@ describe('GroupsDialog', () => {
     const form = screen.getByRole('group', { name: 'New group' })
     fireEvent.change(within(form).getByRole('textbox', { name: 'Group name' }), { target: { value: 'Sales' } })
     fireEvent.click(within(form).getByRole('button', { name: 'Create' }))
-    expect(await screen.findByText('A group with this name already exists.')).toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toHaveTextContent('A group with this name already exists.')
   })
 })

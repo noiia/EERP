@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import Alert from '@mui/material/Alert'
 import Autocomplete from '@mui/material/Autocomplete'
 import Button from '@mui/material/Button'
+import Checkbox from '@mui/material/Checkbox'
 import Chip from '@mui/material/Chip'
 import Dialog from '@mui/material/Dialog'
 import DialogActions from '@mui/material/DialogActions'
@@ -37,6 +38,20 @@ export function linkExpiry(day: string): string {
   const [y, m, d] = day.split('-').map(Number)
   const end = new Date(y!, m! - 1, d!, 23, 59).getTime()
   return new Date(Math.min(end, Date.now() + 90 * DAY - 60_000)).toISOString()
+}
+
+/** Localized "N selected ..." count for a choice group heading. */
+function countText(t: (text: string) => string, n: number, one: string, many: string): string {
+  return `${new Intl.NumberFormat().format(n)} ${t(n === 1 ? one : many)}`
+}
+
+function ChoiceHeading({ label, count }: { label: string; count: string }) {
+  return (
+    <Stack direction="row" sx={{ alignItems: 'center', gap: 1 }}>
+      <Typography variant="subtitle2">{label}</Typography>
+      <Chip size="small" label={count} />
+    </Stack>
+  )
 }
 
 /** Pick the staff a file is shared with (saving replaces the whole list), and manage its download links. */
@@ -93,17 +108,28 @@ export function ShareDialog({ open, fileId, onClose, onSaved }: { open: boolean;
     <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm">
       <DialogTitle><T text="Share file" /></DialogTitle>
       <DialogContent>
-        <Autocomplete
-          multiple
-          sx={{ mt: 1 }}
-          options={users}
-          value={picked}
-          onChange={(_, v) => setPicked(v)}
-          getOptionLabel={(u) => u.display_name}
-          isOptionEqualToValue={(a, b) => a.id === b.id}
-          renderInput={(params) => <TextField {...params} label={t('Share with')} size="small" />}
-        />
-        {error && <Typography color="error" variant="body2" sx={{ mt: 1 }}>{error}</Typography>}
+        <Stack spacing={1} sx={{ mt: 1 }}>
+          <ChoiceHeading label={t('Share with')} count={countText(t, picked.length, 'selected person', 'selected people')} />
+          <Autocomplete
+            multiple
+            options={users}
+            value={picked}
+            onChange={(_, v) => setPicked(v)}
+            getOptionLabel={(u) => u.display_name}
+            isOptionEqualToValue={(a, b) => a.id === b.id}
+            renderOption={(props, u, state) => {
+              const { key, ...optionProps } = props
+              return (
+                <li key={key} {...optionProps} aria-label={u.display_name}>
+                  <Checkbox checked={state.selected} tabIndex={-1} slotProps={{ input: { 'aria-label': u.display_name } }} />
+                  {u.display_name}
+                </li>
+              )
+            }}
+            renderInput={(params) => <TextField {...params} label={t('Share with')} size="small" />}
+          />
+        </Stack>
+        {error && <Alert severity="error" sx={{ mt: 1 }}>{error}</Alert>}
 
         <Divider sx={{ my: 2 }} />
         <Typography variant="subtitle2"><T text="Download links" /></Typography>
@@ -143,7 +169,7 @@ export function ShareDialog({ open, fileId, onClose, onSaved }: { open: boolean;
             onFocus={(e) => e.target.select()}
           />
         )}
-        {linkError && <Typography color="error" variant="body2" sx={{ mt: 1 }}>{linkError}</Typography>}
+        {linkError && <Alert severity="error" sx={{ mt: 1 }}>{linkError}</Alert>}
         {links.map((l) => (
           <Stack key={l.id} direction="row" spacing={1} sx={{ alignItems: 'center', mt: 1 }}>
             {l.public && <Chip size="small" color="warning" label={t('Public')} />}

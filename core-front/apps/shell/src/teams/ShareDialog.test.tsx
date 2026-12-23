@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
 const setShares = vi.fn().mockResolvedValue([])
 const createLink = vi.fn()
@@ -43,6 +43,28 @@ describe('ShareDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(setShares).toHaveBeenCalledWith('f1', ['u1', 'u2']))
     expect(onSaved).toHaveBeenCalled()
+  })
+
+  it('shows named checkboxes and a localized count for shares', async () => {
+    render(<ShareDialog open fileId="f1" onClose={vi.fn()} onSaved={vi.fn()} />)
+    expect(await screen.findByText('1 selected person')).toBeInTheDocument()
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: /share with/i }))
+    const bob = await screen.findByRole('option', { name: 'Bob' })
+    expect(within(bob).getByRole('checkbox', { name: 'Bob' })).not.toBeChecked()
+    expect(bob.getAttribute('aria-selected')).toBe('false')
+    fireEvent.click(within(bob).getByRole('checkbox', { name: 'Bob' }))
+    await waitFor(() => expect(screen.getByText('2 selected people')).toBeInTheDocument())
+  })
+
+  it('keeps a refused save error inside the dialog', async () => {
+    setShares.mockRejectedValueOnce(new Error('Sharing is not allowed for this file.'))
+    const onSaved = vi.fn()
+    render(<ShareDialog open fileId="f1" onClose={vi.fn()} onSaved={onSaved} />)
+    await screen.findByText('Alice')
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Sharing is not allowed for this file.')
+    expect(onSaved).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument()
   })
 
   it('defaults the link expiry to 7 days, at most 90', async () => {
