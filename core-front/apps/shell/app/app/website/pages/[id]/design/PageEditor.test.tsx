@@ -21,7 +21,7 @@ const layout: Block[] = [
 ]
 
 function setup(result: string | null = null) {
-  const save = vi.fn(async () => result)
+  const save = vi.fn<(layout: Block[]) => Promise<string | null>>(async () => result)
   render(<PageEditor pageId="p1" slug="home" title="Home" layout={layout} published={published} save={save} />)
   return save
 }
@@ -101,5 +101,88 @@ describe('PageEditor', () => {
     setup()
     expect(screen.getAllByTestId(/^editor-block-/).map((e) => e.dataset.testid)).toEqual(['editor-block-b-1', 'editor-block-b-2'])
     phone.value = false
+  })
+
+  it('keeps focus on the block frame after selecting it', () => {
+    setup()
+    const frame = screen.getByTestId('editor-block-b-1')
+    fireEvent.click(frame)
+    expect(document.activeElement).toBe(frame)
+    expect(screen.getByTestId('block-settings')).toBeTruthy()
+  })
+
+  it('undoes and redoes a palette add in the isolated draft, without saving', async () => {
+    const save = setup()
+    const undo = screen.getByRole('button', { name: /undo/i }) as HTMLButtonElement
+    const redo = screen.getByRole('button', { name: /redo/i }) as HTMLButtonElement
+    expect(undo.disabled).toBe(true)
+    expect(redo.disabled).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: /add block/i }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /^text/i }))
+    expect(screen.getAllByTestId(/^editor-block-/)).toHaveLength(3)
+    expect(undo.disabled).toBe(false)
+    fireEvent.click(undo)
+    expect(screen.getAllByTestId(/^editor-block-/)).toHaveLength(2)
+    expect(redo.disabled).toBe(false)
+    expect(save).not.toHaveBeenCalled()
+    fireEvent.click(redo)
+    expect(screen.getAllByTestId(/^editor-block-/)).toHaveLength(3)
+  })
+
+  it('undoes the last draft change with Ctrl+Z', () => {
+    setup()
+    fireEvent.click(screen.getByRole('button', { name: /add block/i }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /^text/i }))
+    expect(screen.getAllByTestId(/^editor-block-/)).toHaveLength(3)
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+    expect(screen.getAllByTestId(/^editor-block-/)).toHaveLength(2)
+  })
+
+  it('toggles the phone preview without changing the saved coordinates', async () => {
+    const save = setup()
+    fireEvent.click(screen.getByRole('button', { name: /^phone$/i }))
+    expect(screen.getAllByTestId(/^editor-block-/).map((e) => e.dataset.testid)).toEqual(['editor-block-b-1', 'editor-block-b-2'])
+    fireEvent.click(screen.getByRole('button', { name: /^desktop$/i }))
+    fireEvent.click(screen.getByRole('button', { name: /^save$/i }))
+    await vi.waitFor(() => expect(save).toHaveBeenCalledTimes(1))
+    const saved = (save.mock.calls[0]?.[0] ?? []) as Block[]
+    expect(saved.find((b) => b.id === 'b-1')).toMatchObject({ x: 0, y: 0, w: 12, h: 4 })
+    expect(saved.find((b) => b.id === 'b-2')).toMatchObject({ x: 0, y: 4, w: 12, h: 2 })
+  })
+
+  it('keeps the fixed inspector below the 48px bar and aligned to the page inset', () => {
+    const { container } = render(<PageEditor pageId="p1" slug="home" title="Home" layout={layout} published={published} save={vi.fn(async () => null)} />)
+    const aside = container.querySelector('aside[aria-label="Settings"]') as HTMLElement
+    expect(aside).toBeTruthy()
+    const cls = [...aside.classList]
+    const rules: string[] = []
+    const collect = (list: CSSRuleList, media = ''): void => {
+      for (const r of list) {
+        if (r instanceof CSSMediaRule) collect(r.cssRules, r.conditionText)
+        else if (r instanceof CSSStyleRule && cls.some((c) => r.selectorText.includes(c))) {
+          for (const p of ['top', 'right'] as const) {
+            if (r.style[p]) rules.push(`${media || 'all'} ${p}: ${r.style[p]}`)
+          }
+        }
+      }
+    }
+    for (const sheet of document.styleSheets) {
+      try { collect(sheet.cssRules) } catch { /* cross-origin sheets */ }
+    }
+    expect(rules).toContain('all top: 48px')
+    expect(rules).toContain('(min-width: 600px) right: 16px')
+    expect(rules).toContain('(min-width: 1200px) right: 24px')
+  })
+
+  it('reflows the inspector into a drawer with a Settings entry on narrow screens', () => {
+    phone.value = true
+    try {
+      setup()
+      fireEvent.click(screen.getByRole('button', { name: /^settings$/i }))
+      expect(screen.getByRole('heading', { name: 'Page' })).toBeTruthy()
+      expect(screen.getByText('Blocks')).toBeTruthy()
+    } finally {
+      phone.value = false
+    }
   })
 })
