@@ -252,20 +252,67 @@ export function toListOptions(filters: FilterCondition[], pageSize: number): Ent
   return options
 }
 
+/** The close affordance of an applied-filter chip. MUI renders `deleteIcon`
+ * as a bare icon (no button semantics), so the icon is wrapped in a real
+ * focusable control carrying a distinct accessible name: deleting one's own
+ * saved filter and unapplying another user's must never share a name. MUI
+ * clones this element and replaces its `onClick` with the chip's own delete
+ * handler; keyboard activation goes through `onActivate` here. */
+function ChipDeleteIcon({
+  label,
+  onActivate,
+  className,
+  onClick,
+}: {
+  label: string
+  onActivate: () => void
+  className?: string
+  onClick?: React.MouseEventHandler<HTMLSpanElement>
+}) {
+  return (
+    <span
+      className={className}
+      role="button"
+      tabIndex={0}
+      aria-label={label}
+      onClick={onClick}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault()
+          e.stopPropagation()
+          onActivate()
+        }
+      }}
+    >
+      <FontAwesomeIcon icon={byPrefixAndName.fas['xmark']} size="xs" />
+    </span>
+  )
+}
+
+/** Shared sizing for applied-filter chips: a visible 32px chip whose label
+ * can wrap (breaking only as far as needed) instead of overflowing a narrow
+ * row, so a long value stays whole on a 320px viewport. */
+const appliedChipSx = {
+  height: 32,
+  minHeight: 32,
+  maxWidth: '100%',
+  '& .MuiChip-label': { whiteSpace: 'normal', overflowWrap: 'anywhere' },
+}
+
 /** A single consolidated chip standing in for an applied saved filter's
  * whole condition set (sub-filters are deliberately not shown while this is
  * on). `onEdit` omitted (a filter the caller doesn't own) drops the pencil
  * entirely and the chip is click-inert — only its delete affordance works,
  * and the caller wires that to a plain unapply rather than a hard delete.
- * The hover-reveal mechanism (opacity 0→1 on both icon slots) mirrors
- * relation-widgets.tsx's RelationTag exactly, just on both edges instead of
- * only the trailing one. */
+ * The close icon stays visible (touch has no hover to reveal it). */
 function CustomFilterChip({
   label,
+  deleteLabel,
   onEdit,
   onDelete,
 }: {
   label: string
+  deleteLabel: string
   onEdit?: (anchor: HTMLElement) => void
   onDelete: () => void
 }) {
@@ -277,12 +324,8 @@ function CustomFilterChip({
       onClick={onEdit ? (e) => onEdit(e.currentTarget) : undefined}
       icon={onEdit ? <FontAwesomeIcon icon={byPrefixAndName.fas['pen']} size="xs" /> : undefined}
       onDelete={onDelete}
-      deleteIcon={<FontAwesomeIcon icon={byPrefixAndName.fas['xmark']} size="xs" />}
-      sx={{
-        '& .MuiChip-icon, & .MuiChip-deleteIcon': { opacity: 0, transition: 'opacity 120ms' },
-        '&:hover .MuiChip-icon, &:hover .MuiChip-deleteIcon, &:focus-within .MuiChip-icon, &:focus-within .MuiChip-deleteIcon':
-          { opacity: 1 },
-      }}
+      deleteIcon={<ChipDeleteIcon label={deleteLabel} onActivate={onDelete} />}
+      sx={appliedChipSx}
     />
   )
 }
@@ -359,6 +402,10 @@ export function SearchBar<T extends HasId>({
   ])
 
   const liveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const searchInputRef = useRef<HTMLInputElement>(null)
+  // Removing an applied criterion deletes the control that had focus; hand
+  // focus back to the search field instead of dropping it on <body>.
+  const returnFocusToSearch = () => searchInputRef.current?.focus()
   useEffect(() => () => { if (liveTimer.current) clearTimeout(liveTimer.current) }, [])
 
   // The URL's filter[<field>]=<value> on a filterable field starts the bar
@@ -468,6 +515,7 @@ export function SearchBar<T extends HasId>({
 
   function removeFilter(index: number) {
     void applyFilters(filters.filter((_, i) => i !== index))
+    returnFocusToSearch()
   }
 
   async function openGroupField(name: string) {
@@ -515,6 +563,7 @@ export function SearchBar<T extends HasId>({
   function unapplySavedFilter() {
     setAppliedSavedFilter(null)
     void applyFilters([])
+    returnFocusToSearch()
   }
 
   async function saveCurrentFilters() {
@@ -546,6 +595,7 @@ export function SearchBar<T extends HasId>({
       void applyFilters([])
       setGroupField(null)
       setGroupValues(null)
+      returnFocusToSearch()
     }
 
     useUndoToastStore.getState().show({
@@ -571,19 +621,26 @@ export function SearchBar<T extends HasId>({
 
   return (
     <Box sx={{ mb: 2, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1, ...(phone && { flex: 1, minWidth: 0 }) }}>
-      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', ...(phone && { width: '100%' }) }}>
+      <Stack
+        direction="row"
+        spacing={1}
+        sx={{ alignItems: 'center', minWidth: 0, flexShrink: 1, ...(phone && { width: '100%' }) }}
+      >
         <TextField
           size="small"
           placeholder={t('Search…')}
           value={query}
+          inputRef={searchInputRef}
           onChange={(e) => onQueryChange(e.target.value)}
           onClick={(e) => void openMenu(e.currentTarget)}
           sx={
             phone
-              ? { width: '100%' }
+              ? { width: '100%', minWidth: 0, flexShrink: 1 }
               : {
                   width: `${layout.searchBarMaxWidth}px`,
                   maxWidth: '100%',
+                  minWidth: 0,
+                  flexShrink: 1,
                   [`@media (max-width: ${layout.searchBarNarrowBreakpoint}px)`]: {
                     width: layout.searchBarNarrowWidth,
                   },
@@ -591,6 +648,8 @@ export function SearchBar<T extends HasId>({
           }
           slotProps={{
             input: {
+              // Persistent accessible name: the placeholder disappears once typing starts.
+              'aria-label': t('Search…'),
               startAdornment: (
                 <InputAdornment position="start">
                   <FontAwesomeIcon icon={byPrefixAndName.fas['magnifying-glass']} size="sm" />
@@ -601,10 +660,11 @@ export function SearchBar<T extends HasId>({
         />
       </Stack>
       {(appliedSavedFilter || filters.length > 0) && (
-        <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', justifyContent: 'center' }}>
+        <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', justifyContent: 'center', gap: 1, maxWidth: '100%' }}>
           {appliedSavedFilter ? (
             <CustomFilterChip
               label={appliedSavedFilter.name}
+              deleteLabel={`${t(appliedSavedFilter.mine ? 'Delete saved filter' : 'Unapply saved filter')}: ${appliedSavedFilter.name}`}
               onEdit={appliedSavedFilter.mine ? (el) => setAnchorEl(el) : undefined}
               onDelete={
                 appliedSavedFilter.mine
@@ -613,18 +673,23 @@ export function SearchBar<T extends HasId>({
               }
             />
           ) : (
-            filters.map((f, i) => (
-              <Chip
-                key={`${f.field}-${f.op}-${i}`}
-                size="small"
-                label={
-                  geoChipLabel(f, t)
-                    ? `${fieldLabelOf(descriptor, f.field)}: ${geoChipLabel(f, t)}`
-                    : `${fieldLabelOf(descriptor, f.field)} ${t(OPERATOR_LABEL[f.op])} ${f.op === 'in' ? (f.values ?? []).map((v) => labelOf(f.field, v)).join(', ') : labelOf(f.field, f.value)}`
-                }
-                onDelete={() => removeFilter(i)}
-              />
-            ))
+            filters.map((f, i) => {
+              const chipLabel = geoChipLabel(f, t)
+                ? `${fieldLabelOf(descriptor, f.field)}: ${geoChipLabel(f, t)}`
+                : `${fieldLabelOf(descriptor, f.field)} ${t(OPERATOR_LABEL[f.op])} ${f.op === 'in' ? (f.values ?? []).map((v) => labelOf(f.field, v)).join(', ') : labelOf(f.field, f.value)}`
+              return (
+                <Chip
+                  key={`${f.field}-${f.op}-${i}`}
+                  size="small"
+                  label={chipLabel}
+                  onDelete={() => removeFilter(i)}
+                  deleteIcon={
+                    <ChipDeleteIcon label={`${t('Remove filter')}: ${chipLabel}`} onActivate={() => removeFilter(i)} />
+                  }
+                  sx={appliedChipSx}
+                />
+              )
+            })
           )}
         </Stack>
       )}
@@ -714,6 +779,7 @@ export function SearchBar<T extends HasId>({
                 value={draftValue}
                 onKeyDown={stopKeyPropagation}
                 onChange={(e) => setDraftValue(e.target.value)}
+                sx={{ minWidth: 0, flex: '1 1 auto' }}
               />
             )}
             <IconButton
@@ -764,6 +830,7 @@ export function SearchBar<T extends HasId>({
             {sf.mine && (
               <IconButton
                 size="small"
+                aria-label={`${t('Delete saved filter')}: ${sf.name}`}
                 onClick={(e) => {
                   e.stopPropagation()
                   deleteSavedFilter(sf)

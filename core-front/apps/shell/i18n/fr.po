@@ -714,6 +714,12 @@ msgstr "Valeur"
 msgid "Remove filter"
 msgstr "Retirer le filtre"
 
+msgid "Delete saved filter"
+msgstr "Supprimer le filtre enregistré"
+
+msgid "Unapply saved filter"
+msgstr "Désappliquer le filtre enregistré"
+
 msgid "Add filter"
 msgstr "Ajouter un filtre"
 

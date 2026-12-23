@@ -505,6 +505,12 @@ msgstr ""
 msgid "Remove filter"
 msgstr ""
 
+msgid "Delete saved filter"
+msgstr ""
+
+msgid "Unapply saved filter"
+msgstr ""
+
 msgid "Add filter"
 msgstr ""
 
