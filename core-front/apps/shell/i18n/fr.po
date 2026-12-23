@@ -4620,3 +4620,9 @@ msgstr "Entrez un taux positif, ou effacez le champ pour utiliser le taux en vig
 
 msgid "Enter a three-letter ISO code, other than the workspace currency or one already offered."
 msgstr "Entrez un code ISO de trois lettres, autre que la devise de l'espace de travail ou une devise déjà proposée."
+
+msgid "Risks"
+msgstr "Risques"
+
+msgid "Max criticity"
+msgstr "Criticité maximale"

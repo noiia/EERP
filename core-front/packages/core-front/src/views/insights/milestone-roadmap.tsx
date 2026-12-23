@@ -119,10 +119,6 @@ export function MilestoneRoadmap({ milestones, capped }: { milestones: Milestone
             p: 0.5,
           }}
           onClick={() => open(m.id)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') open(m.id)
-          }}
-          tabIndex={0}
           aria-label={`${m.name}: ${format(m.task_done_count)}/${format(m.task_count)}`}
         >
           <Stack

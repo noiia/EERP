@@ -170,6 +170,34 @@ describe('InsightsRenderer — burndown, burnup, earned value', () => {
     expect(screen.queryByText(/left out of PV/)).toBeNull()
   })
 
+  it('draws the ideal forecast even when every actual point is zero', async () => {
+    const { container } = setup(
+      metrics({
+        points: [point('2026-11-17', { scope_hours: 0, done_hours: 0, remaining_hours: 0, scope_tasks: 0, done_tasks: 0, pv: 0, ev: 0, ac: 0 })],
+        ideal: [{ date: '2026-11-17', remaining_hours: 5 }],
+        spi: null,
+        cpi: null,
+        stages: [],
+        flow: [],
+        risk: [],
+      }),
+    )
+    // The forecast is data too: a zero actual with a non-empty ideal is not
+    // "not enough data" — the dashed ideal line stays distinct from zero.
+    expect(await screen.findByText('Ideal')).toBeTruthy()
+    expect(screen.queryByText('Not enough data yet')).toBeNull()
+    expect(container.querySelector('path[stroke-dasharray]')).toBeTruthy()
+  })
+
+  it('makes the selected tab legible by weight, not color alone', async () => {
+    setup(metrics())
+    const burndown = await screen.findByRole('tab', { name: 'Burndown' })
+    const burnup = screen.getByRole('tab', { name: 'Burnup' })
+    expect(burndown).toHaveAttribute('aria-selected', 'true')
+    expect(getComputedStyle(burndown).fontWeight).toBe('700')
+    expect(getComputedStyle(burnup).fontWeight).not.toBe('700')
+  })
+
   it('shows Not enough data yet and no path for an all-zero project', async () => {
     const { container } = setup(
       metrics({
@@ -240,6 +268,23 @@ describe('InsightsRenderer — flow, milestones, risk trend', () => {
     expect(screen.getByText(/Done: 1/)).toBeTruthy()
   })
 
+  it('exposes the flow tooltip on keyboard focus, labels the axis and marks legend entries by shape', async () => {
+    const { container } = setup(metrics())
+    fireEvent.click(await screen.findByRole('tab', { name: 'Flow' }))
+    expect(await screen.findByText('Tasks')).toBeTruthy()
+    const hit = container.querySelector('[data-fc-hit="2026-11-16"]') as HTMLElement
+    expect(hit).toBeTruthy()
+    expect(hit).toHaveAttribute('tabindex', '0')
+    expect(hit).toHaveAttribute('aria-label', expect.stringContaining('New: 2'))
+    hit.focus()
+    expect(await screen.findByText(/New: 2/)).toBeTruthy()
+    const shapes = Array.from(screen.getByTestId('flow-legend').querySelectorAll('[data-marker-shape]')).map((el) =>
+      el.getAttribute('data-marker-shape'),
+    )
+    expect(shapes).toHaveLength(3)
+    expect(new Set(shapes).size).toBe(3)
+  })
+
   it('reads the milestones through ops.listPage ordered by deadline, one row per milestone', async () => {
     const { ops } = setup(metrics())
     fireEvent.click(await screen.findByRole('tab', { name: 'Milestones' }))
@@ -278,6 +323,50 @@ describe('InsightsRenderer — flow, milestones, risk trend', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('leaves milestone row keyboard activation to the native button (no double open)', async () => {
+    setup(metrics())
+    fireEvent.click(await screen.findByRole('tab', { name: 'Milestones' }))
+    const row = await screen.findByTestId('milestone-row-m1')
+    // A native <button> fires click on Enter/Space itself; a separate
+    // onKeyDown handler would push the form twice.
+    fireEvent.keyDown(row, { key: 'Enter' })
+    expect(push).not.toHaveBeenCalled()
+  })
+
+  it('keeps a null max criticity distinct from zero on the risk trend', async () => {
+    const { container } = setup(
+      metrics({
+        risk: [
+          { date: '2026-11-16', max_criticity: null, sum_criticity: 0, red: 0, amber: 0, green: 0 },
+          { date: '2026-11-17', max_criticity: 18, sum_criticity: 18, red: 1, amber: 0, green: 0 },
+        ],
+      }),
+    )
+    fireEvent.click(await screen.findByRole('tab', { name: 'Risk trend' }))
+    // The line has a single point (the null day is skipped, not plotted at 0).
+    const line = await screen.findByTestId('risk-trend-max')
+    expect(line.getAttribute('d')!).toMatch(/^M /)
+    expect(line.getAttribute('d')!).not.toContain(' L ')
+    // The all-zero/null day still draws its (flat) bands: it is not "no data".
+    expect(container.querySelector('[data-testid="risk-band-green"]')).toBeTruthy()
+    // Its tooltip omits the criticity instead of reporting zero.
+    fireEvent.mouseEnter(container.querySelector('[data-rt-hit="2026-11-16"]')!)
+    const tip = await screen.findByText(/Green: 0/)
+    expect(tip.textContent).not.toContain('Max criticity')
+  })
+
+  it('exposes the risk tooltip on keyboard focus and labels the max-criticity series', async () => {
+    const { container } = setup(metrics())
+    fireEvent.click(await screen.findByRole('tab', { name: 'Risk trend' }))
+    expect(await screen.findByText('Risks')).toBeTruthy()
+    expect(screen.getByText('Max criticity')).toBeTruthy()
+    const hit = container.querySelector('[data-rt-hit="2026-11-17"]') as HTMLElement
+    expect(hit).toHaveAttribute('tabindex', '0')
+    expect(hit).toHaveAttribute('aria-label', expect.stringContaining('Max criticity: 18'))
+    hit.focus()
+    expect(await screen.findByText(/Red: 1/)).toBeTruthy()
   })
 
   it('caps the milestones at 1000 and says the first 1000 are shown', async () => {

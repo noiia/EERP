@@ -259,7 +259,7 @@ export function InsightsRenderer({ config, projectId }: InsightsRendererProps) {
         scrollButtons="auto"
       >
         {TABS.map((k) => (
-          <Tab key={k} value={k} label={t(TAB_LABEL[k])} />
+          <Tab key={k} value={k} label={t(TAB_LABEL[k])} sx={{ '&.Mui-selected': { fontWeight: 700 } }} />
         ))}
       </Tabs>
       <Box sx={{ pt: 2 }}>

@@ -45,7 +45,7 @@ export function EvmChart({
         {chip('CPI', 'Cost performance index', cpi)}
         {pvExcluded > 0 ? (
           <Typography variant="caption" color="text.secondary">
-            {pvExcluded} {t('tasks without dates are left out of PV')}
+            {format(pvExcluded)} {t('tasks without dates are left out of PV')}
           </Typography>
         ) : null}
       </Stack>

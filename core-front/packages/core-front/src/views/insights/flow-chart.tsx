@@ -7,7 +7,7 @@ import { useI18nStore } from '../../i18n/i18n-store'
 import { useT } from '../../i18n/translate'
 import { useNumberFormat } from '../format-store'
 import { niceRange } from '../graph-aggregate'
-import { colorFor, useGraphPalette } from '../graph-widgets'
+import { colorFor, markerShapeFor, SeriesMarker, useGraphPalette } from '../graph-widgets'
 import { dayLabel, PAD, VIEW_W } from '../charts/line-chart'
 import type { MetricsFlowPoint, MetricsStage } from './insights-renderer'
 
@@ -68,6 +68,16 @@ export function FlowChart({ stages, flow }: { stages: MetricsStage[]; flow: Metr
   return (
     <Box sx={{ width: '100%' }}>
       <svg viewBox={`0 0 ${VIEW_W} ${HEIGHT}`} style={{ width: '100%', height: 'auto', display: 'block' }} role="img" aria-label={t('Flow')}>
+        <text
+          x={10}
+          y={(PAD.top + plotBottom) / 2}
+          transform={`rotate(-90 10 ${(PAD.top + plotBottom) / 2})`}
+          textAnchor="middle"
+          fontSize={11}
+          fill={palette.chrome.mutedInk}
+        >
+          {t('Tasks')}
+        </text>
         {/* y-label + y gridlines (niceRange, zero at the baseline). */}
         {ticks.map((tick) => {
           const y = yFor(tick)
@@ -99,7 +109,16 @@ export function FlowChart({ stages, flow }: { stages: MetricsStage[]; flow: Metr
           const x0 = Math.max(PAD.left, xFor(i) - colW / 2)
           return (
             <Tooltip key={x} title={tooltipAt(i)} followCursor disableInteractive enterDelay={0} leaveDelay={0}>
-              <rect data-fc-hit={x} x={x0} y={PAD.top} width={Math.min(colW, VIEW_W - PAD.right - x0)} height={Math.max(1, innerH)} fill="transparent" />
+              <rect
+                data-fc-hit={x}
+                x={x0}
+                y={PAD.top}
+                width={Math.min(colW, VIEW_W - PAD.right - x0)}
+                height={Math.max(1, innerH)}
+                fill="transparent"
+                tabIndex={0}
+                aria-label={tooltipAt(i)}
+              />
             </Tooltip>
           )
         })}
@@ -107,7 +126,10 @@ export function FlowChart({ stages, flow }: { stages: MetricsStage[]; flow: Metr
       <Stack data-testid="flow-legend" direction="row" spacing={1.5} sx={{ flexWrap: 'wrap', px: `${PAD.left}px`, mt: 0.5 }}>
         {ordered.map((st, i) => (
           <Stack key={st.id} direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
-            <Box sx={{ width: 12, height: 2, borderRadius: '1px', flexShrink: 0, bgcolor: colorFor(i, palette.categorical) }} />
+            <svg width={16} height={10} aria-hidden style={{ flexShrink: 0 }}>
+              <line x1={0} y1={5} x2={16} y2={5} stroke={colorFor(i, palette.categorical)} strokeWidth={2} strokeLinecap="round" />
+              <SeriesMarker x={8} y={5} fill={colorFor(i, palette.categorical)} shape={markerShapeFor(i)} />
+            </svg>
             <Typography variant="caption" noWrap color="text.secondary">
               {st.name}
             </Typography>

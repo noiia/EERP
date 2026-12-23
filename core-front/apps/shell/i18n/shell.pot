@@ -4512,3 +4512,9 @@ msgstr ""
 
 msgid "Enter a three-letter ISO code, other than the workspace currency or one already offered."
 msgstr ""
+
+msgid "Risks"
+msgstr ""
+
+msgid "Max criticity"
+msgstr ""
