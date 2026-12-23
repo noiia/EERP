@@ -116,6 +116,10 @@ export function PageEditor({ pageId, slug, title, layout: initial, background, p
   const [settingsOpen, setSettingsOpen] = useState(false) // narrow: page settings in the drawer
   const lastRecordAtRef = useRef(0)
   const dragStartRef = useRef<Block[] | null>(null)
+  // Element id to focus once the next layout render has mounted its frame.
+  // Focusing synchronously in a delete/undo handler would target a frame
+  // that is about to unmount, dropping focus to the body.
+  const pendingFocusIdRef = useRef<string | null>(null)
   const dirty = JSON.stringify(layout) !== savedJSON
   const phone = narrow || viewport === 'phone' // the stacked projection: a real phone, or its preview
   const bgUrl = useBackgroundUrl(pageId, !!background?.on)
@@ -132,6 +136,32 @@ export function PageEditor({ pageId, slug, title, layout: initial, background, p
     window.addEventListener('beforeunload', guard)
     return () => window.removeEventListener('beforeunload', guard)
   }, [dirty])
+
+  useEffect(() => {
+    const id = pendingFocusIdRef.current
+    if (!id) return
+    // A restored block's frame may mount a tick after this effect (the grid
+    // mounts its children from its own state), so retry until it appears
+    // instead of giving up on the first miss.
+    let cancelled = false
+    let attempts = 0
+    const tryFocus = () => {
+      if (cancelled) return
+      const el = document.getElementById(id)
+      if (el) {
+        pendingFocusIdRef.current = null
+        el.focus({ preventScroll: true })
+        return
+      }
+      if (++attempts > 20) {
+        pendingFocusIdRef.current = null
+        return
+      }
+      setTimeout(tryFocus, 0)
+    }
+    tryFocus()
+    return () => { cancelled = true }
+  }, [layout])
 
   async function onSave() {
     if (saving) return
@@ -157,11 +187,34 @@ export function PageEditor({ pageId, slug, title, layout: initial, background, p
     setPast((p) => (p[p.length - 1] === json ? p : [...p.slice(-49), json]))
     setFuture([])
   }
+  /** The next block in `before` layout order after `removedId` that survives
+   * in `after`, else the previous such block. */
+  const survivingNeighbor = (before: Block[], after: Block[], removedId: string): Block | undefined => {
+    const idx = before.findIndex((b) => b.id === removedId)
+    if (idx < 0) return undefined
+    const surviving = new Set(after.map((b) => b.id))
+    for (let i = idx + 1; i < before.length; i++) if (surviving.has(before[i].id)) return before[i]
+    for (let i = idx - 1; i >= 0; i--) if (surviving.has(before[i].id)) return before[i]
+    return undefined
+  }
   const restore = (json: string) => {
     const restored = JSON.parse(json) as Block[]
     lastRecordAtRef.current = 0
+    const reAdded = restored.find((b) => !layout.some((prev) => prev.id === b.id))
     setLayout(restored)
-    if (selected && !restored.some((b) => b.id === selected)) setSelected(null)
+    if (reAdded) {
+      // Undoing a delete (or redoing an add) brings a block back: select it
+      // and focus its frame once it has mounted.
+      setSelected(reAdded.id)
+      pendingFocusIdRef.current = `editor-frame-${reAdded.id}`
+    } else if (selected && !restored.some((b) => b.id === selected)) {
+      // The selected block leaves with this restore (e.g. redoing a delete):
+      // move selection and focus to a surviving neighbour instead of the
+      // frame that is about to unmount.
+      const neighbor = survivingNeighbor(layout, restored, selected)
+      setSelected(neighbor?.id ?? null)
+      pendingFocusIdRef.current = neighbor ? `editor-frame-${neighbor.id}` : 'page-editor-save'
+    }
   }
   const undo = () => {
     if (!past.length) return
@@ -248,7 +301,17 @@ export function PageEditor({ pageId, slug, title, layout: initial, background, p
               published={pub}
               onPublished={(tb) => { setPub((p) => p.map((x) => (x.table === tb.table ? tb : x))); setPubVersion((v) => v + 1) }}
               onChange={(config) => { recordHistory(layout, true); setLayout((l) => updateConfig(l, block.id, config)) }}
-              onDelete={() => { recordHistory(layout); setLayout((l) => removeBlock(l, block.id)); deselectRef.current() }}
+              onDelete={() => {
+                recordHistory(layout)
+                const after = removeBlock(layout, block.id)
+                const neighbor = survivingNeighbor(layout, after, block.id)
+                setLayout(after)
+                setSelected(neighbor?.id ?? null)
+                // Focus the neighbour (or a stable toolbar control when no
+                // blocks remain) after the deleted frame unmounts, never
+                // synchronously on the frame being removed.
+                pendingFocusIdRef.current = neighbor ? `editor-frame-${neighbor.id}` : 'page-editor-save'
+              }}
             />
           </Box>
         </>
@@ -397,7 +460,7 @@ export function PageEditor({ pageId, slug, title, layout: initial, background, p
             <Button href={`/${slug}`} target="_blank" rel="noopener" endIcon={<FontAwesomeIcon icon={byPrefixAndName.fas['arrow-up-right-from-square']} />}>
               {t('View on site')}
             </Button>
-            <Button variant="contained" onClick={() => void onSave()} disabled={saving}
+            <Button id="page-editor-save" variant="contained" onClick={() => void onSave()} disabled={saving}
               startIcon={<FontAwesomeIcon icon={byPrefixAndName.fas['floppy-disk']} />}>{t('Save')}</Button>
           </Stack>
           {/* One slot, one inset: every banner the editor raises has the same width. */}

@@ -201,6 +201,54 @@ describe('PageEditor', () => {
     expect(screen.getByTestId('editor-block-b-2')).toBeTruthy()
   })
 
+  it('moves focus to the next surviving block frame after deleting a block', () => {
+    setup()
+    fireEvent.click(screen.getByRole('button', { name: /add block/i }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /^text/i }))
+    const addedId = screen.getAllByTestId(/^editor-block-/).at(-1)!.dataset.testid
+    // Layout order is [b-2, b-1, added]: deleting b-1 must focus the added
+    // block (next sibling), not b-2 (previous sibling).
+    fireEvent.click(screen.getByTestId('editor-block-b-1'))
+    fireEvent.click(within(screen.getByTestId('block-settings')).getByRole('button', { name: /delete block/i }))
+    expect(screen.queryByTestId('editor-block-b-1')).toBeNull()
+    expect(screen.getAllByTestId(/^editor-block-/)).toHaveLength(2)
+    expect(document.activeElement).toBe(screen.getByTestId(addedId!))
+    expect(document.activeElement!.getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('moves focus to the previous surviving block frame when deleting the last block in layout order', () => {
+    setup()
+    fireEvent.click(screen.getByRole('button', { name: /add block/i }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /^text/i }))
+    const addedId = screen.getAllByTestId(/^editor-block-/).at(-1)!.dataset.testid
+    fireEvent.click(screen.getByTestId(addedId!))
+    fireEvent.click(within(screen.getByTestId('block-settings')).getByRole('button', { name: /delete block/i }))
+    expect(screen.queryByTestId(addedId!)).toBeNull()
+    expect(document.activeElement).toBe(screen.getByTestId('editor-block-b-1'))
+  })
+
+  it('moves focus to a stable toolbar control when deleting the last block', () => {
+    const single: Block = { id: 'only', type: 'text', x: 0, y: 0, w: 36, h: 6, config: { body: 'only' } }
+    render(<PageEditor pageId="p1" slug="home" title="Home" layout={[single]} published={published} save={vi.fn(async () => null)} />)
+    fireEvent.click(screen.getByTestId('editor-block-only'))
+    fireEvent.click(within(screen.getByTestId('block-settings')).getByRole('button', { name: /delete block/i }))
+    expect(screen.queryAllByTestId(/^editor-block-/)).toHaveLength(0)
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: /^save$/i }))
+  })
+
+  it('reselects and focuses the restored block after undoing a delete', async () => {
+    setup()
+    fireEvent.click(screen.getByTestId('editor-block-b-2'))
+    fireEvent.click(within(screen.getByTestId('block-settings')).getByRole('button', { name: /delete block/i }))
+    expect(screen.getAllByTestId(/^editor-block-/)).toHaveLength(1)
+    fireEvent.click(screen.getByRole('button', { name: /undo/i }))
+    expect(screen.getAllByTestId(/^editor-block-/)).toHaveLength(2)
+    const restored = screen.getByTestId('editor-block-b-2')
+    // The grid mounts the restored frame a tick after the layout change.
+    await vi.waitFor(() => expect(document.activeElement).toBe(restored))
+    expect(restored.getAttribute('aria-pressed')).toBe('true')
+  })
+
   it('reflows the inspector into a drawer with a Settings entry on narrow screens', () => {
     phone.value = true
     try {
