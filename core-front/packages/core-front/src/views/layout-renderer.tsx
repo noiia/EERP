@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import Stack from '@mui/material/Stack'
@@ -152,6 +152,8 @@ function StoredPageEditor({
   onDeleted: (id: string) => void
 }) {
   const t = useT()
+  const titleId = useId()
+  const contentId = useId()
   const [title, setTitle] = useState(page.title)
   const [content, setContent] = useState(page.content)
   const [busy, setBusy] = useState(false)
@@ -191,22 +193,52 @@ function StoredPageEditor({
     <Box hidden={hidden}>
       <Stack spacing={2}>
         <ErrorAlert error={error} />
-        <TextField
-          label={t('Title')}
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          disabled={busy}
-          fullWidth
-        />
-        <TextField
-          label={t('Content')}
-          value={content}
-          onChange={(e) => setContent(e.target.value)}
-          disabled={busy}
-          fullWidth
-          multiline
-          minRows={4}
-        />
+        <Box>
+          <Box
+            component="label"
+            htmlFor={titleId}
+            sx={{
+              display: 'block',
+              marginBottom: 0.5,
+              fontSize: '0.8125rem',
+              lineHeight: '1.125rem',
+              fontWeight: 600,
+            }}
+          >
+            {t('Title')}
+          </Box>
+          <TextField
+            id={titleId}
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            disabled={busy}
+            fullWidth
+          />
+        </Box>
+        <Box>
+          <Box
+            component="label"
+            htmlFor={contentId}
+            sx={{
+              display: 'block',
+              marginBottom: 0.5,
+              fontSize: '0.8125rem',
+              lineHeight: '1.125rem',
+              fontWeight: 600,
+            }}
+          >
+            {t('Content')}
+          </Box>
+          <TextField
+            id={contentId}
+            value={content}
+            onChange={(e) => setContent(e.target.value)}
+            disabled={busy}
+            fullWidth
+            multiline
+            minRows={4}
+          />
+        </Box>
         <Stack direction="row" spacing={1}>
           <Button variant="contained" size="small" disabled={busy || !dirty} onClick={onSave}>
             {t('Save')}

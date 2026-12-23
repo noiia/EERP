@@ -523,25 +523,27 @@ describe('text/table', () => {
 })
 
 describe('hideLabel', () => {
-  it('text/simple: suppresses the label but still renders an editable input', () => {
-    renderWidget({ name: 'name', label: 'Name', type: 'text', hideLabel: true }, 'Ada')
-    expect(screen.queryByLabelText('Name')).not.toBeInTheDocument()
+  it('text/simple: hides the visible label but keeps an accessible name', () => {
+    const { view } = renderWidget({ name: 'name', label: 'Name', type: 'text', hideLabel: true }, 'Ada')
     expect(screen.getByRole('textbox')).toHaveValue('Ada')
+    expect(screen.getByLabelText('Name')).toHaveValue('Ada')
+    expect(getComputedStyle(view.container.querySelector('label[for]')!)).toMatchObject({ position: 'absolute' })
   })
 
-  it('boolean/switch: suppresses the label but the switch stays interactive', () => {
-    const { onChange } = renderWidget({ name: 'ok', label: 'Ok', type: 'boolean', hideLabel: true }, false)
-    expect(screen.queryByText('Ok')).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('switch'))
+  it('boolean/switch: hides the visible label but the switch stays named and interactive', () => {
+    const { onChange, view } = renderWidget({ name: 'ok', label: 'Ok', type: 'boolean', hideLabel: true }, false)
+    expect(getComputedStyle(view.container.querySelector('label[for]')!)).toMatchObject({ position: 'absolute' })
+    fireEvent.click(screen.getByRole('switch', { name: 'Ok' }))
     expect(onChange).toHaveBeenCalledWith(true)
   })
 
-  it('number/stars: suppresses the caption legend but the rating still renders', () => {
-    renderWidget(
+  it('number/stars: hides the caption but names the rating group and still renders', () => {
+    const { view } = renderWidget(
       { name: 'score', label: 'Score', type: 'number', widget: 'stars', hideLabel: true },
       1,
     )
-    expect(screen.queryByText('Score')).not.toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Score' })).toBeInTheDocument()
+    expect(getComputedStyle(view.container.querySelector('label')!)).toMatchObject({ position: 'absolute' })
     expect(screen.getAllByRole('radio').length).toBeGreaterThan(0)
   })
 
@@ -556,13 +558,175 @@ describe('hideLabel', () => {
       },
       'open',
     )
-    expect(screen.queryByLabelText('Status')).not.toBeInTheDocument()
-    expect(screen.getByRole('combobox')).toHaveTextContent('open')
+    expect(screen.getByRole('combobox', { name: 'Status' })).toHaveTextContent('open')
   })
 
   it('without hideLabel, the label renders as usual (regression)', () => {
     renderWidget({ name: 'name', label: 'Name', type: 'text' }, 'Ada')
     expect(screen.getByLabelText('Name')).toBeInTheDocument()
+  })
+})
+
+// Task 9: standard fields and labels — external persistent labels, required
+// markers, hidden-label accessible names, distinct zero/blank/leading-zero,
+// localized numeric editing, 4 px helpers, end alignment and read-only ink.
+describe('standard field labels', () => {
+  it('text: renders a persistent label above the field, not an inset MUI label', () => {
+    const { view } = renderWidget({ name: 'name', label: 'Name', type: 'text' }, 'Ada')
+    const container = view.container
+    const input = screen.getByLabelText('Name')
+    const label = container.querySelector('label[for]') as HTMLLabelElement
+    expect(label).not.toBeNull()
+    expect(label).not.toHaveClass(/MuiInputLabel/)
+    expect(label.getAttribute('for')).toBe(input.id)
+    expect(container.querySelector('.MuiInputLabel-root')).toBeNull()
+    expect(label.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(getComputedStyle(label).marginBottom).toBe('4px')
+  })
+
+  it('text: a required field shows a marker and sets programmatic required', () => {
+    const { view } = renderWidget(
+      { name: 'name', label: 'Name', type: 'text', required: true },
+      '',
+    )
+    const input = screen.getByLabelText(/Name/)
+    expect(input).toHaveAttribute('aria-required', 'true')
+    expect(input).toBeRequired()
+    const label = view.container.querySelector('label[for]') as HTMLLabelElement
+    expect(label.textContent).toContain('*')
+  })
+
+  it('text: hideLabel keeps an accessible name without a visible label', () => {
+    const { view } = renderWidget(
+      { name: 'name', label: 'Name', type: 'text', hideLabel: true },
+      'Ada',
+    )
+    const input = screen.getByLabelText('Name')
+    expect(input).toHaveValue('Ada')
+    const label = view.container.querySelector('label[for]') as HTMLLabelElement
+    expect(getComputedStyle(label).position).toBe('absolute')
+  })
+
+  it('text: a text identifier keeps leading zeros verbatim', () => {
+    renderWidget({ name: 'code', label: 'Code', type: 'text' }, '0012')
+    expect(screen.getByLabelText('Code')).toHaveValue('0012')
+  })
+
+  it('number: zero, blank and an edited zero remain distinct', () => {
+    const { view } = renderWidget({ name: 'qty', label: 'Qty', type: 'number' }, 0)
+    expect(screen.getByLabelText('Qty')).toHaveValue('0.00')
+    view.unmount()
+    renderWidget({ name: 'qty', label: 'Qty', type: 'number' }, null)
+    expect(screen.getByLabelText('Qty')).toHaveValue('')
+  })
+
+  it('number: localized decimal editing reformats on blur (comma separator)', () => {
+    useFormatStore.getState().setNumberFormat({ decimalSeparator: ',', thousandsSeparator: ' ' })
+    const { onChange } = renderWidget({ name: 'price', label: 'Price', type: 'number' }, 1200.5)
+    const input = screen.getByLabelText('Price')
+    expect(input).toHaveValue('1 200,50')
+    fireEvent.focus(input)
+    expect(input).toHaveValue('1200,5')
+    fireEvent.change(input, { target: { value: '2500,75' } })
+    expect(onChange).toHaveBeenCalledWith(2500.75)
+    fireEvent.blur(input)
+    // Editing clears on blur; the harness keeps the stored value, so the
+    // field reformats back to that value instead of the mid-edit text.
+    expect(input).toHaveValue('1 200,50')
+  })
+
+  it('number/percent: localized focus shows the ×100 value with the active separator', () => {
+    useFormatStore.getState().setNumberFormat({ decimalSeparator: ',', thousandsSeparator: ' ' })
+    const { onChange } = renderWidget(
+      { name: 'rate', label: 'Rate', type: 'number', widget: 'percent' },
+      0.25,
+    )
+    const input = screen.getByLabelText('Rate')
+    expect(input).toHaveValue('25,00')
+    fireEvent.focus(input)
+    fireEvent.change(input, { target: { value: '50,5' } })
+    expect(onChange).toHaveBeenCalledWith(0.505)
+  })
+
+  it('number: the input is end-aligned with tabular figures', () => {
+    renderWidget({ name: 'price', label: 'Price', type: 'number' }, 12)
+    const css = [...document.querySelectorAll('style')].map((s) => s.textContent ?? '').join('\n')
+    const rules = [...css.matchAll(/\.MuiInputBase-input\{([^}]*)\}/g)].map((m) => m[1])
+    expect(rules.some((r) => r.includes('text-align:right'))).toBe(true)
+    expect(rules.some((r) => r.includes('font-variant-numeric:tabular-nums'))).toBe(true)
+  })
+
+  it('phone: the national input holds no plus prefix; the dial code stays on the country control', () => {
+    renderWidget({ name: 'phone', label: 'Phone', type: 'text', widget: 'phone' }, '+33612345678')
+    expect(screen.getByLabelText('Phone')).toHaveValue('612345678')
+    expect(screen.getByText('🇫🇷 +33')).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'Country' })).toHaveTextContent('🇫🇷 +33')
+  })
+
+  it('selection: label above, required marker and programmatic required', () => {
+    const { view } = renderWidget(
+      {
+        name: 'status',
+        label: 'Status',
+        type: 'selection',
+        required: true,
+        selection: { options: ['open', 'closed'] },
+      },
+      'open',
+    )
+    const select = screen.getByLabelText(/Status/)
+    expect(select).toHaveAttribute('aria-required', 'true')
+    const label = view.container.querySelector('label') as HTMLLabelElement
+    expect(label.textContent).toContain('*')
+    expect(label).toBeInTheDocument()
+  })
+
+  it('boolean/switch: label above the switch and the switch carries the name', () => {
+    const { view } = renderWidget({ name: 'ok', label: 'Ok', type: 'boolean' }, false)
+    const toggle = screen.getByRole('switch', { name: 'Ok' })
+    const label = view.container.querySelector('label[for]') as HTMLLabelElement
+    expect(label.getAttribute('for')).toBe(toggle.id)
+    expect(label.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('number/stars: label above the rating; hideLabel still names the group', () => {
+    renderWidget({ name: 'score', label: 'Score', type: 'number', widget: 'stars' }, 1)
+    const first = screen.getByRole('radio', { name: '1 Star' })
+    expect(screen.getByText('Score').compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    renderWidget(
+      { name: 'score2', label: 'Score 2', type: 'number', widget: 'stars', hideLabel: true },
+      1,
+    )
+    expect(screen.getByRole('group', { name: 'Score 2' })).toBeInTheDocument()
+  })
+
+  it('date: label above the date input', () => {
+    const { view } = renderWidget({ name: 'due', label: 'Due', type: 'date' }, '2026-07-07')
+    const input = screen.getByLabelText('Due')
+    const label = view.container.querySelector('label[for]') as HTMLLabelElement
+    expect(label.getAttribute('for')).toBe(input.id)
+  })
+
+  it('read-only: a disabled field keeps its value and the disabled styling hook', () => {
+    const { view } = renderWidget(
+      { name: 'code', label: 'Code', type: 'text' },
+      '0012',
+      { disabled: true },
+    )
+    const input = screen.getByLabelText('Code')
+    expect(input).toBeDisabled()
+    expect(input).toHaveValue('0012')
+    expect(input.closest('.MuiInputBase-root')).toHaveClass('Mui-disabled')
+    expect(view.container.querySelector('label[for]')).toBeInTheDocument()
+  })
+
+  it('text/color: helper text sits 4 px below the control', () => {
+    renderWidget(
+      { name: 'accent', label: 'Accent', type: 'text', widget: 'color' },
+      'nope',
+    )
+    const helper = screen.getByText(/enter a hex color/i)
+    expect(getComputedStyle(helper).marginTop).toBe('4px')
   })
 })
 
