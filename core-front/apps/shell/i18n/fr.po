@@ -4518,3 +4518,18 @@ msgstr "Tapez le nom d’une application suivi de « : » pour chercher à l’i
 
 msgid "Resize chatter panel"
 msgstr "Redimensionner le panneau d’activité"
+
+msgid "No installed applications."
+msgstr "Aucune application installée."
+
+msgid "Using module settings"
+msgstr "Utilise les réglages du module"
+
+msgid "Overrides module settings"
+msgstr "Remplace les réglages du module"
+
+msgid "Inherits module default"
+msgstr "Hérite de la valeur par défaut du module"
+
+msgid "Enter a value between 16 and 2000."
+msgstr "Entrez une valeur entre 16 et 2000."

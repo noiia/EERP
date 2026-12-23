@@ -4410,3 +4410,18 @@ msgstr ""
 
 msgid "Resize chatter panel"
 msgstr ""
+
+msgid "No installed applications."
+msgstr ""
+
+msgid "Using module settings"
+msgstr ""
+
+msgid "Overrides module settings"
+msgstr ""
+
+msgid "Inherits module default"
+msgstr ""
+
+msgid "Enter a value between 16 and 2000."
+msgstr ""

@@ -28,7 +28,14 @@ describe('PictureSizeSettings — module === "base"', () => {
   })
 
   it('saves the base value directly on blur', async () => {
-    render(<PictureSizeSettings module="base" canEdit initialOverride={{ width: 160, height: 96 }} base={null} />)
+    render(
+      <PictureSizeSettings
+        module="base"
+        canEdit
+        initialOverride={{ width: 160, height: 96 }}
+        base={null}
+      />,
+    )
     fireEvent.change(screen.getByLabelText('Width'), { target: { value: '200' } })
     fireEvent.blur(screen.getByLabelText('Width'))
 
@@ -57,7 +64,14 @@ describe('PictureSizeSettings — a real module', () => {
   })
 
   it('starts unchecked and shows the inherited Base value when no override is stored', () => {
-    render(<PictureSizeSettings module="crm" canEdit initialOverride={null} base={{ width: 200, height: 150 }} />)
+    render(
+      <PictureSizeSettings
+        module="crm"
+        canEdit
+        initialOverride={null}
+        base={{ width: 200, height: 150 }}
+      />,
+    )
     expect(screen.getByLabelText('Override for this app')).not.toBeChecked()
     expect(screen.getByText(/Inherits Base:/)).toHaveTextContent('Inherits Base: 200×150')
     expect(screen.getByLabelText('Width')).toBeDisabled()
@@ -70,7 +84,12 @@ describe('PictureSizeSettings — a real module', () => {
 
   it('starts checked with the stored override when one exists', () => {
     render(
-      <PictureSizeSettings module="crm" canEdit initialOverride={{ width: 300, height: 300 }} base={null} />,
+      <PictureSizeSettings
+        module="crm"
+        canEdit
+        initialOverride={{ width: 300, height: 300 }}
+        base={null}
+      />,
     )
     expect(screen.getByLabelText('Override for this app')).toBeChecked()
     expect(screen.getByLabelText('Width')).toHaveValue(300)
@@ -78,18 +97,28 @@ describe('PictureSizeSettings — a real module', () => {
   })
 
   it('checking the override saves the current (inherited) value as the new override', async () => {
-    render(<PictureSizeSettings module="crm" canEdit initialOverride={null} base={{ width: 200, height: 150 }} />)
+    render(
+      <PictureSizeSettings
+        module="crm"
+        canEdit
+        initialOverride={null}
+        base={{ width: 200, height: 150 }}
+      />,
+    )
     fireEvent.click(screen.getByLabelText('Override for this app'))
 
-    await waitFor(() =>
-      expect(saveMock).toHaveBeenCalledWith('crm', { width: 200, height: 150 }),
-    )
+    await waitFor(() => expect(saveMock).toHaveBeenCalledWith('crm', { width: 200, height: 150 }))
     expect(screen.getByLabelText('Width')).toBeEnabled()
   })
 
   it('unchecking the override clears it back to inheriting Base', async () => {
     render(
-      <PictureSizeSettings module="crm" canEdit initialOverride={{ width: 300, height: 300 }} base={null} />,
+      <PictureSizeSettings
+        module="crm"
+        canEdit
+        initialOverride={{ width: 300, height: 300 }}
+        base={null}
+      />,
     )
     fireEvent.click(screen.getByLabelText('Override for this app'))
 
@@ -97,9 +126,31 @@ describe('PictureSizeSettings — a real module', () => {
     expect(screen.getByLabelText('Width')).toBeDisabled()
   })
 
+  it('does not save an out-of-range dimension and flags the field invalid', async () => {
+    render(
+      <PictureSizeSettings
+        module="crm"
+        canEdit
+        initialOverride={{ width: 300, height: 300 }}
+        base={null}
+      />,
+    )
+    fireEvent.change(screen.getByLabelText('Width'), { target: { value: '5' } })
+    fireEvent.blur(screen.getByLabelText('Width'))
+
+    expect(await screen.findByText('Enter a value between 16 and 2000.')).toBeInTheDocument()
+    expect(screen.getByLabelText('Width')).toHaveAttribute('aria-invalid', 'true')
+    expect(saveMock).not.toHaveBeenCalled()
+  })
+
   it('editing a dimension while overridden saves on blur', async () => {
     render(
-      <PictureSizeSettings module="crm" canEdit initialOverride={{ width: 300, height: 300 }} base={null} />,
+      <PictureSizeSettings
+        module="crm"
+        canEdit
+        initialOverride={{ width: 300, height: 300 }}
+        base={null}
+      />,
     )
     fireEvent.change(screen.getByLabelText('Height'), { target: { value: '400' } })
     fireEvent.blur(screen.getByLabelText('Height'))

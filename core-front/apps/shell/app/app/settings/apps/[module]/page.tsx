@@ -40,11 +40,7 @@ import { formViewEntities, treeViewEntities } from '../../views/registry'
 // IT registered (treeViewEntities() already tags each row with its owning
 // module — same registry read Settings -> Views used, just filtered).
 
-export default async function AppSettingsPage({
-  params,
-}: {
-  params: Promise<{ module: string }>
-}) {
+export default async function AppSettingsPage({ params }: { params: Promise<{ module: string }> }) {
   const { module } = await params
   await requireAuth(`/settings/apps/${module}`)
   const permissions = await getEffectivePermissions()
@@ -70,11 +66,11 @@ export default async function AppSettingsPage({
 
   // Sibling Containers rather than one shared wrapper: FormatSettings and
   // ViewsSettings are reused UNCHANGED from their old standalone pages, each
-  // already bringing its own `Container maxWidth="md"` — nesting a second
+  // already bringing its own `Container` — nesting a second
   // Container around them would double their horizontal padding.
   return (
     <>
-      <Container maxWidth="md" sx={{ pt: 6, pb: isBase ? 0 : 6 }}>
+      <Container maxWidth={false} sx={{ maxWidth: 720, width: '100%', pt: 6, pb: isBase ? 0 : 6 }}>
         <Stack spacing={4}>
           {/* The module's own display_name is DATA, never translated — same
               split as a catalog row's own title ("Base" is UI chrome, but
@@ -96,7 +92,7 @@ export default async function AppSettingsPage({
       {isBase ? (
         <>
           <FormatSettings canEdit={hasPermission(permissions, 'settings:format:write')} />
-          <Container maxWidth="md" sx={{ py: 6 }}>
+          <Container maxWidth={false} sx={{ maxWidth: 720, width: '100%', py: 6 }}>
             <PictureSizeSettings
               module={module}
               canEdit={canEditPictureSize}
@@ -107,17 +103,26 @@ export default async function AppSettingsPage({
         </>
       ) : (
         <>
-          {module === 'event' && <EventSettingsSection canEdit={hasPermission(permissions, 'settings:events:write')} />}
+          {module === 'event' && (
+            <EventSettingsSection canEdit={hasPermission(permissions, 'settings:events:write')} />
+          )}
           {module === 'warehouse' && (
-            <WarehouseSettingsSection canEdit={hasPermission(permissions, 'settings:warehouse:write')} />
+            <WarehouseSettingsSection
+              canEdit={hasPermission(permissions, 'settings:warehouse:write')}
+            />
           )}
           {module === 'propertymanagement' && (
             <PropertyManagementSettingsSection
               canEdit={hasPermission(permissions, 'settings:propertymanagement:write')}
             />
           )}
-          {module === 'pos' && hasPermission(permissions, 'pos:markets:read') && <PosReceiptSection />}
-          <ViewsSettingsSection module={module} canEdit={hasPermission(permissions, 'settings:views:write')} />
+          {module === 'pos' && hasPermission(permissions, 'pos:markets:read') && (
+            <PosReceiptSection />
+          )}
+          <ViewsSettingsSection
+            module={module}
+            canEdit={hasPermission(permissions, 'settings:views:write')}
+          />
         </>
       )}
     </>
@@ -130,7 +135,7 @@ async function EventSettingsSection({ canEdit }: { canEdit: boolean }) {
   const settings = await getEventSettings()
   if (!settings) return null
   return (
-    <Container maxWidth="md" sx={{ pb: 6 }}>
+    <Container maxWidth={false} sx={{ maxWidth: 720, width: '100%', pb: 6 }}>
       <EventSettings initial={settings} canEdit={canEdit} />
     </Container>
   )
@@ -141,7 +146,7 @@ async function WarehouseSettingsSection({ canEdit }: { canEdit: boolean }) {
   const settings = await getWarehouseSettings()
   if (!settings) return null
   return (
-    <Container maxWidth="md" sx={{ pb: 6 }}>
+    <Container maxWidth={false} sx={{ maxWidth: 720, width: '100%', pb: 6 }}>
       <WarehouseSettings initial={settings} canEdit={canEdit} />
     </Container>
   )
@@ -156,7 +161,7 @@ async function PosReceiptSection() {
     toApiError(e) // no market list: the preview says there is none to show
   }
   return (
-    <Container maxWidth="md" sx={{ pb: 6 }}>
+    <Container maxWidth={false} sx={{ maxWidth: 720, width: '100%', pb: 6 }}>
       <ReceiptPreview markets={markets} />
     </Container>
   )
@@ -167,7 +172,7 @@ async function PropertyManagementSettingsSection({ canEdit }: { canEdit: boolean
   const settings = await getPropertyManagementSettings()
   if (!settings) return null
   return (
-    <Container maxWidth="md" sx={{ pb: 6 }}>
+    <Container maxWidth={false} sx={{ maxWidth: 720, width: '100%', pb: 6 }}>
       <PropertyManagementSettings initial={settings} canEdit={canEdit} />
     </Container>
   )
@@ -205,12 +210,12 @@ async function ViewsSettingsSection({ module, canEdit }: { module: string; canEd
     <>
       <ViewsSettings rows={rows} canEdit={canEdit} />
       {statusBarRows.length > 0 ? (
-        <Container maxWidth="md" sx={{ pb: 6 }}>
+        <Container maxWidth={false} sx={{ maxWidth: 720, width: '100%', pb: 6 }}>
           <StatusBarSettings rows={statusBarRows} canEdit={canEdit} />
         </Container>
       ) : null}
       {chatterRows.length > 0 ? (
-        <Container maxWidth="md" sx={{ pb: 6 }}>
+        <Container maxWidth={false} sx={{ maxWidth: 720, width: '100%', pb: 6 }}>
           <ChatterSettings rows={chatterRows} canEdit={canEdit} />
         </Container>
       ) : null}

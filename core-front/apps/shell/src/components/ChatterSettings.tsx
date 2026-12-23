@@ -4,7 +4,12 @@ import FormControlLabel from '@mui/material/FormControlLabel'
 import Stack from '@mui/material/Stack'
 import Switch from '@mui/material/Switch'
 import Typography from '@mui/material/Typography'
-import { type ChatterVisibilityConfig, effectiveChatterVisible, useT, ViewBanner } from '@eerp/core-front'
+import {
+  type ChatterVisibilityConfig,
+  effectiveChatterVisible,
+  useT,
+  ViewBanner,
+} from '@eerp/core-front'
 import { setEntityChatterVisibility } from '@/lib/chatter-visibility'
 
 // Settings -> Apps -> :module: whether each of this app's forms renders the
@@ -52,7 +57,9 @@ export default function ChatterSettings({
     <Stack spacing={2}>
       <Typography variant="subtitle1">{t('Chatter panel')}</Typography>
       <Typography variant="body2" color="text.secondary">
-        {t('Whether each form shows its activity feed (comments and change log) beside/below the record.')}
+        {t(
+          'Whether each form shows its activity feed (comments and change log) beside/below the record.',
+        )}
       </Typography>
       <Stack spacing={1}>
         {rows.map((row) => {
@@ -60,6 +67,7 @@ export default function ChatterSettings({
           return (
             <Stack key={row.entity} spacing={0.25}>
               <FormControlLabel
+                sx={{ minHeight: 44, alignItems: 'center' }}
                 control={
                   <Switch
                     size="small"
@@ -70,9 +78,14 @@ export default function ChatterSettings({
                 }
                 label={row.entity}
               />
-              {row.moduleDefault !== undefined && row.config.enabled != null && (
-                <Typography variant="caption" color="text.secondary" sx={{ ml: 4.5 }}>
+              {row.moduleDefault !== undefined && (
+                <Typography
+                  variant="caption"
+                  color="text.secondary"
+                  sx={{ ml: 4.5, overflowWrap: 'anywhere' }}
+                >
                   {t('The module defaults this to')} {row.moduleDefault ? t('on') : t('off')}.
+                  {row.config.enabled != null ? ` ${t('Overrides module settings')}` : ''}
                 </Typography>
               )}
             </Stack>

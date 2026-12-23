@@ -43,7 +43,7 @@ export default async function AppsSettingsPage() {
   const apps: AppListRow[] = [BASE_ROW, ...modules.filter((m) => m.app_mode)]
 
   return (
-    <Container maxWidth="md" sx={{ py: 6 }}>
+    <Container maxWidth={false} sx={{ maxWidth: 720, width: '100%', py: 6 }}>
       <Stack spacing={3}>
         <Stack spacing={1}>
           <Typography variant="h4" component="h1">

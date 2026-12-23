@@ -37,8 +37,15 @@ export default function PictureSizeSettings({
   const [overridden, setOverridden] = useState(isBase || initialOverride != null)
   const effectiveBase = base ?? { width: DEFAULT_PICTURE_WIDTH, height: DEFAULT_PICTURE_HEIGHT }
   const [size, setSize] = useState<PictureSize>(initialOverride ?? effectiveBase)
+  const [invalid, setInvalid] = useState<{ width: boolean; height: boolean }>({
+    width: false,
+    height: false,
+  })
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  const isValidDimension = (value: number) =>
+    Number.isInteger(value) && value >= 16 && value <= 2000
 
   async function save(next: PictureSize | null) {
     setError(null)
@@ -54,7 +61,12 @@ export default function PictureSizeSettings({
   }
 
   function onBlurDimension() {
-    if (overridden) void save(size)
+    const nextInvalid = {
+      width: !isValidDimension(size.width),
+      height: !isValidDimension(size.height),
+    }
+    setInvalid(nextInvalid)
+    if (overridden && !nextInvalid.width && !nextInvalid.height) void save(size)
   }
 
   const disabled = !canEdit || saving || (!isBase && !overridden)
@@ -86,15 +98,20 @@ export default function PictureSizeSettings({
         </Typography>
       )}
 
-      <Stack direction="row" spacing={2}>
+      <Stack direction="row" spacing={2} sx={{ flexWrap: 'wrap' }}>
         <TextField
           label={t('Width')}
           type="number"
           size="small"
-          sx={{ maxWidth: 140 }}
+          sx={{ flex: '1 1 140px', maxWidth: 140 }}
           disabled={disabled}
+          error={invalid.width}
+          helperText={invalid.width ? t('Enter a value between 16 and 2000.') : undefined}
           value={overridden ? size.width : effectiveBase.width}
-          onChange={(e) => setSize((s) => ({ ...s, width: Number(e.target.value) }))}
+          onChange={(e) => {
+            setInvalid((v) => ({ ...v, width: false }))
+            setSize((s) => ({ ...s, width: Number(e.target.value) }))
+          }}
           onBlur={onBlurDimension}
           slotProps={{ htmlInput: { min: 16, max: 2000 } }}
         />
@@ -102,10 +119,15 @@ export default function PictureSizeSettings({
           label={t('Height')}
           type="number"
           size="small"
-          sx={{ maxWidth: 140 }}
+          sx={{ flex: '1 1 140px', maxWidth: 140 }}
           disabled={disabled}
+          error={invalid.height}
+          helperText={invalid.height ? t('Enter a value between 16 and 2000.') : undefined}
           value={overridden ? size.height : effectiveBase.height}
-          onChange={(e) => setSize((s) => ({ ...s, height: Number(e.target.value) }))}
+          onChange={(e) => {
+            setInvalid((v) => ({ ...v, height: false }))
+            setSize((s) => ({ ...s, height: Number(e.target.value) }))
+          }}
           onBlur={onBlurDimension}
           slotProps={{ htmlInput: { min: 16, max: 2000 } }}
         />
