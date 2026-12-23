@@ -2020,6 +2020,36 @@ describe('DisplayModeSwitcher on phone', () => {
     renderTasks()
     expect(screen.getByRole('group', { name: 'Display mode' })).toBeInTheDocument()
   })
+
+  it('marks the phone mode button as a menu and places the banner slot before it', () => {
+    setViewportWidth(390)
+    renderTasks()
+    expect(screen.getByRole('button', { name: /Display mode/ })).toHaveAttribute('aria-haspopup', 'menu')
+    const bannerSlot = document.querySelector('[data-banner-slot]')!
+    const modeButton = screen.getByRole('button', { name: /Display mode/ })
+    expect(bannerSlot.compareDocumentPosition(modeButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('marks the selected desktop mode with bold weight and a 2px primary underline', () => {
+    renderTasks()
+    const selected = screen.getByRole('button', { name: 'List', pressed: true })
+    expect(selected).toHaveStyle({ fontWeight: '700' })
+    expect(selected).toHaveStyle({ boxShadow: 'inset 0 -2px 0 currentColor' })
+    expect(screen.getByRole('button', { name: 'Kanban' })).not.toHaveStyle({ fontWeight: '700' })
+  })
+
+  it('falls back to List when the persisted mode is no longer enabled', () => {
+    useUiStore.setState({ viewMode: { crm: 'kanban' } })
+    const listOnly: ViewDescriptor<Contact> = {
+      entity: 'crm',
+      viewType: 'tree',
+      fields: [{ name: 'name', label: 'Name', type: 'text' }],
+    }
+    render(<EntityView descriptor={listOnly} initialData={[{ id: '1', name: 'Ada' }]} actions={noopActions} />)
+    expect(screen.getByRole('grid')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Kanban' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'List', pressed: true })).toBeInTheDocument()
+  })
 })
 
 describe('List on phone (390px)', () => {
@@ -2076,5 +2106,48 @@ describe('List on phone (390px)', () => {
     renderList()
     expect(screen.getByTestId('list-title-row')).not.toHaveStyle({ flexWrap: 'wrap' })
     expect(screen.getByTestId('list-grid')).not.toHaveStyle({ overflowX: 'auto' })
+  })
+
+  it('wraps phone actions onto their own row instead of exceeding the grid', () => {
+    setViewportWidth(390)
+    renderList()
+    expect(screen.getByTestId('list-search-row')).toHaveStyle({ flexWrap: 'wrap' })
+    expect(screen.getByRole('heading', { name: 'Contacts' })).toHaveStyle({ minWidth: '0px' })
+  })
+
+  it('hides Create from a reader while keeping search and selection on phone', () => {
+    setViewportWidth(390)
+    useSessionStore.setState({ identity: identityWith(['crm:crm:read']) })
+    render(<EntityView descriptor={list} initialData={[{ id: '1', name: 'Ada' }]} actions={noopActions} title="Contacts" />)
+    expect(screen.queryByRole('button', { name: 'Create' })).not.toBeInTheDocument()
+    expect(screen.getByPlaceholderText('Search…')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Select all/ })).toBeInTheDocument()
+  })
+
+  it('badges two individually checked rows and offers their bulk actions', () => {
+    useSessionStore.setState({ identity: identityWith(['*:*:*']) })
+    render(
+      <EntityView
+        descriptor={list}
+        initialData={[
+          { id: '1', name: 'Ada' },
+          { id: '2', name: 'Grace' },
+        ]}
+        actions={noopActions}
+        title="Contacts"
+      />,
+    )
+    const checkboxes = screen.getAllByRole('checkbox')
+    fireEvent.click(checkboxes[1])
+    fireEvent.click(checkboxes[2])
+    expect(screen.getByText('2')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Actions' })).toBeInTheDocument()
+  })
+
+  it('shows no selection bar when no rows are loaded', () => {
+    useSessionStore.setState({ identity: identityWith(['*:*:*']) })
+    render(<EntityView descriptor={list} initialData={[]} actions={noopActions} title="Contacts" />)
+    expect(screen.queryByRole('button', { name: /Select all/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Actions' })).not.toBeInTheDocument()
   })
 })

@@ -208,10 +208,10 @@ export function CreateBar<T extends HasId>({ descriptor }: { descriptor: ViewDes
   })
   const query = filters.size > 0 ? `?${filters.toString()}` : ''
   return (
-    <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
+    <Box sx={{ display: 'flex', justifyContent: 'flex-end', minWidth: 0 }}>
       <Button
         variant="contained"
-        sx={phone ? { minHeight: 40 } : undefined}
+        sx={phone ? { minHeight: 40, minWidth: 0, whiteSpace: 'normal' } : undefined}
         onClick={() => router.push(erpPath(formPath.replace(':id', 'new')) + query)}
       >
         {t('Create')}
@@ -1000,7 +1000,7 @@ function DisplayModeSwitcher({
     )
   }
   return (
-    <Box sx={{ display: 'flex', justifyContent: 'flex-end', mb: 1 }}>
+    <Box sx={{ display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', mb: 1 }}>
       <ToggleButtonGroup
         size="small"
         exclusive
@@ -1009,9 +1009,19 @@ function DisplayModeSwitcher({
           if (next) onChange(next)
         }}
         aria-label={t('Display mode')}
+        sx={{ flexWrap: 'wrap', minWidth: 0 }}
       >
         {candidates.map((candidate) => (
-          <ToggleButton key={candidate} value={candidate} data-entity={entity}>
+          <ToggleButton
+            key={candidate}
+            value={candidate}
+            data-entity={entity}
+            sx={
+              candidate === mode
+                ? { fontWeight: 700, boxShadow: 'inset 0 -2px 0 currentColor', color: 'primary.main' }
+                : undefined
+            }
+          >
             {t(MODE_LABELS[candidate])}
           </ToggleButton>
         ))}
@@ -1082,16 +1092,9 @@ function TreeRenderer<T extends HasId>({
     [descriptor.listFilter, activeFilters],
   )
   const availability = availableDisplayModes(effective, baseOptions)
-  // OBS depends on the live filters: once the pin is lost the persisted 'obs' reads as List everywhere.
-  // Insights/Matrices ride the same pin rule (ADR-041).
-  const mode =
-    (storedMode === 'obs' && !availability.obs) ||
-    (storedMode === 'risk' && !availability.risk) ||
-    (storedMode === 'insights' && !availability.insights) ||
-    (storedMode === 'matrix' && !availability.matrix) ||
-    (storedMode === 'pbs' && !availability.pbs)
-      ? 'list'
-      : storedMode
+  // Any persisted mode that is no longer available reads as List — including
+  // OBS/Insights/Matrices, which depend on the live filters' pin (ADR-041).
+  const mode = availability[storedMode] ? storedMode : 'list'
   const onFiltersChange = (options: EntityListOptions | undefined) => {
     setActiveFilters(options)
     setLiveResults(null)
@@ -1511,7 +1514,12 @@ function TreeRenderer<T extends HasId>({
       />
     ) : null
   const searchRow = (
-    <Stack direction="row" spacing={2} sx={{ alignItems: 'center', justifyContent: 'center', ...(phone && { width: '100%' }) }}>
+    <Stack
+      data-testid="list-search-row"
+      direction="row"
+      spacing={2}
+      sx={{ alignItems: 'center', justifyContent: 'center', minWidth: 0, ...(phone && { width: '100%', flexWrap: 'wrap' }) }}
+    >
       {searchBar}
       {selectionBar}
     </Stack>
@@ -1524,7 +1532,11 @@ function TreeRenderer<T extends HasId>({
       {title != null ? (
         // Phone: title and Create share line 1, the search bar wraps to its own line.
         <Box data-testid="list-title-row" sx={{ display: 'flex', alignItems: 'flex-start', gap: 2, ...(phone && { flexWrap: 'wrap' }) }}>
-          <Typography variant="h4" component="h1" sx={{ flexShrink: 0, ...(phone && { flex: 1 }) }}>
+          <Typography
+            variant="h4"
+            component="h1"
+            sx={{ flexShrink: 0, ...(phone && { flex: 1, minWidth: 0, overflowWrap: 'break-word' }) }}
+          >
             {t(title)}
           </Typography>
           {/* Built-in search/filter bar (docs/adr/ADR-014-search-filter-bar.md) —

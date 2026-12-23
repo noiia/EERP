@@ -84,7 +84,7 @@ export function SelectionBar({
   }
 
   return (
-    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+    <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexShrink: 0, minWidth: 0 }}>
       {/* Shown in the view's banner slot (banner.tsx), not inline. */}
       <ViewBanner status="error" open={Boolean(error)}>
         {error}
@@ -105,6 +105,7 @@ export function SelectionBar({
             aria-label={t('Actions')}
             disabled={(actions.length === 0 && !onDelete) || busy}
             onClick={(e) => setAnchorEl(e.currentTarget)}
+            sx={phone ? { minWidth: 44, minHeight: 44 } : undefined}
           >
             <FontAwesomeIcon icon={byPrefixAndName.fas['ellipsis-vertical']} />
           </IconButton>
