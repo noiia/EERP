@@ -7,21 +7,57 @@
     <script src="vendor/plugins.js"></script>
     <script src="code.js" defer></script>
     <style>
+      :root {
+        color-scheme: light;
+        --canvas: #f5f4f0;
+        --surface: #ffffff;
+        --ink: #202622;
+        --outline: #707972;
+        --focus: #005dab;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          color-scheme: dark;
+          --canvas: #191c1b;
+          --surface: #222624;
+          --ink: #f5f4ed;
+          --outline: #959f96;
+          --focus: #92caff;
+        }
+      }
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
       body {
         font:
-          14px system-ui,
+          14px/1.6 system-ui,
           sans-serif;
-        color: #334155;
+        background: var(--canvas);
+        color: var(--ink);
         padding: 16px;
-        line-height: 1.6;
+      }
+      #status {
+        margin: 0 0 16px;
+        overflow-wrap: break-word;
       }
       button {
         font: inherit;
-        border: 1px solid #cbd5e1;
+        min-height: 44px;
+        min-width: 44px;
+        max-width: 100%;
+        padding: 10px 16px;
+        border: 1px solid var(--outline);
         border-radius: 6px;
-        padding: 6px 16px;
-        background: white;
+        background: var(--surface);
+        color: var(--ink);
         cursor: pointer;
+      }
+      button:focus,
+      button:focus-visible {
+        outline: 2px solid var(--focus);
+        outline-offset: 2px;
       }
     </style>
   </head>
