@@ -1,5 +1,5 @@
 'use client'
-import { useState } from 'react'
+import { useState, type SyntheticEvent } from 'react'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import Card from '@mui/material/Card'
@@ -43,6 +43,32 @@ const SOURCE_VALUE = 'source'
  * the modules already ship — so a brand-new translation can start from a blank export.
  */
 const EXPORT_LOCALE_SUGGESTIONS = ['de', 'en', 'es', 'fr', 'it', 'ja', 'nl', 'pl', 'pt', 'zh']
+
+/**
+ * Constrain a Select's popup to its field width. MUI sizes the menu paper
+ * from its content (guaranteeing only a minWidth), so a long multi-select
+ * value can make the menu spill far past the field. Measuring the display
+ * element on open and pinning the paper to that width keeps the menu inside
+ * the field at every viewport while leaving selection behavior untouched.
+ */
+function useFieldWidthMenuProps() {
+  const [fieldWidth, setFieldWidth] = useState<number | undefined>(undefined)
+  return {
+    onOpen: (event: SyntheticEvent) => {
+      const width = (event.currentTarget as HTMLElement).clientWidth
+      if (width > 0) setFieldWidth(width)
+    },
+    onClose: () => setFieldWidth(undefined),
+    MenuProps: {
+      slotProps: {
+        paper: {
+          sx: { maxWidth: '100%' },
+          ...(fieldWidth ? { style: { width: fieldWidth, maxWidth: fieldWidth } } : {}),
+        },
+      },
+    },
+  }
+}
 
 /** Trigger a browser download of a generated text file. */
 function downloadTextFile(filename: string, text: string) {
@@ -119,6 +145,8 @@ function ExportSection() {
     .filter((module) => translationRegistry.moduleKeys(module).length > 0)
   const [selectedModules, setSelectedModules] = useState(exportableModules)
   const [target, setTarget] = useState(activeLocale ?? discovered[0] ?? 'fr')
+  const modulesMenu = useFieldWidthMenuProps()
+  const targetMenu = useFieldWidthMenuProps()
 
   function onExport() {
     for (const module of selectedModules) {
@@ -144,6 +172,7 @@ function ExportSection() {
           <InputLabel id="export-modules-label">{t('Modules')}</InputLabel>
           <Select
             multiple
+            {...modulesMenu}
             labelId="export-modules-label"
             label={t('Modules')}
             value={selectedModules}
@@ -164,6 +193,7 @@ function ExportSection() {
         <FormControl sx={{ flex: '1 1 220px', minWidth: 0 }}>
           <InputLabel id="export-language-label">{t('Target language')}</InputLabel>
           <Select
+            {...targetMenu}
             labelId="export-language-label"
             label={t('Target language')}
             value={target}
@@ -218,6 +248,7 @@ function DefaultLanguageSection({
   const [saved, setSaved] = useState(defaultLocale ?? null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const defaultLanguageMenu = useFieldWidthMenuProps()
 
   const pool = translationRegistry.locales()
   const selectValue = pool.some((info) => info.locale === saved) ? (saved as string) : SOURCE_VALUE
@@ -248,6 +279,7 @@ function DefaultLanguageSection({
       <FormControl sx={{ maxWidth: 320 }} disabled={!canEditDefault || saving}>
         <InputLabel id="default-language-label">{t('Default language')}</InputLabel>
         <Select
+          {...defaultLanguageMenu}
           labelId="default-language-label"
           label={t('Default language')}
           value={selectValue}
