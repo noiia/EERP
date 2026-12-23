@@ -59,7 +59,7 @@ export function NewLinkDialog({ page, to, pages, onCancel, onSave }: {
   }
 
   return (
-    <Dialog open onClose={busy ? undefined : onCancel} fullWidth maxWidth="sm">
+    <Dialog open onClose={busy ? undefined : onCancel} fullWidth maxWidth="xs">
       <DialogTitle>{t('New link')}</DialogTitle>
       <DialogContent>
         <Stack spacing={2}>
@@ -109,7 +109,7 @@ export function RemoveLinkDialog({ label, pageTitle, onCancel, onConfirm }: {
   const t = useT()
   const [busy, setBusy] = useState(false)
   return (
-    <Dialog open onClose={busy ? undefined : onCancel}>
+    <Dialog open onClose={busy ? undefined : onCancel} fullWidth maxWidth="xs">
       <DialogTitle>{t('Remove this link?')}</DialogTitle>
       <DialogContent>
         <DialogContentText>

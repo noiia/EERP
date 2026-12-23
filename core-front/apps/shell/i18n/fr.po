@@ -2422,6 +2422,9 @@ msgstr "Détails de la carte"
 msgid "Legend"
 msgstr "Légende"
 
+msgid "Selected page"
+msgstr "Page sélectionnée"
+
 msgid "A page of the site"
 msgstr "Une page du site"
 
