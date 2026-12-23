@@ -154,6 +154,26 @@ describe('DeveloperSettings', () => {
     ).toBeInTheDocument()
   })
 
+  it('aligns seed result figures and wraps long entity errors', async () => {
+    seedMock.mockResolvedValue({
+      ok: true,
+      results: [
+        { entity: 'contact', created: 10, failed: 0, errors: [] },
+        { entity: 'crm', created: 14, failed: 1, errors: ['no crm:contacts:write and an extremely long permission path that must wrap'] },
+      ],
+    } satisfies SeedResult)
+    render(<DeveloperSettings isDev />)
+    fireEvent.click(screen.getByRole('button', { name: 'Seed demo data' }))
+    const primary = await screen.findByText('contact: 10 created')
+    expect(primary).toHaveStyle({ fontVariantNumeric: 'tabular-nums' })
+    expect(screen.getByText(/extremely long permission path/)).toHaveStyle({ overflowWrap: 'anywhere' })
+  })
+
+  it('keeps the settings column at the 720 px settings width', () => {
+    const { container } = render(<DeveloperSettings isDev={false} />)
+    expect(container.querySelector('.MuiContainer-root')).toHaveStyle({ maxWidth: '720px' })
+  })
+
   it('shows the loading state while seeding is in flight', async () => {
     let resolve!: (r: SeedResult) => void
     seedMock.mockReturnValue(new Promise<SeedResult>((r) => (resolve = r)))

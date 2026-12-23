@@ -143,6 +143,53 @@ describe('BackupSettings', () => {
     expect(await screen.findByText('a run is already in progress')).toBeInTheDocument()
   })
 
+  it('contains a long backup directory instead of overflowing', async () => {
+    m.getBackups.mockResolvedValue(status({ backup_dir: '/very/long/server/path/with/many/segments/backups' }))
+    render(<BackupSettings />)
+    expect(await screen.findByText('/very/long/server/path/with/many/segments/backups')).toHaveStyle({ overflowWrap: 'anywhere' })
+  })
+
+  it('aligns history duration and size as tabular figures', async () => {
+    m.getBackupRuns.mockResolvedValue([run()])
+    render(<BackupSettings />)
+    const table = await screen.findByRole('table', { name: 'Backup history' })
+    const header = within(table).getAllByRole('columnheader')
+    expect(header[3]).toHaveStyle({ textAlign: 'right' })
+    expect(header[6]).toHaveStyle({ textAlign: 'right' })
+    const row = within(table).getAllByRole('row')[1]
+    for (const index of [3, 6]) {
+      expect(within(row).getAllByRole('cell')[index]).toHaveStyle({ textAlign: 'right', fontVariantNumeric: 'tabular-nums' })
+    }
+  })
+
+  it('keeps Cancelled distinct from Failed in the history', async () => {
+    m.getBackupRuns.mockResolvedValue([
+      run({ id: 'cancelled', status: 'cancelled', finished_at: undefined }),
+      run({ id: 'failed', status: 'failed', error: 'disk full' }),
+    ])
+    render(<BackupSettings />)
+    const table = await screen.findByRole('table', { name: 'Backup history' })
+    const rows = within(table).getAllByRole('row')
+    expect(within(rows[1]).getByText('Cancelled').closest('.MuiChip-root')).toHaveClass(/MuiChip-colorWarning/)
+    expect(within(rows[2]).getByText('Failed').closest('.MuiChip-root')).toHaveClass(/MuiChip-colorError/)
+  })
+
+  it('marks Clean up as destructive', async () => {
+    render(<BackupSettings />)
+    expect(await screen.findByRole('button', { name: 'Clean up now' })).toHaveClass(/MuiButton-colorError/)
+  })
+
+  it('shows a busy state and disables actions while saving', async () => {
+    let resolveSave!: (v: { ok: true }) => void
+    m.saveBackupSettings.mockReturnValue(new Promise<{ ok: true }>((r) => (resolveSave = r)))
+    render(<BackupSettings />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Save' }))
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+    expect(screen.getByRole('progressbar')).toBeInTheDocument()
+    resolveSave({ ok: true })
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).not.toBeDisabled())
+  })
+
   it('cleans up and says how many bundles went', async () => {
     m.cleanupBackups.mockResolvedValue({ ok: true, removed: ['2026/01/a', '2026/01/b'] })
     render(<BackupSettings />)

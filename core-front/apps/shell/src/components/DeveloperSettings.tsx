@@ -131,7 +131,7 @@ export default function DeveloperSettings({ isDev }: { isDev: boolean }) {
   }
 
   return (
-    <Container maxWidth="md" sx={{ py: 6 }}>
+    <Container maxWidth={false} sx={{ maxWidth: 720, width: '100%', py: 6 }}>
       <Stack spacing={3}>
         <Stack spacing={1}>
           <Typography variant="h4" component="h1">
@@ -337,6 +337,11 @@ export default function DeveloperSettings({ isDev }: { isDev: boolean }) {
                     {results.map((r) => (
                       <ListItem key={r.entity} disableGutters>
                         <ListItemText
+                          sx={{
+                            minWidth: 0,
+                            '& .MuiListItemText-primary': { fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' },
+                            '& .MuiListItemText-secondary': { overflowWrap: 'anywhere' },
+                          }}
                           primary={`${r.entity}: ${r.created} ${t('created')}${
                             r.failed > 0 ? `, ${r.failed} ${t('failed')}` : ''
                           }`}
