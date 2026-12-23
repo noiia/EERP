@@ -1,5 +1,8 @@
 'use client'
-import { createContext, useContext, type ReactNode } from 'react'
+import { createContext, useContext, useMemo, type ReactNode } from 'react'
+import type { SerializedError } from '../api/errors'
+import { useT } from '../i18n/translate'
+import type { FieldDescriptor } from './descriptor'
 
 // A form's context: values a field condition may test that aren't part of the
 // record — e.g. a workspace setting deciding whether a field is editable
@@ -24,4 +27,73 @@ export function useConditionRecord(draft: Record<string, unknown>): Record<strin
   const out: Record<string, unknown> = { ...draft }
   for (const [key, value] of Object.entries(values)) out[`context.${key}`] = value
   return out
+}
+
+// ── Scoped field-error presentation feedback ────────────────────────────────
+//
+// Presentation only: the store's error and the draft stay the source of
+// truth. A VALIDATION_ERROR's `fields` are mapped onto the descriptor's
+// fields (an address field owns its `<name>_*` sub-columns, mirroring
+// splitMissingFields in error-alert.tsx) and each mapped field gets one
+// localized helper. The provider is scoped: LayoutForm always wraps its
+// subtree in one, so an embedded form (e.g. a relation wizard) never
+// inherits a parent form's error, and a parent never sees a child's.
+// Feedback follows the existing error lifecycle — when the store error is
+// replaced or cleared (successful commit, reset, edit), the mapping below
+// recomputes and the helpers disappear with it.
+
+export interface FieldErrorSource {
+  code: string
+  fields?: string[]
+}
+
+export interface FieldErrorFeedback {
+  /** Mapped field name -> localized helper text. */
+  errors: Record<string, string>
+  /** Mapped field names, de-duplicated. */
+  fieldNames: readonly string[]
+  /** The validation error this feedback was built from, or null. */
+  error: FieldErrorSource | null
+}
+
+const FieldErrorContext = createContext<FieldErrorFeedback | null>(null)
+
+/** Resolve a reported name to the descriptor field that owns it, if any. */
+export function resolveErrorField(name: string, fields: FieldDescriptor[]): FieldDescriptor | undefined {
+  return fields.find((f) => f.name === name || (f.type === 'address' && name.startsWith(`${f.name}_`)))
+}
+
+export function FieldErrorProvider({
+  error,
+  fields,
+  children,
+}: {
+  error?: SerializedError | FieldErrorSource | null
+  fields?: FieldDescriptor[]
+  children: ReactNode
+}) {
+  const t = useT()
+  const value = useMemo<FieldErrorFeedback>(() => {
+    if (!error || error.code !== 'VALIDATION_ERROR' || !fields || !error.fields?.length) {
+      return { errors: {}, fieldNames: [], error: null }
+    }
+    const errors: Record<string, string> = {}
+    for (const name of error.fields) {
+      const field = resolveErrorField(name, fields)
+      if (field) errors[field.name] = t('This field is required.')
+    }
+    return { errors, fieldNames: Object.keys(errors), error }
+  }, [error, fields, t])
+  return <FieldErrorContext.Provider value={value}>{children}</FieldErrorContext.Provider>
+}
+
+/** The localized helper for one field from the nearest FieldErrorProvider,
+ * or undefined when the field has no reported error. */
+export function useFieldError(name: string): string | undefined {
+  return useContext(FieldErrorContext)?.errors[name]
+}
+
+/** The nearest scope's validation feedback, for layout/focus handling. */
+export function useFieldErrorFeedback(): FieldErrorFeedback {
+  return useContext(FieldErrorContext) ?? { errors: {}, fieldNames: [], error: null }
 }

@@ -78,6 +78,11 @@ describe('ErrorAlert', () => {
     expect(screen.getByTestId('form')).not.toContainElement(screen.getByRole('alert'))
   })
 
+  it('the summary is programmatically focusable so off-form errors can land on it', () => {
+    render(<ErrorAlert error={validation} fields={fields} />)
+    expect(screen.getByRole('alert')).toHaveAttribute('tabindex', '-1')
+  })
+
   it('copy details carries everything an administrator needs', () => {
     const text = errorDetails(validation)
     expect(text).toContain('code: VALIDATION_ERROR')

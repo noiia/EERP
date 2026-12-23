@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { FieldDescriptor, ViewDescriptor } from './descriptor'
 import { DEFAULT_NUMBER_FORMAT, useFormatStore } from './format-store'
 import { LayoutForm } from './layout-renderer'
+import { FieldErrorProvider } from './form-context'
 import { NotebookOpsProvider, type NotebookOps, type NotebookPageRecord } from './notebook-ops'
 import { useSessionStore, type Identity } from './session-store'
 
@@ -921,5 +922,56 @@ describe('LayoutForm — declarative states react to draft edits', () => {
     expect(screen.getByLabelText('Amount')).toBeDisabled()
     // Still mounted, just disabled — unlike visible:false.
     expect(screen.getByLabelText('Amount')).toHaveValue('10.00')
+  })
+})
+
+describe('LayoutForm — field error feedback', () => {
+  const descriptor: ViewDescriptor = {
+    entity: 'crm',
+    viewType: 'form',
+    fields: [textField('name'), textField('secret')],
+    layout: [
+      {
+        kind: 'notebook',
+        children: [
+          { kind: 'page', title: 'First', children: [{ kind: 'field', name: 'name' }] },
+          { kind: 'page', title: 'Second', children: [{ kind: 'field', name: 'secret' }] },
+        ],
+      },
+    ],
+  }
+  const validation = { code: 'VALIDATION_ERROR', message: 'missing required fields: secret', fields: ['secret'] }
+
+  it('reveals the inactive tab and marks its field invalid with a linked helper', async () => {
+    render(
+      <LayoutForm descriptor={descriptor} draft={{ name: 'Ada', secret: '' }} onFieldChange={vi.fn()} entity="crm" recordId={null} error={validation} />,
+    )
+    const input = screen.getByLabelText('SECRET')
+    await waitFor(() => expect(input).toHaveFocus())
+    expect(screen.getByRole('tab', { name: 'Second' })).toHaveAttribute('aria-selected', 'true')
+    expect(input).toHaveAttribute('aria-invalid', 'true')
+    expect(input).toHaveAccessibleDescription()
+    expect(input.getAttribute('aria-describedby')).toBeTruthy()
+  })
+
+  it('an embedded LayoutForm does not leak a parent field error', () => {
+    render(
+      <FieldErrorProvider error={validation} fields={descriptor.fields}>
+        <LayoutForm descriptor={descriptor} draft={{ name: 'Ada', secret: '' }} onFieldChange={vi.fn()} entity="crm" recordId={null} error={null} />
+      </FieldErrorProvider>,
+    )
+    expect(screen.getByLabelText('SECRET')).not.toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByLabelText('SECRET')).not.toHaveAccessibleDescription()
+  })
+
+  it('clears field feedback when the error is replaced by a different one', () => {
+    const { rerender } = render(
+      <LayoutForm descriptor={descriptor} draft={{}} onFieldChange={vi.fn()} entity="crm" recordId={null} error={validation} />,
+    )
+    expect(screen.getByLabelText('SECRET')).toHaveAttribute('aria-invalid', 'true')
+    rerender(
+      <LayoutForm descriptor={descriptor} draft={{}} onFieldChange={vi.fn()} entity="crm" recordId={null} error={{ code: 'CONFLICT', message: 'Taken' }} />,
+    )
+    expect(screen.getByLabelText('SECRET')).not.toHaveAttribute('aria-invalid', 'true')
   })
 })

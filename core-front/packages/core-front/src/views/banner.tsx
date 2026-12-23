@@ -96,10 +96,12 @@ export interface BannerProps {
   action?: ReactNode
   /** Shows a close (×) button that calls it. */
   onClose?: () => void
+  /** Programmatic focus target (e.g. an error summary after a failed save). */
+  tabIndex?: number
   sx?: SxProps<Theme>
 }
 
-export function Banner({ status = 'info', color, title, children, action, onClose, sx }: BannerProps) {
+export function Banner({ status = 'info', color, title, children, action, onClose, tabIndex, sx }: BannerProps) {
   const t = useT()
   const theme = useTheme()
   const { bg, fg } = bannerColors(theme, status, color)
@@ -107,6 +109,7 @@ export function Banner({ status = 'info', color, title, children, action, onClos
     <Box
       role={status === 'info' ? 'status' : 'alert'}
       data-status={status}
+      tabIndex={tabIndex}
       sx={[
         {
           display: 'flex',

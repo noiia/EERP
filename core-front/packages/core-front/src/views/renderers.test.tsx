@@ -351,6 +351,98 @@ describe('banners above the view', () => {
   })
 })
 
+describe('field error navigation on a failed save', () => {
+  interface Tabbed {
+    id: string
+    name: string
+    secret: string
+  }
+  const tabbedForm: ViewDescriptor<Tabbed> = {
+    entity: 'crm',
+    viewType: 'form',
+    fields: [
+      { name: 'name', label: 'Name', type: 'text' },
+      // Not client-required: the failure comes from the server's
+      // VALIDATION_ERROR, past native validation and requiredMissing.
+      { name: 'secret', label: 'Secret', type: 'text' },
+    ],
+    layout: [
+      {
+        kind: 'notebook',
+        children: [
+          { kind: 'page', title: 'First', children: [{ kind: 'field', name: 'name' }] },
+          { kind: 'page', title: 'Second', children: [{ kind: 'field', name: 'secret' }] },
+        ],
+      },
+    ],
+  }
+  const record: Tabbed = { id: 't1', name: 'Ada', secret: '' }
+
+  it('a failed save reveals the second tab once and focuses its first fixable field', async () => {
+    const update = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new ApiError({ code: 'VALIDATION_ERROR', message: 'missing required fields: secret', status: 422, fields: ['secret'] }),
+      )
+      .mockResolvedValueOnce({ ...record, name: 'Bob', secret: 'fixed' })
+    render(
+      <EntityView
+        descriptor={tabbedForm}
+        initialData={[record]}
+        actions={{ create: vi.fn(), update }}
+      />,
+    )
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Bob' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    const input = await screen.findByLabelText('Secret')
+    await waitFor(() => expect(input).toHaveFocus())
+    expect(screen.getByRole('tab', { name: 'Second' })).toHaveAttribute('aria-selected', 'true')
+    expect(input).toHaveAttribute('aria-invalid', 'true')
+    expect(input).toHaveAccessibleDescription()
+    expect(update).toHaveBeenCalledTimes(1)
+    // Correct the draft and retry: the feedback clears through the save lifecycle.
+    fireEvent.change(input, { target: { value: 'fixed' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+    expect(input).not.toHaveAttribute('aria-invalid', 'true')
+  })
+
+  it('a hidden-only validation error focuses the summary and never exposes the hidden field', async () => {
+    const hiddenForm: ViewDescriptor<Tabbed> = {
+      ...tabbedForm,
+      fields: [
+        { name: 'name', label: 'Name', type: 'text' },
+        { name: 'secret', label: 'Secret', type: 'text', required: true, invisible: true },
+      ],
+    }
+    const update = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new ApiError({ code: 'VALIDATION_ERROR', message: 'missing required fields: secret', status: 422, fields: ['secret'] }),
+      )
+      .mockResolvedValueOnce({ ...record, name: 'Bob' })
+    render(
+      <EntityView
+        descriptor={hiddenForm}
+        initialData={[record]}
+        actions={{ create: vi.fn(), update }}
+      />,
+    )
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Bob' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    const alert = await screen.findByRole('alert')
+    await waitFor(() => expect(alert).toHaveFocus())
+    expect(screen.queryByLabelText('Secret')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Name')).not.toHaveFocus()
+    expect(update).toHaveBeenCalledTimes(1)
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Bob again' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+  })
+})
+
 describe('EntityView', () => {
   it('renders an error alert with the code and request id, no renderer', () => {
     render(

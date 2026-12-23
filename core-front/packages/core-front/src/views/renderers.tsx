@@ -475,6 +475,8 @@ function FormRenderer<T extends HasId>({
     () => (statusEditable && statusBar ? new Set([statusBar.field.name]) : undefined),
     [statusEditable, statusBar?.field.name],
   )
+  // Stable identity per store error: field-error focus recovery keys on it.
+  const serializedError = useMemo(() => (error ? serializeError(error) : null), [error])
   const layout = normalizeLayout(descriptor)
   const titleField = titleFieldName(layout) ?? layoutFieldOrder(layout)[0]
   const titleValue = titleField ? (draft as Record<string, unknown>)[titleField] : undefined
@@ -776,7 +778,7 @@ function FormRenderer<T extends HasId>({
           {/* DESIGN.md Forms and validation: 24px desktop, 16px below 1200, 12px on phones. */}
           <CardContent sx={{ p: { xs: 1.5, sm: 2, lg: 3 } }}>
             <Stack spacing={2.5}>
-              <ErrorAlert error={error ? serializeError(error) : null} fields={descriptor.fields} />
+              <ErrorAlert error={serializedError} fields={descriptor.fields} />
               <ErrorAlert error={deleteError} />
               <PictureSizeProvider size={pictureSize}>
                 <LayoutForm
@@ -786,6 +788,7 @@ function FormRenderer<T extends HasId>({
                   entity={descriptor.entity}
                   recordId={(draft as { id?: string }).id ?? null}
                   hidden={hiddenFields}
+                  error={serializedError}
                 />
               </PictureSizeProvider>
             </Stack>

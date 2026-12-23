@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import Stack from '@mui/material/Stack'
@@ -23,7 +23,12 @@ import {
   type LayoutNode,
   type ViewDescriptor,
 } from './descriptor'
-import { useConditionRecord } from './form-context'
+import {
+  FieldErrorProvider,
+  useConditionRecord,
+  useFieldError,
+  useFieldErrorFeedback,
+} from './form-context'
 import { ErrorAlert } from './error-alert'
 import { useNotebookOps, type NotebookPageRecord } from './notebook-ops'
 import { useSessionStore } from './session-store'
@@ -55,9 +60,77 @@ export interface LayoutFormProps<T> {
   recordId: string | null
   /** Field names to skip entirely — the o2m create wizard hides its preset inverse FK. */
   hidden?: ReadonlySet<string>
+  /** Current validation error, if any: scoped field-error feedback (see
+   * form-context.tsx) is built from it for this form only. */
+  error?: SerializedError | null
 }
 
-export function LayoutForm<T>({
+export function LayoutForm<T>(props: LayoutFormProps<T>) {
+  // Always wrap: an embedded form (relation wizard) gets its own scope and
+  // never inherits a parent form's field errors, even with no error of its own.
+  return (
+    <FieldErrorProvider error={props.error ?? null} fields={props.descriptor.fields}>
+      <LayoutFormInner {...props} />
+    </FieldErrorProvider>
+  )
+}
+
+// ── Field-error focus recovery ───────────────────────────────────────────────
+// Once per distinct validation error, move focus to the first fixable
+// reported field in normalized layout order (revealing its notebook tab
+// first), or to the nearest error summary when no reported field is
+// reachable. Hidden, unauthorized (unrendered) and disabled controls are
+// never focused: the DOM lookup below only finds rendered, enabled,
+// non-hidden controls.
+
+function fieldLeafEntries(nodes: LayoutNode[]): { leaf: LayoutFieldNode; inNotebook: boolean }[] {
+  const out: { leaf: LayoutFieldNode; inNotebook: boolean }[] = []
+  const walk = (ns: LayoutNode[], inNotebook: boolean) => {
+    for (const node of ns) {
+      if (node.kind === 'field') out.push({ leaf: node, inNotebook })
+      else walk(node.children, inNotebook || node.kind === 'notebook')
+    }
+  }
+  walk(nodes, false)
+  return out
+}
+
+function focusableIn(root: HTMLElement): HTMLElement | null {
+  const candidates = root.querySelectorAll<HTMLElement>(
+    'input:not([type="hidden"]), textarea, select, button, [tabindex]',
+  )
+  for (const el of candidates) {
+    if ((el as HTMLInputElement).disabled) continue
+    if (el.closest('[hidden]')) continue
+    if (el.getAttribute('tabindex') === '-1') continue
+    return el
+  }
+  return null
+}
+
+function focusField(root: HTMLElement | null, name: string): boolean {
+  if (!root) return false
+  const escaped = name.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
+  const wrapper = root.querySelector<HTMLElement>(`[data-field-name="${escaped}"]`)
+  const target = wrapper ? focusableIn(wrapper) : null
+  if (!target) return false
+  target.focus()
+  return true
+}
+
+function focusNearestAlert(root: HTMLElement | null): void {
+  let el: HTMLElement | null = root
+  while (el) {
+    const alert = el.querySelector<HTMLElement>('[role="alert"]')
+    if (alert) {
+      alert.focus()
+      return
+    }
+    el = el.parentElement
+  }
+}
+
+function LayoutFormInner<T>({
   descriptor,
   draft,
   onFieldChange,
@@ -67,8 +140,32 @@ export function LayoutForm<T>({
 }: LayoutFormProps<T>) {
   const fieldsByName = new Map(descriptor.fields.map((f) => [f.name, f]))
   const nodes = normalizeLayout(descriptor)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const feedback = useFieldErrorFeedback()
+  const handledRef = useRef<unknown>(null)
+
+  useEffect(() => {
+    const { error, fieldNames } = feedback
+    if (!error || handledRef.current === error) return
+    handledRef.current = error
+    const wanted = new Set(fieldNames)
+    for (const { leaf, inNotebook } of fieldLeafEntries(nodes)) {
+      if (!wanted.has(leaf.name)) continue
+      if (inNotebook) return // NotebookNode reveals its tab and focuses there.
+      if (focusField(rootRef.current, leaf.name)) return
+    }
+    // No reachable field outside a notebook: if a notebook owns a reported
+    // field it handles the summary too; otherwise land on the summary here.
+    if (!fieldLeafEntries(nodes).some((e) => e.inNotebook && wanted.has(e.leaf.name))) {
+      focusNearestAlert(rootRef.current)
+    }
+    // `nodes` is recomputed per render from the descriptor; the error
+    // identity is the only trigger.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [feedback.error])
+
   return (
-    <>
+    <div ref={rootRef}>
       {nodes.map((node, i) => (
         <LayoutNodeView
           key={node.kind === 'field' ? node.name : (node.id ?? i)}
@@ -81,7 +178,7 @@ export function LayoutForm<T>({
           hidden={hidden}
         />
       ))}
-    </>
+    </div>
   )
 }
 
@@ -107,6 +204,7 @@ function TitleField({
   disabled: boolean
 }) {
   const t = useT()
+  const fieldError = useFieldError(field.name)
   return (
     <TextField
       variant="standard"
@@ -116,6 +214,8 @@ function TitleField({
       fullWidth
       value={(value as string) ?? ''}
       onChange={(e) => onChange(e.target.value)}
+      error={Boolean(fieldError)}
+      helperText={fieldError}
       slotProps={{ input: { disableUnderline: true } }}
       sx={{
         '& .MuiInputBase-input': {
@@ -305,6 +405,44 @@ function NotebookNode({
   const active = selected < pages.length && !pageShown[selected] ? firstShown : selected
   const setActive = setSelected
 
+  // Failed-save recovery (see LayoutFormInner): reveal the inactive but
+  // available tab owning the first reported field, then focus its first
+  // fixable control — once per distinct validation error. A page whose tab
+  // is hidden (pageShown false) is never revealed, and neither is a
+  // disabled control: both fall through to the error summary.
+  const rootRef = useRef<HTMLElement>(null)
+  const feedback = useFieldErrorFeedback()
+  const handledRef = useRef<unknown>(null)
+  const [pendingPage, setPendingPage] = useState<number | null>(null)
+
+  useEffect(() => {
+    const { error, fieldNames } = feedback
+    if (!error || handledRef.current === error) return
+    handledRef.current = error
+    const wanted = new Set(fieldNames)
+    const target = pages.findIndex(
+      (page, i) => pageShown[i] && fieldLeafEntries([page]).some((e) => wanted.has(e.leaf.name)),
+    )
+    if (target === -1) {
+      focusNearestAlert(rootRef.current)
+      return
+    }
+    setPendingPage(target)
+    if (active !== target) setActive(target)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [feedback.error])
+
+  useEffect(() => {
+    if (pendingPage == null || pendingPage !== active) return
+    const page = pages[pendingPage]
+    setPendingPage(null)
+    for (const { leaf } of fieldLeafEntries([page])) {
+      if (feedback.fieldNames.includes(leaf.name) && focusField(rootRef.current, leaf.name)) return
+    }
+    focusNearestAlert(rootRef.current)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingPage, active])
+
   const ops = useNotebookOps()
   const canWrite = usePermission('notebook_pages:notebook_pages:write')
   const [storedPages, setStoredPages] = useState<NotebookPageRecord[]>([])
@@ -379,7 +517,7 @@ function NotebookNode({
   )
 
   return (
-    <Box>
+    <Box ref={rootRef}>
       <Stack
         direction="row"
         spacing={1}
@@ -526,26 +664,30 @@ function LayoutNodeView({
     const disabled = Boolean(field.compute) || field.readOnly === true || stateReadOnly
     if (node.variant === 'title') {
       return (
-        <TitleField
-          field={field}
-          value={draft[node.name]}
-          onChange={(value) => onFieldChange(node.name, value)}
-          disabled={disabled}
-        />
+        <Box data-field-name={node.name}>
+          <TitleField
+            field={field}
+            value={draft[node.name]}
+            onChange={(value) => onFieldChange(node.name, value)}
+            disabled={disabled}
+          />
+        </Box>
       )
     }
     const Widget = fieldWidget(field)
     return (
-      <Widget
-        field={field}
-        value={draft[node.name]}
-        onChange={(value) => onFieldChange(node.name, value)}
-        onChangeField={onFieldChange}
-        disabled={disabled}
-        entity={entity}
-        recordId={recordId}
-        draft={draft}
-      />
+      <Box data-field-name={node.name}>
+        <Widget
+          field={field}
+          value={draft[node.name]}
+          onChange={(value) => onFieldChange(node.name, value)}
+          onChangeField={onFieldChange}
+          disabled={disabled}
+          entity={entity}
+          recordId={recordId}
+          draft={draft}
+        />
+      </Box>
     )
   }
 

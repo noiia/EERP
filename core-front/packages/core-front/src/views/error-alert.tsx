@@ -94,6 +94,7 @@ function ErrorAlertBody({ error, fields }: { error: SerializedError; fields?: Fi
   return (
     <Banner
       status="error"
+      tabIndex={-1}
       title={missing.length ? t('Required fields are missing') : error.code}
       action={
         <Button color="inherit" size="small" onClick={copy}>
