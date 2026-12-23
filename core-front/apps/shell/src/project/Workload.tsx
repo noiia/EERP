@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Alert, Box, Button, MenuItem, TextField, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material'
+import { Alert, Box, Button, MenuItem, TextField, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from '@mui/material'
 import { useTheme } from '@mui/material/styles'
 import { useRouter } from 'next/navigation'
 import { erpPath, unwrapActionResult, usePhone, useT, type EntityListOptions } from '@eerp/core-front'
@@ -58,6 +58,9 @@ async function chunkedAll<T>(entity: string, idField: string, ids: string[]): Pr
 function cellText(hours: number): string {
   return String(Math.round(hours * 100) / 100)
 }
+
+/** Tabular lining figures so week hours align by digit. */
+const FIGURE = { fontFeatureSettings: '"tnum" 1, "lnum" 1' } as const
 
 export function Workload() {
   const t = useT()
@@ -161,6 +164,8 @@ export function Workload() {
     if (level === 'error') return theme.palette.error.main
     return 'transparent'
   }
+  const occupancyLabel = (row: { label: string }, w: string, hours: number, capacity: number) =>
+    `${row.label} ${w}: ${cellText(hours)} ${t('Hours')} (${capacity > 0 ? Math.round((hours / capacity) * 100) : 0}% ${t('Capacity')})`
 
   return (
     <Box sx={{ p: { xs: 2, md: 4 } }}>
@@ -189,13 +194,13 @@ export function Workload() {
           {t('First 1000 shown')}
         </Typography>
       ) : null}
-      <Box sx={{ mt: 2 }} style={{ overflowX: 'auto' }}>
-        <Table size="small">
+      <TableContainer sx={{ mt: 2, overflowX: 'auto', maxWidth: '100%' }}>
+        <Table size="small" sx={{ minWidth: 720 }}>
           <TableHead>
             <TableRow>
-              <TableCell style={sticky}>{t('User')}</TableCell>
+              <TableCell scope="col" style={sticky}>{t('User')}</TableCell>
               {weeks.map((w) => (
-                <TableCell key={w} align="center">
+                <TableCell key={w} scope="col" align="right" sx={FIGURE}>
                   {w}
                 </TableCell>
               ))}
@@ -204,25 +209,35 @@ export function Workload() {
           <TableBody>
             {rows.map((row) => (
               <TableRow key={row.key || 'unassigned'} aria-label={row.label}>
-                <TableCell style={sticky}>{row.label}</TableCell>
+                <TableCell component="th" scope="row" style={sticky}>{row.label}</TableCell>
                 {weeks.map((w, i) => {
                   const hours = row.hours[i] ?? 0
-                  if (hours <= 0) return <TableCell key={w} align="center" />
+                  if (hours <= 0) return <TableCell key={w} align="right" sx={FIGURE} />
                   const style = { backgroundColor: cellColor(hours, row.capacity) }
                   if (row.key === '') {
                     // The Unassigned row has no user to filter the tasks by.
                     return (
-                      <TableCell key={w} align="center" style={style}>
+                      <TableCell key={w} align="right" sx={FIGURE} style={style} title={occupancyLabel(row, w, hours, row.capacity)}>
                         {cellText(hours)}
                       </TableCell>
                     )
                   }
                   return (
-                    <TableCell key={w} align="center" sx={{ p: 0.5 }}>
+                    <TableCell key={w} align="right" sx={{ p: 0.5, ...FIGURE }}>
                       <Button
                         size="small"
-                        aria-label={`${row.label} ${w}`}
+                        aria-label={occupancyLabel(row, w, hours, row.capacity)}
+                        title={occupancyLabel(row, w, hours, row.capacity)}
+                        data-level={loadLevel(hours, row.capacity)}
                         style={style}
+                        sx={{
+                          width: '100%',
+                          justifyContent: 'flex-end',
+                          ...FIGURE,
+                          // Focus is an inset outline inside the clipped cell,
+                          // never a recolor: the load fill stays the occupancy.
+                          '&:focus-visible': { outline: `2px solid ${theme.erp?.focus ?? theme.palette.primary.main}`, outlineOffset: -2 },
+                        }}
                         onClick={() => router.push(erpPath(`/project/tasks?filter[assignees]=${row.key}`))}
                       >
                         {cellText(hours)}
@@ -234,7 +249,7 @@ export function Workload() {
             ))}
           </TableBody>
         </Table>
-      </Box>
+      </TableContainer>
     </Box>
   )
 }

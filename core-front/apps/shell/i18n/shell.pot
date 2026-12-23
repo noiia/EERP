@@ -4518,3 +4518,6 @@ msgstr ""
 
 msgid "Max criticity"
 msgstr ""
+
+msgid "No active projects"
+msgstr ""

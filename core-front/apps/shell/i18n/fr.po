@@ -4626,3 +4626,6 @@ msgstr "Risques"
 
 msgid "Max criticity"
 msgstr "Criticité maximale"
+
+msgid "No active projects"
+msgstr "Aucun projet actif"

@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { Alert, Box, Card, Stack, Table, TableBody, TableCell, TableHead, TableRow, Typography } from '@mui/material'
+import { Alert, Box, Card, Link, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Typography } from '@mui/material'
 import { useRouter } from 'next/navigation'
 import { erpPath, unwrapActionResult, useGraphPalette, usePhone, useT, type EntityListOptions } from '@eerp/core-front'
 import { aggregateEntity } from '@/lib/graph-actions'
@@ -12,6 +12,8 @@ const PAGE_SIZE = 200
 const READ_CAP = 1000
 /** in[] chunks: 100 ids per relation read (query-length bound). */
 const CHUNK = 100
+/** Tabular lining figures so progress and hours align by digit. */
+const FIGURE = { fontFeatureSettings: '"tnum" 1, "lnum" 1' } as const
 
 /** A visible active project, as the list endpoint returns it. */
 type ProjectRow = {
@@ -164,6 +166,23 @@ export function Portfolio() {
     )
   }
 
+  if (rows.length === 0) {
+    return (
+      <Box sx={{ p: { xs: 2, md: 4 } }}>
+        <Typography variant="h4" component="h1">
+          {t('Portfolio')}
+        </Typography>
+        {error ? <Alert severity="error" sx={{ my: 2 }}>{error}</Alert> : null}
+        {capped ? (
+          <Typography variant="caption" color="text.secondary">
+            {t('First 1000 shown')}
+          </Typography>
+        ) : null}
+        <Typography sx={{ mt: 2 }}>{t('No active projects')}</Typography>
+      </Box>
+    )
+  }
+
   const openTasks = (id: string) => router.push(erpPath(`/project/tasks?filter[project_id]=${id}`))
 
   // Plain-SVG bubble chart: x = % tasks done, y = % hours used (0..200%),
@@ -181,11 +200,16 @@ export function Portfolio() {
   const y = (planned: number, spent: number) => PLOT.y1 - plotH * (planned > 0 ? Math.min(spent / planned, 2) / 2 : 0)
   const radius = (planned: number) => (planned > 0 ? 4 + 10 * Math.sqrt(planned / maxPlanned) : 4)
 
-  const dot = (band: Band) => (
-    <span
-      title={band === 'none' ? t('No risks') : t(band)}
-      style={{ display: 'inline-block', width: 10, height: 10, borderRadius: '50%', backgroundColor: bandColor(band) }}
-    />
+  // The band is text next to its dot, never color alone.
+  const bandLabel = (band: Band) => (
+    <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+      <span
+        aria-hidden
+        title={band === 'none' ? t('No risks') : t(band)}
+        style={{ display: 'inline-block', width: 10, height: 10, borderRadius: '50%', backgroundColor: bandColor(band), flexShrink: 0 }}
+      />
+      <Typography variant="body2">{band === 'none' ? t('No risks') : t(band)}</Typography>
+    </Stack>
   )
 
   return (
@@ -227,8 +251,16 @@ export function Portfolio() {
               strokeWidth={row.planned > 0 ? undefined : 1.5}
               opacity={row.planned > 0 ? 0.75 : undefined}
               aria-label={row.name}
+              tabIndex={0}
+              role="button"
               style={{ cursor: 'pointer' }}
               onClick={() => openTasks(row.id)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault()
+                  openTasks(row.id)
+                }
+              }}
             />
           ))}
         </svg>
@@ -241,27 +273,26 @@ export function Portfolio() {
               component="article"
               aria-label={row.name}
               variant="outlined"
-              style={{ width: '100%', cursor: 'pointer' }}
-              onClick={() => openTasks(row.id)}
+              style={{ width: '100%' }}
             >
               <Stack spacing={1} sx={{ p: 2 }}>
-                <Stack direction="row" spacing={1} sx={{ justifyContent: 'space-between' }}>
-                  <Typography variant="subtitle1">{row.name}</Typography>
-                  {dot(row.band)}
+                <Stack direction="row" spacing={1} sx={{ justifyContent: 'space-between', alignItems: 'center' }}>
+                  <Link href={erpPath(`/project/tasks?filter[project_id]=${row.id}`)}>{row.name}</Link>
+                  {bandLabel(row.band)}
                 </Stack>
                 <Typography variant="body2" color="text.secondary">
                   {t('Manager')}: {row.manager}
                 </Typography>
                 <Stack direction="row" spacing={1}>
                   <Typography variant="body2">{t('Progress')}:</Typography>
-                  <Typography variant="body2">{Math.round(row.progress * 100) + '%'}</Typography>
+                  <Typography variant="body2" sx={FIGURE}>{Math.round(row.progress * 100) + '%'}</Typography>
                   {row.late ? (
                     <Typography variant="body2" color="error">
                       {t('Late')}
                     </Typography>
                   ) : null}
                 </Stack>
-                <Typography variant="body2" color="text.secondary">
+                <Typography variant="body2" color="text.secondary" sx={FIGURE}>
                   {t('Planned hours')}: {row.planned > 0 ? `${row.spent} / ${row.planned}` : '—'}
                   {' · '}
                   {t('End date')}: {row.end ?? '—'}
@@ -271,34 +302,36 @@ export function Portfolio() {
           ))}
         </Stack>
       ) : (
-        <Box sx={{ mt: 2 }} style={{ overflowX: 'auto' }}>
-          <Table size="small">
+        <TableContainer sx={{ mt: 2, overflowX: 'auto', maxWidth: '100%' }}>
+          <Table size="small" sx={{ minWidth: 720 }}>
             <TableHead>
               <TableRow>
-                <TableCell>{t('Project')}</TableCell>
-                <TableCell>{t('Manager')}</TableCell>
-                <TableCell align="right">{t('Progress')}</TableCell>
-                <TableCell align="right">{t('Planned hours')}</TableCell>
-                <TableCell>{t('End date')}</TableCell>
-                <TableCell />
-                <TableCell>{t('Risk')}</TableCell>
+                <TableCell scope="col">{t('Project')}</TableCell>
+                <TableCell scope="col">{t('Manager')}</TableCell>
+                <TableCell scope="col" align="right" sx={FIGURE}>{t('Progress')}</TableCell>
+                <TableCell scope="col" align="right" sx={FIGURE}>{t('Planned hours')}</TableCell>
+                <TableCell scope="col" sx={FIGURE}>{t('End date')}</TableCell>
+                <TableCell scope="col" />
+                <TableCell scope="col">{t('Risk')}</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
               {rows.map((row) => (
-                <TableRow key={row.id} aria-label={row.name} style={{ cursor: 'pointer' }} onClick={() => openTasks(row.id)}>
-                  <TableCell>{row.name}</TableCell>
+                <TableRow key={row.id} aria-label={row.name}>
+                  <TableCell component="th" scope="row">
+                    <Link href={erpPath(`/project/tasks?filter[project_id]=${row.id}`)}>{row.name}</Link>
+                  </TableCell>
                   <TableCell>{row.manager}</TableCell>
-                  <TableCell align="right">{Math.round(row.progress * 100) + '%'}</TableCell>
-                  <TableCell align="right">{row.planned > 0 ? `${row.spent} / ${row.planned}` : '—'}</TableCell>
-                  <TableCell>{row.end ?? '—'}</TableCell>
+                  <TableCell align="right" sx={FIGURE}>{Math.round(row.progress * 100) + '%'}</TableCell>
+                  <TableCell align="right" sx={FIGURE}>{row.planned > 0 ? `${row.spent} / ${row.planned}` : '—'}</TableCell>
+                  <TableCell sx={{ ...FIGURE, whiteSpace: 'nowrap' }}>{row.end ?? '—'}</TableCell>
                   <TableCell>{row.late ? t('Late') : ''}</TableCell>
-                  <TableCell>{dot(row.band)}</TableCell>
+                  <TableCell>{bandLabel(row.band)}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
-        </Box>
+        </TableContainer>
       )}
     </Box>
   )

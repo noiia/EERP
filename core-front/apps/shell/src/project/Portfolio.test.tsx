@@ -212,13 +212,59 @@ describe('Portfolio', () => {
     expect(within(oontime).queryByText('Late')).not.toBeInTheDocument()
     // The risk dot is drawn (an aria-labelled mark, not color alone).
     expect(within(lateRow).getByTitle('red')).toBeInTheDocument()
-    // Row click: the project's tasks.
-    fireEvent.click(lateRow)
-    expect(routerPush).toHaveBeenCalledWith('/app/project/tasks?filter[project_id]=p1')
+    // The identifying cell is a link to the project's tasks.
+    expect(within(lateRow).getByRole('link', { name: 'Lateco' })).toHaveAttribute('href', '/app/project/tasks?filter[project_id]=p1')
     // Bubble click: the same target.
     const bubble = screen.getByRole('img', { name: 'Portfolio chart' }).querySelector('circle[aria-label="Oontime"]')!
     fireEvent.click(bubble)
     expect(routerPush).toHaveBeenCalledWith('/app/project/tasks?filter[project_id]=p2')
+  })
+
+  it('aligns figures to the right with tabular numbers, scopes headers and keeps the table in its own scroll box, with the risk band as text', async () => {
+    stubPortfolio({
+      projects: [
+        project('p1', { name: 'Lateco', manager_id: 'm1', task_count: 10, planned_hours: 200, spent_hours: 200, date_end: dayOffset(-1) }),
+      ],
+      done: { p1: 5 },
+      red: { p1: 1 },
+      managers: [{ id: 'm1', email: 'mgr@example.com' }],
+    })
+    render(<Portfolio />)
+    const row = await screen.findByRole('row', { name: 'Lateco' })
+    const headers = screen.getAllByRole('columnheader')
+    for (const header of headers) expect(header).toHaveAttribute('scope', 'col')
+    expect(within(row).getByRole('rowheader')).toHaveAttribute('scope', 'row')
+    expect(row.closest('table')!.parentElement).toHaveStyle({ overflowX: 'auto', maxWidth: '100%' })
+    // Progress and planned hours are right-aligned figures.
+    // getAllByRole('cell') excludes the rowheader (the project link cell).
+    const cells = within(row).getAllByRole('cell')
+    expect(cells[1]).toHaveStyle({ textAlign: 'right', fontFeatureSettings: '"tnum" 1, "lnum" 1' })
+    expect(cells[2]).toHaveStyle({ textAlign: 'right', fontFeatureSettings: '"tnum" 1, "lnum" 1' })
+    // The risk band is readable text next to its dot, not color alone.
+    expect(within(row).getByText('red')).toBeInTheDocument()
+    expect(within(row).getByTitle('red')).toBeInTheDocument()
+  })
+
+  it('a bubble is keyboard-activable with Enter and Space', async () => {
+    stubPortfolio({
+      projects: [project('p1', { name: 'Lateco', task_count: 10, planned_hours: 200, spent_hours: 100, date_end: dayOffset(-1) })],
+      done: { p1: 5 },
+    })
+    render(<Portfolio />)
+    const bubble = (await screen.findByRole('img', { name: 'Portfolio chart' })).querySelector('circle[aria-label="Lateco"]')!
+    expect(bubble).toHaveAttribute('tabindex', '0')
+    fireEvent.keyDown(bubble, { key: 'Enter' })
+    expect(routerPush).toHaveBeenCalledWith('/app/project/tasks?filter[project_id]=p1')
+    fireEvent.keyDown(bubble, { key: ' ' })
+    expect(routerPush).toHaveBeenCalledTimes(2)
+  })
+
+  it('an empty portfolio shows a message instead of an empty chart and table', async () => {
+    stubPortfolio({ projects: [] })
+    render(<Portfolio />)
+    expect(await screen.findByText('No active projects')).toBeInTheDocument()
+    expect(screen.queryByRole('columnheader')).not.toBeInTheDocument()
+    expect(screen.queryByRole('img', { name: 'Portfolio chart' })).not.toBeInTheDocument()
   })
 
   it('at 390px the chart is square and full width and the table becomes cards', async () => {
@@ -246,6 +292,8 @@ describe('Portfolio', () => {
       const card = await screen.findByRole('article', { name: 'Lateco' })
       expect(card).toBeInTheDocument()
       expect(within(card).getByText('50%')).toBeInTheDocument()
+      // No risk counts: the band is readable text, not just a dot.
+      expect(within(card).getByText('No risks')).toBeInTheDocument()
     } finally {
       window.matchMedia = real
     }

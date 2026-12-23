@@ -231,10 +231,38 @@ describe('Workload', () => {
       users: [{ id: 'ada', email: 'ada@example.com' }],
     })
     render(<Workload />)
-    // The cell of ada's row for the current week (its aria-label is "email + Monday").
-    const cell = await screen.findByRole('button', { name: `ada@example.com ${monday}` })
+    // The cell of ada's row for the current week (its aria-label starts with "email + Monday").
+    const cell = await screen.findByRole('button', { name: new RegExp(`^ada@example\\.com ${monday}`) })
     fireEvent.click(cell)
     expect(routerPush).toHaveBeenCalledWith('/app/project/tasks?filter[assignees]=ada')
+  })
+
+  it('aligns week figures to the right with tabular numbers, scopes headers and scrolls the timeline locally, labeling overload by capacity percent', async () => {
+    stubWorkload({
+      tasks: [task('t-over', { planned_hours: 50 }), task('t-un', { planned_hours: 5 })],
+      assignees: [assignee('t-over', 'ada')],
+      users: [{ id: 'ada', email: 'ada@example.com' }],
+    })
+    render(<Workload />)
+    const row = await screen.findByRole('row', { name: 'ada@example.com' })
+    const headers = screen.getAllByRole('columnheader')
+    for (const header of headers) expect(header).toHaveAttribute('scope', 'col')
+    expect(headers[0]).toHaveStyle({ position: 'sticky', left: '0px' })
+    expect(within(row).getByRole('rowheader')).toHaveAttribute('scope', 'row')
+    // The 8-week timeline scrolls inside its own box, never across the page.
+    expect(row.closest('table')!.parentElement).toHaveStyle({ overflowX: 'auto', maxWidth: '100%' })
+    // Week headers and hour cells are right-aligned figures, not centered text.
+    const weekHeader = headers[1]
+    expect(weekHeader).toHaveStyle({ textAlign: 'right', fontFeatureSettings: '"tnum" 1, "lnum" 1' })
+    const cell = within(row).getByRole('button').parentElement!
+    expect(cell).toHaveStyle({ textAlign: 'right', fontFeatureSettings: '"tnum" 1, "lnum" 1' })
+    // Overload is readable without color: 50 h against the default 40 h capacity.
+    expect(within(row).getByRole('button')).toHaveAccessibleName(/50 Hours \(125% Capacity\)/)
+    expect(within(row).getByRole('button')).toHaveAttribute('data-level', 'error')
+    // The Unassigned row is preserved, with its hours right-aligned too.
+    const unassigned = screen.getByRole('row', { name: 'Unassigned' })
+    expect(within(unassigned).getByText('5')).toBeInTheDocument()
+    expect(within(unassigned).getAllByRole('cell')[1]).toHaveStyle({ textAlign: 'right', fontFeatureSettings: '"tnum" 1, "lnum" 1' })
   })
 
   it('caps the task read at 1000 rows and says so', async () => {
