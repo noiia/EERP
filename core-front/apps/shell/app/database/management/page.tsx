@@ -287,8 +287,8 @@ export default function DatabaseManagementPage() {
     })
   }
 
-  // Row actions keep the 36 px control height on desktop and expand to the
-  // 44 px touch target below 600 px (DESIGN.md Layout).
+  // Row and form actions keep the 36 px control height on desktop and expand
+  // to the 44 px touch target below 600 px (DESIGN.md Layout).
   const actionButtonSx = { minHeight: { xs: 44, sm: 36 } } as const
 
   return (
@@ -389,6 +389,10 @@ export default function DatabaseManagementPage() {
                           <Button size="small" disabled={busy} onClick={() => handleExtract(db.name, true)} sx={actionButtonSx}>
                             Extract (SQL+S3)
                           </Button>
+                          {/* Only the permanent Delete is separated here: Discard
+                              stays grouped with Activate/Extract because it only
+                              drops the prepared standby (the database itself
+                              survives and can be prepared again). */}
                           <Divider orientation="vertical" flexItem aria-hidden />
                           <Button
                             size="small"
@@ -425,7 +429,12 @@ export default function DatabaseManagementPage() {
             helperText="lowercase, letters/digits/underscore"
             size="small"
           />
-          <Button variant="contained" disabled={busy || !masterKey || !createName} onClick={handleCreate}>
+          <Button
+            variant="contained"
+            disabled={busy || !masterKey || !createName}
+            onClick={handleCreate}
+            sx={actionButtonSx}
+          >
             Create
           </Button>
         </Stack>
@@ -442,7 +451,7 @@ export default function DatabaseManagementPage() {
             onChange={(e) => setRestoreName(e.target.value)}
             size="small"
           />
-          <Button component="label" variant="outlined" size="small">
+          <Button component="label" variant="outlined" size="small" sx={actionButtonSx}>
             {restoreFile ? restoreFile.name : 'Choose .zip'}
             <input
               type="file"
@@ -455,6 +464,7 @@ export default function DatabaseManagementPage() {
             variant="contained"
             disabled={busy || !masterKey || !restoreName || !restoreFile}
             onClick={handleRestore}
+            sx={actionButtonSx}
           >
             Restore
           </Button>

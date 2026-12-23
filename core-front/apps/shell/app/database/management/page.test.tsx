@@ -131,6 +131,43 @@ describe('DatabaseManagementPage — DESIGN.md alignment', () => {
     expect(del).toHaveClass('MuiButton-text')
     expect(del.previousElementSibling).toHaveClass('MuiDivider-root')
   })
+
+  it('applies the touch-target sizing to the Create, Choose .zip and Restore buttons', () => {
+    render(<DatabaseManagementPage />)
+    // jsdom does not resolve responsive sx media queries, so assert the
+    // generated Emotion rules directly: a button using actionButtonSx has a
+    // class with min-height 44 px below 600 px and 36 px at/above 600 px.
+    const touchSizing = (el: Element) => {
+      const classes = new Set(el.className.split(' ').filter(Boolean))
+      let has44 = false
+      let has36 = false
+      const visit = (rules: CSSRuleList, media: string) => {
+        for (const rule of rules) {
+          if (rule instanceof CSSMediaRule) {
+            visit(rule.cssRules, rule.media.mediaText)
+          } else if (
+            rule instanceof CSSStyleRule &&
+            rule.selectorText.startsWith('.') &&
+            classes.has(rule.selectorText.slice(1))
+          ) {
+            if (media.includes('min-width: 0px') && rule.style.minHeight === '44px') has44 = true
+            if (media.includes('min-width: 600px') && rule.style.minHeight === '36px') has36 = true
+          }
+        }
+      }
+      for (const sheet of document.styleSheets) {
+        try {
+          visit(sheet.cssRules, '')
+        } catch {
+          // Cross-origin sheets are not inspectable; Emotion styles are local.
+        }
+      }
+      return { has44, has36 }
+    }
+    for (const name of [/load databases/i, /^create$/i, /choose \.zip/i, /^restore$/i]) {
+      expect(touchSizing(screen.getByRole('button', { name }))).toEqual({ has44: true, has36: true })
+    }
+  })
 })
 
 describe('DatabaseManagementPage — every status and row action', () => {
