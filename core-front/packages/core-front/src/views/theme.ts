@@ -6,7 +6,6 @@ import type { ThemeMode } from './ui-store'
 import {
   elevation,
   erpColors,
-  focusRing,
   fontFamily,
   layout,
   motion,
@@ -207,9 +206,16 @@ export function buildAppTheme(
 
   const focusColor = resolved.focus
   const surfaceBorder = `1px solid ${theme.palette.divider}`
+  // The one keyboard-focus treatment (DESIGN.md Controls and keyboard): a 2 px
+  // solid focus outline with a 2 px surface gap, drawn independently of any
+  // border or shadow so a focused invalid control keeps its error border.
+  const focusOutline = { outline: `2px solid ${focusColor}`, outlineOffset: 2 }
 
   // Component layer: defaults + overrides that express the system. Renderers stay dumb;
   // these make stock MUI surfaces consistent (surface, focus, density) without per-screen CSS.
+  // Radii are explicit px per DESIGN.md Shapes: 4 badges/checks, 6 fields/buttons/menus,
+  // 8 work surfaces and dialogs. Focus uses the outline above, never `focusRing`
+  // (kept in tokens.ts as a compatibility helper for existing callers).
   theme.components = {
     MuiCssBaseline: {
       styleOverrides: {
@@ -218,6 +224,13 @@ export function buildAppTheme(
           outline: `2px solid ${focusColor}`,
           outlineOffset: 2,
           borderRadius: radius.sm,
+        },
+        // Forced colors: keep the system's own outline instead of the theme color.
+        '@media (forced-colors: active)': {
+          '&:focus-visible': {
+            outline: '2px solid Highlight',
+            outlineOffset: 2,
+          },
         },
         // Honor reduced-motion: collapse animations/transitions/smooth-scroll.
         '@media (prefers-reduced-motion: reduce)': {
@@ -233,7 +246,7 @@ export function buildAppTheme(
     MuiPaper: {
       defaultProps: { elevation: 0 },
       styleOverrides: {
-        rounded: { borderRadius: radius.md },
+        rounded: { borderRadius: 8 },
         outlined: { borderColor: theme.palette.divider },
       },
     },
@@ -242,7 +255,8 @@ export function buildAppTheme(
       styleOverrides: {
         root: {
           border: surfaceBorder,
-          borderRadius: radius.md,
+          borderRadius: 8,
+          // Flat resting plane: no resting shadow (DESIGN.md Elevation).
           boxShadow: elevation.card,
         },
       },
@@ -251,39 +265,158 @@ export function buildAppTheme(
       defaultProps: { disableElevation: true },
       styleOverrides: {
         root: {
-          borderRadius: radius.sm,
-          '&.Mui-focusVisible': { boxShadow: focusRing(focusColor) },
+          height: 36,
+          minHeight: 36,
+          padding: '0 16px',
+          borderRadius: 6,
+          fontSize: '0.875rem',
+          '&.Mui-focusVisible': { ...focusOutline, boxShadow: 'none' },
+          // Disabled actions stay distinct from read-only data (full ink):
+          // subtle fill, secondary text, no active border or pointer response.
+          '&.Mui-disabled': {
+            backgroundColor: resolved.subtle,
+            color: theme.palette.text.secondary,
+            boxShadow: 'none',
+            borderColor: 'transparent',
+          },
+          '@media (pointer: coarse)': { height: 44, minHeight: 44 },
+        },
+      },
+    },
+    MuiIconButton: {
+      styleOverrides: {
+        root: {
+          width: 32,
+          height: 32,
+          padding: 4,
+          '&.Mui-focusVisible': focusOutline,
+          '@media (pointer: coarse)': { width: 44, height: 44 },
         },
       },
     },
     MuiTextField: {
       defaultProps: { size: 'small', variant: 'outlined' },
     },
-    // Read-only form fields render as MUI "disabled". In dark mode text.disabled
-    // (neutral[600]) all but vanishes on the dark surfaces, so a read-only value
-    // (a line's unit price, a computed total) reads in the dark ink role instead
-    // and its label in the normal label color. Light mode keeps MUI's own. Disabled
-    // BUTTONS still use text.disabled, so they don't look clickable.
-    ...(isLight
-      ? {}
-      : {
-          MuiInputBase: {
-            styleOverrides: {
-              root: {
-                '&.Mui-disabled': { color: resolved.ink },
-                '& .MuiInputBase-input.Mui-disabled': { WebkitTextFillColor: resolved.ink },
-              },
-            },
+    // Read-only form fields render as MUI "disabled". In both modes a read-only
+    // value (a line's unit price, a computed total) reads in the full ink role
+    // on a subtle fill, including WebkitTextFillColor, with its label in the
+    // normal label color. Disabled BUTTONS use the distinct disabled treatment
+    // above, so they don't look clickable or read-only.
+    MuiInputBase: {
+      styleOverrides: {
+        root: {
+          '&.Mui-focused': focusOutline,
+          '&.Mui-disabled': { color: resolved.ink, backgroundColor: resolved.subtle },
+          '& .MuiInputBase-input.Mui-disabled': {
+            color: resolved.ink,
+            WebkitTextFillColor: resolved.ink,
           },
-          MuiFormLabel: {
-            styleOverrides: { root: { '&.Mui-disabled': { color: theme.palette.text.secondary } } },
+        },
+      },
+    },
+    MuiOutlinedInput: {
+      styleOverrides: {
+        root: {
+          height: 40,
+          borderRadius: 6,
+          '&.Mui-focused': focusOutline,
+          // Focus is drawn last and independently: the error border (set by
+          // MUI from palette.error) is never replaced by the focus outline.
+          '&.Mui-error.Mui-focused': focusOutline,
+        },
+      },
+    },
+    MuiFormLabel: {
+      styleOverrides: { root: { '&.Mui-disabled': { color: theme.palette.text.secondary } } },
+    },
+    MuiMenu: {
+      styleOverrides: {
+        paper: { borderRadius: 6, boxShadow: elevation.overlay },
+      },
+    },
+    MuiMenuItem: {
+      styleOverrides: {
+        root: {
+          minHeight: 36,
+          padding: '0 12px',
+          fontSize: '0.875rem',
+          '&.Mui-focusVisible': focusOutline,
+          '@media (pointer: coarse)': { minHeight: 44 },
+        },
+      },
+    },
+    MuiSwitch: {
+      defaultProps: { size: 'small' },
+      styleOverrides: {
+        root: {
+          '& .MuiSwitch-switchBase': {
+            padding: 2,
+            '&.Mui-checked': { transform: 'translateX(20px)' },
+            '&.Mui-focusVisible': focusOutline,
           },
-          MuiFormControlLabel: {
-            styleOverrides: { label: { '&.Mui-disabled': { color: resolved.ink } } },
-          },
-        }),
+          '& .MuiSwitch-thumb': { width: 16, height: 16 },
+          '& .MuiSwitch-track': { borderRadius: 10 },
+        },
+      },
+    },
+    MuiCheckbox: {
+      styleOverrides: {
+        root: {
+          '& svg': { width: 18, height: 18 },
+          '&.Mui-focusVisible': focusOutline,
+          '@media (pointer: coarse)': { padding: 13 },
+        },
+      },
+    },
+    MuiRadio: {
+      styleOverrides: {
+        root: {
+          '& svg': { width: 18, height: 18 },
+          '&.Mui-focusVisible': focusOutline,
+          '@media (pointer: coarse)': { padding: 13 },
+        },
+      },
+    },
+    MuiTabs: {
+      styleOverrides: {
+        indicator: { height: 2, backgroundColor: theme.palette.primary.main },
+      },
+    },
+    MuiTab: {
+      styleOverrides: {
+        root: {
+          minHeight: 36,
+          padding: '0 12px',
+          fontSize: '0.875rem',
+          textTransform: 'none',
+          '&.Mui-focusVisible': focusOutline,
+          '&.Mui-selected': { color: theme.palette.primary.main },
+        },
+      },
+    },
     MuiAlert: {
-      styleOverrides: { root: { borderRadius: radius.sm } },
+      styleOverrides: { root: { borderRadius: 6 } },
+    },
+    MuiChip: {
+      styleOverrides: {
+        root: {
+          height: 32,
+          borderRadius: 4,
+          fontSize: '0.8125rem',
+          '&.Mui-focusVisible': focusOutline,
+        },
+      },
+    },
+    MuiTableCell: {
+      styleOverrides: {
+        root: {
+          height: 40,
+          padding: '0 12px',
+          fontSize: '0.875rem',
+          '@media (pointer: coarse)': { height: 48 },
+        },
+        head: { height: 36, fontSize: '0.8125rem', fontWeight: 600 },
+      },
     },
     MuiAppBar: {
       // The top bar carries the structural secondary tone (ink in light, surface in dark), hairline shadow.
@@ -293,10 +426,20 @@ export function buildAppTheme(
     MuiDialog: {
       // A dialog grows out of the page instead of only fading (and shrinks back on close).
       defaultProps: { slots: { transition: Grow } },
+      styleOverrides: {
+        paper: { borderRadius: 8, boxShadow: elevation.overlay },
+      },
     },
     MuiTooltip: {
       styleOverrides: {
-        tooltip: { borderRadius: radius.sm, fontSize: '0.75rem' },
+        // Surface text on ink, helper type, 8 px padding, 4 px radius.
+        tooltip: {
+          borderRadius: 4,
+          padding: '8px',
+          fontSize: '0.8125rem',
+          backgroundColor: resolved.ink,
+          color: resolved.canvas,
+        },
       },
     },
   }

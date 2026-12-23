@@ -141,8 +141,10 @@ describe('design tokens', () => {
     expect(tabularNums).toBe('tabular-nums')
   })
 
-  it('ships a 3-step elevation tier', () => {
-    expect(elevation.card).not.toBe('none')
+  it('ships a flat resting plane with only overlay and hairline elevations', () => {
+    // DESIGN.md Elevation: no resting shadows. Cards sit flat on the divider.
+    expect(elevation.card).toBe('none')
+    expect(elevation.overlay).not.toBe('none')
     expect(elevation.overlay).not.toBe(elevation.card)
     expect(elevation.header).toContain('rgba(15,23,42')
   })

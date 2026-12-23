@@ -258,18 +258,31 @@ describe('buildAppTheme', () => {
     expect(theme.palette.text.secondary).toBe(erpColors.dark.secondary)
   })
 
-  it('reads read-only (disabled) field values in the dark ink role, leaving light mode and buttons alone', () => {
-    const dark = buildAppTheme(DEFAULT_PALETTE, 'dark')
-    const input = dark.components?.MuiInputBase?.styleOverrides?.root as Record<string, Record<string, string>>
-    expect(input['&.Mui-disabled'].color).toBe(erpColors.dark.ink)
-    expect(input['& .MuiInputBase-input.Mui-disabled'].WebkitTextFillColor).toBe(erpColors.dark.ink)
-    const label = dark.components?.MuiFormLabel?.styleOverrides?.root as Record<string, Record<string, string>>
-    expect(label['&.Mui-disabled'].color).toBe(dark.palette.text.secondary)
-    // Readable on the dark surface (AA).
-    expect(getContrastRatio(erpColors.dark.ink, erpColors.dark.surface)).toBeGreaterThanOrEqual(4.5)
-    // Disabled buttons keep text.disabled; light mode keeps MUI's own.
-    expect(dark.palette.text.disabled).toBe(neutral[600])
-    expect(buildAppTheme(DEFAULT_PALETTE, 'light').components?.MuiInputBase).toBeUndefined()
+  it('reads read-only (disabled) field values in full ink in both modes, distinct from disabled actions', () => {
+    for (const mode of ['light', 'dark'] as const) {
+      const theme = buildAppTheme(DEFAULT_PALETTE, mode)
+      const input = theme.components?.MuiInputBase?.styleOverrides?.root as Record<
+        string,
+        Record<string, string>
+      >
+      expect(input['&.Mui-disabled'].color).toBe(erpColors[mode].ink)
+      expect(input['&.Mui-disabled'].backgroundColor).toBe(erpColors[mode].subtle)
+      expect(input['& .MuiInputBase-input.Mui-disabled'].WebkitTextFillColor).toBe(
+        erpColors[mode].ink,
+      )
+      const label = theme.components?.MuiFormLabel?.styleOverrides?.root as Record<
+        string,
+        Record<string, string>
+      >
+      expect(label['&.Mui-disabled'].color).toBe(theme.palette.text.secondary)
+      // Readable on the mode surface (AA).
+      expect(getContrastRatio(erpColors[mode].ink, erpColors[mode].surface)).toBeGreaterThanOrEqual(4.5)
+    }
+    // Disabled buttons stay distinct: subtle fill, secondary text, never full ink.
+    const button = buildAppTheme(DEFAULT_PALETTE, 'light').components?.MuiButton?.styleOverrides
+      ?.root as Record<string, Record<string, string>>
+    expect(button['&.Mui-disabled'].backgroundColor).toBe(erpColors.light.subtle)
+    expect(button['&.Mui-disabled'].color).toBe(erpColors.light.secondary)
   })
 
   it('uses the dark primary role for the default palette in dark mode', () => {
@@ -354,5 +367,146 @@ describe('buildAppTheme', () => {
     expect(theme.components?.MuiCard).toBeDefined()
     expect(theme.components?.MuiButton).toBeDefined()
     expect(theme.components?.MuiAppBar?.defaultProps).toMatchObject({ color: 'secondary' })
+  })
+
+  // Shared control defaults (DESIGN.md Controls and keyboard / Shapes): explicit
+  // px radii, 2 px focus outline with 2 px gap, responsive hit areas.
+  type Overrides = Record<string, Record<string, unknown>>
+
+  it('pins button geometry, rem type and an independent 2 px focus outline', () => {
+    const root = buildAppTheme().components?.MuiButton?.styleOverrides?.root as Overrides['root'] &
+      Record<string, unknown>
+    expect(root).toMatchObject({ height: 36, minHeight: 36, padding: '0 16px', borderRadius: 6 })
+    expect((root as Record<string, Record<string, unknown>>)['&.Mui-focusVisible']).toMatchObject({
+      outline: `2px solid ${erpColors.light.focus}`,
+      outlineOffset: 2,
+    })
+    // Outline only: no legacy focusRing box-shadow ring.
+    expect(
+      (root as Record<string, Record<string, unknown>>)['&.Mui-focusVisible'].boxShadow,
+    ).toBe('none')
+    expect((root as Record<string, Record<string, unknown>>)['@media (pointer: coarse)']).toMatchObject(
+      { minHeight: 44, height: 44 },
+    )
+  })
+
+  it('sizes icon buttons at 32 px, expanding to 44 px on coarse pointers', () => {
+    const root = buildAppTheme().components?.MuiIconButton?.styleOverrides?.root as Record<
+      string,
+      Record<string, unknown>
+    >
+    expect(root).toMatchObject({ width: 32, height: 32 })
+    expect(root['&.Mui-focusVisible']).toMatchObject({
+      outline: `2px solid ${erpColors.light.focus}`,
+      outlineOffset: 2,
+    })
+    expect(root['@media (pointer: coarse)']).toMatchObject({ width: 44, height: 44 })
+  })
+
+  it('keeps a 40 px outlined field and both cues on a focused invalid control', () => {
+    const theme = buildAppTheme()
+    const field = theme.components?.MuiOutlinedInput?.styleOverrides?.root as Record<
+      string,
+      Record<string, unknown>
+    >
+    expect(field).toMatchObject({ height: 40, borderRadius: 6 })
+    expect(field['&.Mui-focused']).toMatchObject({
+      outline: `2px solid ${erpColors.light.focus}`,
+      outlineOffset: 2,
+    })
+    // The error border is never replaced: the error+focused rule carries only
+    // the outline, no borderColor override.
+    const errorFocused = field['&.Mui-error.Mui-focused'] as Record<string, unknown>
+    expect(errorFocused).toMatchObject({
+      outline: `2px solid ${erpColors.light.focus}`,
+      outlineOffset: 2,
+    })
+    expect(errorFocused.borderColor).toBeUndefined()
+    const base = theme.components?.MuiInputBase?.styleOverrides?.root as Record<
+      string,
+      Record<string, unknown>
+    >
+    expect(base['&.Mui-focused']).toMatchObject({
+      outline: `2px solid ${erpColors.light.focus}`,
+      outlineOffset: 2,
+    })
+  })
+
+  it('maps menu rows, switch, checkbox, radio, tabs, tooltip, chip and table cells', () => {
+    const theme = buildAppTheme()
+    const menuItem = theme.components?.MuiMenuItem?.styleOverrides?.root as Record<
+      string,
+      Record<string, unknown>
+    >
+    expect(menuItem).toMatchObject({ minHeight: 36, padding: '0 12px' })
+    expect(menuItem['&.Mui-focusVisible']).toMatchObject({
+      outline: `2px solid ${erpColors.light.focus}`,
+      outlineOffset: 2,
+    })
+    expect(menuItem['@media (pointer: coarse)']).toMatchObject({ minHeight: 44 })
+    expect((theme.components?.MuiMenu?.styleOverrides?.paper as Record<string, unknown>)?.borderRadius).toBe(6)
+
+    expect(theme.components?.MuiSwitch?.defaultProps).toMatchObject({ size: 'small' })
+    const switchRoot = theme.components?.MuiSwitch?.styleOverrides?.root as Record<
+      string,
+      Record<string, unknown>
+    >
+    expect(switchRoot['& .MuiSwitch-thumb']).toMatchObject({ width: 16, height: 16 })
+
+    for (const name of ['MuiCheckbox', 'MuiRadio'] as const) {
+      const root = theme.components?.[name]?.styleOverrides?.root as Record<
+        string,
+        Record<string, unknown>
+      >
+      expect(root['& svg']).toMatchObject({ width: 18, height: 18 })
+      expect(root['&.Mui-focusVisible']).toMatchObject({
+        outline: `2px solid ${erpColors.light.focus}`,
+        outlineOffset: 2,
+      })
+    }
+
+    expect((theme.components?.MuiTabs?.styleOverrides?.indicator as Record<string, unknown>)?.height).toBe(2)
+    const tab = theme.components?.MuiTab?.styleOverrides?.root as Record<string, unknown>
+    expect(tab.fontSize).toBe('0.875rem')
+    expect(tab.minHeight).toBe(36)
+
+    const tooltip = theme.components?.MuiTooltip?.styleOverrides?.tooltip as Record<string, unknown>
+    expect(tooltip).toMatchObject({
+      borderRadius: 4,
+      padding: '8px',
+      fontSize: '0.8125rem',
+      backgroundColor: erpColors.light.ink,
+    })
+
+    const chip = theme.components?.MuiChip?.styleOverrides?.root as Record<string, unknown>
+    expect(chip).toMatchObject({ height: 32, borderRadius: 4, fontSize: '0.8125rem' })
+
+    const cell = theme.components?.MuiTableCell?.styleOverrides?.root as Record<
+      string,
+      Record<string, unknown>
+    >
+    expect(cell).toMatchObject({ height: 40, padding: '0 12px' })
+    expect(theme.components?.MuiTableCell?.styleOverrides?.head).toMatchObject({ height: 36 })
+    expect(cell['@media (pointer: coarse)']).toMatchObject({ height: 48 })
+  })
+
+  it('uses 8 px work surfaces, 6 px shape default and no resting card shadow', () => {
+    const theme = buildAppTheme()
+    expect(theme.shape.borderRadius).toBe(6)
+    expect((theme.components?.MuiPaper?.styleOverrides?.rounded as Record<string, unknown>)?.borderRadius).toBe(8)
+    const card = theme.components?.MuiCard?.styleOverrides?.root as Record<string, unknown>
+    expect(card).toMatchObject({ borderRadius: 8, boxShadow: 'none' })
+    expect((theme.components?.MuiDialog?.styleOverrides?.paper as Record<string, unknown>)?.borderRadius).toBe(8)
+  })
+
+  it('keeps system outlines in forced colors', () => {
+    const baseline = buildAppTheme().components?.MuiCssBaseline?.styleOverrides as unknown as Record<
+      string,
+      Record<string, Record<string, unknown>>
+    >
+    expect(baseline['@media (forced-colors: active)']['&:focus-visible']).toMatchObject({
+      outline: '2px solid Highlight',
+      outlineOffset: 2,
+    })
   })
 })

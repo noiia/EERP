@@ -121,13 +121,14 @@ export const radius = {
 } as const
 
 /**
- * Elevation tier (direction B = 3 steps). Shadows are Deep-Ocean-tinted (not pure black)
- * so depth reads as "ink", calm rather than heavy. `card` for resting surfaces, `overlay`
- * for menus/popovers/dialogs, `header` for the sticky grid/app-bar hairline.
+ * Elevation tier. DESIGN.md Elevation: a flat working plane with no resting
+ * shadows, so `card` is `none` and resting surfaces separate by divider.
+ * `overlay` for floating menus/popovers/dialogs, `header` for the app-bar
+ * hairline. Shadows are Deep-Ocean-tinted (not pure black).
  */
 export const elevation = {
   none: 'none',
-  card: '0 1px 2px 0 rgba(15,23,42,0.06), 0 1px 3px 0 rgba(15,23,42,0.04)',
+  card: 'none',
   overlay: '0 4px 12px -2px rgba(15,23,42,0.12), 0 2px 6px -2px rgba(15,23,42,0.08)',
   header: '0 1px 0 0 rgba(15,23,42,0.08)',
 } as const
