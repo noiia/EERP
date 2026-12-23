@@ -421,7 +421,9 @@ export function KanbanRenderer<T extends HasId>({
     onRecordsChange?.(records)
   }, [records, onRecordsChange])
   const [draggingId, setDraggingId] = useState<string | null>(null)
-  // Phone: the card whose "Move to" menu is open (HTML5 drag never fires on touch).
+  // The card whose "Move to" menu is open: the non-drag alternative to HTML5
+  // drag, on every viewport (drag never fires on touch). Goes through the
+  // same guarded dropCard path as a drop.
   const [moving, setMoving] = useState<{ id: string; anchor: HTMLElement } | null>(null)
 
   function statusOf(record: T): string {
@@ -636,7 +638,7 @@ export function KanbanRenderer<T extends HasId>({
                 >
                   <ColorRibbon colors={colors.get(record.id)} />
                   <CardContent sx={{ p: 1.5, '&:last-child': { pb: 1.5 } }}>
-                    {phone && canWrite ? (
+                    {canWrite ? (
                       <IconButton
                         aria-label={`${t('Move')} ${moveLabel(record)}`}
                         onClick={(e) => {
