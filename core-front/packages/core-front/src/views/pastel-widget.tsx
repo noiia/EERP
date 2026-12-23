@@ -44,19 +44,26 @@ export function TextPastelWidget({ field, value, onChange, disabled }: WidgetPro
                 setCustom('')
                 onChange(token)
               }}
-              sx={{
+              sx={(theme) => ({
                 width: 32,
                 height: 32,
                 borderRadius: '50%',
                 bgcolor: ZONE_PALETTE[token],
                 color: ZONE_TEXT,
-                border: 2,
-                borderColor: on ? 'text.primary' : 'divider',
+                // ZONE_TEXT on every pastel is >= 11:1 in both modes; divider
+                // (~1.05:1) and dark ink (~1.3:1) leave the boundary invisible.
+                border: on ? 2 : 1,
+                borderColor: ZONE_TEXT,
                 cursor: disabled ? 'default' : 'pointer',
                 fontSize: 16,
                 lineHeight: 1,
                 p: 0,
-              }}
+                '&:focus-visible': {
+                  outline: `2px solid ${theme.erp?.focus ?? theme.palette.primary.main}`,
+                  outlineOffset: 2,
+                },
+                '@media (pointer: coarse)': { width: 44, height: 44 },
+              })}
             >
               {on ? '✓' : ''}
             </Box>
