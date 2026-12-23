@@ -726,6 +726,15 @@ msgstr "Ajouter un filtre"
 msgid "No table is declared for publication."
 msgstr "Aucune table n'est déclarée pour la publication."
 
+msgid "No fields are declared for publication."
+msgstr "Aucun champ n'est déclaré pour la publication."
+
+msgid "No website users yet."
+msgstr "Aucun utilisateur du site pour le moment."
+
+msgid "No outgoing emails."
+msgstr "Aucun courriel sortant."
+
 msgid "Path — the website lives under the ERP address"
 msgstr "Chemin — le site vit sous l'adresse de l'ERP"
 

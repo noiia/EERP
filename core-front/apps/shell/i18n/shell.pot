@@ -517,6 +517,15 @@ msgstr ""
 msgid "No table is declared for publication."
 msgstr ""
 
+msgid "No fields are declared for publication."
+msgstr ""
+
+msgid "No website users yet."
+msgstr ""
+
+msgid "No outgoing emails."
+msgstr ""
+
 msgid "Path — the website lives under the ERP address"
 msgstr ""
 

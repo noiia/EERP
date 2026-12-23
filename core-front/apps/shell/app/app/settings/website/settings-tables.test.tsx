@@ -36,6 +36,31 @@ describe('PublishedDataForm', () => {
     expect(ws.savePublished).toHaveBeenCalledWith('product', { fields: ['price'], filter: { published: 'yes', kind: '' } })
   })
 
+  it('shows an empty state and saves no fields when nothing is declared', async () => {
+    ws.savePublished.mockResolvedValue({ ok: true })
+    render(<PublishedDataForm tables={[{ table: 'event', declared: [], fields: [], filter: undefined as unknown as Record<string, string> }]} />)
+    expect(screen.getByText('No fields are declared for publication.')).toBeTruthy()
+    expect(screen.queryByRole('checkbox')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByText('Saved.')).toBeTruthy()
+    expect(ws.savePublished).toHaveBeenCalledWith('event', { fields: [], filter: {} })
+  })
+
+  it('keeps visible checkboxes for declared fields and disables Save while saving', async () => {
+    let resolveSave!: (v: { ok: true }) => void
+    ws.savePublished.mockImplementation(() => new Promise<{ ok: true }>((resolve) => { resolveSave = resolve }))
+    render(<PublishedDataForm tables={[{ table: 'product', declared: ['name', 'price'], fields: ['name'], filter: {} }]} />)
+    const name = screen.getByLabelText('name') as HTMLInputElement
+    const price = screen.getByLabelText('price') as HTMLInputElement
+    expect(name.type).toBe('checkbox')
+    expect(name.checked).toBe(true)
+    expect(price.checked).toBe(false)
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true)
+    resolveSave({ ok: true })
+    expect(await screen.findByText('Saved.')).toBeTruthy()
+  })
+
   it("shows Go's message or the fallback on failure", async () => {
     ws.savePublished.mockResolvedValueOnce({ ok: false, message: 'forbidden' }).mockResolvedValueOnce({ ok: false, message: '' })
     render(<PublishedDataForm tables={[{ table: 'event', declared: [], fields: [], filter: undefined as unknown as Record<string, string> }]} />)
@@ -71,6 +96,33 @@ describe('WebsiteUsersTable', () => {
     fireEvent.click(screen.getByLabelText('Disabled'))
     expect(await screen.findByText('Could not save.')).toBeTruthy()
   })
+
+  it('shows an empty state and keeps the headers when there are no users', () => {
+    render(<WebsiteUsersTable initial={[]} />)
+    expect(screen.getByText('No website users yet.')).toBeTruthy()
+    expect(screen.getByText('Email')).toBeTruthy()
+    expect(screen.getByText('Disabled')).toBeTruthy()
+  })
+
+  it('keeps a long email inside a locally scrolling table', () => {
+    const longEmail = 'a-very-long-visitor-address-that-must-not-push-the-page-sideways@example.com'
+    render(<WebsiteUsersTable initial={[{ ...user, email: longEmail }]} />)
+    expect(screen.getByText(longEmail)).toBeTruthy()
+    expect(screen.getByRole('table').parentElement).toHaveClass('MuiTableContainer-root')
+  })
+
+  it('scopes a denied update to its row and restores the typed value', async () => {
+    ws.updateWebsiteUser.mockResolvedValueOnce({ ok: false, message: 'forbidden' })
+    render(<WebsiteUsersTable initial={[user, { ...user, id: 'u2', email: 'w@x.io' }]} />)
+    const row = screen.getByText('v@x.io').closest('tr')!
+    const other = screen.getByText('w@x.io').closest('tr')!
+    const [name] = within(row).getAllByRole('textbox')
+    fireEvent.change(name, { target: { value: 'Ada' } })
+    fireEvent.blur(name)
+    expect(await within(row).findByText('forbidden')).toBeTruthy()
+    expect(within(other).queryByText('forbidden')).toBeNull()
+    await waitFor(() => expect((within(row).getAllByRole('textbox')[0] as HTMLInputElement).value).toBe('Vi'))
+  })
 })
 
 const mail = { id: 'm1', to_address: 'a@x.io', subject: 'Hi', status: 'failed' as const, attempts: 5, next_attempt_at: '', last_error: 'relay down', sent_at: null, created_at: '2026-01-01T00:00:00Z' }
@@ -92,6 +144,40 @@ describe('OutboxTable', () => {
     render(<OutboxTable initial={[mail]} />)
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     expect(await screen.findByText('Could not retry.')).toBeTruthy()
+  })
+
+  it('shows an empty state and keeps the headers and filter when there is no mail', () => {
+    render(<OutboxTable initial={[]} />)
+    expect(screen.getByText('No outgoing emails.')).toBeTruthy()
+    expect(screen.getByText('Recipient')).toBeTruthy()
+    expect(screen.getByRole('combobox')).toBeTruthy()
+  })
+
+  it('keeps a long recipient inside a locally scrolling table', () => {
+    const longRecipient = 'a-very-long-recipient-address-that-must-not-push-the-page-sideways@example.com'
+    render(<OutboxTable initial={[{ ...mail, to_address: longRecipient }]} />)
+    expect(screen.getByText(longRecipient)).toBeTruthy()
+    expect(screen.getByRole('table').parentElement).toHaveClass('MuiTableContainer-root')
+  })
+
+  it('only offers Retry on failed mail', () => {
+    render(<OutboxTable initial={[mail, { ...mail, id: 'm2', status: 'sent' as const }]} />)
+    expect(screen.getAllByRole('button', { name: 'Retry' })).toHaveLength(1)
+  })
+
+  it('scopes a retry failure to its row and disables only its Retry while retrying', async () => {
+    let resolveRetry!: (v: { ok: false; message: string }) => void
+    ws.retryOutbox.mockImplementationOnce(() => new Promise<{ ok: false; message: string }>((resolve) => { resolveRetry = resolve }))
+    ws.listOutbox.mockResolvedValue([mail, { ...mail, id: 'm2', to_address: 'b@x.io' }])
+    render(<OutboxTable initial={[mail, { ...mail, id: 'm2', to_address: 'b@x.io' }]} />)
+    const row = screen.getByText('a@x.io').closest('tr')!
+    const other = screen.getByText('b@x.io').closest('tr')!
+    fireEvent.click(within(row).getByRole('button', { name: 'Retry' }))
+    expect((within(row).getByRole('button', { name: 'Retry' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((within(other).getByRole('button', { name: 'Retry' }) as HTMLButtonElement).disabled).toBe(false)
+    resolveRetry({ ok: false, message: '' })
+    expect(await within(row).findByText('Could not retry.')).toBeTruthy()
+    expect(within(other).queryByText('Could not retry.')).toBeNull()
   })
 
   it('filters by status', async () => {

@@ -12,7 +12,7 @@ export default async function OutboxPage() {
   await requireAuth('/settings/website/outbox')
   const mails = await listOutbox()
   return (
-    <Container maxWidth={false} sx={{ py: 4 }}>
+    <Container maxWidth={false} disableGutters>
       <Stack spacing={3}>
         <Typography variant="h4" component="h1">
           <T text="Outgoing emails" />

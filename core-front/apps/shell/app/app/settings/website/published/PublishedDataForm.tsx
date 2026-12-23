@@ -17,6 +17,7 @@ function TableCard({ table }: { table: PublishedTable }) {
   const t = useT()
   const [fields, setFields] = useState(new Set(table.fields))
   const [rows, setRows] = useState(Object.entries(table.filter ?? {}))
+  const [saving, setSaving] = useState(false)
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
 
   const toggle = (f: string) =>
@@ -30,36 +31,46 @@ function TableCard({ table }: { table: PublishedTable }) {
 
   async function save() {
     const filter = Object.fromEntries(rows.filter(([c]) => c.trim() !== ''))
-    const res = await savePublished(table.table, { fields: [...fields], filter })
-    setMsg(res.ok ? { ok: true, text: t('Saved.') } : { ok: false, text: res.message || t('Could not save.') })
+    setSaving(true)
+    try {
+      const res = await savePublished(table.table, { fields: [...fields], filter })
+      setMsg(res.ok ? { ok: true, text: t('Saved.') } : { ok: false, text: res.message || t('Could not save.') })
+    } finally {
+      setSaving(false)
+    }
   }
 
   return (
     <Card variant="outlined" sx={{ p: 2 }}>
       <Stack spacing={1}>
         <Typography variant="h6">{table.table}</Typography>
-        <Stack direction="row" sx={{ flexWrap: 'wrap' }}>
-          {table.declared.map((f) => (
-            <FormControlLabel
-              key={f}
-              label={f}
-              control={<Checkbox checked={fields.has(f)} onChange={() => toggle(f)} />}
-            />
-          ))}
-        </Stack>
+        {table.declared.length === 0 ? (
+          <Typography color="text.secondary">{t('No fields are declared for publication.')}</Typography>
+        ) : (
+          <Stack direction="row" sx={{ flexWrap: 'wrap' }}>
+            {table.declared.map((f) => (
+              <FormControlLabel
+                key={f}
+                label={f}
+                disabled={saving}
+                control={<Checkbox checked={fields.has(f)} disabled={saving} onChange={() => toggle(f)} />}
+              />
+            ))}
+          </Stack>
+        )}
         <Typography variant="subtitle2">{t('Only rows where')}</Typography>
         {rows.map(([c, v], i) => (
-          <Stack key={i} direction="row" spacing={1}>
-            <TextField size="small" label={t('Column')} value={c} onChange={(e) => setRow(i, 0, e.target.value)} />
-            <TextField size="small" label={t('Value')} value={v} onChange={(e) => setRow(i, 1, e.target.value)} />
-            <IconButton aria-label={t('Remove filter')} onClick={() => setRows((p) => p.filter((_, j) => j !== i))}>
+          <Stack key={i} direction="row" spacing={1} sx={{ flexWrap: 'wrap', alignItems: 'flex-start' }}>
+            <TextField size="small" label={t('Column')} value={c} disabled={saving} sx={{ flex: '1 1 120px', minWidth: 0 }} onChange={(e) => setRow(i, 0, e.target.value)} />
+            <TextField size="small" label={t('Value')} value={v} disabled={saving} sx={{ flex: '1 1 120px', minWidth: 0 }} onChange={(e) => setRow(i, 1, e.target.value)} />
+            <IconButton aria-label={t('Remove filter')} disabled={saving} sx={{ minWidth: 44, minHeight: 44 }} onClick={() => setRows((p) => p.filter((_, j) => j !== i))}>
               ×
             </IconButton>
           </Stack>
         ))}
-        <Stack direction="row" spacing={1}>
-          <Button onClick={() => setRows((p) => [...p, ['', '']])}>{t('Add filter')}</Button>
-          <Button variant="contained" onClick={() => void save()}>
+        <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }}>
+          <Button disabled={saving} onClick={() => setRows((p) => [...p, ['', '']])}>{t('Add filter')}</Button>
+          <Button variant="contained" disabled={saving} onClick={() => void save()}>
             {t('Save')}
           </Button>
         </Stack>
