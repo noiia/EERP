@@ -302,6 +302,32 @@ describe('createFormStore behaviors', () => {
       expect(store.getState().draft.subtotal).toBe(14)
     })
 
+    it.each([
+      [{ id: '1' }, '1'],
+      [{}, 'new'],
+    ])('ctx.action asks the server for the record (%o -> %s)', async (seed, id) => {
+      behaviorRegistry.clear()
+      registerFieldFunction({ entity: 'lines', name: 'lines.subtotal', depends: [], handler: () => 0 })
+      registerOnChange({
+        entity: 'lines', name: 'lines.priceOf', onChange: ['country'],
+        handler: async (d, ctx) => (d.country ? { price: (await ctx.action!('onchange', { country: d.country })).price as number } : undefined),
+      })
+      const call = vi.fn(async () => ({ price: 9 }))
+      const store = createFormStore(behaviorDescriptor, lineActions().actions, seed, call)
+      store.getState().setField('country', 'FR')
+      await vi.waitFor(() => expect(store.getState().draft.price).toBe(9))
+      expect(call).toHaveBeenCalledWith(id, 'onchange', { country: 'FR' })
+    })
+
+    it('ctx.action is absent when the host gave none', () => {
+      behaviorRegistry.clear()
+      registerFieldFunction({ entity: 'lines', name: 'lines.subtotal', depends: [], handler: () => 0 })
+      const seen = vi.fn()
+      registerOnChange({ entity: 'lines', name: 'lines.priceOf', onChange: ['country'], handler: (_d, ctx) => void seen(ctx.action) })
+      createFormStore(behaviorDescriptor, lineActions().actions, { id: '1' }).getState().setField('country', 'FR')
+      expect(seen).toHaveBeenCalledWith(undefined)
+    })
+
     it('drops a stale run when a newer one started', async () => {
       behaviorRegistry.clear()
       registerFieldFunction({ entity: 'lines', name: 'lines.subtotal', depends: [], handler: () => 0 })

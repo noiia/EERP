@@ -418,8 +418,16 @@ function FormRenderer<T extends HasId>({
   const router = useRouter()
   const pathname = usePathname()
   const searchParams = useSearchParams()
+  const formRelationOps = useRelationOps()
   const [store] = useState(() =>
-    createFormStore(descriptor, actions, initialData[0] ?? newFormSeed(descriptor, searchParams)),
+    createFormStore(
+      descriptor,
+      actions,
+      initialData[0] ?? newFormSeed(descriptor, searchParams),
+      formRelationOps?.action
+        ? (id, action, body) => formRelationOps.action!(descriptor.entity, id, action, body)
+        : undefined,
+    ),
   )
   const draft = useFormDraft(store)
   const dirty = useFormDirty(store)

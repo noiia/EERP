@@ -4,6 +4,7 @@ import { ApiError, toApiError } from '../api/errors'
 import {
   applyBehaviors,
   type AsyncOnChange,
+  type OnChangeContext,
   buildBehaviorPlan,
   seedDefaults,
   stripUnstored,
@@ -93,6 +94,10 @@ export function createFormStore<T extends HasId>(
   descriptor: ViewDescriptor<T>,
   actions: EntityActions<T>,
   initial: Partial<T> = {},
+  /** How on_change handlers ask the server (OnChangeContext.action): a POST
+   * /{entity}/{id}/{action} that revalidates nothing, so a preview never
+   * re-renders the page under the draft. */
+  onChangeAction?: (id: string, action: string, body?: unknown) => Promise<unknown>,
 ): FormStoreApi<T> {
   // Resolve compute/on_change/store behaviors once (throws on cycles or unknown
   // function names — a module bug, not a runtime condition). Seeding first fills
@@ -106,6 +111,17 @@ export function createFormStore<T extends HasId>(
   const runs = new Map<string, number>()
   const inflight = new Set<Promise<unknown>>()
   let setState: ((fn: (s: FormState<T>) => Partial<FormState<T>>) => void) | null = null
+  let getState: (() => FormState<T>) | null = null
+  // on_change handlers ask the server for the form's own entity: the record's
+  // id, or 'new' before its first save.
+  const ctx: OnChangeContext = onChangeAction
+    ? {
+        action: async (name, body) => {
+          const id = (getState?.()?.draft as Partial<HasId> | undefined)?.id
+          return ((await onChangeAction(id != null ? String(id) : 'new', name, body)) ?? {}) as Record<string, unknown>
+        },
+      }
+    : {}
   const onAsync: AsyncOnChange = (handler, promise) => {
     const run = (runs.get(handler.name) ?? 0) + 1
     runs.set(handler.name, run)
@@ -119,6 +135,7 @@ export function createFormStore<T extends HasId>(
             { ...state.draft, ...patch } as DraftRecord,
             Object.keys(patch),
             onAsync,
+            ctx,
           ) as Partial<T>,
         }))
       })
@@ -143,11 +160,12 @@ export function createFormStore<T extends HasId>(
     // literal default seeding an initial score).
     const hasId = (record as Partial<HasId>).id != null
     const changed = hasId ? null : Object.keys(defaulted)
-    return applyBehaviors(plan, defaulted, changed, onAsync) as Partial<T>
+    return applyBehaviors(plan, defaulted, changed, onAsync, ctx) as Partial<T>
   }
 
   return createStore<FormState<T>>((set, get) => {
     setState = set
+    getState = get
     return {
     draft: seed(initial),
     dirty: false,
@@ -164,6 +182,7 @@ export function createFormStore<T extends HasId>(
           { ...state.draft, [key]: value } as DraftRecord,
           [key as string],
           onAsync,
+          ctx,
         ) as Partial<T>,
         dirty: true,
       })),

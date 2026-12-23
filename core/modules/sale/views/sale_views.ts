@@ -6,6 +6,7 @@ import { quoteLineRoutes } from './quote_line_views'
 import { saleTaxRoutes } from './sale_tax_views'
 import { priceListRoutes } from './price_list_views'
 import { productTaxesOperations, variantTaxesOperations } from './product_tax_views'
+import './line_onchange'
 import { invoiceReport } from '../reports/invoice_report'
 import { quoteReport } from '../reports/quote_report'
 

@@ -37,6 +37,13 @@ export interface FieldFunction {
   handler: (draft: Readonly<DraftRecord>) => unknown
 }
 
+/** What an on_change handler may reach beyond the draft. */
+export interface OnChangeContext {
+  /** `POST /{entity}/{id or 'new'}/{action}` for the form's own entity,
+   * resolving to Go's answer; undefined where the host bound no actions. */
+  action?: (action: string, body?: unknown) => Promise<Record<string, unknown>>
+}
+
 export interface OnChangeHandler {
   entity: string
   name: string
@@ -44,10 +51,12 @@ export interface OnChangeHandler {
   onChange: string[]
   /** Returns a partial draft patch to merge (or nothing) — or a Promise of one,
    * for a handler that must ask the server (e.g. a sale line reading its
-   * variant's price and taxes). An async patch lands once it resolves, unless a
-   * newer run of the same handler, or a reload of the draft, made it stale. */
+   * variant's price and taxes, through `ctx.action`). An async patch lands once
+   * it resolves, unless a newer run of the same handler, or a reload of the
+   * draft, made it stale. */
   handler: (
     draft: Readonly<DraftRecord>,
+    ctx: OnChangeContext,
   ) => Partial<DraftRecord> | void | Promise<Partial<DraftRecord> | void>
 }
 
@@ -282,6 +291,7 @@ export function applyBehaviors(
   draft: DraftRecord,
   changed: string[] | null,
   onAsync?: AsyncOnChange,
+  ctx: OnChangeContext = {},
 ): DraftRecord {
   const next: DraftRecord = { ...draft }
   const changedSet = changed === null ? null : new Set(changed)
@@ -289,7 +299,7 @@ export function applyBehaviors(
   if (changedSet !== null) {
     for (const handler of plan.onChange) {
       if (!handler.onChange.some((k) => changedSet.has(k))) continue
-      const patch = handler.handler(next)
+      const patch = handler.handler(next, ctx)
       if (patch instanceof Promise) {
         onAsync?.(handler, patch)
         continue

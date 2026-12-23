@@ -31,6 +31,20 @@ export async function listRecordsPage(
   return settleAction(() => createServerApiClient().listWithTotal<RelationRecord>(entity, options))
 }
 
+// A record's server step for a relation wizard's on_change (e.g. a sale line
+// previewing its variant's price and taxes): POST /{entity}/{id}/{action}.
+export async function relationRecordAction(
+  entity: string,
+  id: string,
+  action: string,
+  body?: unknown,
+): Promise<unknown> {
+  // No revalidation: a preview changes nothing.
+  return settleAction(() =>
+    apiRequest('POST', `/${entity}/${encodeURIComponent(id)}/${encodeURIComponent(action)}`, body),
+  )
+}
+
 export async function getRecord(entity: string, id: string): Promise<RelationRecord | ActionError> {
   return settleAction(() => createServerApiClient().get<RelationRecord>(entity, id))
 }

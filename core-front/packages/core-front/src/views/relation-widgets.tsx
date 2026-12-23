@@ -428,6 +428,7 @@ export function RelationCreateWizard({
         },
       },
       (record ?? preset) as Partial<RelationRecord>,
+      ops.action ? (id, action, body) => ops.action!(rel.entity, id, action, body) : undefined,
     ),
   )
   const draft = useFormDraft(store)

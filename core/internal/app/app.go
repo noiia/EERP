@@ -1278,6 +1278,8 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	saleLineGroup.POST("", saleLineHandler.Create)
 	saleLineGroup.PUT("/:id", saleLineHandler.Update)
 	saleLineGroup.DELETE("/:id", saleLineHandler.Delete)
+	// The line form's on_change preview (onchange.go): writes nothing.
+	saleLineGroup.POST("/:id/onchange", saleLineHandler.OnChange)
 
 	// ── sale: sale_line_tax Create/Delete overrides ──────────────────────────
 	// Tagging/untagging a tax onto a sale_line recomputes that line's own
@@ -1352,6 +1354,8 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	quoteLineGroup.POST("", quoteLineHandler.Create)
 	quoteLineGroup.PUT("/:id", quoteLineHandler.Update)
 	quoteLineGroup.DELETE("/:id", quoteLineHandler.Delete)
+	// The line form's on_change preview (onchange.go): writes nothing.
+	quoteLineGroup.POST("/:id/onchange", quoteLineHandler.OnChange)
 	// quote_line_tax: same recompute cascade as sale_line_tax above.
 	quoteLineTaxGroup := srv.Echo().Group("/api/v1/quote_line_tax", jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
 	quoteLineTaxGroup.POST("", quoteLineHandler.CreateLineTax)
