@@ -23,6 +23,11 @@ type FieldMeta struct {
 	Column    string // DB column name from db tag
 	GoType    string // human-readable Go type, e.g. "string", "uuid.UUID", "*time.Time"
 	Nullable  bool   // true when the field is a pointer type
+	// Defaulted marks a non-nullable field whose column carries a DB
+	// DEFAULT (the boot migration adds one to every value-type column):
+	// the client may omit it on create and the DB fills the zero value.
+	// Set via WithDefaultedFields.
+	Defaulted bool
 	ReadOnly  bool   // true when marked read-only via Option or api.yaml
 	IndexPath []int  // FieldByIndex path, from cache.FieldMeta
 	// Groups gates this field to callers whose resolved group set (core/orm/
@@ -85,6 +90,7 @@ type regOptions struct {
 	excluded     bool
 	publicFields []string
 	fieldGroups  map[string][]string
+	defaulted    []string
 	rowScope     RowScopeFunc
 }
 
@@ -120,6 +126,16 @@ func WithFieldGroups(groups map[string][]string) Option {
 // error fails closed — the query is not run. The condition binds its values
 // as $n parameters, renumbered like every other query.Condition.
 type RowScopeFunc func(ctx context.Context) (cond query.Condition, ok bool, err error)
+
+// WithDefaultedFields marks the named columns as carrying a DB DEFAULT
+// (e.g. a boot-migration `INTEGER NOT NULL DEFAULT 0` added after the
+// table existed). They stay non-nullable and writable, but a create that
+// omits them is valid: the DB fills the default instead of the generic
+// CRUD 422ing on "missing required fields". Use only for columns whose
+// DDL really has a DEFAULT.
+func WithDefaultedFields(fields ...string) Option {
+	return func(o *regOptions) { o.defaulted = append(o.defaulted, fields...) }
+}
 
 // WithRowScope restricts every generic CRUD read and write on the table to
 // the rows fn allows for the request's caller. See ADR-038.
@@ -480,6 +496,7 @@ func applyAPIConfig(meta *TableMeta, cfg *apiConfig) {
 func buildFromCache(t reflect.Type, sm cache.StructMeta, o *regOptions) TableMeta {
 	excludeSet := toSet(o.excludeCols)
 	roSet := toSet(o.readOnly)
+	defaultedSet := toSet(o.defaulted)
 
 	fields := make([]FieldMeta, 0, len(sm.Fields))
 	var pkField FieldMeta
@@ -494,6 +511,7 @@ func buildFromCache(t reflect.Type, sm cache.StructMeta, o *regOptions) TableMet
 			Column:    cf.Column,
 			GoType:    goTypeName(cf.Type),
 			Nullable:  cf.Type.Kind() == reflect.Pointer,
+			Defaulted: defaultedSet[cf.Column],
 			ReadOnly:  roSet[cf.Column] || cf.Generated,
 			IndexPath: cf.IndexPath,
 			Groups:    o.fieldGroups[cf.Column],

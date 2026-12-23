@@ -75,6 +75,7 @@ import { SearchBar } from './search-bar'
 import { StatusBar } from './status-bar'
 import { BannerScope, BannerSlot, ViewBanner } from './banner'
 import { FormContextProvider } from './form-context'
+import { trackSave } from './save-feedback'
 import { resolveStatusBar, type StatusBarConfig } from '../api/status-bar-config'
 import { layout as layoutTokens, tabularNums } from './tokens'
 import { useUiStore } from './ui-store'
@@ -1220,6 +1221,8 @@ function TreeRenderer<T extends HasId>({
   // setter below still uses the functional form, so this stays safe even if
   // liveRecords/selectedIds have moved on by the time a promise resolves.
   const canDelete = usePermission(`${descriptor.entity}:${descriptor.entity}:delete`)
+  const canWrite = usePermission(`${descriptor.entity}:${descriptor.entity}:write`)
+  const [inlineEditError, setInlineEditError] = useState<SerializedError | null>(null)
   const [bulkDeleteError, setBulkDeleteError] = useState<string | null>(null)
   const handleBulkDelete = (ids: string[]) => {
     if (!actions.remove) return
@@ -1384,6 +1387,10 @@ function TreeRenderer<T extends HasId>({
         .map((f) => {
           // Phone: columns keep a readable width and the grid scrolls sideways instead.
           const col: GridColDef = { field: f.name, headerName: t(fieldLabel(f)), flex: 1, ...(phone && { minWidth: 140 }) }
+          if (descriptor.inlineEditFields?.includes(f.name) && canWrite && !descriptor.readOnly) {
+            col.editable = true
+            col.type = 'number'
+          }
           // 'user-presence' is display-only: the row IS a user record (its
           // own id is the user id), so this renders that row's avatar + live
           // presence bubble beside the field's own value instead of the bare
@@ -1425,6 +1432,22 @@ function TreeRenderer<T extends HasId>({
           valueFormatter: (v: unknown) => formatDistance(v as number | null, unitSystem, i18nLocale),
         })
       }
+      // Inline edit (descriptor.inlineEditFields): commit through
+      // actions.update wrapped in trackSave, keep the edited value in the
+      // shared liveRecords until the next load, and throw on failure so
+      // onProcessRowUpdateError surfaces it (the grid restores the old cell).
+      const processRowUpdate = async (newRow: Record<string, unknown>, oldRow: Record<string, unknown>) => {
+        const field = (descriptor.inlineEditFields ?? []).find((name) => newRow[name] !== oldRow[name])
+        if (!field) return oldRow
+        const raw = newRow[field]
+        if (raw === '' || raw == null || (typeof raw === 'string' && raw.trim() === '')) return oldRow
+        const value = typeof raw === 'number' ? raw : Number(raw)
+        if (Number.isNaN(value) || value === oldRow[field]) return oldRow
+        setInlineEditError(null)
+        await trackSave(() => actions.update(String(newRow.id), { [field]: value } as Partial<T>))
+        setLiveRecords((prev) => prev.map((r) => (r.id === newRow.id ? ({ ...r, [field]: value } as T) : r)))
+        return { ...newRow, [field]: value }
+      }
       // A formPath makes rows navigable: clicking one opens that record's form.
       const { formPath } = descriptor
       content = (
@@ -1465,6 +1488,8 @@ function TreeRenderer<T extends HasId>({
                   }
                 : undefined
             }
+            processRowUpdate={descriptor.inlineEditFields?.length ? processRowUpdate : undefined}
+            onProcessRowUpdateError={(error) => setInlineEditError(serializeError(toApiError(error)))}
             loading={pageLoading}
             paginationModel={paginationModel}
             onPaginationModelChange={setPaginationModel}
@@ -1548,7 +1573,7 @@ function TreeRenderer<T extends HasId>({
       <ViewBanner status="error" open={Boolean(bulkDeleteError)}>
         {bulkDeleteError}
       </ViewBanner>
-      <ErrorAlert error={pageError} />
+      <ErrorAlert error={inlineEditError ?? pageError} />
       <DisplayModeSwitcher
         entity={descriptor.entity}
         mode={mode}

@@ -440,26 +440,11 @@ func (h *Handler) linkedBillingLineTaxes(ctx context.Context, tenant, lineID uui
 
 // computeBillingLineTotal is the pure money math behind a billing line's own
 // Subtotal/Total — pulled out so it's testable without a DB (see
-// handler_test.go). Mirrors sale/handler.go's computeLineTotal exactly
-// (base is just UnitPrice here, no quantity concept — see module.go's
-// PropertyManagementBillingLine doc comment), included switching between
-// tax_excluded/tax_included the same way; duplicated rather than
-// shared/exported across modules, same "small helper, one file each" posture
-// toColumnMap/errorJSON already take in both handler.go files.
+// handler_test.go). Delegates to sale.ComputeLineTotal: base is just
+// UnitPrice here, no quantity concept — see module.go's
+// PropertyManagementBillingLine doc comment.
 func computeBillingLineTotal(base, legacyRate float64, taxes []sale.SaleTax, included bool) (subtotal, total float64) {
-	rate := legacyRate
-	var fixed float64
-	for _, t := range taxes {
-		if t.Kind == "fixed" {
-			fixed += t.Amount
-		} else {
-			rate += t.Rate
-		}
-	}
-	if included {
-		return (base - fixed) / (1 + rate), base
-	}
-	return base, base + base*rate + fixed
+	return sale.ComputeLineTotal(base, legacyRate, taxes, included)
 }
 
 // CreateRentReceiptLine handles POST /api/v1/property_management_rent_receipt_line

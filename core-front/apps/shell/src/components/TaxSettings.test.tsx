@@ -26,6 +26,11 @@ describe('TaxSettings', () => {
     expect(screen.getByLabelText(/tax computed on top of the price/i)).not.toBeChecked()
   })
 
+  it('explains the ascending-rank tax cascade', () => {
+    render(<TaxSettings canEdit initialSettings={excluded} />)
+    expect(screen.getByText(/Taxes are computed by ascending rank/i)).toBeInTheDocument()
+  })
+
   it('saves immediately when the mode is switched', async () => {
     render(<TaxSettings canEdit initialSettings={excluded} />)
     fireEvent.click(screen.getByLabelText(/tax already included in the price/i))

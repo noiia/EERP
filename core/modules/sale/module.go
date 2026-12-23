@@ -219,6 +219,12 @@ type SaleTax struct {
 	// Amount: a flat monetary value added once per line regardless of its
 	// base price, read only when Kind == "fixed".
 	Amount float64 `db:"amount" json:"amount"`
+	// Rank orders the tax cascade: lower ranks are computed first, each
+	// rank on the base plus the taxes of the previous ranks; taxes sharing
+	// a rank share the same base and are summed. Negative values allowed;
+	// default 0 (the boot migration adds the column with DEFAULT 0, so
+	// pre-rank taxes all sit at DefaultTaxRank).
+	Rank int `db:"rank" json:"rank"`
 }
 
 // SaleLineTax is the many2many junction behind SaleLine's own `taxes` tags
@@ -386,7 +392,9 @@ func (m *saleModule) Register() error {
 	if err := orm.Register[SaleLine](orm.WithReadOnlyFields("price_list_id", "price_locked")); err != nil {
 		return err
 	}
-	if err := orm.Register[SaleTax](); err != nil {
+	// Rank's column is `INTEGER NOT NULL DEFAULT 0` (boot migration), so a
+	// create may omit it and land at DefaultTaxRank.
+	if err := orm.Register[SaleTax](orm.WithDefaultedFields("rank")); err != nil {
 		return err
 	}
 	if err := orm.Register[SaleLineTax](); err != nil {

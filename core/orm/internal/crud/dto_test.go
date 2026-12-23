@@ -42,6 +42,22 @@ func TestBuildResponse_GroupGating(t *testing.T) {
 	}
 }
 
+func TestValidateRequest_DefaultedFieldMayBeOmittedOnCreate(t *testing.T) {
+	meta := registry.TableMeta{Fields: []registry.FieldMeta{
+		{Name: "name", Column: "name", GoType: "string"},
+		{Name: "rank", Column: "rank", GoType: "int", Defaulted: true},
+	}}
+	if _, err := ValidateRequest(meta, map[string]any{"name": "VAT 20%"}, true); err != nil {
+		t.Fatalf("create without a defaulted field: %v", err)
+	}
+	if _, err := ValidateRequest(meta, map[string]any{"rank": 2}, true); err == nil {
+		t.Fatal("create without a required field: want error, got nil")
+	}
+	if got, err := ValidateRequest(meta, map[string]any{"name": "VAT 20%", "rank": 3}, true); err != nil || got["rank"] != 3 {
+		t.Fatalf("explicit defaulted value: got %v, err %v", got, err)
+	}
+}
+
 func TestBuildResponse_UngatedFieldsUnaffectedByEmptyGroups(t *testing.T) {
 	meta := registry.TableMeta{
 		Fields: []registry.FieldMeta{

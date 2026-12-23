@@ -205,7 +205,7 @@ func (h *QuoteHandler) snapshotFromVariant(ctx context.Context, tenant uuid.UUID
 	if line.UomID, line.Unit, err = resolveLineUnit(ctx, h.uoms, tenant, line.UomID, product.UomID); err != nil {
 		return uuid.Nil, err
 	}
-	line.TaxRate = percentageRate(taxes) + variantRate(variant)
+	line.TaxRate = effectiveRate(variantRate(variant), taxes)
 	line.UnitPrice = resolveUnitPrice(product, variant)
 	return product.ID, nil
 }

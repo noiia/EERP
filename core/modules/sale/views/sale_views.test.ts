@@ -40,6 +40,20 @@ describe('sale FrontModule', () => {
     expect(taxes.descriptor.hideFromTopBar).toBe(true)
   })
 
+  it('tax list opens ordered by rank with rank inline-editable', () => {
+    const taxes = sale.routes.find((r) => r.path === '/sale/taxes')!
+    expect(taxes.descriptor.listFilter).toEqual({ order: 'rank' })
+    expect(taxes.descriptor.inlineEditFields).toEqual(['rank'])
+    expect(taxes.descriptor.fields.find((f) => f.name === 'rank')).toMatchObject({ type: 'number', widget: 'int' })
+  })
+
+  it('a user-chosen order overrides the tax list rank default', async () => {
+    const { mergeListOptions } = await import('@eerp/core-front')
+    const taxes = sale.routes.find((r) => r.path === '/sale/taxes')!
+    expect(mergeListOptions(taxes.descriptor.listFilter!, { order: 'name' })?.order).toBe('name')
+    expect(mergeListOptions(taxes.descriptor.listFilter!, undefined)?.order).toBe('rank')
+  })
+
   it('registers a Taxes line in sale\'s own Configuration header menu', () => {
     const configuration = headerMenuRegistry.forModule('sale').find((m) => m.name === 'configuration')
     expect(configuration?.entries).toContainEqual({

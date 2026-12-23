@@ -155,6 +155,7 @@ type bootTax struct {
 	Kind   string  `json:"kind"`
 	Rate   float64 `json:"rate"`
 	Amount float64 `json:"amount"`
+	Rank   int     `json:"rank"`
 }
 
 type bootVariant struct {
@@ -322,7 +323,7 @@ func (h *Handler) catalog(ctx context.Context, tenant uuid.UUID, since *time.Tim
 		ids = append(ids, p.ID)
 	}
 
-	trows, err := h.db.Query(ctx, `SELECT pt.product_id, t.kind, t.rate, t.amount FROM product_tax pt
+	trows, err := h.db.Query(ctx, `SELECT pt.product_id, t.kind, t.rate, t.amount, t.rank FROM product_tax pt
 		JOIN sale_tax t ON t.id = pt.sale_tax_id AND t.tenant_id = pt.tenant_id AND t.deleted_at IS NULL
 		WHERE pt.tenant_id=$1 AND pt.deleted_at IS NULL AND pt.product_id = ANY($2) ORDER BY t.name, t.id`, tenant, ids)
 	if err != nil {
@@ -332,7 +333,7 @@ func (h *Handler) catalog(ctx context.Context, tenant uuid.UUID, since *time.Tim
 	for trows.Next() {
 		var pid uuid.UUID
 		var t bootTax
-		if err := trows.Scan(&pid, &t.Kind, &t.Rate, &t.Amount); err != nil {
+		if err := trows.Scan(&pid, &t.Kind, &t.Rate, &t.Amount, &t.Rank); err != nil {
 			return nil, nil, err
 		}
 		out[byID[pid]].Taxes = append(out[byID[pid]].Taxes, t)

@@ -207,3 +207,6 @@ msgstr ""
 
 msgid "Name"
 msgstr ""
+
+msgid "Rank"
+msgstr ""

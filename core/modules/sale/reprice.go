@@ -104,7 +104,7 @@ func repriceInvoice(ctx context.Context, tx *orm.Tx, tenant, id uuid.UUID, now t
 		if err != nil {
 			return err
 		}
-		l.Subtotal, l.Total = computeLineTotal(l.Quantity*l.UnitPrice, l.TaxRate, taxes, taxIncluded)
+		l.Subtotal, l.Total = ComputeLineTotal(l.Quantity*l.UnitPrice, l.TaxRate, taxes, taxIncluded)
 		if _, err := repo.Update(ctx, l, l.ID); err != nil {
 			return err
 		}

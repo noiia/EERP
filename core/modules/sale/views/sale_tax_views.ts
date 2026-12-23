@@ -18,6 +18,8 @@ export interface SaleTax {
   rate?: number
   /** A flat amount added once per line; read only when kind is 'fixed'. */
   amount?: number
+  /** Cascade rank: lower ranks are computed first, same rank = same base. */
+  rank?: number
 }
 
 // Both modes stay on the form at once (the user's own request) — `states.
@@ -29,6 +31,7 @@ export interface SaleTax {
 const saleTaxFields: ViewDescriptor['fields'] = [
   { name: 'name', label: 'Name', type: 'text', required: true },
   { name: 'kind', label: 'Type', type: 'selection', selection: { options: ['percentage', 'fixed'] } },
+  { name: 'rank', label: 'Rank', type: 'number', widget: 'int' },
   {
     name: 'rate',
     label: 'Rate',
@@ -56,6 +59,8 @@ const saleTaxListView: ViewDescriptor = {
   entity: 'sale_tax',
   viewType: 'tree',
   fields: saleTaxFields,
+  listFilter: { order: 'rank' },
+  inlineEditFields: ['rank'],
   formPath: '/sale/taxes/:id',
   createPermission: 'sale_tax:sale_tax:write',
   permissions: ['sale_tax:sale_tax:read'],

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"reflect"
+	"sort"
 	"time"
 
 	"core/internal/auth"
@@ -116,7 +117,7 @@ func (h *Handler) Create(c *echo.Context) error {
 	if err != nil {
 		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not resolve the tax price mode.")
 	}
-	body.Subtotal, body.Total = computeLineTotal(body.Quantity*body.UnitPrice, body.TaxRate, taxes, included)
+	body.Subtotal, body.Total = ComputeLineTotal(body.Quantity*body.UnitPrice, body.TaxRate, taxes, included)
 
 	created, err := h.lines.Create(ctx, body)
 	if err != nil {
@@ -207,7 +208,7 @@ func (h *Handler) Update(c *echo.Context) error {
 	if err != nil {
 		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not resolve the tax price mode.")
 	}
-	merged.Subtotal, merged.Total = computeLineTotal(merged.Quantity*merged.UnitPrice, merged.TaxRate, taxes, included)
+	merged.Subtotal, merged.Total = ComputeLineTotal(merged.Quantity*merged.UnitPrice, merged.TaxRate, taxes, included)
 
 	updated, err := h.lines.Update(ctx, merged, id)
 	if err != nil {
@@ -321,7 +322,7 @@ func (h *Handler) recomputeLineAndInvoice(ctx context.Context, identity auth.Ide
 	if err != nil {
 		return err
 	}
-	line.Subtotal, line.Total = computeLineTotal(line.Quantity*line.UnitPrice, line.TaxRate, taxes, included)
+	line.Subtotal, line.Total = ComputeLineTotal(line.Quantity*line.UnitPrice, line.TaxRate, taxes, included)
 	if _, err := h.lines.Update(ctx, line, lineID); err != nil {
 		return err
 	}
@@ -369,42 +370,101 @@ func ResolveTaxes(ctx context.Context, taxes *orm.Repository[SaleTax], tenant uu
 	return out, nil
 }
 
-// computeLineTotal is the pure money math behind a line's own Subtotal/Total
+// DefaultTaxRank is the level of every tax created before ranks existed (the
+// boot migration adds the column with DEFAULT 0).
+const DefaultTaxRank = 0
+
+type taxLevel struct {
+	rank        int
+	rate, fixed float64
+}
+
+// taxLevels groups the taxes by rank, ascending. The line's legacy rate joins DefaultTaxRank.
+func taxLevels(legacyRate float64, taxes []SaleTax) []taxLevel {
+	byRank := map[int]*taxLevel{}
+	level := func(rank int) *taxLevel {
+		l, ok := byRank[rank]
+		if !ok {
+			l = &taxLevel{rank: rank}
+			byRank[rank] = l
+		}
+		return l
+	}
+	if legacyRate != 0 {
+		level(DefaultTaxRank).rate += legacyRate
+	}
+	for _, t := range taxes {
+		l := level(t.Rank)
+		if t.Kind == "fixed" {
+			l.fixed += t.Amount
+		} else {
+			l.rate += t.Rate
+		}
+	}
+	out := make([]taxLevel, 0, len(byRank))
+	for _, l := range byRank {
+		out = append(out, *l)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].rank < out[j].rank })
+	return out
+}
+
+// ComputeLineTotal is the pure money math behind a line's own Subtotal/Total
 // — pulled out so it's testable without a DB (see handler_test.go). base is
 // quantity × unit_price; legacyRate is the line's own product-resolved
 // TaxRate (module.go's SaleLine.Total doc comment: kept, not replaced);
-// taxes are the tags on top, each either a percentage (of base) or a flat
-// fixed amount. All three rate sources stack additively — a line can carry a
-// product's own VAT AND an eco-tax tag AND a fixed stamp-duty tag at once.
+// taxes are the tags on top, each either a percentage or a flat fixed
+// amount. Taxes cascade by ascending rank: each rank is computed on the
+// base plus the taxes of the previous ranks; taxes sharing a rank share
+// the same base and are summed. The legacy rate joins DefaultTaxRank.
 //
 // included selects which of base's two possible meanings applies (Settings
 // -> Global settings -> Tax, internal/settings.TaxPriceModeKey):
 //   - false (tax_excluded, the original behavior): base is already
-//     tax-free — total is base plus every rate/fixed tax computed on top of
-//     it ("12€ + 20% tax" -> 14.40€).
+//     tax-free — total is base plus every rank's tax computed on top of it
+//     ("12€ + 20% tax" -> 14.40€).
 //   - true (tax_included): base is the FINAL, tax-inclusive price as
 //     entered/resolved — total is simply base, and subtotal is solved for
-//     backwards so the tax breakdown (invoice Subtotal/TaxAmount) still adds
-//     up ("12€ including 20% tax" stays 12€, of which 10€ is the pre-tax
-//     subtotal and 2€ is tax).
-//
-// Either way, subtotal*rate + fixed == total-subtotal: the same "stack of
-// rate and fixed taxes over one base" model, solved in whichever direction
-// included calls for.
-func computeLineTotal(base, legacyRate float64, taxes []SaleTax, included bool) (subtotal, total float64) {
-	rate := legacyRate
-	var fixed float64
-	for _, t := range taxes {
-		if t.Kind == "fixed" {
-			fixed += t.Amount
-		} else {
-			rate += t.Rate
+//     backwards, highest rank first, so the tax breakdown
+//     (invoice Subtotal/TaxAmount) still adds up ("12€ including 20% tax"
+//     stays 12€, of which 10€ is the pre-tax subtotal and 2€ is tax).
+func ComputeLineTotal(base, legacyRate float64, taxes []SaleTax, included bool) (subtotal, total float64) {
+	levels := taxLevels(legacyRate, taxes)
+	if included {
+		sub := base
+		for i := len(levels) - 1; i >= 0; i-- {
+			sub = (sub - levels[i].fixed) / (1 + levels[i].rate)
+		}
+		return sub, base
+	}
+	acc := base
+	for _, l := range levels {
+		acc = acc + acc*l.rate + l.fixed
+	}
+	return base, acc
+}
+
+// effectiveRate is the single rate reproducing a quote line's percentage taxes (quotes ignore
+// fixed amounts, as before). One rate-bearing level -> the plain sum, identical to the old
+// percentageRate(taxes)+legacyRate; several -> compounded.
+func effectiveRate(legacyRate float64, taxes []SaleTax) float64 {
+	var levels []taxLevel
+	for _, l := range taxLevels(legacyRate, taxes) {
+		if l.rate != 0 {
+			levels = append(levels, l)
 		}
 	}
-	if included {
-		return (base - fixed) / (1 + rate), base
+	switch len(levels) {
+	case 0:
+		return 0
+	case 1:
+		return percentageRate(taxes) + legacyRate
 	}
-	return base, base + base*rate + fixed
+	f := 1.0
+	for _, l := range levels {
+		f *= 1 + l.rate
+	}
+	return f - 1
 }
 
 // snapshotFromVariant resolves line.VariantID -> ProductVariant -> Product

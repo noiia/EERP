@@ -475,6 +475,68 @@ describe('EntityView', () => {
     expect(screen.getByText('Ada')).toBeInTheDocument()
   })
 
+  describe('inline edit (inlineEditFields)', () => {
+    interface TaxRow { id: string; name: string; rank: number }
+    const taxDescriptor = (): ViewDescriptor<TaxRow> => ({
+      entity: 'sale_tax',
+      viewType: 'tree',
+      fields: [
+        { name: 'name', label: 'Name', type: 'text' },
+        { name: 'rank', label: 'Rank', type: 'number', widget: 'int' },
+      ],
+      inlineEditFields: ['rank'],
+    })
+    const taxActions = (update: ReturnType<typeof vi.fn>) =>
+      ({ create: vi.fn(), update }) as unknown as EntityActions<TaxRow>
+    const rankCell = () => document.querySelector('.MuiDataGrid-row [data-field="rank"]') as HTMLElement
+
+    it('edits a number cell and calls update with the new value', async () => {
+      useSessionStore.setState({ identity: identityWith(['sale_tax:sale_tax:write']) })
+      const update = vi.fn(async (id: string, b: Partial<TaxRow>) => ({ id, name: 'VAT', ...b }) as TaxRow)
+      render(<EntityView descriptor={taxDescriptor()} initialData={[{ id: 't1', name: 'VAT', rank: 0 }]} actions={taxActions(update)} />)
+      fireEvent.doubleClick(rankCell())
+      const input = await waitFor(() => { const el = rankCell().querySelector('input'); if (!el) throw new Error('no grid input'); return el as HTMLInputElement })
+      fireEvent.change(input, { target: { value: '2' } })
+      fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' })
+      await waitFor(() => expect(update).toHaveBeenCalledWith('t1', { rank: 2 }))
+      expect(screen.getByText('2')).toBeInTheDocument()
+    })
+
+    it('is not editable without the write permission', async () => {
+      useSessionStore.setState({ identity: identityWith(['sale_tax:sale_tax:read']) })
+      const update = vi.fn()
+      render(<EntityView descriptor={taxDescriptor()} initialData={[{ id: 't1', name: 'VAT', rank: 0 }]} actions={taxActions(update)} />)
+      fireEvent.doubleClick(rankCell())
+      expect(rankCell().querySelector('input')).toBeNull()
+      expect(update).not.toHaveBeenCalled()
+    })
+
+    it('ignores an empty edit', async () => {
+      useSessionStore.setState({ identity: identityWith(['sale_tax:sale_tax:write']) })
+      const update = vi.fn(async (id: string, b: Partial<TaxRow>) => ({ id, name: 'VAT', ...b }) as TaxRow)
+      render(<EntityView descriptor={taxDescriptor()} initialData={[{ id: 't1', name: 'VAT', rank: 1 }]} actions={taxActions(update)} />)
+      fireEvent.doubleClick(rankCell())
+      const input = await waitFor(() => { const el = rankCell().querySelector('input'); if (!el) throw new Error('no grid input'); return el as HTMLInputElement })
+      fireEvent.change(input, { target: { value: '' } })
+      fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' })
+      expect(update).not.toHaveBeenCalled()
+    })
+
+    it('a rejected update shows the error and restores the old value', async () => {
+      useSessionStore.setState({ identity: identityWith(['sale_tax:sale_tax:write']) })
+      const update = vi.fn(async () => { throw new Error('read only') })
+      render(<EntityView descriptor={taxDescriptor()} initialData={[{ id: 't1', name: 'VAT', rank: 1 }]} actions={taxActions(update)} />)
+      fireEvent.doubleClick(rankCell())
+      const input = await waitFor(() => { const el = rankCell().querySelector('input'); if (!el) throw new Error('no grid input'); return el as HTMLInputElement })
+      fireEvent.change(input, { target: { value: '3' } })
+      fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' })
+      await waitFor(() => expect(update).toHaveBeenCalledWith('t1', { rank: 3 }))
+      expect(await screen.findByText('read only')).toBeInTheDocument()
+      fireEvent.keyDown(rankCell().querySelector('input')!, { key: 'Escape', code: 'Escape' })
+      await waitFor(() => expect(rankCell().textContent).toBe('1'))
+    })
+  })
+
   it('the order column shows "<order> - <name>"', () => {
     type Row = { id: string; name: string; wbs_number: string }
     const tasks: ViewDescriptor<Row> = {

@@ -10,6 +10,12 @@ describe('pricing fixture (Go parity)', () => {
   })
 })
 
+it('a tax without rank (old cached catalog) behaves as rank 0', () => {
+  const noRank = unitPrice({ unit_price: 10, taxes: [{ kind: 'percentage', rate: 0.2, amount: 0 }] }, null, false)
+  const rank0 = unitPrice({ unit_price: 10, taxes: [{ kind: 'percentage', rate: 0.2, amount: 0, rank: 0 }] }, null, false)
+  expect(noRank).toEqual(rank0)
+})
+
 it('roundHalfAway rounds .5 away from zero', () => {
   expect([roundHalfAway(2.5), roundHalfAway(-2.5), roundHalfAway(-0.4), roundHalfAway(0)]).toEqual([3, -3, -0, 0])
 })
