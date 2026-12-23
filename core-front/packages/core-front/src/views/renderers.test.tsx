@@ -2760,6 +2760,21 @@ describe('List on phone (390px)', () => {
     expect(screen.getByRole('heading', { name: 'Contacts' })).toHaveStyle({ minWidth: '0px' })
   })
 
+  // Regression: `px: 12` in the grid sx is MUI's 8px spacing scale (96px per
+  // side), so each column's min-content exceeded its computed width, the
+  // 48px selection header rendered at 192px and every list overflowed by
+  // ~149px. The inset must stay a literal 12px (DESIGN.md cell inset).
+  it('gives grid cells and headers a literal 12px inset, not the spacing scale', async () => {
+    renderList()
+    await screen.findByText('Ada')
+    const header = document.querySelector<HTMLElement>('.MuiDataGrid-columnHeader')!
+    const cell = document.querySelector<HTMLElement>('.MuiDataGrid-cell')!
+    expect(window.getComputedStyle(header).paddingLeft).toBe('12px')
+    expect(window.getComputedStyle(header).paddingRight).toBe('12px')
+    expect(window.getComputedStyle(cell).paddingLeft).toBe('12px')
+    expect(window.getComputedStyle(header).overflowX).toBe('hidden')
+  })
+
   it('hides Create from a reader while keeping search and selection on phone', () => {
     setViewportWidth(390)
     useSessionStore.setState({ identity: identityWith(['crm:crm:read']) })

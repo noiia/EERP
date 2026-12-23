@@ -757,7 +757,10 @@ function RelationMultiCreateWizard({
               columnHeaderHeight={gridMetrics.columnHeaderHeight}
               hideFooter
               onRowClick={(params) => toggleSelected(String(params.id))}
-              sx={{ '& .MuiDataGrid-cell, & .MuiDataGrid-columnHeader': { px: 12 } }}
+              sx={{
+                '& .MuiDataGrid-cell': { px: '12px' },
+                '& .MuiDataGrid-columnHeader': { px: '12px', overflow: 'hidden' },
+              }}
             />
           </Stack>
         </DialogContent>
@@ -859,7 +862,8 @@ function RelationWizard({
               onClose()
             }}
             sx={{
-              '& .MuiDataGrid-cell, & .MuiDataGrid-columnHeader': { px: 12 },
+              '& .MuiDataGrid-cell': { px: '12px' },
+              '& .MuiDataGrid-columnHeader': { px: '12px', overflow: 'hidden' },
               '& .MuiDataGrid-row': { cursor: 'pointer' },
             }}
           />
@@ -1866,7 +1870,8 @@ export function RelationListWidget({ field, disabled, entity, recordId, draft }:
               : undefined
           }
           sx={{
-            '& .MuiDataGrid-cell, & .MuiDataGrid-columnHeader': { px: 12 },
+            '& .MuiDataGrid-cell': { px: '12px' },
+            '& .MuiDataGrid-columnHeader': { px: '12px', overflow: 'hidden' },
             ...(rel.formPath || editable ? { '& .MuiDataGrid-row': { cursor: 'pointer' } } : {}),
           }}
         />

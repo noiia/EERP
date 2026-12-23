@@ -1599,7 +1599,14 @@ function TreeRenderer<T extends HasId>({
                 : undefined
             }
             sx={{
-              '& .MuiDataGrid-cell, & .MuiDataGrid-columnHeader': { px: 12 },
+              // '12px', not 12: a numeric `px` is MUI's 8px spacing scale
+              // (12 -> 96px/side), whose min-content blew the 48px
+              // selection header out to 192px and overflowed every list.
+              // Headers clip too: the resize separator's icon straddles the
+              // border by 5px and otherwise inflates the header row's
+              // scrollWidth past its container.
+              '& .MuiDataGrid-cell': { px: '12px' },
+              '& .MuiDataGrid-columnHeader': { px: '12px', overflow: 'hidden' },
               '& .erp-numeric-cell, & .erp-numeric-header': {
                 justifyContent: 'flex-end',
                 textAlign: 'right',
