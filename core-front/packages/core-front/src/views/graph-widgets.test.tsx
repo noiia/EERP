@@ -4,6 +4,7 @@ import { CHROME_DARK, CHROME_LIGHT, GraphWidgetBody } from './graph-widgets'
 import { erpColors } from './tokens'
 import { contrastRatio } from './zone-palette'
 import { RelationOpsProvider, type RelationOps, type RelationRecord } from './relation-ops'
+import { useUiStore } from './ui-store'
 import type { Tile } from '../api/graph'
 import type { ViewDescriptor } from './descriptor'
 
@@ -492,6 +493,38 @@ describe('GraphWidgetBody: bar', () => {
     bar.focus()
     expect(await screen.findByRole('tooltip')).toHaveTextContent(/150\.0/)
   })
+
+  it('derives legend hatch ink from the dark primary ink, not hardcoded black', () => {
+    useUiStore.setState({ theme: 'dark' })
+    try {
+      render(
+        <GraphWidgetBody
+          tile={tile({
+            type: 'bar',
+            config: {
+              xField: 'closed_at',
+              yField: 'amount',
+              seriesField: 'status',
+              mode: 'grouped',
+              aggregate: 'sum',
+              bucket: 'month',
+            },
+          })}
+          descriptor={descriptor}
+          records={records}
+          recordTotal={3}
+        />,
+      )
+      expect(document.querySelector('[data-bar-pattern="diag-down"]')).not.toBeNull()
+      const styles = Array.from(document.querySelectorAll('style')).map((s) => s.textContent ?? '').join('\n')
+      // Dark primary ink is #F5F4ED; its 45% hatch must be visible on dark fills.
+      expect(styles).toContain('rgba(245, 244, 237, 0.45)')
+      expect(styles).not.toContain('rgba(0,0,0,0.45)')
+      expect(styles).not.toContain('rgba(0, 0, 0, 0.45)')
+    } finally {
+      useUiStore.setState({ theme: 'light' })
+    }
+  })
 })
 
 describe('GraphWidgetBody: pie', () => {
@@ -545,6 +578,22 @@ describe('GraphWidgetBody: pie', () => {
     expect(lengths[0]! / lengths[1]!).toBeCloseTo(2, 5)
     expect(circles[0]).toHaveAttribute('aria-label', 'open: 150.0')
     expect(circles[1]).toHaveAttribute('aria-label', 'won: 200.0')
+  })
+
+  it('names each pie slice and shows its tip on keyboard focus', async () => {
+    render(
+      <GraphWidgetBody
+        tile={tile({ type: 'pie', config: { groupByField: 'status', valueField: 'amount' } })}
+        descriptor={descriptor}
+        records={records}
+        recordTotal={3}
+      />,
+    )
+    const slice = screen.getByRole('img', { name: 'Pie chart' }).querySelector('circle')!
+    expect(slice).toHaveAttribute('tabindex', '0')
+    expect(slice).toHaveAttribute('aria-label', 'open: 150.0')
+    slice.focus()
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(/150\.0/)
   })
 })
 

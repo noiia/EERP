@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useId, useRef, useState, type ReactElement, type RefObject } from 'react'
+import { Fragment, useEffect, useId, useRef, useState, type ReactElement, type RefObject } from 'react'
 import { useTheme } from '@mui/material/styles'
 import Box from '@mui/material/Box'
 import Chip from '@mui/material/Chip'
@@ -33,7 +33,7 @@ import { useI18nStore } from '../i18n/i18n-store'
 import { useT } from '../i18n/translate'
 import { useUiStore } from './ui-store'
 import type { HasId } from './stores'
-import { erpColors } from './tokens'
+import { erpColors, withAlpha } from './tokens'
 import type { ServerTileData, ServerTileState } from './graph-server'
 
 // Graph tile widget BODIES (docs/roadmaps/list-view-modes.md, Phase 5) — what
@@ -571,6 +571,9 @@ function BarChart({
   const palette = useGraphPalette()
   const locale = useI18nStore((s) => s.locale) ?? undefined
   const [chartRef, { width, height }] = useElementSize<HTMLDivElement>({ width: 260, height: 120 })
+  // Legend hatch ink tracks the chart's own SVG hatch ink (primaryInk), so
+  // it stays visible on dark fills in dark mode instead of hardcoding black.
+  const hatchInk = withAlpha(palette.chrome.primaryInk, 0.45)
   const patternPrefix = useId().replace(/[^a-zA-Z0-9_-]/g, '')
   const barPatternId = (seriesIndex: number) => `${patternPrefix}-bar-${seriesIndex % BAR_PATTERN_KINDS.length}`
   const overlayFor = (seriesIndex: number, x: number, y: number, w: number, h: number) =>
@@ -672,8 +675,8 @@ function BarChart({
                       const tip = `${series[seriesIndex]!.label ? `${series[seriesIndex]!.label} — ` : ''}${formatBucketLabel(bucketKeyValue, bucket, locale)}: ${format(v)}`
                       const h = Math.max(0, yBottom - yTop)
                       return (
-                        <>
-                          <ChartTip key={series[seriesIndex]!.label || seriesIndex} title={tip}>
+                        <Fragment key={seriesIndex}>
+                          <ChartTip title={tip}>
                             <rect
                               x={xForGroup(bucketIndex)}
                               y={yTop}
@@ -686,7 +689,7 @@ function BarChart({
                             />
                           </ChartTip>
                           {overlayFor(seriesIndex, xForGroup(bucketIndex), yTop, barWidth, h)}
-                        </>
+                        </Fragment>
                       )
                     })}
                   </g>
@@ -702,8 +705,8 @@ function BarChart({
                     const color = colorFor(seriesIndex, palette.categorical)
                     const tip = `${series[seriesIndex]!.label ? `${series[seriesIndex]!.label} — ` : ''}${formatBucketLabel(bucketKeyValue, bucket, locale)}: ${format(v)}`
                     return (
-                      <>
-                        <ChartTip key={series[seriesIndex]!.label || seriesIndex} title={tip}>
+                      <Fragment key={seriesIndex}>
+                        <ChartTip title={tip}>
                           <rect
                             x={x}
                             y={y}
@@ -716,7 +719,7 @@ function BarChart({
                           />
                         </ChartTip>
                         {overlayFor(seriesIndex, x, y, barWidth, h)}
-                      </>
+                      </Fragment>
                     )
                   })}
                 </g>
@@ -741,13 +744,13 @@ function BarChart({
                     bgcolor: colorFor(i, palette.categorical),
                     backgroundImage:
                       kind === 'diag-down'
-                        ? 'repeating-linear-gradient(45deg, transparent 0 3px, rgba(0,0,0,0.45) 3px 4px)'
+                        ? `repeating-linear-gradient(45deg, transparent 0 3px, ${hatchInk} 3px 4px)`
                         : kind === 'diag-up'
-                          ? 'repeating-linear-gradient(-45deg, transparent 0 3px, rgba(0,0,0,0.45) 3px 4px)'
+                          ? `repeating-linear-gradient(-45deg, transparent 0 3px, ${hatchInk} 3px 4px)`
                           : kind === 'cross'
-                            ? 'repeating-linear-gradient(45deg, transparent 0 3px, rgba(0,0,0,0.45) 3px 4px), repeating-linear-gradient(-45deg, transparent 0 3px, rgba(0,0,0,0.45) 3px 4px)'
+                            ? `repeating-linear-gradient(45deg, transparent 0 3px, ${hatchInk} 3px 4px), repeating-linear-gradient(-45deg, transparent 0 3px, ${hatchInk} 3px 4px)`
                             : kind === 'dots'
-                              ? 'radial-gradient(rgba(0,0,0,0.45) 1px, transparent 1.5px)'
+                              ? `radial-gradient(${hatchInk} 1px, transparent 1.5px)`
                               : undefined,
                     backgroundSize: kind === 'dots' ? '4px 4px' : undefined,
                   }}
@@ -901,11 +904,9 @@ function PieChart({ slices, format }: { slices: PieSlice[]; format: (v: number) 
                 offset += length
                 const color =
                   slice.color ?? (slice.label === OTHER_LABEL ? palette.chrome.mutedInk : colorFor(i, palette.categorical))
+                const tip = `${slice.label === OTHER_LABEL ? t('Other') : slice.label}: ${format(slice.displayValue)}`
                 return (
-                  <ChartTip
-                    key={slice.label}
-                    title={`${slice.label === OTHER_LABEL ? t('Other') : slice.label}: ${format(slice.displayValue)}`}
-                  >
+                  <ChartTip key={slice.label} title={tip}>
                     <circle
                       cx={size / 2}
                       cy={size / 2}
@@ -916,6 +917,7 @@ function PieChart({ slices, format }: { slices: PieSlice[]; format: (v: number) 
                       strokeDasharray={`${length} ${circumference - length}`}
                       strokeDashoffset={dashoffset}
                       tabIndex={0}
+                      aria-label={tip}
                       style={{ cursor: 'pointer' }}
                     />
                   </ChartTip>
