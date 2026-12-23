@@ -64,6 +64,75 @@ describe('DatabaseManagementPage', () => {
   })
 })
 
+describe('DatabaseManagementPage — DESIGN.md alignment', () => {
+  it('uses an h1 page title and a named busy indicator while loading', async () => {
+    let resolveFetch!: (res: Response) => void
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        () =>
+          new Promise<Response>((resolve) => {
+            resolveFetch = resolve
+          }),
+      ),
+    )
+    render(<DatabaseManagementPage />)
+    expect(screen.getByRole('heading', { level: 1, name: 'Database management' })).toBeInTheDocument()
+    const masterKey = screen.getByLabelText(/master key/i)
+    expect(masterKey).toHaveAttribute('autocomplete', 'off')
+    fireEvent.change(masterKey, { target: { value: 'secret' } })
+    fireEvent.click(screen.getByRole('button', { name: /load databases/i }))
+    expect(screen.getByRole('button', { name: /load databases/i })).toBeDisabled()
+    expect(screen.getByRole('progressbar', { name: 'Loading databases' })).toBeInTheDocument()
+    resolveFetch(jsonResponse(200, [{ name: 'poc', size_bytes: 0, active: true }]))
+    expect(await screen.findByText('poc')).toBeInTheDocument()
+  })
+
+  it('scrolls the table locally and names the preparing progress', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        jsonResponse(200, [
+          {
+            name: 'warming',
+            size_bytes: 0,
+            active: false,
+            status: 'preparing',
+            progress_done: 1,
+            progress_total: 4,
+            elapsed_seconds: 65,
+            estimated_seconds: 130,
+          },
+        ]),
+      ),
+    )
+    render(<DatabaseManagementPage />)
+    fireEvent.change(screen.getByLabelText(/master key/i), { target: { value: 'secret' } })
+    fireEvent.click(screen.getByRole('button', { name: /load databases/i }))
+    const table = await screen.findByRole('table')
+    expect(table.parentElement).toHaveStyle({ overflowX: 'auto' })
+    const bar = screen.getByRole('progressbar', { name: 'Preparing warming' })
+    expect(bar).toHaveAttribute('aria-valuenow', '25')
+    expect(bar).toHaveAttribute('aria-valuemin', '0')
+    expect(bar).toHaveAttribute('aria-valuemax', '100')
+  })
+
+  it('separates the destructive Delete action from the common row actions', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        jsonResponse(200, [{ name: 'fresh', size_bytes: 0, active: false, status: 'unprepared' }]),
+      ),
+    )
+    render(<DatabaseManagementPage />)
+    fireEvent.change(screen.getByLabelText(/master key/i), { target: { value: 'secret' } })
+    fireEvent.click(screen.getByRole('button', { name: /load databases/i }))
+    const del = await screen.findByRole('button', { name: 'Delete' })
+    expect(del).toHaveClass('MuiButton-text')
+    expect(del.previousElementSibling).toHaveClass('MuiDivider-root')
+  })
+})
+
 describe('DatabaseManagementPage — every status and row action', () => {
   const list = [
     { name: 'poc', size_bytes: 3 * 1024 * 1024, active: true, status: 'ready' },
