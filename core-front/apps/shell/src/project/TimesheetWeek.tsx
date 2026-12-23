@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams, useRouter } from 'next/navigation'
+import { useTheme } from '@mui/material/styles'
 import {
   Alert,
   Box,
@@ -10,6 +11,7 @@ import {
   Dialog,
   DialogContent,
   DialogTitle,
+  Link,
   List,
   ListItemButton,
   Stack,
@@ -44,6 +46,13 @@ const PAGE_SIZE = 200
 /** Hard read cap: loops page until a short page, and stops at 1000. */
 const READ_CAP = 1000
 const DAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const
+/** Tabular lining figures so day totals and row totals align by digit. */
+const FIGURE = { fontFeatureSettings: '"tnum" 1, "lnum" 1' } as const
+/** Right-aligned figure inputs: hours line up on the decimal edge. */
+const FIGURE_INPUT = {
+  ...FIGURE,
+  '& .MuiInputBase-input': { textAlign: 'right', fontFeatureSettings: '"tnum" 1, "lnum" 1' },
+} as const
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
 
 function toIso(d: Date): string {
@@ -93,6 +102,7 @@ type Cell =
 
 export function TimesheetWeek({ userId }: { userId: string }) {
   const t = useT()
+  const theme = useTheme()
   const phone = usePhone()
   const router = useRouter()
   const params = useSearchParams()
@@ -243,6 +253,8 @@ export function TimesheetWeek({ userId }: { userId: string }) {
   }
 
   const dayLabelOf = (date: string) => t(DAY_LABELS[days.indexOf(date)])
+  // Task column stays put while the week scrolls inside the table box.
+  const sticky = { position: 'sticky', left: 0, zIndex: 1, backgroundColor: theme.palette.background.paper } as const
 
   // One editable cell: an input for empty/single cells, a read-only sum for
   // several (a merge would lose data — the tooltip points to Timesheets).
@@ -251,7 +263,7 @@ export function TimesheetWeek({ userId }: { userId: string }) {
     if (cell.kind === 'multi') {
       return (
         <Tooltip title={t('Several entries: edit them in Timesheets')}>
-          <Typography align="center" sx={{ px: 1 }}>
+          <Typography align="right" sx={{ px: 1, ...FIGURE }}>
             {formatHours(cell.total)}
           </Typography>
         </Tooltip>
@@ -268,7 +280,7 @@ export function TimesheetWeek({ userId }: { userId: string }) {
           if (e.key === 'Enter') e.currentTarget.blur()
         }}
         slotProps={{ htmlInput: { role: 'spinbutton', 'aria-label': `${task.name} ${dayLabelOf(date)}` } }}
-        sx={{ minWidth: 56 }}
+        sx={{ minWidth: 56, ...FIGURE_INPUT }}
       />
     )
   }
@@ -304,10 +316,12 @@ export function TimesheetWeek({ userId }: { userId: string }) {
                   sx={{ p: 2 }}
                 >
                   <Box sx={{ display: 'flex', gap: 2, alignItems: 'center' }}>
-                    <Typography sx={{ flexGrow: 1 }}>{task.name}</Typography>
+                    <Link href={erpPath(`/project/tasks/${task.id}`)} sx={{ flexGrow: 1 }}>
+                      {task.name}
+                    </Link>
                     {cell.kind === 'multi' ? (
                       <Tooltip title={t('Several entries: edit them in Timesheets')}>
-                        <Typography align="center">{formatHours(cell.total)}</Typography>
+                        <Typography align="right" sx={FIGURE}>{formatHours(cell.total)}</Typography>
                       </Tooltip>
                     ) : (
                       <TextField
@@ -317,54 +331,56 @@ export function TimesheetWeek({ userId }: { userId: string }) {
                         onChange={(e) => setEdits((prev) => ({ ...prev, [`${task.id}|${days[selectedDay]}`]: e.target.value }))}
                         onBlur={(e) => void commitCell(task, days[selectedDay], e.target.value)}
                         slotProps={{ htmlInput: { role: 'spinbutton', 'aria-label': `${task.name} ${dayLabelOf(days[selectedDay])}` } }}
-                        style={{ width: 96 }}
+                        sx={{ width: 96, ...FIGURE_INPUT }}
                       />
                     )}
                   </Box>
                 </Card>
               )
             })}
-            <Typography align="right">
+            <Typography align="right" sx={FIGURE}>
               {t('Total')}: {formatHours(colTotal(days[selectedDay]))}
             </Typography>
           </Stack>
         </>
       ) : (
-        <TableContainer sx={{ mt: 2 }}>
-          <Table size="small">
+        <TableContainer sx={{ mt: 2, overflowX: 'auto', maxWidth: '100%' }}>
+          <Table size="small" sx={{ minWidth: 720 }}>
             <TableHead>
               <TableRow>
-                <TableCell>{t('Task')}</TableCell>
+                <TableCell scope="col" style={sticky}>{t('Task')}</TableCell>
                 {days.map((date, i) => (
-                  <TableCell key={date} align="center">
+                  <TableCell key={date} scope="col" align="right" sx={FIGURE}>
                     {t(DAY_LABELS[i])}
                   </TableCell>
                 ))}
-                <TableCell align="right">{t('Total')}</TableCell>
+                <TableCell scope="col" align="right" sx={FIGURE}>{t('Total')}</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
               {allRows.map((task) => (
                 <TableRow key={task.id} aria-label={task.name}>
-                  <TableCell>{task.name}</TableCell>
+                  <TableCell component="th" scope="row" style={sticky}>
+                    <Link href={erpPath(`/project/tasks/${task.id}`)}>{task.name}</Link>
+                  </TableCell>
                   {days.map((date) => (
-                    <TableCell key={date} align="center" sx={{ py: 0.5 }}>
+                    <TableCell key={date} align="right" sx={{ py: 0.5 }}>
                       {cellFor(task, date)}
                     </TableCell>
                   ))}
-                  <TableCell align="right">{formatHours(rowTotal(task.id))}</TableCell>
+                  <TableCell align="right" sx={FIGURE}>{formatHours(rowTotal(task.id))}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
             <TableFooter>
               <TableRow aria-label={t('Totals')}>
-                <TableCell>{t('Totals')}</TableCell>
+                <TableCell component="th" scope="row" style={sticky}>{t('Totals')}</TableCell>
                 {days.map((date) => (
-                  <TableCell key={date} align="center">
+                  <TableCell key={date} align="right" sx={FIGURE}>
                     {formatHours(colTotal(date))}
                   </TableCell>
                 ))}
-                <TableCell align="right">{formatHours(grandTotal)}</TableCell>
+                <TableCell align="right" sx={FIGURE}>{formatHours(grandTotal)}</TableCell>
               </TableRow>
             </TableFooter>
           </Table>

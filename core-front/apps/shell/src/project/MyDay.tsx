@@ -10,6 +10,7 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  Link,
   Stack,
   Table,
   TableBody,
@@ -20,7 +21,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material'
-import { unwrapActionResult, usePhone, useT, type EntityListOptions } from '@eerp/core-front'
+import { erpPath, unwrapActionResult, usePhone, useT, type EntityListOptions } from '@eerp/core-front'
 import { createRelationRecord, getRecord, listRecords, updateRelationRecord } from '@/lib/relation-actions'
 
 /** One open (not closed) task assigned to me, as the list endpoint returns it. */
@@ -31,6 +32,8 @@ type Stage = { id: string; name: string }
 const PAGE_SIZE = 200
 /** Hard read cap: loops page until a short page, and stops at 1000. */
 const READ_CAP = 1000
+/** Tabular lining figures so deadlines and spent hours align by digit. */
+const FIGURE = { fontFeatureSettings: '"tnum" 1, "lnum" 1' } as const
 
 const GROUPS = ['Overdue', 'Today', 'This week', 'Later', 'No deadline'] as const
 type Group = (typeof GROUPS)[number]
@@ -218,7 +221,7 @@ export function MyDay() {
           if (rows.length === 0) return null
           return (
             <Box key={group} component="section" aria-label={t(group)} sx={{ mt: 3 }}>
-              <Typography variant="h6">{t(group)}</Typography>
+              <Typography variant="h2" component="h2">{t(group)}</Typography>
               {phone ? (
                 <Stack spacing={2} sx={{ mt: 1 }}>
                   {rows.map((task) => (
@@ -232,12 +235,12 @@ export function MyDay() {
                     >
                       <Stack spacing={1}>
                         <Stack direction="row" spacing={1} sx={{ justifyContent: 'space-between' }}>
-                          <Typography variant="subtitle1">{task.name}</Typography>
-                          <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'nowrap' }}>
+                          <Link href={erpPath(`/project/tasks/${task.id}`)}>{task.name}</Link>
+                          <Typography variant="body2" color="text.secondary" sx={{ whiteSpace: 'nowrap', ...FIGURE }}>
                             {task.deadline ?? '—'}
                           </Typography>
                         </Stack>
-                        <Typography variant="body2" color="text.secondary">
+                        <Typography variant="body2" color="text.secondary" sx={FIGURE}>
                           {t('Spent hours')}: {task.spent_hours}
                         </Typography>
                         {actions(task)}
@@ -246,22 +249,24 @@ export function MyDay() {
                   ))}
                 </Stack>
               ) : (
-                <TableContainer sx={{ mt: 1 }}>
-                  <Table size="small">
+                <TableContainer sx={{ mt: 1, overflowX: 'auto', maxWidth: '100%' }}>
+                  <Table size="small" sx={{ minWidth: 480 }}>
                     <TableHead>
                       <TableRow>
-                        <TableCell>{t('Task')}</TableCell>
-                        <TableCell>{t('Deadline')}</TableCell>
-                        <TableCell align="right">{t('Spent hours')}</TableCell>
-                        <TableCell align="right">{t('Actions')}</TableCell>
+                        <TableCell scope="col">{t('Task')}</TableCell>
+                        <TableCell scope="col">{t('Deadline')}</TableCell>
+                        <TableCell scope="col" align="right" sx={FIGURE}>{t('Spent hours')}</TableCell>
+                        <TableCell scope="col" align="right">{t('Actions')}</TableCell>
                       </TableRow>
                     </TableHead>
                     <TableBody>
                       {rows.map((task) => (
                         <TableRow key={task.id} aria-label={task.name}>
-                          <TableCell>{task.name}</TableCell>
-                          <TableCell>{task.deadline ?? '—'}</TableCell>
-                          <TableCell align="right">{task.spent_hours}</TableCell>
+                          <TableCell component="th" scope="row">
+                            <Link href={erpPath(`/project/tasks/${task.id}`)}>{task.name}</Link>
+                          </TableCell>
+                          <TableCell sx={{ ...FIGURE, whiteSpace: 'nowrap' }}>{task.deadline ?? '—'}</TableCell>
+                          <TableCell align="right" sx={FIGURE}>{task.spent_hours}</TableCell>
                           <TableCell align="right">{actions(task)}</TableCell>
                         </TableRow>
                       ))}
