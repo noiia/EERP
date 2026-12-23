@@ -774,3 +774,15 @@ describe('sale — price lists (#112)', () => {
     })
   })
 })
+
+describe('report totals', () => {
+  it('print subtotal, tax and total as money, rounded to the currency digits', async () => {
+    const { totalsSection } = await import('../reports/document_parts')
+    const fields = JSON.stringify(totalsSection).match(/"name":"(subtotal|tax_amount|total)","format":"\w+"/g)
+    expect(fields).toEqual([
+      '"name":"subtotal","format":"monetary"',
+      '"name":"tax_amount","format":"monetary"',
+      '"name":"total","format":"monetary"',
+    ])
+  })
+})

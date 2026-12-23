@@ -232,7 +232,7 @@ and Recalculate, `POST /api/v1/quote/:id/recalculate`, which gives a quote's lin
 variants' current taxes, prices unchanged, and the line preview
 `POST /api/v1/{sale_line|quote_line}/:id/onchange`, which writes nothing, and the tax detail
 `GET /api/v1/{quote|invoice}/:id/taxes`, each tax rank by rank with its exact base and amount), the tax links of quote lines and variants
-(`quote_line_tax`, `variant_tax`),
+(`quote_line_tax`, `variant_tax`; a new line's taxes can also be set by `tax_ids` on its create),
 roles, module management and automated backups (`/api/v1/backups`: status,
 settings, history, run, cancel and clean-up, [ADR-044](adr/ADR-044-automated-backups.md);
 only `*:*:*` holds `backups:backups:*` by default), module data purges

@@ -496,6 +496,31 @@ describe('relation/tags (many2many)', () => {
     expect(screen.getByText('Available once the record has been saved.')).toBeInTheDocument()
   })
 
+  it('edits the records held in widgetOptions.unsavedField before the first save, no junction write', async () => {
+    const field: FieldDescriptor = { ...tagsField, widgetOptions: { unsavedField: 'tax_ids' } }
+    const ops = stubOps({ list: vi.fn(async () => companies) })
+    const { onChangeField } = renderWidget(field, ops, {
+      recordId: null,
+      draft: { tax_ids: [{ id: 'c1', name: 'Acme' }] },
+    })
+    expect(screen.queryByText('Available once the record has been saved.')).not.toBeInTheDocument()
+    expect(screen.getByText('Acme')).toBeInTheDocument()
+
+    const input = screen.getByRole('combobox')
+    fireEvent.click(input)
+    fireEvent.change(input, { target: { value: 'glo' } })
+    fireEvent.click(await screen.findByText('Globex'))
+    expect(onChangeField).toHaveBeenLastCalledWith('tax_ids', [
+      { id: 'c1', name: 'Acme' },
+      expect.objectContaining({ id: 'c2', name: 'Globex' }),
+    ])
+
+    fireEvent.click(screen.getByText('Acme').closest('.MuiChip-root')!.querySelector('.MuiChip-deleteIcon')!)
+    expect(onChangeField).toHaveBeenLastCalledWith('tax_ids', [])
+    expect(ops.create).not.toHaveBeenCalled()
+    expect(ops.remove).not.toHaveBeenCalled()
+  })
+
   it('resolves every linked tag in ONE batched list call, never one get() per row (was N+1)', async () => {
     const listMock = vi.fn(async (entity: string) => (entity === 'crm_tag' ? junctions : companies))
     const ops = stubOps({ list: listMock })

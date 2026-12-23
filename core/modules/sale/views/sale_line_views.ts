@@ -69,8 +69,15 @@ const saleLineFields: ViewDescriptor['fields'] = [
     name: 'taxes',
     label: 'Taxes',
     type: 'relation',
+    // Before the line's first save, the tags edit tax_ids (below), sent with the create.
+    widgetOptions: { unsavedField: 'tax_ids' },
     relation: { entity: 'sale_tax', kind: 'many2many', via: 'sale_line_tax', labelField: 'name' },
   },
+  // A new line's chosen taxes ({id, name} records), filled with its variant's
+  // by the preview (line_onchange.ts); Go links them at creation, ignores them after.
+  { name: 'tax_ids', label: 'Taxes', type: 'text', invisible: true, default: null },
+  // Which variant tax_ids was filled for (form-only).
+  { name: 'tax_ids_variant', label: 'Taxes', type: 'text', invisible: true, store: false, default: null },
   { name: 'total', label: 'Total', type: 'number', widget: 'monetary', readOnly: true },
 ]
 

@@ -91,7 +91,8 @@ func (h *Handler) Create(c *echo.Context) error {
 	ctx := c.Request().Context()
 
 	var body SaleLine
-	if err := c.Bind(&body); err != nil {
+	chosen, err := bindLine(c, &body)
+	if err != nil {
 		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	body.TenantID = identity.TenantID
@@ -109,9 +110,13 @@ func (h *Handler) Create(c *echo.Context) error {
 	if err := priceLine(ctx, h.pricing, identity.TenantID, doc, productID, body.VariantID, body.Quantity, &body.UnitPrice, &body.PriceListID); err != nil {
 		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not read the price lists.")
 	}
-	// The line starts with its variant's taxes (variant_tax.go), linked
-	// right after the insert — a sale_line_tax row needs the line's id.
-	taxes, err := variantLineTaxes(ctx, h.db, identity.TenantID, productID, body.VariantID)
+	// The line starts with the taxes its form chose (line_taxes.go), else its
+	// variant's (variant_tax.go), linked right after the insert — a
+	// sale_line_tax row needs the line's id.
+	taxes, err := lineStartTaxes(ctx, h.db, identity.TenantID, chosen, productID, body.VariantID)
+	if errors.Is(err, errUnknownTax) {
+		return httperr.WriteFields(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", err.Error(), []string{"taxes"})
+	}
 	if err != nil {
 		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not read the product's taxes.")
 	}

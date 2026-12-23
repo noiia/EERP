@@ -2,6 +2,7 @@ package sale
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"time"
 
@@ -29,6 +30,9 @@ type linePreview struct {
 	PriceListID *uuid.UUID `json:"price_list_id"`
 	Subtotal    float64    `json:"subtotal"`
 	Total       float64    `json:"total"`
+	// TaxIDs: a new line's taxes (its chosen ones, else its variant's), for
+	// its form's Taxes field; an existing line's are its own links.
+	TaxIDs []taxOption `json:"tax_ids,omitempty"`
 }
 
 // previewID reads :id: (nil, true) for "new", (id, true) for a uuid.
@@ -53,7 +57,8 @@ func (h *Handler) OnChange(c *echo.Context) error {
 		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "invalid id format")
 	}
 	var body SaleLine
-	if err := c.Bind(&body); err != nil {
+	chosen, err := bindLine(c, &body)
+	if err != nil {
 		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	if body.VariantID == uuid.Nil {
@@ -88,7 +93,10 @@ func (h *Handler) OnChange(c *echo.Context) error {
 	if sameVariant {
 		taxes, err = h.linkedTaxes(ctx, identity.TenantID, existing.ID)
 	} else {
-		taxes, err = variantLineTaxes(ctx, h.db, identity.TenantID, productID, body.VariantID)
+		taxes, err = lineStartTaxes(ctx, h.db, identity.TenantID, newLineChoice(existing, chosen), productID, body.VariantID)
+	}
+	if errors.Is(err, errUnknownTax) {
+		return httperr.WriteFields(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", err.Error(), []string{"taxes"})
 	}
 	if err != nil {
 		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not read the line's taxes.")
@@ -98,7 +106,7 @@ func (h *Handler) OnChange(c *echo.Context) error {
 		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not resolve the tax price mode.")
 	}
 	subtotal, total := ComputeLineTotal(body.Quantity*body.UnitPrice, taxes, included)
-	return c.JSON(http.StatusOK, linePreview{body.VariantName, body.UomID, body.Unit, body.UnitPrice, body.PriceListID, subtotal, total})
+	return c.JSON(http.StatusOK, linePreview{body.VariantName, body.UomID, body.Unit, body.UnitPrice, body.PriceListID, subtotal, total, newLineTaxes(existing, taxes)})
 }
 
 // OnChange handles POST /api/v1/quote_line/:id/onchange.
@@ -110,7 +118,8 @@ func (h *QuoteHandler) OnChange(c *echo.Context) error {
 		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "invalid id format")
 	}
 	var body QuoteLine
-	if err := c.Bind(&body); err != nil {
+	chosen, err := bindLine(c, &body)
+	if err != nil {
 		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	if body.VariantID == uuid.Nil {
@@ -141,7 +150,10 @@ func (h *QuoteHandler) OnChange(c *echo.Context) error {
 			return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not read the price lists.")
 		}
 	}
-	taxes, err := previewQuoteTaxes(ctx, h, identity.TenantID, existing, sameVariant, productID, body.VariantID)
+	taxes, err := previewQuoteTaxes(ctx, h, identity.TenantID, existing, sameVariant, newLineChoice(existing, chosen), productID, body.VariantID)
+	if errors.Is(err, errUnknownTax) {
+		return httperr.WriteFields(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", err.Error(), []string{"taxes"})
+	}
 	if err != nil {
 		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not read the line's taxes.")
 	}
@@ -150,14 +162,30 @@ func (h *QuoteHandler) OnChange(c *echo.Context) error {
 		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not resolve the tax price mode.")
 	}
 	subtotal, total := ComputeLineTotal(body.Quantity*body.UnitPrice, taxes, included)
-	return c.JSON(http.StatusOK, linePreview{body.VariantName, body.UomID, body.Unit, body.UnitPrice, body.PriceListID, subtotal, total})
+	return c.JSON(http.StatusOK, linePreview{body.VariantName, body.UomID, body.Unit, body.UnitPrice, body.PriceListID, subtotal, total, newLineTaxes(existing, taxes)})
 }
 
-func previewQuoteTaxes(ctx context.Context, h *QuoteHandler, tenant uuid.UUID, existing *QuoteLine, sameVariant bool, productID, variantID uuid.UUID) ([]SaleTax, error) {
+func previewQuoteTaxes(ctx context.Context, h *QuoteHandler, tenant uuid.UUID, existing *QuoteLine, sameVariant bool, chosen *[]taxRef, productID, variantID uuid.UUID) ([]SaleTax, error) {
 	if sameVariant {
 		return quoteLineTaxes(ctx, h.db, tenant, existing.ID)
 	}
-	return variantLineTaxes(ctx, h.db, tenant, productID, variantID)
+	return lineStartTaxes(ctx, h.db, tenant, chosen, productID, variantID)
+}
+
+// newLineChoice is tax_ids only for a line not saved yet (an update ignores it).
+func newLineChoice[T any](existing *T, chosen *[]taxRef) *[]taxRef {
+	if existing != nil {
+		return nil
+	}
+	return chosen
+}
+
+// newLineTaxes is the preview's tax_ids: set only for a new line.
+func newLineTaxes[T any](existing *T, taxes []SaleTax) []taxOption {
+	if existing != nil {
+		return nil
+	}
+	return taxOptions(taxes)
 }
 
 // repricesOnQuantity: an unchanged variant is re-priced only when its quantity

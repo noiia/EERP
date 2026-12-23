@@ -1116,6 +1116,8 @@ export function RelationTagsWidget({
   disabled,
   entity,
   recordId,
+  draft,
+  onChangeField,
   colors = false,
   onLinksChange,
 }: WidgetProps & { colors?: boolean; onLinksChange?: () => void }) {
@@ -1138,6 +1140,16 @@ export function RelationTagsWidget({
   // Every other many2many field keeps the original write-on-interaction
   // behavior, unchanged — this is read only when opted in.
   const deferred = field.widgetOptions?.deferred === true
+  // widgetOptions.unsavedField (opt-in, e.g. a sale line's `tax_ids`): before
+  // the record's first save, the tags are the related records held in that
+  // sibling draft field — sent with the create, so the service links them
+  // itself. Once saved, links are junction rows as usual.
+  const unsavedField =
+    !recordId && typeof field.widgetOptions?.unsavedField === 'string' && onChangeField
+      ? field.widgetOptions.unsavedField
+      : null
+  const unsavedRecords =
+    unsavedField && Array.isArray(draft?.[unsavedField]) ? (draft[unsavedField] as unknown as RelationRecord[]) : []
   const pending: PendingManyToMany = (deferred
     ? (value as PendingManyToMany | undefined)
     : undefined) ?? {
@@ -1195,13 +1207,15 @@ export function RelationTagsWidget({
   // draft instead of writing junction rows, precisely so it's usable before
   // the record has an id — so unlike a normal (eager) m2m field, it does NOT
   // fall back to the "Available once the record has been saved." hint here.
-  if (!recordId && !deferred)
+  if (!recordId && !deferred && !unsavedField)
     return <UnsavedHint label={field.hideLabel ? null : t(fieldLabel(field))} />
 
   // Deferred: the persisted set minus anything staged for removal, plus
   // anything staged for addition (marked `staged` so unlink knows which side
   // of the diff to edit, rather than sniffing a synthetic id shape).
-  const visible: (TagLink & { staged?: boolean })[] = deferred
+  const visible: (TagLink & { staged?: boolean })[] = unsavedField
+    ? unsavedRecords.map((related) => ({ junctionId: `new:${related.id}`, related, staged: true }))
+    : deferred
     ? [
         ...links.filter((l) => !pending.toUnlinkJunctionIds.includes(l.junctionId)),
         ...pending.toLink.map((related) => ({
@@ -1219,6 +1233,10 @@ export function RelationTagsWidget({
   }
 
   const add = (option: RelationRecord) => {
+    if (unsavedField) {
+      onChangeField!(unsavedField, [...unsavedRecords, option])
+      return
+    }
     if (deferred) {
       onChange({ ...pending, toLink: [...pending.toLink, option] })
       return
@@ -1233,6 +1251,10 @@ export function RelationTagsWidget({
   }
 
   const unlink = (link: TagLink & { staged?: boolean }) => {
+    if (unsavedField) {
+      onChangeField!(unsavedField, unsavedRecords.filter((r) => r.id !== link.related.id))
+      return
+    }
     if (deferred) {
       if (link.staged) {
         onChange({ ...pending, toLink: pending.toLink.filter((o) => o.id !== link.related.id) })

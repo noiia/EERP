@@ -45,7 +45,7 @@ function totalsRow(label: string, field: string, grand = false): ReportNode {
     className: grand ? 'eerp-report-totals-row eerp-report-totals-row--grand' : 'eerp-report-totals-row',
     children: [
       { kind: 'text', text: label },
-      { kind: 'field', name: field, format: 'number' },
+      { kind: 'field', name: field, format: 'monetary' },
     ],
   }
 }

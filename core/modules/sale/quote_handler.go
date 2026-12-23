@@ -65,7 +65,8 @@ func (h *QuoteHandler) Create(c *echo.Context) error {
 	ctx := c.Request().Context()
 
 	var body QuoteLine
-	if err := c.Bind(&body); err != nil {
+	chosen, err := bindLine(c, &body)
+	if err != nil {
 		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	body.TenantID = identity.TenantID
@@ -83,7 +84,10 @@ func (h *QuoteHandler) Create(c *echo.Context) error {
 		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not read the price lists.")
 	}
 
-	taxes, err := variantLineTaxes(ctx, h.db, identity.TenantID, productID, body.VariantID)
+	taxes, err := lineStartTaxes(ctx, h.db, identity.TenantID, chosen, productID, body.VariantID)
+	if errors.Is(err, errUnknownTax) {
+		return httperr.WriteFields(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", err.Error(), []string{"taxes"})
+	}
 	if err != nil {
 		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not read the variant's taxes.")
 	}
