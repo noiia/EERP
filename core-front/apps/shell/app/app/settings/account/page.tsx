@@ -20,16 +20,18 @@ export default async function AccountPage() {
     hasPermission(permissions, 'event_session:event_session:read') ? getMyEventFeed() : null,
     listAuthorizedApps(),
   ])
+  // One 720px column for the short account groups: each sibling Container
+  // shares the same width so the sections line up on a single start edge.
   return (
     <>
       <AccountSettings preferences={await getMyLocalePreferences()} />
       {feed && (
-        <Container maxWidth="md" sx={{ pb: 6 }}>
+        <Container maxWidth={false} sx={{ maxWidth: 720, width: '100%', pb: 6 }}>
           <EventFeedSettings enabled={feed.enabled} />
         </Container>
       )}
       {apps && (
-        <Container maxWidth="md" sx={{ pb: 6 }}>
+        <Container maxWidth={false} sx={{ maxWidth: 720, width: '100%', pb: 6 }}>
           <AuthorizedApps apps={apps} />
         </Container>
       )}

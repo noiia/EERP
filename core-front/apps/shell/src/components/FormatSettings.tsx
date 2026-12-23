@@ -83,7 +83,7 @@ export default function FormatSettings({ canEdit }: { canEdit: boolean }) {
   }
 
   return (
-    <Container maxWidth="md" sx={{ py: 6 }}>
+    <Container maxWidth={false} sx={{ maxWidth: 720, width: '100%', py: 6 }}>
       <Stack spacing={3}>
         <Stack spacing={1}>
           <Typography variant="h4" component="h1">
@@ -94,8 +94,8 @@ export default function FormatSettings({ canEdit }: { canEdit: boolean }) {
           </Typography>
         </Stack>
 
-        <Stack direction="row" spacing={2}>
-          <FormControl sx={{ minWidth: 200 }} disabled={!canEdit || saving}>
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+          <FormControl sx={{ flex: 1 }} disabled={!canEdit || saving}>
             <InputLabel id="decimal-separator-label">{t('Decimal separator')}</InputLabel>
             <Select
               labelId="decimal-separator-label"
@@ -111,7 +111,7 @@ export default function FormatSettings({ canEdit }: { canEdit: boolean }) {
             </Select>
           </FormControl>
 
-          <FormControl sx={{ minWidth: 200 }} disabled={!canEdit || saving}>
+          <FormControl sx={{ flex: 1 }} disabled={!canEdit || saving}>
             <InputLabel id="thousands-separator-label">{t('Thousands separator')}</InputLabel>
             <Select
               labelId="thousands-separator-label"
@@ -149,7 +149,7 @@ export default function FormatSettings({ canEdit }: { canEdit: boolean }) {
             >
               <MenuItem value={LOCALE_DATE}>{t("The language's own")}</MenuItem>
               {DATE_FORMATS.map((pattern) => (
-                <MenuItem key={pattern} value={pattern}>
+                <MenuItem key={pattern} value={pattern} sx={{ overflowWrap: 'anywhere' }}>
                   {pattern} ({formatDatePattern(PREVIEW_DATE, pattern)})
                 </MenuItem>
               ))}

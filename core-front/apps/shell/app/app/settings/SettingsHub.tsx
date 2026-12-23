@@ -1,17 +1,17 @@
 'use client'
 import Box from '@mui/material/Box'
-import Card from '@mui/material/Card'
-import CardActionArea from '@mui/material/CardActionArea'
 import Container from '@mui/material/Container'
+import Link from '@mui/material/Link'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
-import { erpPath, useT, IntentLink } from '@eerp/core-front'
+import { erpPath, layout, useT, IntentLink } from '@eerp/core-front'
 import { SETTINGS_SECTIONS, type SettingsSection } from './sections'
 
-// The main settings page: the catalog of setting sections, rendered as navigable
-// cards (the same shape as the application menu). Purely presentational — the page
-// (a Server Component) gates auth and feeds the sections here — so it stays trivially
-// unit-testable. New setting areas are one entry in SETTINGS_SECTIONS.
+// The main settings page: the catalog of setting sections, rendered as flat
+// link rows (the same shape as the home launcher in Menu.tsx). Purely
+// presentational — the page (a Server Component) gates auth and feeds the
+// sections here — so it stays trivially unit-testable. New setting areas are
+// one entry in SETTINGS_SECTIONS.
 
 export { SETTINGS_SECTIONS, type SettingsSection } from './sections'
 
@@ -22,6 +22,8 @@ export interface ServiceVersion {
   label: string
   version: string | null
 }
+
+const mobileMediaQuery = `@media (min-width:${layout.mobileBreakpoint}px)` as const
 
 export default function SettingsHub({
   sections = SETTINGS_SECTIONS,
@@ -35,8 +37,8 @@ export default function SettingsHub({
   // in apps/shell/i18n/*.po, so the hub localizes without touching SETTINGS_SECTIONS.
   const t = useT()
   return (
-    // maxWidth={false}: matches Menu.tsx (the same card-grid shape) — the page's
-    // width bound is RootLayout's pageInsetX/pageInsetY inset, not MUI's own "lg" cap.
+    // maxWidth={false}: matches Menu.tsx — the page's width bound is RootLayout's
+    // pageInsetX/pageInsetY inset, not MUI's own "lg" cap.
     <Container maxWidth={false} sx={{ py: 6 }}>
       <Stack spacing={1} sx={{ mb: 4 }}>
         <Typography variant="h4" component="h1">
@@ -48,21 +50,62 @@ export default function SettingsHub({
       <Box
         sx={{
           display: 'grid',
-          gap: 2,
-          gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(3, 1fr)' },
+          gap: 1,
+          gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+          [mobileMediaQuery]: {
+            gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+          },
         }}
       >
         {sections.map((section) => (
-          <Card key={section.path} variant="outlined">
-            <CardActionArea component={IntentLink} href={erpPath(section.path)} sx={{ p: 2, height: '100%' }}>
-              <Stack spacing={1}>
-                <Typography variant="subtitle1">{t(section.title)}</Typography>
-                <Typography variant="body2" color="text.secondary">
-                  {t(section.description)}
-                </Typography>
-              </Stack>
-            </CardActionArea>
-          </Card>
+          <Link
+            key={section.path}
+            component={IntentLink}
+            href={erpPath(section.path)}
+            underline="none"
+            sx={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 1.5,
+              minHeight: 56,
+              boxSizing: 'border-box',
+              px: 1.5,
+              py: 1,
+              border: '1px solid',
+              borderColor: 'divider',
+              borderRadius: '6px',
+              backgroundColor: 'background.paper',
+              color: 'text.primary',
+              textDecoration: 'none',
+              '&:hover': { backgroundColor: 'action.hover' },
+            }}
+          >
+            <Typography
+              aria-hidden
+              component="span"
+              sx={{
+                lineHeight: 1,
+                fontSize: 20,
+                fontWeight: 700,
+                flexShrink: 0,
+                width: 20,
+                height: 20,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              {t(section.title).charAt(0).toUpperCase()}
+            </Typography>
+            <Box sx={{ minWidth: 0 }}>
+              <Typography variant="subtitle1" sx={{ overflowWrap: 'anywhere' }}>
+                {t(section.title)}
+              </Typography>
+              <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
+                {t(section.description)}
+              </Typography>
+            </Box>
+          </Link>
         ))}
       </Box>
       {versions.length ? (
@@ -72,7 +115,7 @@ export default function SettingsHub({
           sx={{ mt: 6, justifyContent: 'center', flexWrap: 'wrap', columnGap: 2, rowGap: 0.5 }}
         >
           {versions.map((s) => (
-            <Typography key={s.name} variant="caption" color="text.secondary" data-testid={`version-${s.name}`}>
+            <Typography key={s.name} variant="caption" color="text.secondary" data-testid={`version-${s.name}`} sx={{ overflowWrap: 'anywhere' }}>
               {t(s.label)} {s.version ?? t('unavailable')}
             </Typography>
           ))}

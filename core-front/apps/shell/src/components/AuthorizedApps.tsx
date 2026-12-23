@@ -25,7 +25,7 @@ export default function AuthorizedApps({ apps }: { apps: AuthorizedApp[] }) {
   }
 
   return (
-    <Stack spacing={2} sx={{ maxWidth: 640 }}>
+    <Stack spacing={2} sx={{ maxWidth: 720 }}>
       <Typography variant="h6" component="h2">{t('Authorized apps')}</Typography>
       <Typography variant="body2" color="text.secondary">
         {t('AI assistants you connected to EERP through MCP. They act with your own permissions.')}
@@ -33,13 +33,29 @@ export default function AuthorizedApps({ apps }: { apps: AuthorizedApp[] }) {
       {list.length === 0 ? (
         <Typography variant="body2">{t('No app is connected.')}</Typography>
       ) : (
-        <List dense disablePadding>
+        <List disablePadding>
           {list.map((a) => (
-            <ListItem key={a.id} disableGutters secondaryAction={
-              <Button color="error" size="small" onClick={() => void revoke(a.id)} aria-label={`${t('Revoke')} ${a.client_name}`}>{t('Revoke')}</Button>
-            }>
-              <ListItemText primary={a.client_name}
-                secondary={`${t('Connected')} ${day(a.created_at)} · ${t('Last used')} ${day(a.last_used_at)}`} />
+            <ListItem
+              key={a.id}
+              disableGutters
+              sx={{ minHeight: 48, alignItems: 'center' }}
+              secondaryAction={
+                <Button
+                  color="error"
+                  size="small"
+                  sx={{ minHeight: 44 }}
+                  onClick={() => void revoke(a.id)}
+                  aria-label={`${t('Revoke')} ${a.client_name}`}
+                >
+                  {t('Revoke')}
+                </Button>
+              }
+            >
+              <ListItemText
+                primary={a.client_name}
+                secondary={`${t('Connected')} ${day(a.created_at)} · ${t('Last used')} ${day(a.last_used_at)}`}
+                sx={{ minWidth: 0, '& .MuiListItemText-primary, & .MuiListItemText-secondary': { overflowWrap: 'anywhere' } }}
+              />
             </ListItem>
           ))}
         </List>

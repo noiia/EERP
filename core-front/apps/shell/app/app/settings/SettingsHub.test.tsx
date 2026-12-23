@@ -88,6 +88,54 @@ describe('SettingsHub', () => {
     )
   })
 
+  it('renders flat link rows, not cards, with a 56px minimum height', () => {
+    render(<SettingsHub />)
+    const link = screen.getByRole('link', { name: /^account/i })
+    expect(link.closest('.MuiCard')).toBeNull()
+    expect(link).toHaveStyle({ minHeight: '56px' })
+    // Monogram: the section's first letter stands in for a module icon.
+    expect(link).toHaveTextContent(/^A/)
+  })
+
+  it('keeps only the sections it is given, in descriptor order, all focusable', () => {
+    render(
+      <SettingsHub
+        sections={[
+          { path: '/settings/users', title: 'Users', description: 'User accounts.' },
+          { path: '/settings/account', title: 'Account', description: 'Your preferences.' },
+        ]}
+      />,
+    )
+    const links = screen.getAllByRole('link')
+    expect(links.map((l) => l.getAttribute('href'))).toEqual([
+      '/app/settings/users',
+      '/app/settings/account',
+    ])
+    // Keyboard traversal follows the same order: each link takes focus in turn.
+    for (const link of links) {
+      link.focus()
+      expect(document.activeElement).toBe(link)
+    }
+    const { container } = render(<SettingsHub sections={[]} />)
+    expect(container.querySelectorAll('a')).toHaveLength(0)
+  })
+
+  it('wraps a long service label instead of overflowing', () => {
+    render(
+      <SettingsHub
+        versions={[
+          {
+            name: 'core-front',
+            label: 'Frontend build with a very long service label that must wrap',
+            version: '0.103.0',
+          },
+        ]}
+      />,
+    )
+    expect(screen.getByTestId('app-versions')).toHaveStyle({ flexWrap: 'wrap' })
+    expect(screen.getByTestId('version-core-front')).toHaveTextContent('Frontend build')
+  })
+
   it('ships Website as a section, linked from the hub', () => {
     expect(SETTINGS_SECTIONS.some((s) => s.path === '/settings/website')).toBe(true)
     render(<SettingsHub />)

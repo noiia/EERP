@@ -31,7 +31,7 @@ export default function EventFeedSettings({ enabled }: { enabled: boolean }) {
   }
 
   return (
-    <Stack spacing={2} sx={{ maxWidth: 640 }}>
+    <Stack spacing={2} sx={{ maxWidth: 720 }}>
       <Typography variant="h6" component="h2">{t('Events calendar feed')}</Typography>
       <Typography variant="body2" color="text.secondary">
         {t('Subscribe to every event session and appointment from your calendar app. Keep the link private: anyone with it can read the schedule.')}
@@ -43,11 +43,15 @@ export default function EventFeedSettings({ enabled }: { enabled: boolean }) {
           <ViewBanner status="info">{t('Copy it now: it is not shown again.')}</ViewBanner>
         </>
       )}
-      <Stack direction="row" spacing={1}>
-        <Button variant="contained" onClick={() => void create()}>
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ flexWrap: 'wrap' }}>
+        <Button variant="contained" sx={{ width: { xs: '100%', sm: 'auto' } }} onClick={() => void create()}>
           {on ? t('Replace my calendar link') : t('Create my calendar link')}
         </Button>
-        {on && <Button variant="outlined" color="error" onClick={() => void revoke()}>{t('Stop the link')}</Button>}
+        {on && (
+          <Button variant="outlined" color="error" sx={{ width: { xs: '100%', sm: 'auto' } }} onClick={() => void revoke()}>
+            {t('Stop the link')}
+          </Button>
+        )}
       </Stack>
       {error && <ViewBanner status="error">{error}</ViewBanner>}
     </Stack>

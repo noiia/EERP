@@ -30,6 +30,15 @@ it('keeps the app and says so when the revoke fails', async () => {
   expect(screen.getByText('ChatGPT')).toBeTruthy()
 })
 
+it('keeps 48px rows and 44px revoke targets, aligned to the row end', () => {
+  render(<AuthorizedApps apps={apps} />)
+  const revoke = screen.getByRole('button', { name: 'Revoke Claude' })
+  expect(revoke).toHaveStyle({ minHeight: '44px' })
+  const row = revoke.closest('.MuiListItem-root')
+  expect(row).toHaveStyle({ minHeight: '48px' })
+  expect(screen.getByRole('button', { name: 'Revoke ChatGPT' })).toBeTruthy()
+})
+
 it('says when no app is connected', () => {
   render(<AuthorizedApps apps={[]} />)
   expect(screen.getByText('No app is connected.')).toBeTruthy()

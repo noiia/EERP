@@ -18,6 +18,27 @@ it('creates a link and shows it once, absolute', async () => {
   expect(field.value).toBe(`${window.location.origin}/api/v1/calendar/abc.ics`)
 })
 
+it('uses a 720px column, wraps its actions, and shows the created link read-only', async () => {
+  render(<EventFeedSettings enabled={false} />)
+  const column = screen.getByRole('heading', { name: 'Events calendar feed' }).parentElement
+  expect(column).toHaveStyle({ maxWidth: '720px' })
+  const actions = screen.getByRole('button', { name: 'Create my calendar link' }).parentElement
+  expect(actions).toHaveStyle({ flexWrap: 'wrap' })
+
+  fireEvent.click(screen.getByRole('button', { name: 'Create my calendar link' }))
+  const field = (await screen.findByLabelText('Calendar link')) as HTMLInputElement
+  expect(field.readOnly).toBe(true)
+  expect(field.value).toBe(`${window.location.origin}/api/v1/calendar/abc.ics`)
+})
+
+it('hides the link again after revoking it', async () => {
+  render(<EventFeedSettings enabled />)
+  fireEvent.click(screen.getByRole('button', { name: 'Stop the link' }))
+  await waitFor(() => expect(revokeMyEventFeed).toHaveBeenCalled())
+  expect(screen.queryByLabelText('Calendar link')).toBeNull()
+  expect(screen.getByRole('button', { name: 'Create my calendar link' })).toBeTruthy()
+})
+
 it('replaces or revokes an existing link', async () => {
   render(<EventFeedSettings enabled />)
   expect(screen.getByRole('button', { name: 'Replace my calendar link' })).toBeTruthy()

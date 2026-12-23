@@ -71,7 +71,7 @@ export default function AccountSettings({
   }
 
   return (
-    <Container maxWidth="md" sx={{ py: 6 }}>
+    <Container maxWidth={false} sx={{ maxWidth: 720, width: '100%', py: 6 }}>
       <Stack spacing={3}>
         <Stack spacing={1}>
           <Typography variant="h4" component="h1">
@@ -89,13 +89,17 @@ export default function AccountSettings({
             label={t('Display language')}
             value={selectValue}
             onChange={(e) => void onChange(e.target.value)}
+            slotProps={{
+              // A long language endonym wraps instead of being ellipsized away.
+              input: { sx: { height: 'auto', minHeight: '1.75em', boxSizing: 'border-box' } },
+            }}
           >
             <MenuItem value={DEFAULT_VALUE}>
               {t('Workspace default')} — {defaultLabel}
             </MenuItem>
             <MenuItem value={SOURCE_PREFERENCE}>{t('English (source)')}</MenuItem>
             {offered.map((locale) => (
-              <MenuItem key={locale} value={locale}>
+              <MenuItem key={locale} value={locale} sx={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>
                 {localeDisplayName(locale, locale)}
               </MenuItem>
             ))}
