@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ViewFieldsConfig } from '@eerp/core-front'
 
@@ -109,9 +109,61 @@ describe('ViewsSettings', () => {
     expect(screen.getByRole('table').parentElement).toHaveClass('MuiTableContainer-root')
   })
 
+  it('declares a 720 px table minWidth so the matrix fits a 768 px container', () => {
+    render(<ViewsSettings rows={rows} canEdit />)
+    expect(window.getComputedStyle(screen.getByRole('table')).minWidth).toBe('720px')
+  })
+
   it('renders bare content (the route owns the wide width for its table)', () => {
     render(<ViewsSettings rows={rows} canEdit />)
     expect(screen.getByRole('table').closest('.MuiContainer-root')).toBeNull()
+  })
+})
+
+const realMatchMedia = window.matchMedia
+
+describe('ViewsSettings — below the 768 px breakpoint', () => {
+  beforeEach(() => {
+    saveMock.mockReset()
+    saveMock.mockResolvedValue({ ok: true })
+    window.matchMedia = ((q: string) => ({
+      ...realMatchMedia(q),
+      matches: q.includes('767.95'),
+    })) as typeof window.matchMedia
+  })
+
+  afterEach(() => {
+    window.matchMedia = realMatchMedia
+  })
+
+  it('stacks each entity instead of rendering a table, keeping every picker and the toggle', async () => {
+    render(<ViewsSettings rows={rows} canEdit />)
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+    expect(screen.getByText('crm')).toBeInTheDocument()
+    expect(screen.getByLabelText('Status field')).toBeInTheDocument()
+    expect(screen.getByLabelText('Date field')).toBeInTheDocument()
+    expect(screen.getByLabelText('Gantt start')).toBeInTheDocument()
+    expect(screen.getByLabelText('Gantt end')).toBeInTheDocument()
+    expect(screen.getByRole('switch', { name: 'Enable Graphs' })).toBeInTheDocument()
+
+    await pickOption('Gantt end', 'Due date')
+    await waitFor(() =>
+      expect(saveMock).toHaveBeenCalledWith(
+        'crm',
+        expect.objectContaining({ ganttEndField: 'due_date' }),
+      ),
+    )
+  })
+
+  it('saves a Graphs toggle in the stacked layout the same way', async () => {
+    render(<ViewsSettings rows={rows} canEdit />)
+    fireEvent.click(screen.getByRole('switch', { name: 'Enable Graphs' }))
+    await waitFor(() =>
+      expect(saveMock).toHaveBeenCalledWith(
+        'crm',
+        expect.objectContaining({ enableGraphs: true }),
+      ),
+    )
   })
 })
 
