@@ -23,29 +23,36 @@ export function RiskMatrix({ rows, residual, onOpen, wide = false }: { rows: Ris
   const phone = usePhone() && !wide
   const cells = matrixCells(rows, residual)
   const severities = RISK_SEVERITIES
+  const [selected, setSelected] = useState<string | null>(null)
   // Phone: "P3" (the translated label's first letter) instead of "Probabilité 3"; the full name stays as the title.
   const axis = (label: string, n: number) => {
     const full = `${t(label)} ${n}`
     return phone ? <span title={full} aria-label={full}>{`${t(label).charAt(0).toUpperCase()}${n}`}</span> : full
   }
   return (
-    <Box sx={{ display: 'grid', gridTemplateColumns: `auto repeat(${severities.length}, ${phone ? 'minmax(0, 1fr)' : 'minmax(120px, 1fr)'})`, gridTemplateRows: 'repeat(3, minmax(84px, 1fr)) auto', gap: 0.5, p: 2, width: '100%', height: '100%', boxSizing: 'border-box', bgcolor: 'background.paper' }}>
+    <Box sx={{ display: 'grid', gridTemplateColumns: `auto repeat(${severities.length}, ${phone ? 'minmax(0, 1fr)' : 'minmax(120px, 1fr)'})`, gridTemplateRows: 'auto repeat(3, minmax(84px, 1fr))', gap: 0.5, p: 2, width: '100%', height: '100%', boxSizing: 'border-box', bgcolor: 'background.paper' }}>
+      <Box sx={{ alignSelf: 'center', pr: 1, fontWeight: 600, color: 'text.secondary' }}>{`${t('Likelihood')} / ${t('Severity')}`}</Box>
+      {severities.map((s) => <Box key={`h${s}`} sx={{ textAlign: 'center', fontWeight: 600 }}>{axis('Severity', s)}</Box>)}
       {RISK_LIKELIHOODS.map((l) => [
         <Box key={`l${l}`} sx={{ alignSelf: 'center', pr: 1, fontWeight: 600 }}>{axis('Likelihood', l)}</Box>,
         ...severities.map((s) => {
           const items = cells.get(`${l}:${s}`) ?? []
-          return <RiskCell key={`${l}:${s}`} id={`${l}:${s}`} tone={band(l * s)} items={items} residual={residual} phone={phone} onOpen={onOpen} />
+          return <RiskCell key={`${l}:${s}`} id={`${l}:${s}`} tone={band(l * s)} items={items} residual={residual} phone={phone} selected={selected === `${l}:${s}`} onSelect={() => setSelected((prev) => (prev === `${l}:${s}` ? null : `${l}:${s}`))} onOpen={onOpen} />
         }),
       ])}
-      <Box />
-      {severities.map((s) => <Box key={s} sx={{ textAlign: 'center', fontWeight: 600 }}>{axis('Severity', s)}</Box>)}
     </Box>
   )
 }
 
+const bandLabel = (tone: Band | null) => (tone === 'low' ? 'Low' : tone === 'medium' ? 'Medium' : tone === 'high' ? 'High' : 'Not scored')
+
 // A cell names its risks ("6 - Budget cut") and falls back to the bare criticity only
 // when the named chips overflow it; a resize re-measures from the full labels.
-function RiskCell({ id, tone, items, residual, phone, onOpen }: { id: string; tone: Band | null; items: RiskRow[]; residual: boolean; phone: boolean; onOpen: (id: string) => void }) {
+// Clicking or keyboard-activating the cell selects it (aria-pressed, focus outline);
+// a selected cell is also marked by its stronger fill and border, never by color alone.
+function RiskCell({ id, tone, items, residual, phone, selected, onSelect, onOpen }: { id: string; tone: Band | null; items: RiskRow[]; residual: boolean; phone: boolean; selected: boolean; onSelect: () => void; onOpen: (id: string) => void }) {
+  const t = useT()
+  const [l, s] = id.split(':').map(Number)
   const ref = useRef<HTMLDivElement>(null)
   const [compact, setCompact] = useState(false)
   const [size, setSize] = useState('')
@@ -65,8 +72,29 @@ function RiskCell({ id, tone, items, residual, phone, onOpen }: { id: string; to
     <Box
       ref={ref}
       data-testid={`cell-${id}`}
-      sx={(th) => ({ minWidth: 0, minHeight: 0, overflow: 'hidden', p: 0.5, display: 'flex', flexWrap: 'wrap', gap: 0.5, alignContent: 'flex-start', borderRadius: 1, bgcolor: alpha(bandMain(th, tone), 0.2) })}
+      data-selected={selected || undefined}
+      tabIndex={0}
+      role="button"
+      aria-pressed={selected}
+      aria-label={`${t('Likelihood')} ${l}, ${t('Severity')} ${s}, ${t(bandLabel(tone))}`}
+      onClick={onSelect}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault()
+          onSelect()
+        }
+      }}
+      sx={(th) => ({
+        minWidth: 0, minHeight: 0, overflow: 'hidden', p: 0.5, display: 'flex', flexWrap: 'wrap', gap: 0.5, alignContent: 'flex-start', borderRadius: 1,
+        cursor: 'pointer',
+        border: selected ? `2px solid ${th.erp?.focus ?? th.palette.primary.main}` : '1px solid transparent',
+        bgcolor: alpha(bandMain(th, tone), selected ? 0.35 : 0.2),
+        '&:focus-visible': { outline: `2px solid ${th.erp?.focus ?? th.palette.primary.main}`, outlineOffset: 2 },
+      })}
     >
+      <Typography component="span" sx={(th) => ({ flexBasis: '100%', fontSize: '0.75rem', lineHeight: 1.25, fontWeight: 600, color: bandMain(th, tone) })}>
+        {t(bandLabel(tone))}
+      </Typography>
       {items.map((r) => {
         const c = residual ? r.residual_criticity : r.criticity
         const value = c ?? '—'
@@ -77,8 +105,12 @@ function RiskCell({ id, tone, items, residual, phone, onOpen }: { id: string; to
               color={band(c) ? BAND_COLOR[band(c)!] : 'default'}
               label={compact ? value : `${value} - ${phone && r.name.length > 12 ? `${r.name.slice(0, 12)}…` : r.name}`}
               aria-label={phone || compact ? `${value} - ${r.name}` : undefined}
-              sx={{ maxWidth: '100%', ...(phone && { minHeight: 40 }) }}
-              onClick={() => onOpen(r.id)}
+              sx={{ maxWidth: '100%', ...(phone && { minHeight: 44 }) }}
+              onKeyDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation()
+                onOpen(r.id)
+              }}
             />
           </Tooltip>
         )

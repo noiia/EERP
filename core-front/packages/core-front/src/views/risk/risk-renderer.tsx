@@ -171,7 +171,7 @@ export function RiskRenderer({ config, projectId }: RiskRendererProps) {
   }
 
   return (
-    <Box sx={{ p: 1 }}>
+    <Box sx={{ p: { xs: 1.5, sm: 2, lg: 3 } }}>
       <ErrorAlert error={error} />
       <Stack direction={phone ? 'column' : 'row'} sx={{ alignItems: phone ? 'stretch' : 'center', justifyContent: 'space-between', borderBottom: 1, borderColor: 'divider' }}>
         <Tabs value={tab} onChange={(_, v: Tab) => setTab(v)} variant={phone ? 'fullWidth' : 'standard'}>
@@ -179,7 +179,7 @@ export function RiskRenderer({ config, projectId }: RiskRendererProps) {
           <Tab value="ishikawa" label={t('Ishikawa')} />
           <Tab value="register" label={t('Register')} />
         </Tabs>
-        <Stack direction="row" spacing={1} sx={phone ? { py: 1, flexWrap: 'wrap', '& .MuiButton-root, & .MuiToggleButton-root': { minHeight: 40, minWidth: 40 } } : undefined}>
+        <Stack direction="row" spacing={1} sx={phone ? { py: 1, flexWrap: 'wrap', '& .MuiButton-root, & .MuiToggleButton-root': { minHeight: 44, minWidth: 44 } } : undefined}>
           {canCreate && ops && <ToolButton icon="plus" label={t('New risk')} variant="contained" onClick={() => setCreating(true)} />}
           {tab === 'matrix' && (
             <ToggleButtonGroup size="small" exclusive value={residual ? 'after' : 'now'} onChange={(_, v: string | null) => v && setResidual(v === 'after')}>

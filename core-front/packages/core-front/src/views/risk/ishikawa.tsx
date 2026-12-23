@@ -1,5 +1,7 @@
 'use client'
 import { markOf, RISK } from '../legend/legend'
+import { useState } from 'react'
+import Box from '@mui/material/Box'
 import { useTheme } from '@mui/material/styles'
 import { useT } from '../../i18n/translate'
 import { bandMain } from './risk-matrix'
@@ -33,19 +35,23 @@ export function Ishikawa({ rows, categories, project, onOpen }: {
 }) {
   const t = useT()
   const th = useTheme()
+  const [focusedId, setFocusedId] = useState<string | null>(null)
   const bones = ishikawaBones(rows, categories)
   const width = ishikawaWidth(bones.length)
   const mid = ISHIKAWA_HEIGHT / 2
   const headX = width - PAD - HEAD_W
   const stroke = markOf(RISK, 'risk.bone', th).color
   const text = th.palette.text.primary
+  // Local pan: the drawing keeps its natural width inside a scrollable wrapper,
+  // so a wide fishbone scrolls here instead of shrinking or panning the page.
   return (
+    <Box sx={{ overflow: 'auto', height: '100%', width: '100%' }}>
     <svg
       viewBox={`0 0 ${width} ${ISHIKAWA_HEIGHT}`}
       width="100%"
       height="100%"
       preserveAspectRatio="xMidYMid meet"
-      role="img" aria-label={t('Ishikawa')} style={{ background: th.palette.background.paper }}>
+      role="img" aria-label={t('Ishikawa')} style={{ background: th.palette.background.paper, minWidth: width }}>
       <line x1={PAD} y1={mid} x2={headX} y2={mid} stroke={stroke} strokeWidth={3} />
       <rect x={headX} y={mid - 24} width={HEAD_W} height={48} rx={6} fill={markOf(RISK, 'risk.effect', th).color} />
       <text x={headX + HEAD_W / 2} y={mid + 5} textAnchor="middle" fill={th.palette.primary.contrastText} fontWeight={700}>
@@ -75,8 +81,19 @@ export function Ishikawa({ rows, categories, project, onOpen }: {
                   textAnchor="end"
                   fill={bandMain(th, band(r.criticity))}
                   fontSize={13}
-                  style={{ cursor: 'pointer' }}
+                  tabIndex={0}
+                  role="button"
+                  aria-label={r.name}
+                  style={{ cursor: 'pointer', outline: focusedId === r.id ? `2px solid ${th.erp?.focus ?? th.palette.primary.main}` : undefined, outlineOffset: 2 }}
                   onClick={() => onOpen(r.id)}
+                  onFocus={() => setFocusedId(r.id)}
+                  onBlur={() => setFocusedId((prev) => (prev === r.id ? null : prev))}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      onOpen(r.id)
+                    }
+                  }}
                 >
                   <title>{r.name}</title>
                   {clip(r.name, RISK_CHARS)}
@@ -92,5 +109,6 @@ export function Ishikawa({ rows, categories, project, onOpen }: {
         )
       })}
     </svg>
+    </Box>
   )
 }
