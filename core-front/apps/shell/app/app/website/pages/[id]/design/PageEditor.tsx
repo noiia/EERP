@@ -21,7 +21,7 @@ import { alpha, useTheme, type Theme } from '@mui/material/styles'
 import { BannerScope, BannerSlot, byPrefixAndName, createPictureClient, erpPath, FontAwesomeIcon, IntentLink, useT, ViewBanner } from '@eerp/core-front'
 import type { PublishedTable } from '@/lib/website-settings'
 import { previewBlock } from '@/website/editor-actions'
-import { addBlock, applyGeometry, GRID, removeBlock, rowsPx, updateConfig } from '@/website/layout-ops'
+import { addBlock, applyGeometry, geometryChanged, GRID, removeBlock, rowsPx, updateConfig } from '@/website/layout-ops'
 import { SITE_PHONE_TYPE, SiteTheme } from '@/website/SiteTheme'
 import { stackOrder, type Block } from '@/website/types'
 import { BLOCK_LABELS, BlockIcon, BlockPalette, blockCaption } from './BlockPalette'
@@ -149,7 +149,10 @@ export function PageEditor({ pageId, slug, title, layout: initial, background, p
   function recordHistory(prev: Block[], coalesce = false) {
     const now = Date.now()
     if (coalesce && now - lastRecordAtRef.current < 1000) return
-    lastRecordAtRef.current = now
+    // Only coalesced (burst) records move the window: a discrete edit (add,
+    // delete, drag stop) must not swallow a settings edit that follows it
+    // within a second, which would merge two changes into one undo step.
+    if (coalesce) lastRecordAtRef.current = now
     const json = JSON.stringify(prev)
     setPast((p) => (p[p.length - 1] === json ? p : [...p.slice(-49), json]))
     setFuture([])
@@ -173,6 +176,17 @@ export function PageEditor({ pageId, slug, title, layout: initial, background, p
     setPast((p) => [...p, JSON.stringify(layout)])
     setFuture(future.slice(0, -1))
     restore(next)
+  }
+
+  /** Drag/resize stop: record the snapshot captured at the start, but only if
+   * the final geometry differs from it. Decided against the captured snapshot
+   * (not the current `layout`, which `onLayoutChange` already mutated), so a
+   * drag ending back in place records nothing and undo never lands on an
+   * intermediate position. */
+  const onGeometryStop = (rgl: readonly { i: string; x: number; y: number; w: number; h: number }[]) => {
+    const before = dragStartRef.current
+    dragStartRef.current = null
+    if (before && geometryChanged(before, rgl)) recordHistory(before)
   }
 
   // Focus bookkeeping: selecting a block focuses its frame, and deselecting
@@ -234,7 +248,7 @@ export function PageEditor({ pageId, slug, title, layout: initial, background, p
               published={pub}
               onPublished={(tb) => { setPub((p) => p.map((x) => (x.table === tb.table ? tb : x))); setPubVersion((v) => v + 1) }}
               onChange={(config) => { recordHistory(layout, true); setLayout((l) => updateConfig(l, block.id, config)) }}
-              onDelete={() => { recordHistory(layout); setLayout((l) => removeBlock(l, block.id)); setSelected(null) }}
+              onDelete={() => { recordHistory(layout); setLayout((l) => removeBlock(l, block.id)); deselectRef.current() }}
             />
           </Box>
         </>
@@ -426,16 +440,8 @@ export function PageEditor({ pageId, slug, title, layout: initial, background, p
                       onLayoutChange={(rgl) => setLayout((l) => applyGeometry(l, rgl))}
                       onDragStart={() => { dragStartRef.current = layout }}
                       onResizeStart={() => { dragStartRef.current = layout }}
-                      onDragStop={(rgl) => {
-                        const before = dragStartRef.current
-                        dragStartRef.current = null
-                        if (before && JSON.stringify(applyGeometry(before, rgl)) !== JSON.stringify(before)) recordHistory(before)
-                      }}
-                      onResizeStop={(rgl) => {
-                        const before = dragStartRef.current
-                        dragStartRef.current = null
-                        if (before && JSON.stringify(applyGeometry(before, rgl)) !== JSON.stringify(before)) recordHistory(before)
-                      }}
+                              onDragStop={onGeometryStop}
+                      onResizeStop={onGeometryStop}
                     >
                       {painted.map((b) => framed(b))}
                     </ReactGridLayout>

@@ -174,6 +174,33 @@ describe('PageEditor', () => {
     expect(rules).toContain('(min-width: 1200px) right: 24px')
   })
 
+  it('keeps a settings edit its own undo step when it follows an add within a second', () => {
+    setup()
+    fireEvent.click(screen.getByRole('button', { name: /add block/i }))
+    fireEvent.click(screen.getByRole('menuitem', { name: /^text/i }))
+    expect(screen.getAllByTestId(/^editor-block-/)).toHaveLength(3)
+    const added = screen.getAllByTestId(/^editor-block-/).at(-1)!
+    fireEvent.click(added)
+    fireEvent.change(within(screen.getByTestId('block-settings')).getByLabelText(/body/i), { target: { value: 'typed' } })
+    fireEvent.click(screen.getByRole('button', { name: /undo/i }))
+    // First undo reverts only the body edit: the added block stays.
+    expect(screen.getAllByTestId(/^editor-block-/)).toHaveLength(3)
+    fireEvent.click(screen.getByRole('button', { name: /undo/i }))
+    // Second undo reverts the add.
+    expect(screen.getAllByTestId(/^editor-block-/)).toHaveLength(2)
+  })
+
+  it('deletes a block and undo restores it, clearing the selection', () => {
+    setup()
+    fireEvent.click(screen.getByTestId('editor-block-b-2'))
+    fireEvent.click(within(screen.getByTestId('block-settings')).getByRole('button', { name: /delete block/i }))
+    expect(screen.getAllByTestId(/^editor-block-/)).toHaveLength(1)
+    expect(screen.queryByTestId('editor-block-b-2')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /undo/i }))
+    expect(screen.getAllByTestId(/^editor-block-/)).toHaveLength(2)
+    expect(screen.getByTestId('editor-block-b-2')).toBeTruthy()
+  })
+
   it('reflows the inspector into a drawer with a Settings entry on narrow screens', () => {
     phone.value = true
     try {

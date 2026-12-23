@@ -41,5 +41,15 @@ export function applyGeometry(layout: Block[], rgl: readonly { i: string; x: num
   })
 }
 
+/** Whether a drag/resize stop changed the layout captured at its start. The
+ * editor records the pre-drag snapshot only when this is true, so undo returns
+ * to before the drag rather than to an intermediate `onLayoutChange` state. */
+export function geometryChanged(
+  before: Block[],
+  rgl: readonly { i: string; x: number; y: number; w: number; h: number }[],
+): boolean {
+  return JSON.stringify(applyGeometry(before, rgl)) !== JSON.stringify(before)
+}
+
 export const updateConfig = (layout: Block[], id: string, config: Record<string, unknown>): Block[] =>
   layout.map((b) => (b.id === id ? { ...b, config } : b))
