@@ -278,6 +278,96 @@ describe('createFormStore behaviors', () => {
     expect(store.getState().draft.subtotal).toBe(120)
   })
 
+  describe('async on_change', () => {
+    function deferred<V>() {
+      let resolve!: (v: V) => void
+      const promise = new Promise<V>((r) => (resolve = r))
+      return { promise, resolve }
+    }
+
+    it('applies the patch once it resolves, cascading into computes', async () => {
+      behaviorRegistry.clear()
+      registerFieldFunction({
+        entity: 'lines', name: 'lines.subtotal', depends: ['qty', 'price', 'vat_rate'],
+        handler: (d) => ((d.qty as number) ?? 0) * ((d.price as number) ?? 0),
+      })
+      registerOnChange({
+        entity: 'lines', name: 'lines.priceOf', onChange: ['country'],
+        handler: async (d) => ({ price: d.country === 'FR' ? 7 : 3 }),
+      })
+      const { actions } = lineActions()
+      const store = createFormStore(behaviorDescriptor, actions, { id: '1', qty: 2 })
+      store.getState().setField('country', 'FR')
+      await vi.waitFor(() => expect(store.getState().draft.price).toBe(7))
+      expect(store.getState().draft.subtotal).toBe(14)
+    })
+
+    it('drops a stale run when a newer one started', async () => {
+      behaviorRegistry.clear()
+      registerFieldFunction({ entity: 'lines', name: 'lines.subtotal', depends: [], handler: () => 0 })
+      const first = deferred<{ price: number }>()
+      const second = deferred<{ price: number }>()
+      const queue = [first.promise, second.promise]
+      registerOnChange({
+        entity: 'lines', name: 'lines.priceOf', onChange: ['country'],
+        handler: () => queue.shift()!,
+      })
+      const { actions } = lineActions()
+      const store = createFormStore(behaviorDescriptor, actions, { id: '1' })
+      store.getState().setField('country', 'FR')
+      store.getState().setField('country', 'DE')
+      second.resolve({ price: 2 })
+      await vi.waitFor(() => expect(store.getState().draft.price).toBe(2))
+      first.resolve({ price: 1 })
+      await first.promise
+      await Promise.resolve()
+      expect(store.getState().draft.price).toBe(2)
+    })
+
+    it('drops a run whose draft was reloaded, and commit waits for runs in flight', async () => {
+      behaviorRegistry.clear()
+      registerFieldFunction({ entity: 'lines', name: 'lines.subtotal', depends: [], handler: () => 0 })
+      const run = deferred<{ price: number }>()
+      registerOnChange({
+        entity: 'lines', name: 'lines.priceOf', onChange: ['country'], handler: () => run.promise,
+      })
+      const { actions, update } = lineActions()
+      const store = createFormStore(behaviorDescriptor, actions, { id: '1', price: 1 })
+      store.getState().setField('country', 'FR')
+      const saving = store.getState().commit()
+      run.resolve({ price: 9 })
+      await saving
+      expect(update.mock.calls[0][1].price).toBe(9)
+
+      const late = deferred<{ price: number }>()
+      behaviorRegistry.clear()
+      registerFieldFunction({ entity: 'lines', name: 'lines.subtotal', depends: [], handler: () => 0 })
+      registerOnChange({
+        entity: 'lines', name: 'lines.priceOf', onChange: ['country'], handler: () => late.promise,
+      })
+      const other = createFormStore(behaviorDescriptor, actions, { id: '2', price: 1 })
+      other.getState().setField('country', 'FR')
+      other.getState().edit({ id: '3', price: 5 })
+      late.resolve({ price: 9 })
+      await late.promise
+      await Promise.resolve()
+      expect(other.getState().draft.price).toBe(5)
+    })
+
+    it('surfaces a failed run as the form error', async () => {
+      behaviorRegistry.clear()
+      registerFieldFunction({ entity: 'lines', name: 'lines.subtotal', depends: [], handler: () => 0 })
+      registerOnChange({
+        entity: 'lines', name: 'lines.priceOf', onChange: ['country'],
+        handler: () => Promise.reject(new Error('boom')),
+      })
+      const { actions } = lineActions()
+      const store = createFormStore(behaviorDescriptor, actions, { id: '1' })
+      store.getState().setField('country', 'FR')
+      await vi.waitFor(() => expect(store.getState().error).not.toBeNull())
+    })
+  })
+
   it('strips store:false fields from the commit payload and re-seeds them after', async () => {
     const { actions, update } = lineActions()
     const store = createFormStore(behaviorDescriptor, actions, { id: '1', qty: 2, price: 10 })

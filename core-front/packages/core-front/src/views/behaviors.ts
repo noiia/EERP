@@ -42,9 +42,20 @@ export interface OnChangeHandler {
   name: string
   /** Field names whose draft edits fire the handler. */
   onChange: string[]
-  /** Returns a partial draft patch to merge (or nothing). */
-  handler: (draft: Readonly<DraftRecord>) => Partial<DraftRecord> | void
+  /** Returns a partial draft patch to merge (or nothing) — or a Promise of one,
+   * for a handler that must ask the server (e.g. a sale line reading its
+   * variant's price and taxes). An async patch lands once it resolves, unless a
+   * newer run of the same handler, or a reload of the draft, made it stale. */
+  handler: (
+    draft: Readonly<DraftRecord>,
+  ) => Partial<DraftRecord> | void | Promise<Partial<DraftRecord> | void>
 }
+
+/** Receives the async on_change runs `applyBehaviors` started but can't await. */
+export type AsyncOnChange = (
+  handler: OnChangeHandler,
+  patch: Promise<Partial<DraftRecord> | void>,
+) => void
 
 class BehaviorRegistry {
   private readonly functions = new Map<string, FieldFunction>()
@@ -270,6 +281,7 @@ export function applyBehaviors(
   plan: BehaviorPlan,
   draft: DraftRecord,
   changed: string[] | null,
+  onAsync?: AsyncOnChange,
 ): DraftRecord {
   const next: DraftRecord = { ...draft }
   const changedSet = changed === null ? null : new Set(changed)
@@ -278,6 +290,10 @@ export function applyBehaviors(
     for (const handler of plan.onChange) {
       if (!handler.onChange.some((k) => changedSet.has(k))) continue
       const patch = handler.handler(next)
+      if (patch instanceof Promise) {
+        onAsync?.(handler, patch)
+        continue
+      }
       if (!patch) continue
       for (const [key, value] of Object.entries(patch)) {
         if (next[key] !== value) {
