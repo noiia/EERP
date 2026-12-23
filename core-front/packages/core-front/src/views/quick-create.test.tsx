@@ -105,7 +105,8 @@ describe('quick create', () => {
     fireEvent.click(screen.getByTestId('gantt-row-track-1'), { clientX: 550 })
     const [, body] = await fillAndCreate(ops)
     expect(body).toMatchObject({ name: 'Fresh', date_start: '2026-03-07', deadline: '2026-03-07' })
-    expect(await screen.findByText('Fresh')).toBeInTheDocument()
+    // The created record is labeled both in its row and in the adjust region.
+    expect((await screen.findAllByText('Fresh')).length).toBeGreaterThanOrEqual(1)
     vi.useRealTimers()
     vi.restoreAllMocks()
   })
