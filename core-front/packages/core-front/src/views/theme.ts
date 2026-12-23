@@ -342,11 +342,17 @@ export function buildAppTheme(
       styleOverrides: { label: { '&.Mui-disabled': { color: theme.palette.text.secondary } } },
     },
     MuiMenu: {
+      // Menus delegate their transition to Popover; set Fade here too so a
+      // Menu never falls back to Popover's Grow default.
+      defaultProps: { slots: { transition: Fade } },
       styleOverrides: {
         paper: { borderRadius: 6, boxShadow: overlayShadow },
       },
     },
     MuiPopover: {
+      // Overlays fade (opacity only) on enter/exit; no Grow/scale. Fade
+      // times itself from enteringScreen/leavingScreen (160/120 ms).
+      defaultProps: { slots: { transition: Fade } },
       styleOverrides: {
         paper: { borderRadius: 6, boxShadow: overlayShadow },
       },
@@ -358,7 +364,15 @@ export function buildAppTheme(
     },
     MuiDrawer: {
       styleOverrides: {
-        paper: { width: 360, maxWidth: 'calc(100vw - 32px)', boxShadow: overlayShadow },
+        // The 360 px temporary-drawer width applies only to side anchors.
+        // Top/bottom papers stretch full width (left: 0; right: 0 in MUI's
+        // anchor variants), so an unconditional width would shrink them.
+        paper: {
+          maxWidth: 'calc(100vw - 32px)',
+          boxShadow: overlayShadow,
+          '.MuiDrawer-anchorLeft &': { width: 360 },
+          '.MuiDrawer-anchorRight &': { width: 360 },
+        },
       },
     },
     MuiMenuItem: {

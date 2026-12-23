@@ -309,6 +309,9 @@ describe('buildAppTheme', () => {
     expect(easing.easeIn).toBe('ease-in')
     // Dialogs fade (opacity only) instead of growing out of the page.
     expect(buildAppTheme().components?.MuiDialog?.defaultProps?.slots?.transition).toBe(Fade)
+    // Popovers (and Menus, which delegate to Popover) fade too, not Grow.
+    expect(buildAppTheme().components?.MuiPopover?.defaultProps?.slots?.transition).toBe(Fade)
+    expect(buildAppTheme().components?.MuiMenu?.defaultProps?.slots?.transition).toBe(Fade)
   })
 
   it('uses one scrim and one overlay shadow, a 480 px dialog and a 360 px drawer', () => {
@@ -320,7 +323,13 @@ describe('buildAppTheme', () => {
       expect(paper('MuiMenu')).toMatchObject({ boxShadow: shadow })
       expect(paper('MuiPopover')).toMatchObject({ boxShadow: shadow })
       expect(paper('MuiDialog')).toMatchObject({ boxShadow: shadow })
-      expect(paper('MuiDrawer')).toMatchObject({ boxShadow: shadow, width: 360 })
+      const drawerPaper = paper('MuiDrawer')
+      expect(drawerPaper).toMatchObject({ boxShadow: shadow, maxWidth: 'calc(100vw - 32px)' })
+      // No unconditional width: top/bottom drawers stretch full width.
+      expect(drawerPaper?.width).toBeUndefined()
+      // The 360 px width is scoped to side anchors only.
+      expect(drawerPaper?.['.MuiDrawer-anchorLeft &']).toMatchObject({ width: 360 })
+      expect(drawerPaper?.['.MuiDrawer-anchorRight &']).toMatchObject({ width: 360 })
       const backdrop = theme.components?.MuiBackdrop?.styleOverrides?.root as Record<string, unknown> | undefined
       expect(backdrop).toMatchObject({ backgroundColor: erpColors[mode].scrim })
       const dialog = theme.components?.MuiDialog?.styleOverrides as Record<string, unknown> | undefined
