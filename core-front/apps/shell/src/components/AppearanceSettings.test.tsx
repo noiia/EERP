@@ -24,6 +24,12 @@ describe('AppearanceSettings', () => {
     expect(useUiStore.getState().palette.goBlue).toBe('#123456')
   })
 
+  it('stores an unsafe but valid hex verbatim (contrast correction is render-only)', () => {
+    render(<AppearanceSettings />)
+    fireEvent.change(screen.getByLabelText('Primary action hex'), { target: { value: '#abcdef' } })
+    expect(useUiStore.getState().palette.goBlue).toBe('#abcdef')
+  })
+
   it('flags an invalid hex value', () => {
     render(<AppearanceSettings />)
     fireEvent.change(screen.getByLabelText('Headings & navigation bar hex'), {

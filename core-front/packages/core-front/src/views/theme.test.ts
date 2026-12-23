@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { getContrastRatio } from '@mui/material/styles'
+import { createTheme, getContrastRatio } from '@mui/material/styles'
 import {
   DEFAULT_PALETTE,
   LEGACY_DEFAULT_PALETTE,
@@ -9,7 +9,8 @@ import {
   type ThemePalette,
 } from './palette'
 import { buildAppTheme } from './theme'
-import { erpColors, neutral, radius } from './tokens'
+import { erpColors, neutral, radius, type ErpColors } from './tokens'
+import { contrastRatio } from './zone-palette'
 
 describe('palette', () => {
   it('ships the five brand defaults', () => {
@@ -107,8 +108,134 @@ describe('palette', () => {
 describe('buildAppTheme', () => {
   it('falls back to the default for a cleared or half-typed color instead of throwing', () => {
     const theme = buildAppTheme({ ...DEFAULT_PALETTE, goBlue: '', deepOcean: '#12' }, 'dark')
-    expect(theme.palette.secondary.main).toBe(DEFAULT_PALETTE.deepOcean)
+    expect(theme.palette.primary.main).toBe(erpColors.dark.primary)
+    expect(theme.palette.background.paper).toBe(erpColors.dark.surface)
     expect(buildAppTheme({ ...DEFAULT_PALETTE, goBlue: '' }).palette.primary.main).toBe(DEFAULT_PALETTE.goBlue)
+  })
+
+  it('falls back only in the rendered pair for an unsafe primary, keeping the stored color raw', () => {
+    const input = Object.freeze({ ...DEFAULT_PALETTE, goBlue: '#abcdef' })
+    const theme = buildAppTheme(input, 'light')
+    expect(theme.palette.primary.main).toBe('#00665E')
+    expect(theme.erp?.primary).toBe('#00665E')
+    expect(input.goBlue).toBe('#abcdef')
+  })
+
+  it('uses the active-mode surface for a bare dark call', () => {
+    const theme = buildAppTheme(undefined, 'dark')
+    expect(theme.palette.background.paper).toBe('#222624')
+    expect(theme.palette.background.default).toBe(erpColors.dark.canvas)
+    expect(theme.palette.text.primary).toBe(erpColors.dark.ink)
+    expect(theme.palette.text.secondary).toBe(erpColors.dark.secondary)
+  })
+
+  it('expands shorthand hex to six digits and never mutates its input', () => {
+    const input = Object.freeze({ ...DEFAULT_PALETTE, goBlue: '#123' })
+    expect(buildAppTheme(input, 'light').palette.primary.main).toBe('#112233')
+    expect(input.goBlue).toBe('#123')
+  })
+
+  it('restores a failing custom surface first, then keeps safe foregrounds', () => {
+    const theme = buildAppTheme(
+      { ...DEFAULT_PALETTE, softWhite: '#000000', goBlue: '#123456' },
+      'light',
+    )
+    expect(theme.palette.background.default).toBe(erpColors.light.canvas)
+    expect(theme.palette.primary.main).toBe('#123456')
+  })
+
+  it('uses a passing custom dark surface anchor and restores a failing one', () => {
+    expect(
+      buildAppTheme({ ...DEFAULT_PALETTE, deepOcean: '#2B302D' }, 'dark').palette.background.paper,
+    ).toBe('#2B302D')
+    expect(
+      buildAppTheme({ ...DEFAULT_PALETTE, deepOcean: '#abcdef' }, 'dark').palette.background.paper,
+    ).toBe(erpColors.dark.surface)
+  })
+
+  it('restores only a failing foreground and keeps the other custom colors', () => {
+    const theme = buildAppTheme(
+      { ...DEFAULT_PALETTE, steelGrey: '#778899', goBlue: '#123456' },
+      'light',
+    )
+    expect(theme.palette.text.secondary).toBe(erpColors.light.secondary)
+    expect(theme.palette.primary.main).toBe('#123456')
+  })
+
+  it('maps a custom success in light and restores it in dark when it fails on dark surfaces', () => {
+    expect(
+      buildAppTheme({ ...DEFAULT_PALETTE, successGreen: '#123456' }, 'light').palette.success.main,
+    ).toBe('#123456')
+    expect(
+      buildAppTheme({ ...DEFAULT_PALETTE, successGreen: '#123456' }, 'dark').palette.success.main,
+    ).toBe(erpColors.dark.success)
+  })
+
+  it('lightens a dark primary in steps until it passes every check', () => {
+    // #00ADD8 reads on the dark paper but not on the selected tint, so one
+    // lightening step is kept; it now passes all six backgrounds.
+    expect(buildAppTheme({ ...DEFAULT_PALETTE, goBlue: '#00ADD8' }, 'dark').palette.primary.main).toBe(
+      '#33bde0',
+    )
+    // A near-black primary needs all eight steps before it reads on the dark surfaces.
+    expect(buildAppTheme({ ...DEFAULT_PALETTE, goBlue: '#1a1a1a' }, 'dark').palette.primary.main).toBe(
+      '#bababa',
+    )
+  })
+
+  it('exposes resolved ERP roles on the theme and none on a plain theme', () => {
+    const theme = buildAppTheme({ ...DEFAULT_PALETTE, goBlue: '#123456' }, 'light')
+    expect(theme.erp).toEqual({ ...erpColors.light, primary: '#123456' })
+    expect(createTheme().erp).toBeUndefined()
+  })
+
+  it('maps resolved roles onto background, text, divider, action and contrastText', () => {
+    const theme = buildAppTheme(DEFAULT_PALETTE, 'light')
+    expect(theme.palette.background).toEqual({ default: erpColors.light.canvas, paper: erpColors.light.surface })
+    expect(theme.palette.text.primary).toBe(erpColors.light.ink)
+    expect(theme.palette.text.secondary).toBe(erpColors.light.secondary)
+    expect(theme.palette.divider).toBe(erpColors.light.divider)
+    expect(theme.palette.action?.hover).toBe(erpColors.light.hover)
+    expect(theme.palette.action?.selected).toBe(erpColors.light.selected)
+    expect(theme.palette.primary.contrastText).toBe(erpColors.light['on-primary'])
+    expect(theme.palette.success.main).toBe(erpColors.light.success)
+    expect(theme.palette.error.main).toBe(erpColors.light.error)
+    expect(theme.palette.warning.main).toBe(erpColors.light.warning)
+    expect(theme.palette.info.main).toBe(erpColors.light.info)
+    const dark = buildAppTheme(DEFAULT_PALETTE, 'dark')
+    expect(dark.palette.primary.contrastText).toBe(erpColors.dark['on-primary'])
+    expect(dark.palette.success.main).toBe(erpColors.dark.success)
+  })
+
+  // The 45 DESIGN.md pairs per mode: 6 foregrounds x 6 backgrounds, 5 badge
+  // pairs, 3 filled primary states and the selected text. Text needs 4.5:1;
+  // outline and focus are meaningful non-text indicators and need 3:1.
+  it.each(['light', 'dark'] as const)('satisfies all 45 contrast pairs in %s mode', (mode) => {
+    const erp = buildAppTheme(DEFAULT_PALETTE, mode).erp as ErpColors
+    const backgrounds = ['canvas', 'surface', 'raised', 'subtle', 'hover', 'selected'] as const
+    const pairs: Array<[string, string, number]> = []
+    for (const fg of ['ink', 'secondary', 'primary', 'error'] as const)
+      for (const bg of backgrounds) pairs.push([fg, bg, 4.5])
+    for (const fg of ['outline', 'focus'] as const)
+      for (const bg of backgrounds) pairs.push([fg, bg, 3])
+    for (const fg of ['neutral', 'info', 'success', 'warning', 'error'] as const)
+      pairs.push([fg, `${fg}-bg`, 4.5])
+    for (const bg of ['primary', 'primary-hover', 'primary-pressed'] as const)
+      pairs.push(['on-primary', bg, 4.5])
+    pairs.push(['on-selected', 'selected', 4.5])
+    expect(pairs).toHaveLength(45)
+    for (const [fg, bg, min] of pairs) {
+      expect(contrastRatio(erp[fg as keyof ErpColors], erp[bg as keyof ErpColors]), `${fg} on ${bg}`).toBeGreaterThanOrEqual(min)
+    }
+  })
+
+  it('keeps all 45 pairs after a safe custom primary in light mode', () => {
+    const erp = buildAppTheme({ ...DEFAULT_PALETTE, goBlue: '#123456' }, 'light').erp as ErpColors
+    expect(erp.primary).toBe('#123456')
+    for (const bg of ['canvas', 'surface', 'raised', 'subtle', 'hover', 'selected'] as const) {
+      expect(contrastRatio(erp.primary, erp[bg]), `primary on ${bg}`).toBeGreaterThanOrEqual(4.5)
+    }
+    expect(contrastRatio(erp['on-primary'], erp.primary)).toBeGreaterThanOrEqual(4.5)
   })
 
   it('maps brand colors onto the MUI palette (light)', () => {
@@ -125,31 +252,30 @@ describe('buildAppTheme', () => {
   it('flips the reading surface in dark mode', () => {
     const theme = buildAppTheme(DEFAULT_PALETTE, 'dark')
     expect(theme.palette.mode).toBe('dark')
-    expect(theme.palette.background.default).toBe(neutral[900])
-    expect(theme.palette.background.paper).toBe(DEFAULT_PALETTE.deepOcean) // dark surface
-    expect(theme.palette.text.primary).toBe(neutral[50])
+    expect(theme.palette.background.default).toBe(erpColors.dark.canvas)
+    expect(theme.palette.background.paper).toBe(erpColors.dark.surface) // dark surface
+    expect(theme.palette.text.primary).toBe(erpColors.dark.ink)
+    expect(theme.palette.text.secondary).toBe(erpColors.dark.secondary)
   })
 
-  it('reads read-only (disabled) field values in neutral[100] in dark mode, leaving light mode and buttons alone', () => {
+  it('reads read-only (disabled) field values in the dark ink role, leaving light mode and buttons alone', () => {
     const dark = buildAppTheme(DEFAULT_PALETTE, 'dark')
     const input = dark.components?.MuiInputBase?.styleOverrides?.root as Record<string, Record<string, string>>
-    expect(input['&.Mui-disabled'].color).toBe(neutral[100])
-    expect(input['& .MuiInputBase-input.Mui-disabled'].WebkitTextFillColor).toBe(neutral[100])
+    expect(input['&.Mui-disabled'].color).toBe(erpColors.dark.ink)
+    expect(input['& .MuiInputBase-input.Mui-disabled'].WebkitTextFillColor).toBe(erpColors.dark.ink)
     const label = dark.components?.MuiFormLabel?.styleOverrides?.root as Record<string, Record<string, string>>
     expect(label['&.Mui-disabled'].color).toBe(dark.palette.text.secondary)
     // Readable on the dark surface (AA).
-    expect(getContrastRatio(neutral[100], DEFAULT_PALETTE.deepOcean)).toBeGreaterThanOrEqual(4.5)
+    expect(getContrastRatio(erpColors.dark.ink, erpColors.dark.surface)).toBeGreaterThanOrEqual(4.5)
     // Disabled buttons keep text.disabled; light mode keeps MUI's own.
     expect(dark.palette.text.disabled).toBe(neutral[600])
     expect(buildAppTheme(DEFAULT_PALETTE, 'light').components?.MuiInputBase).toBeUndefined()
   })
 
-  it('lightens a dark primary in dark mode until it reads on the dark surface', () => {
+  it('uses the dark primary role for the default palette in dark mode', () => {
     const theme = buildAppTheme(DEFAULT_PALETTE, 'dark')
-    expect(theme.palette.primary.main).not.toBe(DEFAULT_PALETTE.goBlue)
-    expect(getContrastRatio(theme.palette.primary.main, DEFAULT_PALETTE.deepOcean)).toBeGreaterThanOrEqual(4.5)
-    // A primary already light enough is left alone.
-    expect(buildAppTheme({ ...DEFAULT_PALETTE, goBlue: '#00ADD8' }, 'dark').palette.primary.main).toBe('#00ADD8')
+    expect(theme.palette.primary.main).toBe(erpColors.dark.primary)
+    expect(getContrastRatio(theme.palette.primary.main, erpColors.dark.surface)).toBeGreaterThanOrEqual(4.5)
   })
 
   it('times every MUI transition from the motion tokens (in slower than out)', () => {
@@ -158,39 +284,39 @@ describe('buildAppTheme', () => {
     expect(buildAppTheme().components?.MuiDialog?.defaultProps?.slots?.transition).toBeDefined()
   })
 
-  it('does NOT cross-wire light role colors into dark text', () => {
+  it('does NOT cross-wire light-only role colors into dark text', () => {
     // Regression: editing "Page background" (Soft White) or "Secondary text" (Steel Grey)
-    // must not recolor dark-mode fonts — dark text comes from the neutral ramp.
+    // must not recolor dark-mode fonts — those are light-only roles.
     const theme = buildAppTheme(
       { ...DEFAULT_PALETTE, softWhite: '#abcdef', steelGrey: '#fedcba' },
       'dark',
     )
-    expect(theme.palette.text.primary).toBe(neutral[50])
-    expect(theme.palette.text.secondary).toBe(neutral[400])
-    // Deep Ocean still drives the dark surface (the part that "looked good").
-    expect(theme.palette.background.paper).toBe(DEFAULT_PALETTE.deepOcean)
+    expect(theme.palette.text.primary).toBe(erpColors.dark.ink)
+    expect(theme.palette.text.secondary).toBe(erpColors.dark.secondary)
+    expect(theme.palette.background.default).toBe(erpColors.dark.canvas)
+    expect(theme.palette.background.paper).toBe(erpColors.dark.surface)
   })
 
-  it('honors a custom palette', () => {
+  it('restores a custom palette color that fails on the work surfaces', () => {
     const theme = buildAppTheme({ ...DEFAULT_PALETTE, goBlue: '#ff0000' }, 'light')
-    expect(theme.palette.primary.main).toBe('#ff0000')
+    expect(theme.palette.primary.main).toBe(erpColors.light.primary)
   })
 
-  it('threads every brand color through to its software role (palette edits take effect)', () => {
-    // Regression: background/text/divider must follow the palette, not a fixed ramp.
+  it('threads every safe brand color through to its software role (palette edits take effect)', () => {
+    // Regression: background/text/divider must follow the resolved palette, not a fixed ramp.
     const custom = {
       goBlue: '#112233', // primary / CTA
       deepOcean: '#445566', // headings + body text
       softWhite: '#fafbfc', // page background
-      steelGrey: '#778899', // secondary text + dividers
+      steelGrey: '#3F4A44', // secondary text
       successGreen: '#223344', // success
     }
     const theme = buildAppTheme(custom, 'light')
     expect(theme.palette.primary.main).toBe('#112233')
     expect(theme.palette.text.primary).toBe('#445566')
     expect(theme.palette.background.default).toBe('#fafbfc')
-    expect(theme.palette.text.secondary).toBe('#778899')
-    expect(theme.palette.divider).toBe('rgba(119, 136, 153, 0.22)') // steelGrey @ 0.22
+    expect(theme.palette.text.secondary).toBe('#3F4A44')
+    expect(theme.palette.divider).toBe(erpColors.light.divider)
     expect(theme.palette.success.main).toBe('#223344')
   })
 
@@ -198,11 +324,11 @@ describe('buildAppTheme', () => {
     expect(buildAppTheme().palette.primary.main).toBe(DEFAULT_PALETTE.goBlue)
   })
 
-  it('derives WCAG-AA contrast text for a light brand accent', () => {
-    // #00ADD8 fails AA against white, so MUI must pick the darker text. The pair must
-    // clear the 4.5:1 normal-text threshold — the centralized accessibility fix.
+  it('keeps an AA contrast text pair for a light brand accent', () => {
+    // #00ADD8 fails AA as text on the work surfaces, so the rendered primary falls
+    // back to the safe light role and its on-primary pair still clears 4.5:1.
     const theme = buildAppTheme({ ...DEFAULT_PALETTE, goBlue: '#00ADD8' }, 'light')
-    expect(theme.palette.primary.contrastText).not.toBe('#fff')
+    expect(theme.palette.primary.main).toBe(erpColors.light.primary)
     expect(
       getContrastRatio(theme.palette.primary.main, theme.palette.primary.contrastText),
     ).toBeGreaterThanOrEqual(4.5)
