@@ -44,6 +44,23 @@ describe('TeamsDashboard', () => {
     expect(ops).not.toHaveTextContent('0')
   })
 
+  it('keeps the 16 px tile grid gap', async () => {
+    render(<TeamsDashboard />)
+    const todo = await screen.findByRole('link', { name: /to do lists/i })
+    const grid = todo.closest('.MuiCard-root')?.parentElement as Element
+    const cls = [...grid.classList]
+    const rules = (list: CSSRuleList, media = ''): string[] =>
+      [...list].flatMap((r) =>
+        r instanceof CSSMediaRule
+          ? rules(r.cssRules, r.conditionText)
+          : r instanceof CSSStyleRule && cls.some((c) => r.selectorText.includes(c)) && r.style.gap
+            ? [`${media || 'all'} gap: ${r.style.gap}`]
+            : [],
+      )
+    const found = new Set([...document.styleSheets].flatMap((sheet) => rules(sheet.cssRules)))
+    expect([...found].sort()).toEqual(['all gap: 16px'])
+  })
+
   it('links the Direct messages tile to /teams/direct', async () => {
     render(<TeamsDashboard />)
     expect(await screen.findByRole('link', { name: /direct messages/i })).toHaveAttribute(

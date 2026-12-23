@@ -171,12 +171,13 @@ export function TeamsWorkspace({ teamId, view }: { teamId?: string; view: Worksp
   }, [])
 
   // Close the drawer after navigating from it, returning focus to the opener.
+  // teamId belongs here: switching team alone (same kind/id) must close it too.
   useEffect(() => {
     if (!drawerWasOpen.current) return
     drawerWasOpen.current = false
     setDrawer(false)
     openerRef.current?.focus()
-  }, [view.kind, view.id])
+  }, [teamId, view.kind, view.id])
 
   const direct = view.kind === 'direct' ? directs.find((d) => d.id === view.id) : undefined
   const todo =
@@ -353,9 +354,11 @@ export function TeamsWorkspace({ teamId, view }: { teamId?: string; view: Worksp
             onClose={closeDrawer}
             slotProps={{
               paper: {
+                // Inline style, not sx: the theme's MuiDrawer.paper rule sets
+                // width 360 on side anchors with higher specificity than an
+                // sx class, which would override the 260 px Teams width.
+                style: { width: `min(${SIDEBAR_WIDTH}px, calc(100vw - 32px))` },
                 sx: {
-                  // The 260 px Teams exception, capped at viewport minus 32 px.
-                  width: `min(${SIDEBAR_WIDTH}px, calc(100vw - 32px))`,
                   top: TOP_BAR,
                   height: `calc(100% - ${TOP_BAR}px)`,
                 },

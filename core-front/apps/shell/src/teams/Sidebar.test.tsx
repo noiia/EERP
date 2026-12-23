@@ -521,6 +521,28 @@ describe('Sidebar team management', () => {
     ).toBeNull()
   })
 
+  it('keeps 48 px phone rows under a coarse pointer; the 44 px coarse lift applies only at >= 600 px', () => {
+    render(<Sidebar {...props('member')} />)
+    const link = screen.getByRole('link', { name: /all teams/i })
+    // Only the sx-generated class: the Mui* classes carry ListItemButton base
+    // rules that are not the row-height contract under test.
+    const cls = [...link.classList].filter((c) => !c.startsWith('Mui'))
+    const rules = (list: CSSRuleList, media = ''): string[] =>
+      [...list].flatMap((r) =>
+        r instanceof CSSMediaRule
+          ? rules(r.cssRules, r.conditionText)
+          : r instanceof CSSStyleRule && cls.some((c) => r.selectorText.includes(c)) && r.style.minHeight
+            ? [`${media || 'all'} minHeight: ${r.style.minHeight}`]
+            : [],
+      )
+    const found = new Set([...document.styleSheets].flatMap((sheet) => rules(sheet.cssRules)))
+    expect([...found].sort()).toEqual([
+      '(min-width: 0px) minHeight: 48px',
+      '(min-width: 600px) minHeight: 40px',
+      '(pointer: coarse) and (min-width: 600px) minHeight: 44px',
+    ])
+  })
+
   it('offers Manage access and Groups to owners only', () => {
     const { unmount } = render(<Sidebar {...props('owner')} />)
     fireEvent.click(screen.getByRole('button', { name: /channel options #general/i }))

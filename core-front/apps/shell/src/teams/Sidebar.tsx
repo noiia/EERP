@@ -99,8 +99,10 @@ function NavItem({
       sx={{
         pl: 2 + indent * 2,
         // Phone rows are touch rows (48 px); desktop rows stay dense at 40 px.
+        // Coarse pointers lift only the desktop row to 44 px: the phone row
+        // keeps 48 px, so the coarse rule is scoped to >= 600 px.
         minHeight: { xs: 48, sm: 40 },
-        '@media (pointer: coarse)': { minHeight: 44 },
+        '@media (pointer: coarse) and (min-width: 600px)': { minHeight: 44 },
         ...(selected
           ? {
               // DESIGN.md nav-current: selected fill with on-selected text,

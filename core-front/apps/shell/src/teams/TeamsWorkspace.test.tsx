@@ -231,7 +231,40 @@ describe('TeamsWorkspace', () => {
       fireEvent.click(opener)
       await waitFor(() => expect(opener).toHaveAttribute('aria-expanded', 'true'))
       expect(await screen.findByRole('navigation', { name: /teams/i })).toBeInTheDocument()
+      // The paper is 260 px (capped at viewport minus 32 px), set inline so the
+      // theme's 360 px side-anchor Drawer rule cannot widen it.
+      const paper = document.querySelector('#teams-sidebar-drawer .MuiDrawer-paper')
+      expect(paper).not.toBeNull()
+      // jsdom normalizes calc(100vw - 32px) to -32px + 100vw.
+      expect((paper as HTMLElement).style.width).toBe('min(260px, -32px + 100vw)')
       rerender(<TeamsWorkspace teamId="t1" view={{ kind: 'channel', id: 'c2' }} />)
+      await waitFor(() => expect(opener).toHaveAttribute('aria-expanded', 'false'))
+      expect(document.activeElement).toBe(opener)
+      await waitFor(() => expect(screen.queryByRole('navigation', { name: /teams/i })).toBeNull())
+    } finally {
+      window.matchMedia = real
+    }
+  })
+
+  it('below 600 px the drawer also closes on a team change alone, returning focus', async () => {
+    const real = window.matchMedia
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes('599.95'),
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    })) as unknown as typeof window.matchMedia
+    try {
+      const { rerender } = render(<TeamsWorkspace teamId="t1" view={{ kind: 'channel', id: 'c1' }} />)
+      const opener = await screen.findByRole('button', { name: /open the sidebar/i })
+      fireEvent.click(opener)
+      await waitFor(() => expect(opener).toHaveAttribute('aria-expanded', 'true'))
+      // Same kind and id, only the team changes: the drawer must still close.
+      rerender(<TeamsWorkspace teamId="t2" view={{ kind: 'channel', id: 'c1' }} />)
       await waitFor(() => expect(opener).toHaveAttribute('aria-expanded', 'false'))
       expect(document.activeElement).toBe(opener)
       await waitFor(() => expect(screen.queryByRole('navigation', { name: /teams/i })).toBeNull())
