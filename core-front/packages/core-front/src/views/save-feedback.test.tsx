@@ -145,25 +145,24 @@ describe('SaveFeedbackHost', () => {
   it('renders nothing when idle', () => {
     render(<SaveFeedbackHost />)
     expect(screen.queryByText('Saving…')).not.toBeInTheDocument()
-    expect(screen.queryByText('Saved')).not.toBeInTheDocument()
+    expect(screen.queryByText('Saved.')).not.toBeInTheDocument()
   })
 
   it('renders Saving… while pending', async () => {
     render(<SaveFeedbackHost />)
     act(() => useSaveFeedbackStore.getState().begin())
     expect(await screen.findByText('Saving…')).toBeInTheDocument()
-    expect(screen.getByRole('status')).toHaveAttribute('aria-live', 'polite')
+    expect(screen.getByRole('status')).toHaveAttribute('data-status', 'info')
   })
 
-  it('renders a check icon and Saved after a successful save', async () => {
-    const { container } = render(<SaveFeedbackHost />)
+  it('renders the Saved. info banner after a successful save', async () => {
+    render(<SaveFeedbackHost />)
     await act(async () => {
       await trackSave(async () => ({ ok: true as const }))
     })
 
-    expect(await screen.findByText('Saved')).toBeInTheDocument()
-    expect(container.querySelector('svg[data-icon="check"]')).not.toBeNull()
-    expect(screen.getByRole('status')).toHaveAttribute('aria-live', 'polite')
+    expect(await screen.findByText('Saved.')).toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveAttribute('data-status', 'info')
     expect(screen.queryByText('Saving…')).not.toBeInTheDocument()
   })
 
@@ -174,8 +173,9 @@ describe('SaveFeedbackHost', () => {
     })
 
     await waitFor(() => expect(useSaveFeedbackStore.getState().savedAt).toBeNull())
-    expect(screen.queryByText('Saved')).not.toBeInTheDocument()
-    expect(screen.queryByText('Saving…')).not.toBeInTheDocument()
+    // The banner collapses away (keeping its last text while it animates).
+    await waitFor(() => expect(screen.queryByText('Saving…')).not.toBeInTheDocument())
+    expect(screen.queryByText('Saved.')).not.toBeInTheDocument()
   })
 
   it('a new begin while Saved is showing switches back to Saving… and re-arms Saved', async () => {
@@ -183,7 +183,7 @@ describe('SaveFeedbackHost', () => {
     await act(async () => {
       await trackSave(async () => ({ ok: true as const }))
     })
-    expect(await screen.findByText('Saved')).toBeInTheDocument()
+    expect(await screen.findByText('Saved.')).toBeInTheDocument()
 
     act(() => useSaveFeedbackStore.getState().begin())
     expect(await screen.findByText('Saving…')).toBeInTheDocument()
@@ -191,7 +191,7 @@ describe('SaveFeedbackHost', () => {
     await act(async () => {
       useSaveFeedbackStore.getState().end(true)
     })
-    expect(await screen.findByText('Saved')).toBeInTheDocument()
+    expect(await screen.findByText('Saved.')).toBeInTheDocument()
   })
 
   it('a failed save after a previous Saved removes the stale Saved and shows nothing', async () => {
@@ -199,14 +199,14 @@ describe('SaveFeedbackHost', () => {
     await act(async () => {
       await trackSave(async () => ({ ok: true as const }))
     })
-    expect(await screen.findByText('Saved')).toBeInTheDocument()
+    expect(await screen.findByText('Saved.')).toBeInTheDocument()
 
     await act(async () => {
       await trackSave(async () => ({ ok: false, message: 'no' }))
     })
 
-    expect(screen.queryByText('Saved')).not.toBeInTheDocument()
-    expect(screen.queryByText('Saving…')).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByText('Saving…')).not.toBeInTheDocument())
+    expect(screen.queryByText('Saved.')).not.toBeInTheDocument()
   })
 
   it('Saved appears only after the last of overlapping saves and gets its own 2000 ms window', async () => {
@@ -225,25 +225,28 @@ describe('SaveFeedbackHost', () => {
     act(() => useSaveFeedbackStore.getState().end(true))
     expect(useSaveFeedbackStore.getState().pending).toBe(1)
     expect(useSaveFeedbackStore.getState().savedAt).toBeNull()
-    expect(screen.queryByText('Saved')).not.toBeInTheDocument()
+    expect(screen.queryByText('Saved.')).not.toBeInTheDocument()
     expect(screen.getByText('Saving…')).toBeInTheDocument()
 
     act(() => {
       vi.advanceTimersByTime(600)
     })
     act(() => useSaveFeedbackStore.getState().end(true))
-    expect(screen.getByText('Saved')).toBeInTheDocument()
+    expect(screen.getByText('Saved.')).toBeInTheDocument()
 
     // The Saved window starts at the Saving… -> Saved transition, not at the first begin().
     act(() => {
       vi.advanceTimersByTime(1999)
     })
-    expect(screen.getByText('Saved')).toBeInTheDocument()
+    expect(screen.getByText('Saved.')).toBeInTheDocument()
 
     act(() => {
       vi.advanceTimersByTime(1)
     })
-    expect(screen.queryByText('Saved')).not.toBeInTheDocument()
+    act(() => {
+      vi.advanceTimersByTime(1000)
+    })
+    expect(screen.queryByText('Saved.')).not.toBeInTheDocument()
   })
 
   it('hides Saved after 2000 ms', async () => {
@@ -252,11 +255,14 @@ describe('SaveFeedbackHost', () => {
     await act(async () => {
       await trackSave(async () => ({ ok: true as const }))
     })
-    expect(screen.getByText('Saved')).toBeInTheDocument()
+    expect(screen.getByText('Saved.')).toBeInTheDocument()
 
     act(() => {
       vi.advanceTimersByTime(2000)
     })
-    expect(screen.queryByText('Saved')).not.toBeInTheDocument()
+    act(() => {
+      vi.advanceTimersByTime(1000)
+    })
+    expect(screen.queryByText('Saved.')).not.toBeInTheDocument()
   })
 })

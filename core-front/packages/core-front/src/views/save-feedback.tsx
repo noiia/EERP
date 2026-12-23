@@ -1,12 +1,9 @@
 'use client'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { create } from 'zustand'
-import Paper from '@mui/material/Paper'
-import Snackbar from '@mui/material/Snackbar'
-import Typography from '@mui/material/Typography'
 import { isActionError } from '../api/errors'
 import { useT } from '../i18n/translate'
-import { byPrefixAndName, FontAwesomeIcon } from './icons'
+import { ViewBanner } from './banner'
 
 interface SaveFeedbackStore {
   pending: number
@@ -49,53 +46,19 @@ export async function trackSave<T>(
   }
 }
 
+/** The page's info banner (the same one settings forms show "Saved." in):
+ * "Saving…" while any tracked write is in flight, then "Saved." for 2 s. */
 export function SaveFeedbackHost() {
   const t = useT()
   const pending = useSaveFeedbackStore((s) => s.pending)
   const savedAt = useSaveFeedbackStore((s) => s.savedAt)
   const [dismissedSavedAt, setDismissedSavedAt] = useState<number | null>(null)
+  // Each Saved gets its own window, started when it appears.
+  useEffect(() => {
+    if (pending > 0 || savedAt === null) return
+    const timer = setTimeout(() => setDismissedSavedAt(savedAt), 2000)
+    return () => clearTimeout(timer)
+  }, [pending, savedAt])
   const open = pending > 0 || (savedAt !== null && savedAt !== dismissedSavedAt)
-  // Remount on the Saving… -> Saved transition so the Saved display gets its own
-  // autoHide window instead of inheriting the one started by the first begin().
-  const snackbarKey = pending > 0
-    ? 'saving'
-    : savedAt !== null
-      ? `saved-${savedAt}`
-      : 'idle'
-
-  return (
-    <Snackbar
-      key={snackbarKey}
-      open={open}
-      autoHideDuration={2000}
-      anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
-      onClose={() => setDismissedSavedAt(savedAt)}
-    >
-      {open ? (
-      <Paper
-        elevation={6}
-        sx={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 2,
-          pl: 1,
-          pr: 1,
-          py: 0.5,
-          borderRadius: 2,
-        }}
-      >
-        <Typography variant="body2" sx={{ display: 'flex', alignItems: 'center', gap: 1 }} role="status" aria-live="polite">
-          {pending > 0 ? (
-            t('Saving…')
-          ) : (
-            <>
-              <FontAwesomeIcon icon={byPrefixAndName.fas['check']} size="sm" />
-              {t('Saved')}
-            </>
-          )}
-        </Typography>
-      </Paper>
-      ) : undefined}
-    </Snackbar>
-  )
+  return <ViewBanner open={open}>{pending > 0 ? t('Saving…') : t('Saved.')}</ViewBanner>
 }

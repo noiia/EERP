@@ -51,7 +51,7 @@ describe('TaxSettings', () => {
     fireEvent.click(screen.getByLabelText(/tax already included in the price/i))
     expect(await screen.findByText('Saving…')).toBeInTheDocument()
     resolveSave({ ok: true })
-    expect(await screen.findByText('Saved')).toBeInTheDocument()
+    expect(await screen.findByText('Saved.')).toBeInTheDocument()
   })
 
   it('renders read-only without the write permission', () => {
