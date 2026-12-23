@@ -110,6 +110,35 @@ describe('useUiStore palette', () => {
   })
 })
 
+describe('useUiStore raciColumnWidths', () => {
+  beforeEach(() => {
+    localStorage.removeItem('eerp-ui')
+    useUiStore.setState({ raciColumnWidths: {} })
+  })
+
+  it('keeps a resized width keyed by user id and restores it from persisted state on reload', async () => {
+    useUiStore.getState().setRaciColumnWidth('u2', 180)
+    useUiStore.getState().setRaciColumnWidth('m1', 96)
+    expect(useUiStore.getState().raciColumnWidths).toEqual({ u2: 180, m1: 96 })
+    const stored = JSON.parse(localStorage.getItem('eerp-ui') ?? '{}') as { state?: { raciColumnWidths?: Record<string, number> } }
+    expect(stored.state?.raciColumnWidths).toEqual({ u2: 180, m1: 96 })
+
+    // Reset in memory, then seed storage as a previous session left it
+    // (after the reset, so its persist write cannot overwrite the seed).
+    useUiStore.setState({ raciColumnWidths: {} })
+    localStorage.setItem('eerp-ui', JSON.stringify({ state: { raciColumnWidths: { u2: 180, m1: 96 } }, version: 1 }))
+    await useUiStore.persist.rehydrate()
+    expect(useUiStore.getState().raciColumnWidths).toEqual({ u2: 180, m1: 96 })
+    localStorage.removeItem('eerp-ui')
+  })
+
+  it('forgets a width when reset, so the column fits its name again', () => {
+    useUiStore.getState().setRaciColumnWidth('u2', 180)
+    useUiStore.getState().setRaciColumnWidth('u2', null)
+    expect(useUiStore.getState().raciColumnWidths).toEqual({})
+  })
+})
+
 describe('useUiStore viewMode', () => {
   beforeEach(() => {
     useUiStore.setState({ viewMode: {}, swimlanes: {} })

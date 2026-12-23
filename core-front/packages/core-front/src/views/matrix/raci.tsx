@@ -373,7 +373,22 @@ export function Raci({ tasks, config, projectId }: RaciProps) {
   const editingTask = editing ? rows.find((task) => task.id === editing) : null
   // A computed parent may sum several children's accountables: only hand-set ones warn.
   const multiA = rows.filter((task) => accountables(task.id, true) > 1)
-  const headerStyle = { border: `1px solid ${th.palette.divider}`, padding: th.spacing(0.5, 1), ...wrap } as const
+  const headerStyle = {
+    border: `1px solid ${th.palette.divider}`,
+    padding: th.spacing(0.5, 1),
+    boxSizing: 'border-box' as const,
+    height: phone ? 48 : 40,
+    ...wrap,
+  } as const
+  const personHeaderStyle = { ...headerStyle, position: 'sticky' as const, top: 0, zIndex: 2, height: 36 }
+  const rowHeaderStyle = {
+    ...headerStyle,
+    position: 'sticky' as const,
+    left: 0,
+    zIndex: 2,
+    backgroundColor: th.palette.background.paper,
+  }
+  const cornerHeaderStyle = { ...headerStyle, position: 'sticky' as const, top: 0, left: 0, zIndex: 3, backgroundColor: th.palette.background.paper, height: 36 }
   const menuRoles = menu ? shown(menu.taskId, menu.userId).roles : []
   const menuManualParent = !!menu && tree.kidsOf.has(menu.taskId) && lettersOf(rolesOf(menu.taskId, menu.userId)).length > 0
   const chevron = (task: MatrixTask) =>
@@ -531,15 +546,14 @@ export function Raci({ tasks, config, projectId }: RaciProps) {
           <table ref={table} style={{ borderCollapse: 'collapse', width: 'max-content' }}>
             <thead data-testid="raci-header">
               <tr>
-                <th style={{ ...headerStyle, textAlign: 'left' }} aria-label="corner" />
+                <th data-testid="raci-corner" style={{ ...cornerHeaderStyle, textAlign: 'left' }} aria-label="corner" />
                 {people.map((p) => (
                   <th
                     key={p.id}
                     data-testid={`raci-col-${p.id}`}
                     title={p.label}
                     style={{
-                      ...headerStyle,
-                      position: 'relative',
+                      ...personHeaderStyle,
                       verticalAlign: 'bottom',
                       // Unresized: one line, as wide as the name (clipped at 40 characters).
                       ...(colWidths[p.id] ? { width: colWidths[p.id], minWidth: colWidths[p.id], maxWidth: colWidths[p.id] } : { whiteSpace: 'nowrap', minWidth: MIN_COL }),
@@ -576,7 +590,7 @@ export function Raci({ tasks, config, projectId }: RaciProps) {
               {rows.map((task) => (
                 <tr key={task.id}>
                   <th data-testid={`raci-row-${task.id}`} style={{
-                      ...headerStyle,
+                      ...rowHeaderStyle,
                       textAlign: 'left',
                       minWidth: 160,
                       maxWidth: 280,
@@ -602,18 +616,32 @@ export function Raci({ tasks, config, projectId }: RaciProps) {
                     // A computed parent cell reads muted and italic, so a hand-set one stands out.
                     const computedStyle = cell.computed ? { fontStyle: 'italic', color: markOf(MATRIX, 'raci.computed', th).color } : undefined
                     const title = cell.computed ? t('Computed from subtasks') : undefined
+                    const isMenuCell = Boolean(menu && menu.taskId === task.id && menu.userId === p.id)
                     return (
-                      <td key={p.id} style={{ minWidth: MIN_COL, height: 44, border: `1px solid ${th.palette.divider}` }}>
+                      <td key={p.id} style={{ minWidth: MIN_COL, height: phone ? 48 : 40, border: `1px solid ${th.palette.divider}` }}>
                         {canWrite ? (
                           <Button
                             data-testid={`raci-cell-${task.id}-${p.id}`}
                             data-computed={cell.computed || undefined}
+                            data-selected={isMenuCell || undefined}
                             size="small"
                             aria-haspopup="menu"
+                            aria-expanded={isMenuCell}
                             aria-label={`${task.name} – ${p.label}${title ? ` (${title})` : ''}`}
                             title={title}
                             onClick={(e) => setMenu({ anchor: e.currentTarget, taskId: task.id, userId: p.id })}
-                            sx={{ width: '100%', height: '100%', minWidth: 32, minHeight: 32, p: 0, fontWeight: 'medium' }}
+                            sx={{
+                              width: '100%',
+                              height: '100%',
+                              minWidth: 32,
+                              minHeight: 32,
+                              p: 0,
+                              fontWeight: 'medium',
+                              // Focus is an outline inside the clipped cell, never a
+                              // recolor: the letters stay the assignment, the menu
+                              // state stays the selection.
+                              '&:focus-visible': { outline: `2px solid ${th.erp?.focus ?? th.palette.primary.main}`, outlineOffset: -2 },
+                            }}
                             style={computedStyle}
                           >
                             {letters}

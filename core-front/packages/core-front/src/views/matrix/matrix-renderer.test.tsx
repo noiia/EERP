@@ -254,6 +254,17 @@ describe('MatrixRenderer Eisenhower tab', () => {
     expect(within(screen.getByTestId('eisenhower-do')).getByTestId('eis-card-t2')).toBeInTheDocument()
   })
 
+  it('Quadrant headers share the 36 px desktop header height', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-06-10T12:00:00Z'))
+    const { ops } = opsFixture({ tasks: [task('t1', { priority: true, deadline: '2026-06-15T00:00:00Z' })] })
+    renderRenderer(ops)
+    expect(await screen.findByTestId('eisenhower-do')).toBeInTheDocument()
+    for (const label of ['Do (1)', 'Schedule (0)', 'Delegate (0)', 'Eliminate (0)']) {
+      expect(getComputedStyle(screen.getByRole('button', { name: label })).minHeight).toBe('36px')
+    }
+  })
+
   it('On phone the quadrants stack as four collapsible sections with counts.', async () => {
     setViewportWidth(390)
     vi.useFakeTimers({ toFake: ['Date'] })
@@ -356,6 +367,52 @@ describe('MatrixRenderer Dependencies (DSM) tab', () => {
     expect(screen.queryByTestId('dsm-row-150')).toBeNull()
     expect(screen.queryByTestId('dsm-col-150')).toBeNull()
   }, 60_000)
+
+  it('DSM headers are 36 px and sticky in both directions, rows are 40 px, and focus, hover and selection stay separate', async () => {
+    const tasks = [task('A', { wbs_number: '1' }), task('B', { wbs_number: '2' }), task('C', { wbs_number: '3' })]
+    const { ops } = opsFixture({ tasks, deps: [{ task_id: 'B', depends_on_id: 'A', id: 'd1' }] })
+    renderRenderer(ops)
+    fireEvent.click(await screen.findByRole('tab', { name: 'Dependencies' }))
+    const colHeader = await screen.findByTestId('dsm-col-0')
+    const rowHeader = screen.getByTestId('dsm-row-0')
+    const corner = screen.getByTestId('dsm-corner')
+    expect(getComputedStyle(colHeader).position).toBe('sticky')
+    expect(getComputedStyle(colHeader).top).toBe('0px')
+    expect(getComputedStyle(colHeader).height).toBe('36px')
+    expect(getComputedStyle(colHeader).textAlign).toBe('center')
+    expect(getComputedStyle(rowHeader).position).toBe('sticky')
+    expect(getComputedStyle(rowHeader).left).toBe('0px')
+    expect(getComputedStyle(rowHeader).height).toBe('40px')
+    expect(getComputedStyle(corner).position).toBe('sticky')
+    expect(getComputedStyle(corner).top).toBe('0px')
+    expect(getComputedStyle(corner).left).toBe('0px')
+    expect(getComputedStyle(screen.getByTestId('dsm-cell-1-0')).height).toBe('40px')
+
+    // Hover is a pointer preview only: no focus, no selection.
+    const cell12 = screen.getByTestId('dsm-cell-1-2')
+    fireEvent.mouseEnter(cell12)
+    expect(cell12).toHaveAttribute('data-hovered', 'true')
+    expect(cell12).not.toHaveAttribute('data-focused')
+    expect(cell12).not.toHaveAttribute('data-selected')
+    fireEvent.mouseLeave(screen.getByTestId('dsm-box'))
+
+    // Keyboard focus highlights the same row and column without selecting.
+    const mark = screen.getByTestId('dsm-mark-1-0')
+    fireEvent.focus(mark)
+    expect(screen.getByTestId('dsm-cell-1-0')).toHaveAttribute('data-focused', 'true')
+    expect(screen.getByTestId('dsm-cell-1-2')).toHaveAttribute('data-focused', 'true')
+    expect(screen.getByTestId('dsm-cell-0-0')).toHaveAttribute('data-focused', 'true')
+    expect(screen.getByTestId('dsm-cell-0-2')).not.toHaveAttribute('data-focused')
+    expect(screen.getByTestId('dsm-cell-1-0')).not.toHaveAttribute('data-selected')
+    expect(getComputedStyle(screen.getByTestId('dsm-cell-1-0')).outlineWidth).toBe('2px')
+    fireEvent.blur(mark)
+    expect(screen.getByTestId('dsm-cell-1-0')).not.toHaveAttribute('data-focused')
+
+    // Activating the mark selects the cell and still opens the dependent task.
+    fireEvent.click(mark)
+    expect(screen.getByTestId('dsm-cell-1-0')).toHaveAttribute('data-selected', 'true')
+    expect(push).toHaveBeenCalledWith('/app/project/tasks/B')
+  })
 
   it('On phone the DSM scrolls inside its own box with sticky row and column headers.', async () => {
     setViewportWidth(390)
@@ -538,6 +595,67 @@ describe('MatrixRenderer RACI tab', () => {
     await vi.waitFor(() =>
       expect(exportElementPdf).toHaveBeenCalledWith(expect.any(HTMLTableElement), expect.objectContaining({ title: 'Acme — RACI' }), 'raci-p1'),
     )
+  })
+
+  it('RACI headers are 36 px and sticky in both directions, rows are 40 px, and a saved column width survives a fresh mount with its assignments', async () => {
+    useUiStore.setState({ raciColumnWidths: { m1: 180 } })
+    const { ops } = opsFixture({ tasks: RACI_TASKS, members: RACI_MEMBERS, raci: RACI_ROWS })
+    renderRenderer(ops)
+    fireEvent.click(await screen.findByRole('tab', { name: 'RACI' }))
+    const col = await screen.findByTestId('raci-col-m1')
+    expect(getComputedStyle(col).position).toBe('sticky')
+    expect(getComputedStyle(col).top).toBe('0px')
+    expect(getComputedStyle(col).height).toBe('36px')
+    expect(col.style.width).toBe('180px')
+    expect(col.style.minWidth).toBe('180px')
+    expect(col.style.maxWidth).toBe('180px')
+    const rowHeader = screen.getByTestId('raci-row-t1')
+    expect(getComputedStyle(rowHeader).position).toBe('sticky')
+    expect(getComputedStyle(rowHeader).left).toBe('0px')
+    expect(getComputedStyle(rowHeader).height).toBe('40px')
+    const corner = screen.getByTestId('raci-corner')
+    expect(getComputedStyle(corner).position).toBe('sticky')
+    expect(getComputedStyle(corner).top).toBe('0px')
+    expect(getComputedStyle(corner).left).toBe('0px')
+    expect(getComputedStyle(screen.getByTestId('raci-cell-t1-m1').parentElement!).height).toBe('40px')
+    // The saved width does not disturb the stored assignment.
+    expect(screen.getByTestId('raci-cell-t2-u9').textContent).toBe('A')
+  })
+
+  it('Focusing a RACI cell neither opens the menu nor changes its assignment; opening the menu marks the cell selected until a role is chosen', async () => {
+    const { ops, create } = opsFixture({ tasks: RACI_TASKS, members: RACI_MEMBERS, raci: RACI_ROWS })
+    renderRenderer(ops)
+    fireEvent.click(await screen.findByRole('tab', { name: 'RACI' }))
+    const cell = await screen.findByTestId('raci-cell-t1-u2')
+    fireEvent.focus(cell)
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(cell.textContent).toBe('')
+    expect(cell).not.toHaveAttribute('data-selected')
+    fireEvent.click(cell)
+    expect(await screen.findByRole('menu')).toBeInTheDocument()
+    expect(cell).toHaveAttribute('aria-expanded', 'true')
+    expect(cell).toHaveAttribute('data-selected', 'true')
+    fireEvent.click(within(screen.getByRole('menu')).getByText('A'))
+    await act(async () => {})
+    expect(create).toHaveBeenCalledWith('project_task_raci', { task_id: 't1', user_id: 'u2', role: 'A' })
+    expect(cell.textContent).toBe('A')
+  })
+
+  it('A denied edit stays a plain read-only cell: no control, no menu, no write on click', async () => {
+    canWriteRaci.value = false
+    const { ops, create, update, remove } = opsFixture({ tasks: RACI_TASKS, members: RACI_MEMBERS, raci: RACI_ROWS })
+    renderRenderer(ops)
+    fireEvent.click(await screen.findByRole('tab', { name: 'RACI' }))
+    const cell = await screen.findByTestId('raci-cell-t2-u9')
+    expect(cell.textContent).toBe('A')
+    expect(cell.tagName).not.toBe('BUTTON')
+    expect(cell).not.toHaveAttribute('aria-haspopup')
+    expect(cell).not.toHaveAttribute('data-selected')
+    fireEvent.click(cell)
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(create).not.toHaveBeenCalled()
+    expect(update).not.toHaveBeenCalled()
+    expect(remove).not.toHaveBeenCalled()
   })
 
   it('Read-only users see letters only.', async () => {
