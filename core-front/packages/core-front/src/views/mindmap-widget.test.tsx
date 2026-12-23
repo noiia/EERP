@@ -55,6 +55,23 @@ describe('text/mindmap', () => {
     expect(screen.queryByRole('textbox')).toBeNull()
   })
 
+  it('contains the canvas in a scrollable wrapper and uses the shared button size', async () => {
+    setup()
+    await waitFor(() => expect(screen.getByText('Technical')).toBeTruthy())
+    const svg = document.querySelector('svg') as SVGSVGElement
+    const wrapper = svg.parentElement as HTMLElement
+    expect(wrapper).toHaveStyle({ overflowX: 'auto', maxWidth: '100%' })
+    expect(screen.getByRole('button', { name: 'Export PNG' })).not.toHaveClass('MuiButton-sizeSmall')
+  })
+
+  it('wraps long satellite values instead of truncating them with noWrap', async () => {
+    setup()
+    await waitFor(() => expect(screen.getByText('Technical')).toBeTruthy())
+    const value = screen.getByText('Client trims scope')
+    expect(value).not.toHaveClass('MuiTypography-noWrap')
+    expect(value).toHaveStyle({ overflowWrap: 'anywhere' })
+  })
+
   it('exports as PNG', async () => {
     setup()
     fireEvent.click(screen.getByRole('button', { name: 'Export PNG' }))

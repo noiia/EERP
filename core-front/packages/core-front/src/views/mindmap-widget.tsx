@@ -68,8 +68,9 @@ export function MindmapWidget({ field, value, draft }: WidgetProps) {
 
   return (
     <Box>
-      <Box ref={box} sx={{ bgcolor: 'background.paper' }}>
-        <svg width="100%" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={t(field.label ?? field.name)}>
+      <Box ref={box} sx={{ bgcolor: 'background.paper', overflowX: 'auto', maxWidth: '100%' }}>
+        <svg width="100%" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={t(field.label ?? field.name)}
+          style={{ display: 'block', width: '100%', height: 'auto', maxWidth: '100%' }}>
           {sats.map((_, i) => (
             <line key={i} x1={width / 2} y1={mid} x2={pos[i].x + W / 2} y2={pos[i].y + H / 2} stroke={line} strokeWidth={2} />
           ))}
@@ -81,15 +82,15 @@ export function MindmapWidget({ field, value, draft }: WidgetProps) {
           {sats.map((s, i) => (
             <foreignObject key={s.field} x={pos[i].x} y={pos[i].y} width={W} height={H}>
               <Box sx={{ height: H, border: 1, borderColor: 'divider', borderRadius: 1, bgcolor: 'background.paper', p: 0.5, overflow: 'hidden' }}>
-                <Typography variant="caption" color="text.secondary" noWrap component="div">{t(s.label)}</Typography>
-                <Typography variant="body2" noWrap component="div">{dash(show(s.field))}</Typography>
-                {s.under && <Typography variant="caption" noWrap component="div">{dash(show(s.under))}</Typography>}
+                <Typography variant="caption" color="text.secondary" component="div" sx={{ overflowWrap: 'anywhere', maxWidth: '100%' }}>{t(s.label)}</Typography>
+                <Typography variant="body2" component="div" sx={{ overflowWrap: 'anywhere', maxWidth: '100%' }}>{dash(show(s.field))}</Typography>
+                {s.under && <Typography variant="caption" component="div" sx={{ overflowWrap: 'anywhere', maxWidth: '100%' }}>{dash(show(s.under))}</Typography>}
               </Box>
             </foreignObject>
           ))}
         </svg>
       </Box>
-      <Button size="small" onClick={doExport}>{t('Export PNG')}</Button>
+      <Button variant="outlined" onClick={doExport}>{t('Export PNG')}</Button>
     </Box>
   )
 }

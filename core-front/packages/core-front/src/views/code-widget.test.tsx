@@ -36,6 +36,24 @@ describe('CodeWidget', () => {
     expect(screen.getByText(/undefined: foo/, { selector: 'li' })).toBeInTheDocument()
   })
 
+  it('scrolls long source lines inside the editor instead of clipping them', () => {
+    const Widget = fieldWidget(code)
+    render(<Widget field={code} value={'const x = "' + 'a'.repeat(200) + '"'} onChange={vi.fn()} draft={{}} />)
+    const area = screen.getByLabelText('Code') as HTMLTextAreaElement
+    expect(area).toHaveStyle({ overflowX: 'auto', minWidth: '0' })
+    expect(screen.getByText('Code')).toHaveClass('MuiTypography-subtitle2')
+  })
+
+  it('keeps the gutter from shrinking and long marker messages inside the page', () => {
+    const Widget = fieldWidget(code)
+    render(
+      <Widget field={code} value={src} onChange={vi.fn()}
+        draft={{ build_output: `cron.go:5:2: ${'undefined: veryLongIdentifierName '.repeat(8)}` }} />,
+    )
+    const list = screen.getByText(/undefined: veryLongIdentifierName/, { selector: 'li' })
+    expect(list).toHaveStyle({ overflowWrap: 'anywhere', maxWidth: '100%' })
+  })
+
   it('inserts a tab on Tab and is read-only when disabled', () => {
     const onChange = vi.fn()
     const Widget = fieldWidget(code)

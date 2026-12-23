@@ -55,24 +55,29 @@ export function CodeWidget({ field, value, onChange, disabled, draft }: WidgetPr
   return (
     <Box>
       {!field.hideLabel && (
-        <Typography variant="caption" color="text.secondary" component="div" sx={{ mb: 0.5 }}>
+        <Typography variant="subtitle2" color="text.secondary" component="div" sx={{ mb: 0.5 }}>
           {t(fieldLabel(field))}
         </Typography>
       )}
       <Box
-        sx={{
+        sx={(theme) => ({
           display: 'flex',
+          minWidth: 0,
+          maxWidth: '100%',
           maxHeight: 480,
           overflow: 'auto',
           border: 1,
           borderColor: 'divider',
           borderRadius: 1,
           fontFamily: mono,
-          fontSize: 13,
-          lineHeight: '20px',
-        }}
+          fontSize: '0.875rem',
+          lineHeight: '1.25rem',
+          bgcolor: disabled ? 'action.disabledBackground' : undefined,
+          '&:focus-within': { borderColor: 'primary.main',
+            outline: `2px solid ${theme.erp?.focus ?? theme.palette.primary.main}`, outlineOffset: 2 },
+        })}
       >
-        <Box aria-hidden sx={{ py: 1, px: 1, textAlign: 'right', color: 'text.secondary', userSelect: 'none', bgcolor: 'action.hover' }}>
+        <Box aria-hidden sx={{ py: 1, px: 1, textAlign: 'right', color: 'text.secondary', userSelect: 'none', bgcolor: 'action.hover', flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>
           {Array.from({ length: lines }, (_, i) => (
             <Box
               key={i}
@@ -97,12 +102,15 @@ export function CodeWidget({ field, value, onChange, disabled, draft }: WidgetPr
           onKeyDown={onKeyDown}
           sx={{
             flex: 1,
+            minWidth: 0,
             py: 1,
             px: 1,
             border: 0,
             outline: 0,
             resize: 'none',
-            overflow: 'hidden',
+            overflowX: 'auto',
+            overflowY: 'hidden',
+            whiteSpace: 'pre',
             font: 'inherit',
             lineHeight: 'inherit',
             tabSize: 4,
@@ -112,9 +120,9 @@ export function CodeWidget({ field, value, onChange, disabled, draft }: WidgetPr
         />
       </Box>
       {markers.length > 0 && (
-        <Box component="ul" sx={{ m: 0, mt: 0.5, pl: 2, color: 'error.main', fontFamily: mono, fontSize: 12 }}>
+        <Box component="ul" sx={{ m: 0, mt: 0.5, pl: 2, color: 'error.main', fontFamily: mono, fontSize: 12, maxWidth: '100%' }}>
           {markers.map((m, i) => (
-            <li key={i}>
+            <li key={i} style={{ overflowWrap: 'anywhere', maxWidth: '100%' }}>
               {t('Line')} {m.line}:{m.col} — {m.message}
             </li>
           ))}
