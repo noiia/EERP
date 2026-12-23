@@ -4,7 +4,7 @@ import { setViewportWidth } from '../../test/viewport'
 import type { ComponentProps } from 'react'
 import type { FieldDescriptor } from '../descriptor'
 import { useFormatStore } from '../format-store'
-import { DeliverableBox } from './deliverable-box'
+import { DELIVERABLE_BOX_SIZE, DeliverableBox } from './deliverable-box'
 import { ForceDetail, LabelBox, SimpleExport, TaskBox, type TaskBoxData } from './task-box'
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn() }), usePathname: () => '/', useSearchParams: () => new URLSearchParams() }))
@@ -99,6 +99,32 @@ describe('milestone and label text size', () => {
     deliverable(true)
     expect(screen.getByText('Go live')).toHaveStyle({ fontSize: '28px' })
     expect(screen.queryByText('1 / 2')).toBeNull()
+  })
+
+  it('keeps a long far face inside the 72px box: one 28px line, not two', () => {
+    render(
+      <ForceDetail.Provider value>
+        <SimpleExport.Provider value>
+          <DeliverableBox {...({ id: 'D', data: { label: 'A very long milestone label that must stay inside', taskName: 'T', counts: '1 / 2', onOpen: vi.fn() } } as unknown as ComponentProps<typeof DeliverableBox>)} />
+        </SimpleExport.Provider>
+      </ForceDetail.Provider>,
+    )
+    const el = screen.getByText('A very long milestone label that must stay inside')
+    expect(el).toHaveStyle({ fontSize: '28px', lineHeight: '33.6px', overflow: 'hidden', WebkitLineClamp: '1', overflowWrap: 'anywhere' })
+    expect(screen.getByTestId('deliverable-box')).toHaveStyle({ overflow: 'hidden' })
+    // Containment, not just font size: one line (28 * 1.2 = 33.6px) fits the
+    // box height minus its py:1 (8px) padding top and bottom; two lines (67.2px) would not.
+    expect(28 * 1.2).toBeLessThanOrEqual(DELIVERABLE_BOX_SIZE.h - 16)
+    expect(2 * 28 * 1.2).toBeGreaterThan(DELIVERABLE_BOX_SIZE.h - 16)
+    cleanup()
+    render(
+      <ForceDetail.Provider value>
+        <SimpleExport.Provider value>
+          <DeliverableBox {...({ id: 'D', data: { label: null, taskName: 'A very long task name', onOpen: vi.fn() } } as unknown as ComponentProps<typeof DeliverableBox>)} />
+        </SimpleExport.Provider>
+      </ForceDetail.Provider>,
+    )
+    expect(screen.getByText(/No milestone yet/)).toHaveStyle({ fontSize: '28px', lineHeight: '33.6px', overflow: 'hidden', WebkitLineClamp: '1', overflowWrap: 'anywhere' })
   })
 
   it('opens a milestone with Space as well as Enter, and wraps a long label', () => {

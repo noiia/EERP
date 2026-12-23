@@ -358,7 +358,7 @@ describe('PbsRenderer', () => {
     await ready()
     const el = within(screen.getByTestId('node-long')).getByText('A very long deliverable name that must stay readable')
     expect(el).not.toHaveStyle({ whiteSpace: 'nowrap' })
-    expect(el).toHaveStyle({ overflow: 'hidden', WebkitLineClamp: '2' })
+    expect(el).toHaveStyle({ overflow: 'hidden', WebkitLineClamp: '2', overflowWrap: 'anywhere' })
   })
 
   it('exports PNG and PDF like OBS', async () => {

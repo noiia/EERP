@@ -72,6 +72,7 @@ export const PbsBox = memo(function PbsBox({ data, positionAbsoluteX, positionAb
   const fg = color ? theme.palette.getContrastText(color) : theme.palette.text.primary
   const pct = progress.total > 0 ? Math.round((progress.done / progress.total) * 100) : 0
   const stop = (e: MouseEvent) => e.stopPropagation()
+  const countFocusVisible = { outline: '2px solid', outlineColor: theme.erp?.focus ?? 'primary.main' }
   return (
     <Paper
       variant="outlined"
@@ -90,14 +91,14 @@ export const PbsBox = memo(function PbsBox({ data, positionAbsoluteX, positionAb
               <Box role="progressbar" aria-label={row.name} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} aria-valuetext={`${progress.done} / ${progress.total}`} sx={{ mt: 0.5, height: 8, borderRadius: 1, bgcolor: 'action.disabledBackground', overflow: 'hidden' }}>
                 <Box sx={{ width: `${pct}%`, height: '100%', backgroundColor: markOf(PBS, 'pbs.progress', theme).color }} />
               </Box>
-              <Typography data-testid="pbs-count" variant="caption" role="button" tabIndex={0} sx={{ cursor: 'pointer' }} onClick={data.onOpenTasks} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); data.onOpenTasks() } }}>
+              <Typography data-testid="pbs-count" variant="caption" role="button" tabIndex={0} sx={{ cursor: 'pointer', '&:focus-visible': countFocusVisible }} onClick={data.onOpenTasks} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); data.onOpenTasks() } }}>
                 {progress.done} / {progress.total}
               </Typography>
             </>
           ) : (
             // A leaf no task produces yet: the warning, not a bar (single hue plus the
             // label — never color alone).
-            <Typography data-testid="pbs-count" variant="caption" role="button" tabIndex={0} sx={{ cursor: 'pointer', color: markOf(PBS, 'pbs.noTask', theme).color }} onClick={data.onOpenTasks} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); data.onOpenTasks() } }}>
+            <Typography data-testid="pbs-count" variant="caption" role="button" tabIndex={0} sx={{ cursor: 'pointer', color: markOf(PBS, 'pbs.noTask', theme).color, '&:focus-visible': countFocusVisible }} onClick={data.onOpenTasks} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); data.onOpenTasks() } }}>
               {t('No task produces this')}
             </Typography>
           )}
@@ -121,7 +122,7 @@ export const PbsBox = memo(function PbsBox({ data, positionAbsoluteX, positionAb
       ) : (
         // Zoomed out: the shared far face — 28px, clamped to two lines in the
         // 110px box, never clipped on one line.
-        <Typography sx={{ fontSize: 28, lineHeight: 1.2, fontWeight: 600, overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical' }}>{row.name}</Typography>
+        <Typography sx={{ fontSize: 28, lineHeight: 1.2, fontWeight: 600, overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflowWrap: 'anywhere' }}>{row.name}</Typography>
       )}
       <Handle type="source" position={Position.Bottom} />
     </Paper>
