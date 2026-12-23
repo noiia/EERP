@@ -9,7 +9,6 @@ import Button from '@mui/material/Button'
 import Card from '@mui/material/Card'
 import CardContent from '@mui/material/CardContent'
 import CircularProgress from '@mui/material/CircularProgress'
-import Grid from '@mui/material/Grid'
 import IconButton from '@mui/material/IconButton'
 import Link from '@mui/material/Link'
 import Stack from '@mui/material/Stack'
@@ -1828,7 +1827,21 @@ function DashboardRenderer<T extends HasId>({
     <ViewBanner status="warning" open={unavailable.length > 0}>
       {t('Some counts could not be loaded')}: {unavailable.join(', ')}
     </ViewBanner>
-    <Grid container spacing={1}>
+    {/* Same filling grid as the settings hub (SettingsHub): two columns on
+        small screens, then auto-fit tracks that collapse when empty, so a
+        dashboard with e.g. three blocks (Settings -> Users) stretches them
+        across the full width instead of leaving a fixed 4-column grid's
+        last cell empty. */}
+    <Box
+      sx={{
+        display: 'grid',
+        gap: 1,
+        gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+        [mobileMediaQuery]: {
+          gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+        },
+      }}
+    >
       {items.map((widget) => {
         // The server seeds count (number) or null when that list view failed to load.
         // A null count is unavailable, never zero: it renders a dash and the
@@ -1872,7 +1885,7 @@ function DashboardRenderer<T extends HasId>({
           },
         } as const
         return (
-          <Grid key={widget.id} size={{ xs: 6, sm: 6, md: 4, lg: 3 }}>
+          <Box key={widget.id} sx={{ minWidth: 0 }}>
             {href ? (
               // A client-side navigation, not a full page load (IntentLink).
               <Link component={IntentLink} href={erpPath(href)} underline="none" {...linkProps}>
@@ -1881,14 +1894,14 @@ function DashboardRenderer<T extends HasId>({
             ) : (
               <Box {...linkProps}>{block}</Box>
             )}
-          </Grid>
+          </Box>
         )
       })}
       {/* Module pages the dashboard links to (descriptor.dashboardLinks), after the counts. */}
       {(descriptor.dashboardLinks ?? []).map((link) => {
         const icon = link.icon ? byPrefixAndName.fas[link.icon] : undefined
         return (
-          <Grid key={`link:${link.path}`} size={{ xs: 6, sm: 6, md: 4, lg: 3 }}>
+          <Box key={`link:${link.path}`} sx={{ minWidth: 0 }}>
             <Link
               component={IntentLink}
               href={erpPath(link.path)}
@@ -1932,10 +1945,10 @@ function DashboardRenderer<T extends HasId>({
                 </Typography>
               )}
             </Link>
-          </Grid>
+          </Box>
         )
       })}
-    </Grid>
+    </Box>
     </BannerScope>
   )
 }

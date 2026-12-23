@@ -2489,6 +2489,37 @@ describe('EntityView', () => {
     expect(prefetchMock).toHaveBeenCalledWith('/app/crm/list')
   })
 
+  it('lays dashboard tiles in one filling grid, not fixed 4-column cells', () => {
+    // Settings -> Users has exactly three blocks; the old fixed lg:3 Grid
+    // left the fourth cell empty on desktop. Tiles must share a single
+    // auto-fit grid container (the settings-hub pattern) so empty tracks
+    // collapse and the tiles stretch across the row.
+    const dashDescriptor: ViewDescriptor<Contact> = { ...formDescriptor, viewType: 'dashboard' }
+    render(
+      <EntityView
+        descriptor={dashDescriptor}
+        initialData={[]}
+        actions={noopActions}
+        widgets={[
+          { id: 'w1', title: 'Users', href: '/settings/users/accounts', count: 1 },
+          { id: 'w2', title: 'Roles', href: '/settings/users/roles', count: 8 },
+          { id: 'w3', title: 'Rights', href: '/settings/users/rights', count: 4 },
+        ]}
+      />,
+    )
+    const links = screen.getAllByRole('link')
+    expect(links).toHaveLength(3)
+    const container = links[0].parentElement?.parentElement
+    expect(container).not.toBeNull()
+    for (const link of links) {
+      // Each tile sits in its own wrapper cell of the same grid container...
+      expect(link.parentElement?.parentElement).toBe(container)
+      // ...and no tile sits in a fixed-size MUI Grid cell any more.
+      expect(link.parentElement?.className).not.toContain('MuiGrid')
+    }
+    expect(container?.className).toContain('MuiBox-root')
+  })
+
   it('renders the descriptor dashboardLinks as tiles after the counts', () => {
     const dashDescriptor: ViewDescriptor<Contact> = {
       ...formDescriptor,
