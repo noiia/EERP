@@ -1,5 +1,6 @@
 'use client'
-import { useEffect, useRef, useState, type ReactElement, type RefObject } from 'react'
+import { useEffect, useId, useRef, useState, type ReactElement, type RefObject } from 'react'
+import { useTheme } from '@mui/material/styles'
 import Box from '@mui/material/Box'
 import Chip from '@mui/material/Chip'
 import CircularProgress from '@mui/material/CircularProgress'
@@ -32,6 +33,7 @@ import { useI18nStore } from '../i18n/i18n-store'
 import { useT } from '../i18n/translate'
 import { useUiStore } from './ui-store'
 import type { HasId } from './stores'
+import { erpColors } from './tokens'
 import type { ServerTileData, ServerTileState } from './graph-server'
 
 // Graph tile widget BODIES (docs/roadmaps/list-view-modes.md, Phase 5) — what
@@ -68,18 +70,71 @@ export const CATEGORICAL_DARK = [
   '#d55181',
   '#d95926',
 ]
-export const CHROME_LIGHT = { primaryInk: '#0b0b0b', mutedInk: '#898781', baseline: '#c3c2b7' }
-export const CHROME_DARK = { primaryInk: '#ffffff', mutedInk: '#898781', baseline: '#383835' }
+// Chart chrome is not data: ink, muted labels and axis strokes map to the
+// semantic ERP roles (DESIGN.md Colors), so they hold 4.5:1 text / 3:1 stroke
+// contrast on every surface in both modes, including resolved custom colors.
+export const CHROME_LIGHT = { primaryInk: erpColors.light.ink, mutedInk: erpColors.light.secondary, baseline: erpColors.light.outline }
+export const CHROME_DARK = { primaryInk: erpColors.dark.ink, mutedInk: erpColors.dark.secondary, baseline: erpColors.dark.outline }
 
 /** The validated categorical palette for the current theme; exported so the
  * diagram boxes can fill a single series (a progress bar) with its first hue. */
 // Exported so the Insights mode's charts (views/insights/*, views/charts/*)
 // reuse the SAME light/dark categorical palette as the graph widgets.
 export function useGraphPalette() {
-  const theme = useUiStore((s) => s.theme)
-  return theme === 'dark'
-    ? { categorical: CATEGORICAL_DARK, chrome: CHROME_DARK }
-    : { categorical: CATEGORICAL_LIGHT, chrome: CHROME_LIGHT }
+  const mode = useUiStore((s) => s.theme)
+  const theme = useTheme()
+  const categorical = mode === 'dark' ? CATEGORICAL_DARK : CATEGORICAL_LIGHT
+  // A buildAppTheme theme carries the resolved (possibly custom) roles on
+  // theme.erp; plain themes fall back to the paired mode constants above.
+  if (theme.erp) {
+    return {
+      categorical,
+      chrome: { primaryInk: theme.erp.ink, mutedInk: theme.erp.secondary, baseline: theme.erp.outline },
+    }
+  }
+  return mode === 'dark' ? { categorical, chrome: CHROME_DARK } : { categorical, chrome: CHROME_LIGHT }
+}
+
+export const SERIES_MARKER_SHAPES = ['circle', 'square', 'diamond', 'triangle', 'cross'] as const
+export type SeriesMarkerShape = (typeof SERIES_MARKER_SHAPES)[number]
+
+export function markerShapeFor(index: number): SeriesMarkerShape {
+  return SERIES_MARKER_SHAPES[index % SERIES_MARKER_SHAPES.length]!
+}
+
+/** One series' point, drawn in a shape distinct from the other series'
+ * (color alone never carries the series identity). `className` carries the
+ * caller's hook (graph-point / lc-point). */
+export function SeriesMarker({
+  x,
+  y,
+  fill,
+  shape,
+  className,
+}: {
+  x: number
+  y: number
+  fill: string
+  shape: SeriesMarkerShape
+  className?: string
+}) {
+  const common = { className, 'data-marker-shape': shape, fill }
+  if (shape === 'square') return <rect {...common} x={x - 3.5} y={y - 3.5} width={7} height={7} />
+  if (shape === 'diamond') return <polygon {...common} points={`${x},${y - 4.5} ${x + 4.5},${y} ${x},${y + 4.5} ${x - 4.5},${y}`} />
+  if (shape === 'triangle') return <polygon {...common} points={`${x},${y - 4.5} ${x + 4.5},${y + 3.5} ${x - 4.5},${y + 3.5}`} />
+  if (shape === 'cross')
+    return (
+      <path
+        className={className}
+        data-marker-shape={shape}
+        d={`M ${x - 4},${y} H ${x + 4} M ${x},${y - 4} V ${y + 4}`}
+        stroke={fill}
+        strokeWidth={2}
+        strokeLinecap="round"
+        fill="none"
+      />
+    )
+  return <circle {...common} cx={x} cy={y} r={3.5} />
 }
 
 export function colorFor(index: number, palette: readonly string[]): string {
@@ -427,18 +482,17 @@ function XyChart({
                   ))}
                   {coords.map((c) => {
                     const crop = cropOf(c.point.value)
+                    const tip = `${s.label ? `${s.label} — ` : ''}${formatBucketLabel(c.point.bucket, bucket, locale)}: ${format(c.point.value)}`
                     return (
-                      <ChartTip
-                        key={c.point.bucket}
-                        title={`${s.label ? `${s.label} — ` : ''}${formatBucketLabel(c.point.bucket, bucket, locale)}: ${format(c.point.value)}`}
-                      >
-                        {/* A wider transparent hit area around the small visible point. */}
-                        <Box component="g" sx={{ cursor: 'pointer', '&:hover .graph-point': { r: 5.5 } }}>
+                      <ChartTip key={c.point.bucket} title={tip}>
+                        {/* A wider transparent hit area around the small visible point,
+                            focusable so keyboard users get the same tip as hover. */}
+                        <Box component="g" tabIndex={0} aria-label={tip} sx={{ cursor: 'pointer' }}>
                           <circle cx={c.x} cy={c.y} r={10} fill="transparent" />
                           {crop ? (
                             <CroppedPoint x={c.x} y={c.y} direction={crop} color={color} label={format(c.point.value)} />
                           ) : (
-                            <circle className="graph-point" cx={c.x} cy={c.y} r={3.5} fill={color} />
+                            <SeriesMarker x={c.x} y={c.y} fill={color} shape={markerShapeFor(seriesIndex)} className="graph-point" />
                           )}
                         </Box>
                       </ChartTip>
@@ -454,15 +508,10 @@ function XyChart({
         <Stack direction="row" spacing={1.5} sx={{ flexWrap: 'wrap', px: `${AXIS_PADDING.left}px`, minHeight: legendHeight }}>
           {series.map((s, i) => (
             <Stack key={s.label} direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
-              <Box
-                sx={{
-                  width: 10,
-                  height: 2,
-                  borderRadius: '1px',
-                  flexShrink: 0,
-                  bgcolor: colorFor(i, palette.categorical),
-                }}
-              />
+              <svg width={16} height={10} aria-hidden style={{ flexShrink: 0 }}>
+                <line x1={0} y1={5} x2={16} y2={5} stroke={colorFor(i, palette.categorical)} strokeWidth={2} strokeLinecap="round" />
+                <SeriesMarker x={8} y={5} fill={colorFor(i, palette.categorical)} shape={markerShapeFor(i)} />
+              </svg>
               <Typography variant="caption" noWrap color="text.secondary">
                 {s.label}
               </Typography>
@@ -477,6 +526,35 @@ function XyChart({
 // ── bar (grouped or stacked — one bar per bucket, or one segment per series
 // stacked within it) reuses xySeries()/niceTicks() exactly like XyChart, just
 // rendering <rect> bars instead of a smoothed line. ─────────────────────────
+
+/** Hatch kinds cycled over bar series (index 0 is plain): stacked segments
+ * must stay distinguishable when their fills are similar hues. */
+const BAR_PATTERN_KINDS = ['plain', 'diag-down', 'diag-up', 'cross', 'dots'] as const
+
+function BarPatternDefs({ prefix, count, ink }: { prefix: string; count: number; ink: string }) {
+  return (
+    <defs>
+      {Array.from({ length: Math.max(0, count - 1) }, (_, k) => k + 1).map((kindIndex) => {
+        const id = `${prefix}-bar-${kindIndex % BAR_PATTERN_KINDS.length}`
+        const kind = BAR_PATTERN_KINDS[kindIndex % BAR_PATTERN_KINDS.length]
+        const strokeProps = { stroke: ink, strokeWidth: 1, opacity: 0.45 }
+        return (
+          <pattern key={id} id={id} width={6} height={6} patternUnits="userSpaceOnUse">
+            {kind === 'diag-down' ? <path d="M 0 6 L 6 0" {...strokeProps} /> : null}
+            {kind === 'diag-up' ? <path d="M 0 0 L 6 6" {...strokeProps} /> : null}
+            {kind === 'cross' ? (
+              <>
+                <path d="M 0 6 L 6 0" {...strokeProps} />
+                <path d="M 0 0 L 6 6" {...strokeProps} />
+              </>
+            ) : null}
+            {kind === 'dots' ? <circle cx={3} cy={3} r={1.2} fill={ink} opacity={0.5} /> : null}
+          </pattern>
+        )
+      })}
+    </defs>
+  )
+}
 
 function BarChart({
   series,
@@ -493,6 +571,12 @@ function BarChart({
   const palette = useGraphPalette()
   const locale = useI18nStore((s) => s.locale) ?? undefined
   const [chartRef, { width, height }] = useElementSize<HTMLDivElement>({ width: 260, height: 120 })
+  const patternPrefix = useId().replace(/[^a-zA-Z0-9_-]/g, '')
+  const barPatternId = (seriesIndex: number) => `${patternPrefix}-bar-${seriesIndex % BAR_PATTERN_KINDS.length}`
+  const overlayFor = (seriesIndex: number, x: number, y: number, w: number, h: number) =>
+    seriesIndex % BAR_PATTERN_KINDS.length === 0 ? null : (
+      <rect x={x} y={y} width={w} height={h} fill={`url(#${barPatternId(seriesIndex)})`} pointerEvents="none" aria-hidden />
+    )
 
   const hasData = series.some((s) => s.points.length > 0)
   const showLegend = series.length > 1 && hasData
@@ -537,6 +621,7 @@ function BarChart({
             role="img"
             aria-label={t(mode === 'stacked' ? 'Stacked bar chart' : 'Bar chart')}
           >
+            <BarPatternDefs prefix={patternPrefix} count={series.length} ink={palette.chrome.primaryInk} />
             {/* Y-axis gridlines + numeric labels. */}
             {ticks.map((tick) => {
               const y = yForValue(tick)
@@ -584,20 +669,24 @@ function BarChart({
                       stackTop += v
                       if (v === 0) return null
                       const color = colorFor(seriesIndex, palette.categorical)
+                      const tip = `${series[seriesIndex]!.label ? `${series[seriesIndex]!.label} — ` : ''}${formatBucketLabel(bucketKeyValue, bucket, locale)}: ${format(v)}`
+                      const h = Math.max(0, yBottom - yTop)
                       return (
-                        <ChartTip
-                          key={series[seriesIndex]!.label || seriesIndex}
-                          title={`${series[seriesIndex]!.label ? `${series[seriesIndex]!.label} — ` : ''}${formatBucketLabel(bucketKeyValue, bucket, locale)}: ${format(v)}`}
-                        >
-                          <rect
-                            x={xForGroup(bucketIndex)}
-                            y={yTop}
-                            width={barWidth}
-                            height={Math.max(0, yBottom - yTop)}
-                            fill={color}
-                            style={{ cursor: 'pointer' }}
-                          />
-                        </ChartTip>
+                        <>
+                          <ChartTip key={series[seriesIndex]!.label || seriesIndex} title={tip}>
+                            <rect
+                              x={xForGroup(bucketIndex)}
+                              y={yTop}
+                              width={barWidth}
+                              height={h}
+                              fill={color}
+                              tabIndex={0}
+                              aria-label={tip}
+                              style={{ cursor: 'pointer' }}
+                            />
+                          </ChartTip>
+                          {overlayFor(seriesIndex, xForGroup(bucketIndex), yTop, barWidth, h)}
+                        </>
                       )
                     })}
                   </g>
@@ -609,21 +698,25 @@ function BarChart({
                     if (v === 0) return null
                     const x = xForGroup(bucketIndex) + seriesIndex * (barWidth + barGap)
                     const y = yForValue(v)
+                    const h = Math.max(0, innerH - (y - AXIS_PADDING.top))
                     const color = colorFor(seriesIndex, palette.categorical)
+                    const tip = `${series[seriesIndex]!.label ? `${series[seriesIndex]!.label} — ` : ''}${formatBucketLabel(bucketKeyValue, bucket, locale)}: ${format(v)}`
                     return (
-                      <ChartTip
-                        key={series[seriesIndex]!.label || seriesIndex}
-                        title={`${series[seriesIndex]!.label ? `${series[seriesIndex]!.label} — ` : ''}${formatBucketLabel(bucketKeyValue, bucket, locale)}: ${format(v)}`}
-                      >
-                        <rect
-                          x={x}
-                          y={y}
-                          width={barWidth}
-                          height={Math.max(0, innerH - (y - AXIS_PADDING.top))}
-                          fill={color}
-                          style={{ cursor: 'pointer' }}
-                        />
-                      </ChartTip>
+                      <>
+                        <ChartTip key={series[seriesIndex]!.label || seriesIndex} title={tip}>
+                          <rect
+                            x={x}
+                            y={y}
+                            width={barWidth}
+                            height={h}
+                            fill={color}
+                            tabIndex={0}
+                            aria-label={tip}
+                            style={{ cursor: 'pointer' }}
+                          />
+                        </ChartTip>
+                        {overlayFor(seriesIndex, x, y, barWidth, h)}
+                      </>
                     )
                   })}
                 </g>
@@ -634,22 +727,37 @@ function BarChart({
       </Box>
       {showLegend ? (
         <Stack direction="row" spacing={1.5} sx={{ flexWrap: 'wrap', px: `${AXIS_PADDING.left}px`, minHeight: legendHeight }}>
-          {series.map((s, i) => (
-            <Stack key={s.label} direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
-              <Box
-                sx={{
-                  width: 10,
-                  height: 10,
-                  borderRadius: '2px',
-                  flexShrink: 0,
-                  bgcolor: colorFor(i, palette.categorical),
-                }}
-              />
-              <Typography variant="caption" noWrap color="text.secondary">
-                {s.label}
-              </Typography>
-            </Stack>
-          ))}
+          {series.map((s, i) => {
+            const kind = BAR_PATTERN_KINDS[i % BAR_PATTERN_KINDS.length]
+            return (
+              <Stack key={s.label} direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
+                <Box
+                  data-bar-pattern={kind}
+                  sx={{
+                    width: 10,
+                    height: 10,
+                    borderRadius: '2px',
+                    flexShrink: 0,
+                    bgcolor: colorFor(i, palette.categorical),
+                    backgroundImage:
+                      kind === 'diag-down'
+                        ? 'repeating-linear-gradient(45deg, transparent 0 3px, rgba(0,0,0,0.45) 3px 4px)'
+                        : kind === 'diag-up'
+                          ? 'repeating-linear-gradient(-45deg, transparent 0 3px, rgba(0,0,0,0.45) 3px 4px)'
+                          : kind === 'cross'
+                            ? 'repeating-linear-gradient(45deg, transparent 0 3px, rgba(0,0,0,0.45) 3px 4px), repeating-linear-gradient(-45deg, transparent 0 3px, rgba(0,0,0,0.45) 3px 4px)'
+                            : kind === 'dots'
+                              ? 'radial-gradient(rgba(0,0,0,0.45) 1px, transparent 1.5px)'
+                              : undefined,
+                    backgroundSize: kind === 'dots' ? '4px 4px' : undefined,
+                  }}
+                />
+                <Typography variant="caption" noWrap color="text.secondary">
+                  {s.label}
+                </Typography>
+              </Stack>
+            )
+          })}
         </Stack>
       ) : null}
     </Box>
@@ -807,6 +915,7 @@ function PieChart({ slices, format }: { slices: PieSlice[]; format: (v: number) 
                       strokeWidth={strokeWidth}
                       strokeDasharray={`${length} ${circumference - length}`}
                       strokeDashoffset={dashoffset}
+                      tabIndex={0}
                       style={{ cursor: 'pointer' }}
                     />
                   </ChartTip>
@@ -815,23 +924,19 @@ function PieChart({ slices, format }: { slices: PieSlice[]; format: (v: number) 
             </g>
           </svg>
           <Stack spacing={0.25} sx={{ minWidth: 0 }}>
-            {slices.map((slice, i) => (
-              <Stack key={slice.label} direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
-                <Box
-                  sx={{
-                    width: 8,
-                    height: 8,
-                    borderRadius: '50%',
-                    flexShrink: 0,
-                    bgcolor:
-                      slice.color ?? (slice.label === OTHER_LABEL ? palette.chrome.mutedInk : colorFor(i, palette.categorical)),
-                  }}
-                />
-                <Typography variant="caption" noWrap color="text.secondary">
-                  {slice.label === OTHER_LABEL ? t('Other') : slice.label}
-                </Typography>
-              </Stack>
-            ))}
+            {slices.map((slice, i) => {
+              const swatch = slice.color ?? (slice.label === OTHER_LABEL ? palette.chrome.mutedInk : colorFor(i, palette.categorical))
+              return (
+                <Stack key={slice.label} direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
+                  <svg width={12} height={12} aria-hidden style={{ flexShrink: 0 }}>
+                    <SeriesMarker x={6} y={6} fill={swatch} shape={markerShapeFor(i)} />
+                  </svg>
+                  <Typography variant="caption" noWrap color="text.secondary">
+                    {slice.label === OTHER_LABEL ? t('Other') : slice.label}
+                  </Typography>
+                </Stack>
+              )
+            })}
           </Stack>
         </Stack>
       )}

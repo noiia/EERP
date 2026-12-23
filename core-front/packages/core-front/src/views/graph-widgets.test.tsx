@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { GraphWidgetBody } from './graph-widgets'
+import { CHROME_DARK, CHROME_LIGHT, GraphWidgetBody } from './graph-widgets'
+import { erpColors } from './tokens'
+import { contrastRatio } from './zone-palette'
 import { RelationOpsProvider, type RelationOps, type RelationRecord } from './relation-ops'
 import type { Tile } from '../api/graph'
 import type { ViewDescriptor } from './descriptor'
@@ -33,6 +35,34 @@ const records: Deal[] = [
 function tile(overrides: Partial<Tile>): Tile {
   return { id: 't1', x: 0, y: 0, w: 6, h: 6, type: 'stat', config: {}, ...overrides }
 }
+
+describe('chart chrome', () => {
+  it('maps chrome ink, muted labels and axis strokes to semantic ERP roles', () => {
+    expect(CHROME_LIGHT).toEqual({
+      primaryInk: erpColors.light.ink,
+      mutedInk: erpColors.light.secondary,
+      baseline: erpColors.light.outline,
+    })
+    expect(CHROME_DARK).toEqual({
+      primaryInk: erpColors.dark.ink,
+      mutedInk: erpColors.dark.secondary,
+      baseline: erpColors.dark.outline,
+    })
+  })
+
+  it('keeps chrome text at 4.5:1 and meaningful strokes at 3:1 on both backgrounds', () => {
+    for (const [chrome, colors] of [
+      [CHROME_LIGHT, erpColors.light],
+      [CHROME_DARK, erpColors.dark],
+    ] as const) {
+      for (const bg of [colors.canvas, colors.surface, colors.raised] as const) {
+        expect(contrastRatio(chrome.primaryInk, bg)).toBeGreaterThanOrEqual(4.5)
+        expect(contrastRatio(chrome.mutedInk, bg)).toBeGreaterThanOrEqual(4.5)
+        expect(contrastRatio(chrome.baseline, bg)).toBeGreaterThanOrEqual(3)
+      }
+    }
+  })
+})
 
 describe('GraphWidgetBody: stat', () => {
   it('renders the aggregate label and formatted value', () => {
@@ -278,6 +308,48 @@ describe('GraphWidgetBody: xy', () => {
     expect(screen.queryByText('open')).not.toBeInTheDocument()
     expect(screen.queryByText('won')).not.toBeInTheDocument()
   })
+
+  it('marks each series with a distinct point shape alongside its color', () => {
+    render(
+      <GraphWidgetBody
+        tile={tile({
+          type: 'xy',
+          config: {
+            xField: 'closed_at',
+            yField: 'amount',
+            seriesField: 'status',
+            aggregate: 'sum',
+            bucket: 'month',
+          },
+        })}
+        descriptor={descriptor}
+        records={records}
+        recordTotal={3}
+      />,
+    )
+    const chart = screen.getByRole('img', { name: 'Line chart' })
+    const shapes = Array.from(chart.querySelectorAll('.graph-point')).map((el) => el.getAttribute('data-marker-shape'))
+    expect(new Set(shapes).size).toBeGreaterThanOrEqual(2)
+    expect(shapes).not.toContain(null)
+  })
+
+  it('shows a point tip on keyboard focus, not only on hover', async () => {
+    render(
+      <GraphWidgetBody
+        tile={tile({
+          type: 'xy',
+          config: { xField: 'closed_at', yField: 'amount', aggregate: 'sum', bucket: 'month' },
+        })}
+        descriptor={descriptor}
+        records={records}
+        recordTotal={3}
+      />,
+    )
+    const point = screen.getByRole('img', { name: 'Line chart' }).querySelector('.graph-point')!
+    expect(point.parentElement).toHaveAttribute('tabindex', '0')
+    point.parentElement!.focus()
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(/150\.0/)
+  })
 })
 
 describe('GraphWidgetBody: bar', () => {
@@ -375,6 +447,51 @@ describe('GraphWidgetBody: bar', () => {
     expect(screen.queryByText('open')).not.toBeInTheDocument()
     expect(screen.queryByText('won')).not.toBeInTheDocument()
   })
+
+  it('draws stacked segments with a pattern per series, not color alone', () => {
+    render(
+      <GraphWidgetBody
+        tile={tile({
+          type: 'bar',
+          config: {
+            xField: 'closed_at',
+            yField: 'amount',
+            seriesField: 'status',
+            mode: 'stacked',
+            aggregate: 'sum',
+            bucket: 'month',
+          },
+        })}
+        descriptor={descriptor}
+        records={records}
+        recordTotal={3}
+      />,
+    )
+    const chart = screen.getByRole('img', { name: 'Stacked bar chart' })
+    expect(chart.querySelectorAll('pattern').length).toBeGreaterThanOrEqual(1)
+    const overlays = Array.from(chart.querySelectorAll('rect')).filter((r) =>
+      String(r.getAttribute('fill')).startsWith('url(#'),
+    )
+    expect(overlays.length).toBeGreaterThanOrEqual(1)
+  })
+
+  it('shows a bar tip on keyboard focus, not only on hover', async () => {
+    render(
+      <GraphWidgetBody
+        tile={tile({
+          type: 'bar',
+          config: { xField: 'closed_at', yField: 'amount', aggregate: 'sum', bucket: 'month' },
+        })}
+        descriptor={descriptor}
+        records={records}
+        recordTotal={3}
+      />,
+    )
+    const bar = screen.getByRole('img', { name: 'Bar chart' }).querySelector('rect')!
+    expect(bar).toHaveAttribute('tabindex', '0')
+    bar.focus()
+    expect(await screen.findByRole('tooltip')).toHaveTextContent(/150\.0/)
+  })
 })
 
 describe('GraphWidgetBody: pie', () => {
@@ -391,6 +508,22 @@ describe('GraphWidgetBody: pie', () => {
     expect(chart.querySelectorAll('circle')).toHaveLength(2) // open, won
     expect(screen.getByText('open')).toBeInTheDocument()
     expect(screen.getByText('won')).toBeInTheDocument()
+  })
+
+  it('marks pie legend entries with distinct shapes alongside their colors', () => {
+    const { container } = render(
+      <GraphWidgetBody
+        tile={tile({ type: 'pie', config: { groupByField: 'status' } })}
+        descriptor={descriptor}
+        records={records}
+        recordTotal={3}
+      />,
+    )
+    const shapes = Array.from(container.querySelectorAll('[data-marker-shape]')).map((el) =>
+      el.getAttribute('data-marker-shape'),
+    )
+    expect(shapes.length).toBeGreaterThanOrEqual(2)
+    expect(new Set(shapes).size).toBe(2)
   })
 
   it('a valueField never changes slice size — only the tooltip — even when its sums differ a lot', () => {

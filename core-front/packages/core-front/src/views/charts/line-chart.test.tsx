@@ -41,6 +41,28 @@ describe('LineChart', () => {
     expect(screen.getByText(/Beta: 2\.2/)).toBeTruthy()
   })
 
+  it('marks each series with a distinct point shape and uses semantic axis-label ink', () => {
+    const { container } = render(<LineChart series={SERIES} yLabel="Hours" height={280} />)
+    const shapes = Array.from(container.querySelectorAll('.lc-point')).map((el) =>
+      el.getAttribute('data-marker-shape'),
+    )
+    expect(shapes.length).toBeGreaterThanOrEqual(2)
+    expect(new Set(shapes).size).toBe(2)
+    // Default light theme: axis labels use the ERP secondary role, not a grey
+    // that fails 4.5:1 on the chart surface.
+    const tick = Array.from(container.querySelectorAll('text')).find((el) => el.textContent === '0')!
+    expect(tick.getAttribute('fill')).toBe('#505852')
+  })
+
+  it('lists every series at the nearest date on keyboard focus, not only on hover', async () => {
+    const { container } = render(<LineChart series={SERIES} yLabel="Hours" height={280} />)
+    const hit = container.querySelector('[data-lc-hit="2026-11-02"]') as HTMLElement
+    expect(hit).toHaveAttribute('tabindex', '0')
+    hit.focus()
+    expect(await screen.findByText(/Alpha: 4\.4/)).toBeTruthy()
+    expect(screen.getByText(/Beta: 2\.2/)).toBeTruthy()
+  })
+
   it('fills its container width and wraps the legend below at 390px', () => {
     setViewportWidth(390)
     const { container } = render(<LineChart series={SERIES} yLabel="Hours" height={280} />)

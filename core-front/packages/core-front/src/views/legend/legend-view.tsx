@@ -36,7 +36,9 @@ export function LegendMarkIcon({ mark }: { mark: LegendMark }) {
   } else if (mark.shape === 'bar') {
     inner = <Box sx={{ width: 24, borderRadius: 0.5, boxSizing: 'border-box' }} style={{ height: mark.outline ? 10 : (mark.width ?? 10), backgroundColor: mark.color, outline: border, opacity: mark.opacity }} />
   } else if (mark.shape === 'diamond') {
-    inner = <Box sx={{ width: 10, height: 10, transform: 'rotate(45deg)' }} style={{ backgroundColor: mark.color }} />
+    inner = (
+      <Box sx={{ width: 10, height: 10, transform: 'rotate(45deg)' }} style={{ backgroundColor: mark.color, border: mark.outline ? `${mark.width ?? 1}px ${mark.dash ? 'dashed' : 'solid'} ${mark.outline}` : undefined }} />
+    )
   } else if (mark.shape === 'text') {
     inner = (
       <Typography component="span" sx={{ fontSize: 13, fontWeight: 700, lineHeight: 1 }} style={{ color: mark.color, fontStyle: mark.italic ? 'italic' : undefined }}>
@@ -74,7 +76,7 @@ export function LegendList({ items, columns = false }: { items: LegendItem[]; co
         <Stack component="li" key={it.key} data-legend-key={it.key} direction="row" spacing={1} sx={{ alignItems: 'flex-start' }}>
           <LegendMarkIcon mark={it.mark} />
           <Box sx={{ minWidth: 0 }}>
-            <Typography variant="caption" sx={{ display: 'block', fontWeight: 600, lineHeight: 1.3 }}>{it.label}</Typography>
+            <Typography variant="caption" color="text.primary" sx={{ display: 'block', fontWeight: 600, lineHeight: 1.3 }}>{it.label}</Typography>
             {it.reason ? <Typography variant="caption" color="text.secondary" sx={{ display: 'block', lineHeight: 1.3 }}>{it.reason}</Typography> : null}
           </Box>
         </Stack>
@@ -107,6 +109,7 @@ const POSITIONS: { value: LegendPosition; label: string }[] = [
  * otherwise it sits in the flow and LegendFrame puts it above or below the diagram. */
 export function LegendPanel({ items, overlay = false, inset = 0 }: { items: LegendItem[]; overlay?: boolean; inset?: number }) {
   const t = useT()
+  const theme = useTheme()
   const id = useId()
   const { position, collapsed, showAll } = useUiStore((s) => s.legend)
   const setLegend = useUiStore((s) => s.setLegend)
@@ -126,7 +129,7 @@ export function LegendPanel({ items, overlay = false, inset = 0 }: { items: Lege
         aria-expanded={!collapsed}
         aria-controls={id}
         onClick={() => setLegend({ collapsed: !collapsed })}
-        sx={{ width: '100%', justifyContent: 'space-between', px: 1, py: 0.5, gap: 1, '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main' } }}
+        sx={{ width: '100%', justifyContent: 'space-between', px: 1, py: 0.5, gap: 1, '&:focus-visible': { outline: '2px solid', outlineColor: theme.erp?.focus ?? 'primary.main' } }}
       >
         <Typography variant="caption" sx={{ fontWeight: 700 }}>{t('Legend')}</Typography>
         <FontAwesomeIcon icon={byPrefixAndName.fas[collapsed ? 'chevron-down' : 'chevron-up']} />

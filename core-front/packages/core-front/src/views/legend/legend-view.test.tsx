@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { useUiStore } from '../ui-store'
 import type { LegendItem } from './legend'
-import { LegendBlock, LegendFrame, LegendPanel } from './legend-view'
+import { LegendBlock, LegendFrame, LegendMarkIcon, LegendPanel } from './legend-view'
 
 const items: LegendItem[] = [
   { key: 'a', label: 'Critical path', reason: 'Zero slack', mark: { shape: 'line', color: '#f00', width: 2, arrow: true } },
@@ -11,6 +11,16 @@ const items: LegendItem[] = [
 
 beforeEach(() => {
   act(() => useUiStore.getState().setLegend({ position: 'bottom-left', collapsed: false, showAll: false }))
+})
+
+describe('LegendMarkIcon', () => {
+  it('keeps a diamond outline as a non-color cue', () => {
+    const { container } = render(<LegendMarkIcon mark={{ shape: 'diamond', color: '#123456', outline: '#000000' }} />)
+    const diamond = container.querySelectorAll('div')[1] as HTMLElement
+    expect(diamond).toBeTruthy()
+    expect(diamond.style.borderWidth).toBe('1px')
+    expect(diamond.style.borderStyle).toBe('solid')
+  })
 })
 
 describe('LegendPanel', () => {
