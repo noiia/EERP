@@ -1,10 +1,10 @@
 import Box from '@mui/material/Box'
-import Container from '@mui/material/Container'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
 import { EntityViewServer } from '@eerp/core-front/server'
 import { CreateBar, T, type EntityActions } from '@eerp/core-front'
 import { requireAuth } from '@/lib/session'
+import SettingsPage from '@/components/SettingsPage'
 import { updateRecord, removeRecord } from '../../[...module]/actions'
 import { createCompanyAndActivate } from '@/lib/company'
 import { companyListDescriptor, type CompanyRecord } from './descriptors'
@@ -24,11 +24,12 @@ export default async function CompanyListPage() {
   } as unknown as EntityActions<CompanyRecord>
 
   return (
-    // maxWidth={false}: the page's width bound is RootLayout's pageInsetX/pageInsetY
-    // inset, not MUI's own default "lg" cap — see [...module]/page.tsx's note.
-    <Container maxWidth={false} disableGutters>
+    // Wide: the company list is a table, so it takes the full page width.
+    <SettingsPage variant="wide">
       <Stack spacing={3}>
-        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2 }}>
+        <Box
+          sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2 }}
+        >
           <Typography variant="h4" component="h1">
             <T text="Companies" />
           </Typography>
@@ -36,6 +37,6 @@ export default async function CompanyListPage() {
         </Box>
         <EntityViewServer descriptor={companyListDescriptor} actions={actions} />
       </Stack>
-    </Container>
+    </SettingsPage>
   )
 }

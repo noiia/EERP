@@ -108,10 +108,11 @@ describe('TranslationSettings', () => {
     })
   })
 
-  it('uses a single 720px settings column', () => {
+  it('renders bare content (the route owns the 720px column)', () => {
     render(<TranslationSettings />)
-    const container = screen.getByRole('heading', { name: 'Translations' }).closest('.MuiContainer-root')
-    expect(container).toHaveStyle({ maxWidth: '720px' })
+    expect(
+      screen.getByRole('heading', { name: 'Translations' }).closest('.MuiContainer-root'),
+    ).toBeNull()
   })
 
   it('gives Add and Remove a 44px touch target', () => {

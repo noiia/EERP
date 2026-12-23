@@ -1,11 +1,11 @@
 import Box from '@mui/material/Box'
-import Container from '@mui/material/Container'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
 import { EntityViewServer } from '@eerp/core-front/server'
 import { T, type EntityActions } from '@eerp/core-front'
 import { requireAuth } from '@/lib/session'
 import UsersSettingsButton from '@/components/UsersSettingsButton'
+import SettingsPage from '@/components/SettingsPage'
 import { createRecord, removeRecord, updateRecord } from '../../[...module]/actions'
 import { usersDashboardDescriptor, usersDashboardListViews } from './descriptors'
 
@@ -26,9 +26,8 @@ export default async function UsersSettingsPage() {
   } as unknown as EntityActions<AnyRecord>
 
   return (
-    // maxWidth={false}: the page's width bound is RootLayout's pageInsetX/pageInsetY
-    // inset, not MUI's own default "lg" cap — see [...module]/page.tsx's note.
-    <Container maxWidth={false} disableGutters>
+    // Wide: the users dashboard is a grid of count cards.
+    <SettingsPage variant="wide">
       <Stack spacing={3}>
         <Box
           sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2 }}
@@ -44,6 +43,6 @@ export default async function UsersSettingsPage() {
           listViews={usersDashboardListViews}
         />
       </Stack>
-    </Container>
+    </SettingsPage>
   )
 }

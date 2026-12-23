@@ -1,10 +1,10 @@
 'use client'
 import Box from '@mui/material/Box'
-import Container from '@mui/material/Container'
 import Link from '@mui/material/Link'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
 import { erpPath, layout, useT, IntentLink } from '@eerp/core-front'
+import SettingsPage from '@/components/SettingsPage'
 import { SETTINGS_SECTIONS, type SettingsSection } from './sections'
 
 // The main settings page: the catalog of setting sections, rendered as flat
@@ -37,9 +37,9 @@ export default function SettingsHub({
   // in apps/shell/i18n/*.po, so the hub localizes without touching SETTINGS_SECTIONS.
   const t = useT()
   return (
-    // maxWidth={false}: matches Menu.tsx — the page's width bound is RootLayout's
-    // pageInsetX/pageInsetY inset, not MUI's own "lg" cap.
-    <Container maxWidth={false} sx={{ py: 6 }}>
+    // Wide: the section catalog is a grid, and the layout's .erp-page inset
+    // is the only inset this page gets.
+    <SettingsPage variant="wide">
       <Stack spacing={1} sx={{ mb: 4 }}>
         <Typography variant="h4" component="h1">
           {t('Settings')}
@@ -115,12 +115,18 @@ export default function SettingsHub({
           sx={{ mt: 6, justifyContent: 'center', flexWrap: 'wrap', columnGap: 2, rowGap: 0.5 }}
         >
           {versions.map((s) => (
-            <Typography key={s.name} variant="caption" color="text.secondary" data-testid={`version-${s.name}`} sx={{ overflowWrap: 'anywhere' }}>
+            <Typography
+              key={s.name}
+              variant="caption"
+              color="text.secondary"
+              data-testid={`version-${s.name}`}
+              sx={{ overflowWrap: 'anywhere' }}
+            >
               {t(s.label)} {s.version ?? t('unavailable')}
             </Typography>
           ))}
         </Stack>
       ) : null}
-    </Container>
+    </SettingsPage>
   )
 }

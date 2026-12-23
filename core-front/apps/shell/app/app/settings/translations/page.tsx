@@ -2,6 +2,7 @@ import { hasPermission } from '@eerp/core-front'
 import { getEffectivePermissions, requireAuth } from '@/lib/session'
 import { getMyLocalePreferences } from '@/lib/preferences'
 import TranslationSettings from '@/components/TranslationSettings'
+import SettingsPage from '@/components/SettingsPage'
 
 // Settings → Translations: the workspace default language plus the add/remove pool
 // of translations modules ship (i18n/*.po, discovered at build time). Auth-gated;
@@ -13,10 +14,12 @@ export default async function TranslationsPage() {
   const preferences = await getMyLocalePreferences()
   const canEditDefault = hasPermission(await getEffectivePermissions(), 'settings:i18n:write')
   return (
-    <TranslationSettings
-      preferredLocale={preferences ? preferences.preferred_locale : undefined}
-      defaultLocale={preferences?.default_locale ?? null}
-      canEditDefault={canEditDefault}
-    />
+    <SettingsPage variant="column">
+      <TranslationSettings
+        preferredLocale={preferences ? preferences.preferred_locale : undefined}
+        defaultLocale={preferences?.default_locale ?? null}
+        canEditDefault={canEditDefault}
+      />
+    </SettingsPage>
   )
 }

@@ -1,10 +1,10 @@
-import Container from '@mui/material/Container'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
 import { T } from '@eerp/core-front'
 import { createServerApiClient } from '@eerp/core-front/server'
 import { requireAuth } from '@/lib/session'
 import AppsList, { type AppListRow } from '@/components/AppsList'
+import SettingsPage from '@/components/SettingsPage'
 
 // Settings -> Apps: the list of installed applications, each linking to its
 // own settings form. A pinned, synthetic "Base" row sits first — not a real
@@ -43,7 +43,7 @@ export default async function AppsSettingsPage() {
   const apps: AppListRow[] = [BASE_ROW, ...modules.filter((m) => m.app_mode)]
 
   return (
-    <Container maxWidth={false} sx={{ maxWidth: 720, width: '100%', py: 6 }}>
+    <SettingsPage variant="wide">
       <Stack spacing={3}>
         <Stack spacing={1}>
           <Typography variant="h4" component="h1">
@@ -55,6 +55,6 @@ export default async function AppsSettingsPage() {
         </Stack>
         <AppsList apps={apps} />
       </Stack>
-    </Container>
+    </SettingsPage>
   )
 }

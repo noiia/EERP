@@ -87,10 +87,9 @@ describe('AppearanceSettings', () => {
     expect(screen.getByLabelText(/tax computed on top of the price/i)).toBeChecked()
   })
 
-  it('uses a single 720px settings column with flat, bordered accordions', () => {
+  it('renders bare content (the route owns the wide width) with flat, bordered accordions', () => {
     render(<AppearanceSettings />)
-    const container = screen.getByLabelText('Primary action hex').closest('.MuiContainer-root')
-    expect(container).toHaveStyle({ maxWidth: '720px' })
+    expect(screen.getByLabelText('Primary action hex').closest('.MuiContainer-root')).toBeNull()
     const accordion = document.querySelector('.MuiAccordion-root')
     expect(accordion).toHaveStyle({ borderRadius: '8px', boxShadow: 'none' })
   })

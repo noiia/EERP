@@ -16,9 +16,19 @@ vi.mock('@/lib/notification-actions', () => ({
 
 /** A live dev_seed activity frame, as the presence socket delivers it. */
 const activity = (over: Partial<AppNotification>): Omit<AppNotification, 'read'> => ({
-  id: 'run-1', category: 'dev_seed', kind: 'activity', title: 'Seeding demo data', body: '', link: '/settings/developer',
-  status: 'running', progress: 0, progress_label: null, finished_at: null, created_at: new Date().toISOString(),
-  data: null, ...over,
+  id: 'run-1',
+  category: 'dev_seed',
+  kind: 'activity',
+  title: 'Seeding demo data',
+  body: '',
+  link: '/settings/developer',
+  status: 'running',
+  progress: 0,
+  progress_label: null,
+  finished_at: null,
+  created_at: new Date().toISOString(),
+  data: null,
+  ...over,
 })
 
 const groups = [
@@ -56,7 +66,10 @@ describe('DeveloperSettings', () => {
 
   it('links to the database manager at the root, outside the ERP', () => {
     render(<DeveloperSettings isDev />)
-    expect(screen.getByRole('link', { name: 'Open database management' })).toHaveAttribute('href', '/database/management')
+    expect(screen.getByRole('link', { name: 'Open database management' })).toHaveAttribute(
+      'href',
+      '/database/management',
+    )
   })
 
   it('runs the seed action and lists a per-entity summary of the result', async () => {
@@ -88,14 +101,31 @@ describe('DeveloperSettings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Seed demo data' }))
     expect(seedMock).toHaveBeenCalledWith('full', ['contacts', 'crm', 'events'])
 
-    act(() => useNotificationStore.getState().upsert(activity({ progress: 40, progress_label: 'Seeding contacts (1/3)' })))
+    act(() =>
+      useNotificationStore
+        .getState()
+        .upsert(activity({ progress: 40, progress_label: 'Seeding contacts (1/3)' })),
+    )
     expect(await screen.findByText('Seeding contacts (1/3)')).toBeInTheDocument()
-    expect(within(screen.getByTestId('seed-progress')).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '40')
+    expect(within(screen.getByTestId('seed-progress')).getByRole('progressbar')).toHaveAttribute(
+      'aria-valuenow',
+      '40',
+    )
 
-    act(() => useNotificationStore.getState().upsert(activity({
-      status: 'done', progress: 100, finished_at: new Date().toISOString(),
-      data: JSON.stringify([{ entity: 'invoice', created: 100000 }, { entity: 'event_booking', created: 2 }, { entity: 'event_booking', created: 3 }]),
-    })))
+    act(() =>
+      useNotificationStore.getState().upsert(
+        activity({
+          status: 'done',
+          progress: 100,
+          finished_at: new Date().toISOString(),
+          data: JSON.stringify([
+            { entity: 'invoice', created: 100000 },
+            { entity: 'event_booking', created: 2 },
+            { entity: 'event_booking', created: 3 },
+          ]),
+        }),
+      ),
+    )
     expect(await screen.findByText('invoice: 100000 created')).toBeInTheDocument()
     expect(screen.getByText('event_booking: 5 created')).toBeInTheDocument()
     expect(screen.queryByTestId('seed-progress')).toBeNull()
@@ -105,14 +135,29 @@ describe('DeveloperSettings', () => {
   it('resumes tracking a full seed already running after a reload', async () => {
     groupsMock.mockResolvedValue({ groups, running: 'run-9' })
     render(<DeveloperSettings isDev />)
-    act(() => useNotificationStore.getState().upsert(activity({ id: 'run-9', progress: 10, progress_label: 'Seeding products (1/3)' })))
+    act(() =>
+      useNotificationStore
+        .getState()
+        .upsert(activity({ id: 'run-9', progress: 10, progress_label: 'Seeding products (1/3)' })),
+    )
     expect(await screen.findByText('Seeding products (1/3)')).toBeInTheDocument()
   })
 
   it('shows the error when the background seed fails', async () => {
     groupsMock.mockResolvedValue({ groups, running: 'run-2' })
     render(<DeveloperSettings isDev />)
-    act(() => useNotificationStore.getState().upsert(activity({ id: 'run-2', status: 'failed', body: 'boom', finished_at: new Date().toISOString() })))
+    act(() =>
+      useNotificationStore
+        .getState()
+        .upsert(
+          activity({
+            id: 'run-2',
+            status: 'failed',
+            body: 'boom',
+            finished_at: new Date().toISOString(),
+          }),
+        ),
+    )
     expect(await screen.findByText('boom')).toBeInTheDocument()
     expect(screen.queryByTestId('seed-progress')).toBeNull()
   })
@@ -159,19 +204,26 @@ describe('DeveloperSettings', () => {
       ok: true,
       results: [
         { entity: 'contact', created: 10, failed: 0, errors: [] },
-        { entity: 'crm', created: 14, failed: 1, errors: ['no crm:contacts:write and an extremely long permission path that must wrap'] },
+        {
+          entity: 'crm',
+          created: 14,
+          failed: 1,
+          errors: ['no crm:contacts:write and an extremely long permission path that must wrap'],
+        },
       ],
     } satisfies SeedResult)
     render(<DeveloperSettings isDev />)
     fireEvent.click(screen.getByRole('button', { name: 'Seed demo data' }))
     const primary = await screen.findByText('contact: 10 created')
     expect(primary).toHaveStyle({ fontVariantNumeric: 'tabular-nums' })
-    expect(screen.getByText(/extremely long permission path/)).toHaveStyle({ overflowWrap: 'anywhere' })
+    expect(screen.getByText(/extremely long permission path/)).toHaveStyle({
+      overflowWrap: 'anywhere',
+    })
   })
 
-  it('keeps the settings column at the 720 px settings width', () => {
+  it('renders bare content (the route owns the 720px column)', () => {
     const { container } = render(<DeveloperSettings isDev={false} />)
-    expect(container.querySelector('.MuiContainer-root')).toHaveStyle({ maxWidth: '720px' })
+    expect(container.querySelector('.MuiContainer-root')).toBeNull()
   })
 
   it('shows the loading state while seeding is in flight', async () => {
@@ -184,6 +236,8 @@ describe('DeveloperSettings', () => {
     expect(await screen.findByRole('button', { name: 'Seeding…' })).toBeDisabled()
 
     resolve({ ok: true, results: [] })
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Seed demo data' })).not.toBeDisabled())
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Seed demo data' })).not.toBeDisabled(),
+    )
   })
 })

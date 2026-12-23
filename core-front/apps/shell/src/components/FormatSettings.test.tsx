@@ -58,15 +58,16 @@ describe('FormatSettings', () => {
     expect(useFormatStore.getState().thousandsSeparator).toBe(',')
   })
 
-  it('uses a single 720px column with separator fields that share the row', () => {
+  it('renders bare content (the route owns the column) with separator fields that share the row', () => {
     render(<FormatSettings canEdit />)
-    const container = screen.getByLabelText('Decimal separator').closest('.MuiContainer-root')
-    expect(container).toHaveStyle({ maxWidth: '720px' })
+    expect(screen.getByLabelText('Decimal separator').closest('.MuiContainer-root')).toBeNull()
     // Both separators flex to share one row on desktop, stacking below 600px.
     expect(screen.getByLabelText('Decimal separator').closest('.MuiFormControl-root')).toHaveStyle({
       flex: '1 1 0%',
     })
-    expect(screen.getByLabelText('Thousands separator').closest('.MuiFormControl-root')).toHaveStyle({
+    expect(
+      screen.getByLabelText('Thousands separator').closest('.MuiFormControl-root'),
+    ).toHaveStyle({
       flex: '1 1 0%',
     })
   })

@@ -18,10 +18,10 @@ it('creates a link and shows it once, absolute', async () => {
   expect(field.value).toBe(`${window.location.origin}/api/v1/calendar/abc.ics`)
 })
 
-it('uses a 720px column, wraps its actions, and shows the created link read-only', async () => {
+it('renders bare content (the route owns the column), wraps its actions, and shows the created link read-only', async () => {
   render(<EventFeedSettings enabled={false} />)
   const column = screen.getByRole('heading', { name: 'Events calendar feed' }).parentElement
-  expect(column).toHaveStyle({ maxWidth: '720px' })
+  expect(column).not.toHaveStyle({ maxWidth: '720px' })
   const actions = screen.getByRole('button', { name: 'Create my calendar link' }).parentElement
   expect(actions).toHaveStyle({ flexWrap: 'wrap' })
 

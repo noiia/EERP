@@ -25,8 +25,10 @@ export default function AuthorizedApps({ apps }: { apps: AuthorizedApp[] }) {
   }
 
   return (
-    <Stack spacing={2} sx={{ maxWidth: 720 }}>
-      <Typography variant="h6" component="h2">{t('Authorized apps')}</Typography>
+    <Stack spacing={2}>
+      <Typography variant="h6" component="h2">
+        {t('Authorized apps')}
+      </Typography>
       <Typography variant="body2" color="text.secondary">
         {t('AI assistants you connected to EERP through MCP. They act with your own permissions.')}
       </Typography>
@@ -54,7 +56,12 @@ export default function AuthorizedApps({ apps }: { apps: AuthorizedApp[] }) {
               <ListItemText
                 primary={a.client_name}
                 secondary={`${t('Connected')} ${day(a.created_at)} · ${t('Last used')} ${day(a.last_used_at)}`}
-                sx={{ minWidth: 0, '& .MuiListItemText-primary, & .MuiListItemText-secondary': { overflowWrap: 'anywhere' } }}
+                sx={{
+                  minWidth: 0,
+                  '& .MuiListItemText-primary, & .MuiListItemText-secondary': {
+                    overflowWrap: 'anywhere',
+                  },
+                }}
               />
             </ListItem>
           ))}

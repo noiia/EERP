@@ -1,4 +1,3 @@
-import Container from '@mui/material/Container'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
 import { hasPermission } from '@eerp/core-front'
@@ -22,6 +21,7 @@ import { getWarehouseSettings } from '@/lib/warehouse-settings'
 import { getPropertyManagementSettings } from '@/lib/propertymanagement-settings'
 import { ReceiptPreview } from '@/pos/ui/ReceiptPreview'
 import type { MarketRow } from '@/pos/ui/PosMarkets'
+import SettingsPage from '@/components/SettingsPage'
 // Side-effect import: registers every discovered module's FrontModule into
 // the shared registry before enumerating its tree views (mirrors
 // Settings -> Views' own page, which this one replaces).
@@ -64,68 +64,62 @@ export default async function AppSettingsPage({ params }: { params: Promise<{ mo
     displayName = 'Base'
   }
 
-  // Sibling Containers rather than one shared wrapper: FormatSettings and
-  // ViewsSettings are reused UNCHANGED from their old standalone pages, each
-  // already bringing its own `Container` — nesting a second
-  // Container around them would double their horizontal padding.
+  // One SettingsPage owns the width: Base is pure single-column forms
+  // (Formats, picture size), so it uses the 720px column; every other app
+  // always renders ViewsSettings' table, so the whole page is wide. The
+  // child settings components render bare content — nesting a second
+  // SettingsPage around them would double their width constraint.
   return (
-    <>
-      <Container maxWidth={false} sx={{ maxWidth: 720, width: '100%', pt: 6, pb: isBase ? 0 : 6 }}>
-        <Stack spacing={4}>
-          {/* The module's own display_name is DATA, never translated — same
-              split as a catalog row's own title ("Base" is UI chrome, but
-              this page is a Server Component with no t() available). */}
-          <Typography variant="h4" component="h1">
-            {displayName}
-          </Typography>
-          {!isBase ? (
+    <SettingsPage variant={isBase ? 'column' : 'wide'}>
+      <Stack spacing={4}>
+        {/* The module's own display_name is DATA, never translated — same
+            split as a catalog row's own title ("Base" is UI chrome, but
+            this page is a Server Component with no t() available). */}
+        <Typography variant="h4" component="h1">
+          {displayName}
+        </Typography>
+        {isBase ? (
+          <>
+            <FormatSettings canEdit={hasPermission(permissions, 'settings:format:write')} />
             <PictureSizeSettings
               module={module}
               canEdit={canEditPictureSize}
               initialOverride={initialOverride}
               base={base}
             />
-          ) : null}
-        </Stack>
-      </Container>
-
-      {isBase ? (
-        <>
-          <FormatSettings canEdit={hasPermission(permissions, 'settings:format:write')} />
-          <Container maxWidth={false} sx={{ maxWidth: 720, width: '100%', py: 6 }}>
+          </>
+        ) : (
+          <>
             <PictureSizeSettings
               module={module}
               canEdit={canEditPictureSize}
               initialOverride={initialOverride}
               base={base}
             />
-          </Container>
-        </>
-      ) : (
-        <>
-          {module === 'event' && (
-            <EventSettingsSection canEdit={hasPermission(permissions, 'settings:events:write')} />
-          )}
-          {module === 'warehouse' && (
-            <WarehouseSettingsSection
-              canEdit={hasPermission(permissions, 'settings:warehouse:write')}
+            {module === 'event' && (
+              <EventSettingsSection canEdit={hasPermission(permissions, 'settings:events:write')} />
+            )}
+            {module === 'warehouse' && (
+              <WarehouseSettingsSection
+                canEdit={hasPermission(permissions, 'settings:warehouse:write')}
+              />
+            )}
+            {module === 'propertymanagement' && (
+              <PropertyManagementSettingsSection
+                canEdit={hasPermission(permissions, 'settings:propertymanagement:write')}
+              />
+            )}
+            {module === 'pos' && hasPermission(permissions, 'pos:markets:read') && (
+              <PosReceiptSection />
+            )}
+            <ViewsSettingsSection
+              module={module}
+              canEdit={hasPermission(permissions, 'settings:views:write')}
             />
-          )}
-          {module === 'propertymanagement' && (
-            <PropertyManagementSettingsSection
-              canEdit={hasPermission(permissions, 'settings:propertymanagement:write')}
-            />
-          )}
-          {module === 'pos' && hasPermission(permissions, 'pos:markets:read') && (
-            <PosReceiptSection />
-          )}
-          <ViewsSettingsSection
-            module={module}
-            canEdit={hasPermission(permissions, 'settings:views:write')}
-          />
-        </>
-      )}
-    </>
+          </>
+        )}
+      </Stack>
+    </SettingsPage>
   )
 }
 
@@ -134,22 +128,13 @@ export default async function AppSettingsPage({ params }: { params: Promise<{ mo
 async function EventSettingsSection({ canEdit }: { canEdit: boolean }) {
   const settings = await getEventSettings()
   if (!settings) return null
-  return (
-    <Container maxWidth={false} sx={{ maxWidth: 720, width: '100%', pb: 6 }}>
-      <EventSettings initial={settings} canEdit={canEdit} />
-    </Container>
-  )
+  return <EventSettings initial={settings} canEdit={canEdit} />
 }
 
-// The warehouse app's own workspace settings (product references).
 async function WarehouseSettingsSection({ canEdit }: { canEdit: boolean }) {
   const settings = await getWarehouseSettings()
   if (!settings) return null
-  return (
-    <Container maxWidth={false} sx={{ maxWidth: 720, width: '100%', pb: 6 }}>
-      <WarehouseSettings initial={settings} canEdit={canEdit} />
-    </Container>
-  )
+  return <WarehouseSettings initial={settings} canEdit={canEdit} />
 }
 
 // The Point of Sale app's receipt preview: what each market's till prints.
@@ -160,22 +145,13 @@ async function PosReceiptSection() {
   } catch (e) {
     toApiError(e) // no market list: the preview says there is none to show
   }
-  return (
-    <Container maxWidth={false} sx={{ maxWidth: 720, width: '100%', pb: 6 }}>
-      <ReceiptPreview markets={markets} />
-    </Container>
-  )
+  return <ReceiptPreview markets={markets} />
 }
 
-// The Property management app's own workspace settings (rent receipt PDFs).
 async function PropertyManagementSettingsSection({ canEdit }: { canEdit: boolean }) {
   const settings = await getPropertyManagementSettings()
   if (!settings) return null
-  return (
-    <Container maxWidth={false} sx={{ maxWidth: 720, width: '100%', pb: 6 }}>
-      <PropertyManagementSettings initial={settings} canEdit={canEdit} />
-    </Container>
-  )
+  return <PropertyManagementSettings initial={settings} canEdit={canEdit} />
 }
 
 async function ViewsSettingsSection({ module, canEdit }: { module: string; canEdit: boolean }) {
@@ -210,15 +186,9 @@ async function ViewsSettingsSection({ module, canEdit }: { module: string; canEd
     <>
       <ViewsSettings rows={rows} canEdit={canEdit} />
       {statusBarRows.length > 0 ? (
-        <Container maxWidth={false} sx={{ maxWidth: 720, width: '100%', pb: 6 }}>
-          <StatusBarSettings rows={statusBarRows} canEdit={canEdit} />
-        </Container>
+        <StatusBarSettings rows={statusBarRows} canEdit={canEdit} />
       ) : null}
-      {chatterRows.length > 0 ? (
-        <Container maxWidth={false} sx={{ maxWidth: 720, width: '100%', pb: 6 }}>
-          <ChatterSettings rows={chatterRows} canEdit={canEdit} />
-        </Container>
-      ) : null}
+      {chatterRows.length > 0 ? <ChatterSettings rows={chatterRows} canEdit={canEdit} /> : null}
     </>
   )
 }

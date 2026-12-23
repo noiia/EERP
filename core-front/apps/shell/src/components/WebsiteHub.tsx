@@ -1,11 +1,11 @@
 'use client'
 import Box from '@mui/material/Box'
-import Container from '@mui/material/Container'
 import Link from '@mui/material/Link'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
 import { erpPath, layout, IntentLink, useT } from '@eerp/core-front'
 import { WEBSITE_HUB_GROUPS as GROUPS } from './website-hub-groups'
+import SettingsPage from './SettingsPage'
 
 // Client Component: `Link component={IntentLink}` can't cross the Server/Client
 // boundary as a prop from the page (Next: "Functions cannot be passed directly to
@@ -17,12 +17,22 @@ const mobileMediaQuery = `@media (min-width:${layout.mobileBreakpoint}px)` as co
 export default function WebsiteHub() {
   const t = useT()
   return (
-    <Container maxWidth={false} sx={{ py: 6 }}>
-      <Typography variant="h4" component="h1" sx={{ mb: 4 }}>{t('Website')}</Typography>
+    <SettingsPage variant="wide">
+      <Typography variant="h4" component="h1" sx={{ mb: 4 }}>
+        {t('Website')}
+      </Typography>
       <Stack spacing={4}>
         {GROUPS.map((g, gi) => (
           <Box component="section" key={g.title} aria-labelledby={`website-hub-${gi}`}>
-            <Typography id={`website-hub-${gi}`} variant="subtitle2" component="h2" color="text.secondary" sx={{ mb: 1.5 }}>{t(g.title)}</Typography>
+            <Typography
+              id={`website-hub-${gi}`}
+              variant="subtitle2"
+              component="h2"
+              color="text.secondary"
+              sx={{ mb: 1.5 }}
+            >
+              {t(g.title)}
+            </Typography>
             <Box
               sx={{
                 display: 'grid',
@@ -74,8 +84,16 @@ export default function WebsiteHub() {
                     {t(p.title).charAt(0).toUpperCase()}
                   </Typography>
                   <Box sx={{ minWidth: 0 }}>
-                    <Typography variant="subtitle1" sx={{ overflowWrap: 'anywhere' }}>{t(p.title)}</Typography>
-                    <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{t(p.description)}</Typography>
+                    <Typography variant="subtitle1" sx={{ overflowWrap: 'anywhere' }}>
+                      {t(p.title)}
+                    </Typography>
+                    <Typography
+                      variant="body2"
+                      color="text.secondary"
+                      sx={{ overflowWrap: 'anywhere' }}
+                    >
+                      {t(p.description)}
+                    </Typography>
                   </Box>
                 </Link>
               ))}
@@ -83,6 +101,6 @@ export default function WebsiteHub() {
           </Box>
         ))}
       </Stack>
-    </Container>
+    </SettingsPage>
   )
 }

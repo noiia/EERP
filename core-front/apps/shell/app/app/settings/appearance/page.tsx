@@ -11,6 +11,7 @@ import { getUnitSettings } from '@/lib/unit-settings'
 import { createRecord, removeRecord, updateRecord } from '../../[...module]/actions'
 import { pageFormatListDescriptor, type ReportPageFormatRecord } from './page-formats/descriptors'
 import AppearanceSettings from '@/components/AppearanceSettings'
+import SettingsPage from '@/components/SettingsPage'
 
 // Settings → Global settings (formerly "Appearance"): the brand-color manager
 // plus the PDF report letterhead/page-format settings, both auth-gated. The
@@ -29,15 +30,16 @@ import AppearanceSettings from '@/components/AppearanceSettings'
 // generic CRUD surface rather than a dedicated handler like app_settings.
 export default async function AppearancePage() {
   await requireAuth('/settings/appearance')
-  const [permissions, reportsLayout, preferences, osmConnector, taxSettings, unitSettings, stripe] = await Promise.all([
-    getEffectivePermissions(),
-    getReportsLayout(),
-    getMyLocalePreferences(),
-    getOSMConnector(),
-    getTaxSettings(),
-    getUnitSettings(),
-    getStripeStatus(),
-  ])
+  const [permissions, reportsLayout, preferences, osmConnector, taxSettings, unitSettings, stripe] =
+    await Promise.all([
+      getEffectivePermissions(),
+      getReportsLayout(),
+      getMyLocalePreferences(),
+      getOSMConnector(),
+      getTaxSettings(),
+      getUnitSettings(),
+      getStripeStatus(),
+    ])
   // Stripe calls the site origin (where /api/v1 reaches Go through the gateway).
   const host = (await headers()).get('host') ?? 'localhost'
   const activeCompanyId = preferences?.active_company?.id
@@ -53,31 +55,36 @@ export default async function AppearancePage() {
     remove: removeRecord.bind(null, 'report_page_format'),
   } as unknown as EntityActions<ReportPageFormatRecord>
 
+  // Wide: the page hosts the page-format table slot inside its accordions.
   return (
-    <AppearanceSettings
-      canEditReports={hasPermission(permissions, 'settings:reports:write')}
-      initialFooter={reportsLayout.footer}
-      initialAddress={reportsLayout.address}
-      canEditIntegrations={hasPermission(permissions, 'settings:integrations:write')}
-      initialOSMConnector={osmConnector}
-      initialStripe={stripe}
-      stripeWebhookURL={`${process.env.SITE_URL ?? `https://${host}`}/api/v1/public/payments/payment_stripe/webhook`}
-      canEditTax={hasPermission(permissions, 'settings:tax:write')}
-      initialTaxSettings={taxSettings}
-      canEditUnits={hasPermission(permissions, 'settings:units:write')}
-      initialUnitSettings={unitSettings}
-      canEditAccounts={hasPermission(permissions, 'settings:accounts:write')}
-      initialUsernameAtFormat={preferences?.username_at_format ?? false}
-      reportPageFormats={
-        <>
-          <CreateBar descriptor={pageFormatListDescriptor} />
-          <EntityViewServer
-            descriptor={pageFormatListDescriptor}
-            actions={pageFormatActions}
-            listOptions={activeCompanyId ? { filter: { company_id: activeCompanyId } } : undefined}
-          />
-        </>
-      }
-    />
+    <SettingsPage variant="wide">
+      <AppearanceSettings
+        canEditReports={hasPermission(permissions, 'settings:reports:write')}
+        initialFooter={reportsLayout.footer}
+        initialAddress={reportsLayout.address}
+        canEditIntegrations={hasPermission(permissions, 'settings:integrations:write')}
+        initialOSMConnector={osmConnector}
+        initialStripe={stripe}
+        stripeWebhookURL={`${process.env.SITE_URL ?? `https://${host}`}/api/v1/public/payments/payment_stripe/webhook`}
+        canEditTax={hasPermission(permissions, 'settings:tax:write')}
+        initialTaxSettings={taxSettings}
+        canEditUnits={hasPermission(permissions, 'settings:units:write')}
+        initialUnitSettings={unitSettings}
+        canEditAccounts={hasPermission(permissions, 'settings:accounts:write')}
+        initialUsernameAtFormat={preferences?.username_at_format ?? false}
+        reportPageFormats={
+          <>
+            <CreateBar descriptor={pageFormatListDescriptor} />
+            <EntityViewServer
+              descriptor={pageFormatListDescriptor}
+              actions={pageFormatActions}
+              listOptions={
+                activeCompanyId ? { filter: { company_id: activeCompanyId } } : undefined
+              }
+            />
+          </>
+        }
+      />
+    </SettingsPage>
   )
 }

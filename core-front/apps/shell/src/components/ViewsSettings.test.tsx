@@ -108,6 +108,11 @@ describe('ViewsSettings', () => {
     render(<ViewsSettings rows={rows} canEdit />)
     expect(screen.getByRole('table').parentElement).toHaveClass('MuiTableContainer-root')
   })
+
+  it('renders bare content (the route owns the wide width for its table)', () => {
+    render(<ViewsSettings rows={rows} canEdit />)
+    expect(screen.getByRole('table').closest('.MuiContainer-root')).toBeNull()
+  })
 })
 
 describe('ViewsSettings — module-declared defaults', () => {

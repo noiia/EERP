@@ -7,14 +7,18 @@ import SettingsHub, { SETTINGS_SECTIONS } from './SettingsHub'
 // the requireAuth guard).
 
 describe('SettingsHub', () => {
-  it('lists the settings sections as links', () => {
-    render(<SettingsHub />)
+  it('lists the settings sections as links, full width (the hub is a grid)', () => {
+    const { container } = render(<SettingsHub />)
+    expect(container.querySelector('[data-settings-variant]')).toHaveAttribute(
+      'data-settings-variant',
+      'wide',
+    )
     expect(screen.getByRole('heading', { name: 'Settings' })).toBeInTheDocument()
     const link = screen.getByRole('link', { name: /global settings/i })
     expect(link).toHaveAttribute('href', '/app/settings/appearance')
   })
 
-  it('shows each service\'s build version under the sections, unanswered ones as unavailable', () => {
+  it("shows each service's build version under the sections, unanswered ones as unavailable", () => {
     const { rerender } = render(
       <SettingsHub
         versions={[
@@ -47,7 +51,10 @@ describe('SettingsHub', () => {
   it('ships Company as a default section, linked from the hub', () => {
     expect(SETTINGS_SECTIONS.some((s) => s.path === '/settings/company')).toBe(true)
     render(<SettingsHub />)
-    expect(screen.getByRole('link', { name: /^company/i })).toHaveAttribute('href', '/app/settings/company')
+    expect(screen.getByRole('link', { name: /^company/i })).toHaveAttribute(
+      'href',
+      '/app/settings/company',
+    )
   })
 
   it('ships Translations as a default section, linked from the hub', () => {
@@ -62,7 +69,10 @@ describe('SettingsHub', () => {
   it('ships Apps as a default section, linked from the hub (folds in the old Views/Formats pages)', () => {
     expect(SETTINGS_SECTIONS.some((s) => s.path === '/settings/apps')).toBe(true)
     render(<SettingsHub />)
-    expect(screen.getByRole('link', { name: /^apps/i })).toHaveAttribute('href', '/app/settings/apps')
+    expect(screen.getByRole('link', { name: /^apps/i })).toHaveAttribute(
+      'href',
+      '/app/settings/apps',
+    )
   })
 
   it('no longer ships the standalone Views/Formats sections', () => {
@@ -139,6 +149,9 @@ describe('SettingsHub', () => {
   it('ships Website as a section, linked from the hub', () => {
     expect(SETTINGS_SECTIONS.some((s) => s.path === '/settings/website')).toBe(true)
     render(<SettingsHub />)
-    expect(screen.getByRole('link', { name: /^website/i })).toHaveAttribute('href', '/app/settings/website')
+    expect(screen.getByRole('link', { name: /^website/i })).toHaveAttribute(
+      'href',
+      '/app/settings/website',
+    )
   })
 })

@@ -1,13 +1,19 @@
 'use client'
 import { useState } from 'react'
-import Container from '@mui/material/Container'
 import FormControl from '@mui/material/FormControl'
 import InputLabel from '@mui/material/InputLabel'
 import MenuItem from '@mui/material/MenuItem'
 import Select from '@mui/material/Select'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
-import { DATE_FORMATS, formatDatePattern, formatNumber, useFormatStore, useT, ViewBanner } from '@eerp/core-front'
+import {
+  DATE_FORMATS,
+  formatDatePattern,
+  formatNumber,
+  useFormatStore,
+  useT,
+  ViewBanner,
+} from '@eerp/core-front'
 import { setWorkspaceDateFormat, setWorkspaceNumberFormat } from '@/lib/preferences'
 
 // Settings → Formats: how numbers display across the whole workspace. The durable
@@ -83,90 +89,90 @@ export default function FormatSettings({ canEdit }: { canEdit: boolean }) {
   }
 
   return (
-    <Container maxWidth={false} sx={{ maxWidth: 720, width: '100%', py: 6 }}>
-      <Stack spacing={3}>
-        <Stack spacing={1}>
-          <Typography variant="h4" component="h1">
-            {t('Formats')}
-          </Typography>
-          <Typography color="text.secondary">
-            {t('How numbers and short dates display across the workspace, for everyone.')}
-          </Typography>
-        </Stack>
-
-        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
-          <FormControl sx={{ flex: 1 }} disabled={!canEdit || saving}>
-            <InputLabel id="decimal-separator-label">{t('Decimal separator')}</InputLabel>
-            <Select
-              labelId="decimal-separator-label"
-              label={t('Decimal separator')}
-              value={decimalSeparator}
-              onChange={(e) => void onChange({ ...config, decimalSeparator: e.target.value })}
-            >
-              {DECIMAL_CHOICES.map((choice) => (
-                <MenuItem key={choice.value} value={choice.value}>
-                  {t(choice.label)}
-                </MenuItem>
-              ))}
-            </Select>
-          </FormControl>
-
-          <FormControl sx={{ flex: 1 }} disabled={!canEdit || saving}>
-            <InputLabel id="thousands-separator-label">{t('Thousands separator')}</InputLabel>
-            <Select
-              labelId="thousands-separator-label"
-              label={t('Thousands separator')}
-              value={thousandsSeparator === '' ? NONE_VALUE : thousandsSeparator}
-              onChange={(e) =>
-                void onChange({
-                  ...config,
-                  thousandsSeparator: e.target.value === NONE_VALUE ? '' : e.target.value,
-                })
-              }
-            >
-              {THOUSANDS_CHOICES.map((choice) => (
-                <MenuItem key={choice.value} value={choice.value}>
-                  {t(choice.label)}
-                </MenuItem>
-              ))}
-            </Select>
-          </FormControl>
-        </Stack>
-
-        {/* Live preview so the choice is legible before any number is on screen. */}
-        <Typography data-testid="format-preview" sx={{ fontVariantNumeric: 'tabular-nums' }}>
-          {t('Preview:')} {formatNumber(1234567.89, config, { decimals: 2 })}
+    <Stack spacing={3}>
+      <Stack spacing={1}>
+        <Typography variant="h4" component="h1">
+          {t('Formats')}
         </Typography>
-
-        <Stack spacing={1}>
-          <FormControl sx={{ maxWidth: 416 }} disabled={!canEdit || saving}>
-            <InputLabel id="date-format-label">{t('Short date format')}</InputLabel>
-            <Select
-              labelId="date-format-label"
-              label={t('Short date format')}
-              value={dateFormat ?? LOCALE_DATE}
-              onChange={(e) => void onDateChange(e.target.value === LOCALE_DATE ? null : e.target.value)}
-            >
-              <MenuItem value={LOCALE_DATE}>{t("The language's own")}</MenuItem>
-              {DATE_FORMATS.map((pattern) => (
-                <MenuItem key={pattern} value={pattern} sx={{ overflowWrap: 'anywhere' }}>
-                  {pattern} ({formatDatePattern(PREVIEW_DATE, pattern)})
-                </MenuItem>
-              ))}
-            </Select>
-          </FormControl>
-          <Typography variant="body2" color="text.secondary">
-            {t('Used where space is short, such as the website booking list on a phone.')}
-          </Typography>
-        </Stack>
-
-        {!canEdit && (
-          <Typography variant="body2" color="text.secondary">
-            {t('Changing the workspace number format requires the settings:format:write permission.')}
-          </Typography>
-        )}
-        {error && <ViewBanner status="error">{error}</ViewBanner>}
+        <Typography color="text.secondary">
+          {t('How numbers and short dates display across the workspace, for everyone.')}
+        </Typography>
       </Stack>
-    </Container>
+
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+        <FormControl sx={{ flex: 1 }} disabled={!canEdit || saving}>
+          <InputLabel id="decimal-separator-label">{t('Decimal separator')}</InputLabel>
+          <Select
+            labelId="decimal-separator-label"
+            label={t('Decimal separator')}
+            value={decimalSeparator}
+            onChange={(e) => void onChange({ ...config, decimalSeparator: e.target.value })}
+          >
+            {DECIMAL_CHOICES.map((choice) => (
+              <MenuItem key={choice.value} value={choice.value}>
+                {t(choice.label)}
+              </MenuItem>
+            ))}
+          </Select>
+        </FormControl>
+
+        <FormControl sx={{ flex: 1 }} disabled={!canEdit || saving}>
+          <InputLabel id="thousands-separator-label">{t('Thousands separator')}</InputLabel>
+          <Select
+            labelId="thousands-separator-label"
+            label={t('Thousands separator')}
+            value={thousandsSeparator === '' ? NONE_VALUE : thousandsSeparator}
+            onChange={(e) =>
+              void onChange({
+                ...config,
+                thousandsSeparator: e.target.value === NONE_VALUE ? '' : e.target.value,
+              })
+            }
+          >
+            {THOUSANDS_CHOICES.map((choice) => (
+              <MenuItem key={choice.value} value={choice.value}>
+                {t(choice.label)}
+              </MenuItem>
+            ))}
+          </Select>
+        </FormControl>
+      </Stack>
+
+      {/* Live preview so the choice is legible before any number is on screen. */}
+      <Typography data-testid="format-preview" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+        {t('Preview:')} {formatNumber(1234567.89, config, { decimals: 2 })}
+      </Typography>
+
+      <Stack spacing={1}>
+        <FormControl sx={{ maxWidth: 416 }} disabled={!canEdit || saving}>
+          <InputLabel id="date-format-label">{t('Short date format')}</InputLabel>
+          <Select
+            labelId="date-format-label"
+            label={t('Short date format')}
+            value={dateFormat ?? LOCALE_DATE}
+            onChange={(e) =>
+              void onDateChange(e.target.value === LOCALE_DATE ? null : e.target.value)
+            }
+          >
+            <MenuItem value={LOCALE_DATE}>{t("The language's own")}</MenuItem>
+            {DATE_FORMATS.map((pattern) => (
+              <MenuItem key={pattern} value={pattern} sx={{ overflowWrap: 'anywhere' }}>
+                {pattern} ({formatDatePattern(PREVIEW_DATE, pattern)})
+              </MenuItem>
+            ))}
+          </Select>
+        </FormControl>
+        <Typography variant="body2" color="text.secondary">
+          {t('Used where space is short, such as the website booking list on a phone.')}
+        </Typography>
+      </Stack>
+
+      {!canEdit && (
+        <Typography variant="body2" color="text.secondary">
+          {t('Changing the workspace number format requires the settings:format:write permission.')}
+        </Typography>
+      )}
+      {error && <ViewBanner status="error">{error}</ViewBanner>}
+    </Stack>
   )
 }

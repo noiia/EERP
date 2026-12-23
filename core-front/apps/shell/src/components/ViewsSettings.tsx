@@ -1,7 +1,6 @@
 'use client'
 import { useState } from 'react'
 import Button from '@mui/material/Button'
-import Container from '@mui/material/Container'
 import Dialog from '@mui/material/Dialog'
 import DialogActions from '@mui/material/DialogActions'
 import DialogContent from '@mui/material/DialogContent'
@@ -150,7 +149,7 @@ export default function ViewsSettings({
   }
 
   return (
-    <Container maxWidth={false} sx={{ maxWidth: 720, width: '100%', py: 6 }}>
+    <>
       <Stack spacing={3}>
         <Stack spacing={1}>
           <Typography variant="h4" component="h1">
@@ -374,6 +373,6 @@ export default function ViewsSettings({
           </Button>
         </DialogActions>
       </Dialog>
-    </Container>
+    </>
   )
 }

@@ -31,24 +31,42 @@ export default function EventFeedSettings({ enabled }: { enabled: boolean }) {
   }
 
   return (
-    <Stack spacing={2} sx={{ maxWidth: 720 }}>
-      <Typography variant="h6" component="h2">{t('Events calendar feed')}</Typography>
+    <Stack spacing={2}>
+      <Typography variant="h6" component="h2">
+        {t('Events calendar feed')}
+      </Typography>
       <Typography variant="body2" color="text.secondary">
-        {t('Subscribe to every event session and appointment from your calendar app. Keep the link private: anyone with it can read the schedule.')}
+        {t(
+          'Subscribe to every event session and appointment from your calendar app. Keep the link private: anyone with it can read the schedule.',
+        )}
       </Typography>
       {url && (
         <>
-          <TextField id="event-feed-url" label={t('Calendar link')} value={url} slotProps={{ htmlInput: { readOnly: true } }}
-            onFocus={(e) => e.target.select()} />
+          <TextField
+            id="event-feed-url"
+            label={t('Calendar link')}
+            value={url}
+            slotProps={{ htmlInput: { readOnly: true } }}
+            onFocus={(e) => e.target.select()}
+          />
           <ViewBanner status="info">{t('Copy it now: it is not shown again.')}</ViewBanner>
         </>
       )}
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ flexWrap: 'wrap' }}>
-        <Button variant="contained" sx={{ width: { xs: '100%', sm: 'auto' } }} onClick={() => void create()}>
+        <Button
+          variant="contained"
+          sx={{ width: { xs: '100%', sm: 'auto' } }}
+          onClick={() => void create()}
+        >
           {on ? t('Replace my calendar link') : t('Create my calendar link')}
         </Button>
         {on && (
-          <Button variant="outlined" color="error" sx={{ width: { xs: '100%', sm: 'auto' } }} onClick={() => void revoke()}>
+          <Button
+            variant="outlined"
+            color="error"
+            sx={{ width: { xs: '100%', sm: 'auto' } }}
+            onClick={() => void revoke()}
+          >
             {t('Stop the link')}
           </Button>
         )}

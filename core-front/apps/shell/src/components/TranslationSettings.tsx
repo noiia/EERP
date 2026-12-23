@@ -5,7 +5,6 @@ import Button from '@mui/material/Button'
 import Card from '@mui/material/Card'
 import Checkbox from '@mui/material/Checkbox'
 import Chip from '@mui/material/Chip'
-import Container from '@mui/material/Container'
 import Divider from '@mui/material/Divider'
 import FormControl from '@mui/material/FormControl'
 import InputLabel from '@mui/material/InputLabel'
@@ -62,7 +61,9 @@ function LocaleRow({ info, enabled }: { info: LocaleInfo; enabled: boolean }) {
   const addLocale = useI18nStore((s) => s.addLocale)
   const removeLocale = useI18nStore((s) => s.removeLocale)
   const coverage =
-    info.total > 0 ? `${info.translated} / ${info.total} ${t('strings')}` : `${info.translated} ${t('strings')}`
+    info.total > 0
+      ? `${info.translated} / ${info.total} ${t('strings')}`
+      : `${info.translated} ${t('strings')}`
 
   return (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap', py: 1.5 }}>
@@ -72,8 +73,7 @@ function LocaleRow({ info, enabled }: { info: LocaleInfo; enabled: boolean }) {
           <Chip label={info.locale} size="small" variant="outlined" />
         </Stack>
         <Typography variant="body2" color="text.secondary">
-          {coverage} · {t('from')}{' '}
-          {info.modules.join(', ')}
+          {coverage} · {t('from')} {info.modules.join(', ')}
         </Typography>
       </Box>
       {enabled ? (
@@ -176,7 +176,12 @@ function ExportSection() {
             ))}
           </Select>
         </FormControl>
-        <Button variant="contained" sx={{ minHeight: 44 }} onClick={onExport} disabled={selectedModules.length === 0}>
+        <Button
+          variant="contained"
+          sx={{ minHeight: 44 }}
+          onClick={onExport}
+          disabled={selectedModules.length === 0}
+        >
           {t('Export')}
         </Button>
       </Box>
@@ -258,10 +263,10 @@ function DefaultLanguageSection({
       </FormControl>
       <Typography variant="body2" color="text.secondary">
         {canEditDefault
-          ? t(
-              'The interface language for every user who has not picked one in Settings → Account.',
-            )
-          : t('Changing the workspace default language requires the settings:i18n:write permission.')}
+          ? t('The interface language for every user who has not picked one in Settings → Account.')
+          : t(
+              'Changing the workspace default language requires the settings:i18n:write permission.',
+            )}
       </Typography>
       {error && <ViewBanner status="error">{error}</ViewBanner>}
     </Stack>
@@ -281,62 +286,60 @@ export default function TranslationSettings({
   const available = translationRegistry.locales()
 
   return (
-    <Container maxWidth={false} sx={{ maxWidth: 720, width: '100%', py: 6 }}>
-      <Stack spacing={3}>
-        <Stack spacing={1}>
-          <Typography variant="h4" component="h1">
-            {t('Translations')}
-          </Typography>
-          <Typography color="text.secondary">
-            {t(
-              'Choose the workspace default language and manage the translations installed modules provide.',
-            )}
-          </Typography>
-        </Stack>
-
-        <DefaultLanguageSection
-          preferredLocale={preferredLocale}
-          defaultLocale={defaultLocale}
-          canEditDefault={canEditDefault}
-        />
-
-        <Divider />
-
-        <Stack spacing={1}>
-          <Typography variant="h6" component="h2">
-            {t('Available translations')}
-          </Typography>
-          <Typography variant="body2" color="text.secondary">
-            {t(
-              'Discovered from the i18n folder of each module (.po files, one per language). Add a translation to offer it as a display language in Settings → Account.',
-            )}
-          </Typography>
-        </Stack>
-
-        {available.length === 0 ? (
-          <Card variant="outlined" sx={{ p: 3 }}>
-            <Typography color="text.secondary">
-              {t('No translations found. Modules ship them as i18n/<locale>.po files.')}
-            </Typography>
-          </Card>
-        ) : (
-          <Card variant="outlined" sx={{ px: 2 }}>
-            <Stack divider={<Divider />}>
-              {available.map((info) => (
-                <LocaleRow
-                  key={info.locale}
-                  info={info}
-                  enabled={enabledLocales.includes(info.locale)}
-                />
-              ))}
-            </Stack>
-          </Card>
-        )}
-
-        <Divider />
-
-        <ExportSection />
+    <Stack spacing={3}>
+      <Stack spacing={1}>
+        <Typography variant="h4" component="h1">
+          {t('Translations')}
+        </Typography>
+        <Typography color="text.secondary">
+          {t(
+            'Choose the workspace default language and manage the translations installed modules provide.',
+          )}
+        </Typography>
       </Stack>
-    </Container>
+
+      <DefaultLanguageSection
+        preferredLocale={preferredLocale}
+        defaultLocale={defaultLocale}
+        canEditDefault={canEditDefault}
+      />
+
+      <Divider />
+
+      <Stack spacing={1}>
+        <Typography variant="h6" component="h2">
+          {t('Available translations')}
+        </Typography>
+        <Typography variant="body2" color="text.secondary">
+          {t(
+            'Discovered from the i18n folder of each module (.po files, one per language). Add a translation to offer it as a display language in Settings → Account.',
+          )}
+        </Typography>
+      </Stack>
+
+      {available.length === 0 ? (
+        <Card variant="outlined" sx={{ p: 3 }}>
+          <Typography color="text.secondary">
+            {t('No translations found. Modules ship them as i18n/<locale>.po files.')}
+          </Typography>
+        </Card>
+      ) : (
+        <Card variant="outlined" sx={{ px: 2 }}>
+          <Stack divider={<Divider />}>
+            {available.map((info) => (
+              <LocaleRow
+                key={info.locale}
+                info={info}
+                enabled={enabledLocales.includes(info.locale)}
+              />
+            ))}
+          </Stack>
+        </Card>
+      )}
+
+      <Divider />
+
+      <ExportSection />
+    </Stack>
   )
 }

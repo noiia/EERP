@@ -1,9 +1,9 @@
-import Container from '@mui/material/Container'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
 import { Banner, T } from '@eerp/core-front'
 import { requireAuth } from '@/lib/session'
 import { getAuthSettings, getPasswordPolicySettings, listRoles } from '@/lib/auth-settings'
+import SettingsPage from '@/components/SettingsPage'
 import AuthSettingsForm from './AuthSettingsForm'
 import PasswordPolicyForm from './PasswordPolicyForm'
 
@@ -15,7 +15,7 @@ export default async function AuthenticationPage() {
     getPasswordPolicySettings(),
   ])
   return (
-    <Container maxWidth={false} disableGutters>
+    <SettingsPage variant="wide">
       <Stack spacing={3}>
         <Typography variant="h4" component="h1">
           <T text="Authentication" />
@@ -35,6 +35,6 @@ export default async function AuthenticationPage() {
           </Banner>
         )}
       </Stack>
-    </Container>
+    </SettingsPage>
   )
 }

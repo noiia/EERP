@@ -1,13 +1,18 @@
 'use client'
 import { useState } from 'react'
-import Container from '@mui/material/Container'
 import FormControl from '@mui/material/FormControl'
 import InputLabel from '@mui/material/InputLabel'
 import MenuItem from '@mui/material/MenuItem'
 import Select from '@mui/material/Select'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
-import { localeDisplayName, translationRegistry, useI18nStore, useT, ViewBanner } from '@eerp/core-front'
+import {
+  localeDisplayName,
+  translationRegistry,
+  useI18nStore,
+  useT,
+  ViewBanner,
+} from '@eerp/core-front'
 // Catalogs register as an import side effect; the selector needs the pool populated.
 import '@/generated/generated-translations'
 import { resolveEffectiveLocale, SOURCE_PREFERENCE, type LocalePreferences } from '@/lib/locale'
@@ -71,53 +76,55 @@ export default function AccountSettings({
   }
 
   return (
-    <Container maxWidth={false} sx={{ maxWidth: 720, width: '100%', py: 6 }}>
-      <Stack spacing={3}>
-        <Stack spacing={1}>
-          <Typography variant="h4" component="h1">
-            {t('Account')}
-          </Typography>
-          <Typography color="text.secondary">
-            {t('Your personal preferences. They follow your account on every device.')}
-          </Typography>
-        </Stack>
-
-        <FormControl sx={{ maxWidth: 360 }} disabled={preferences === null || saving}>
-          <InputLabel id="display-language-label">{t('Display language')}</InputLabel>
-          <Select
-            labelId="display-language-label"
-            label={t('Display language')}
-            value={selectValue}
-            onChange={(e) => void onChange(e.target.value)}
-            slotProps={{
-              // A long language endonym wraps instead of being ellipsized away.
-              input: { sx: { height: 'auto', minHeight: '1.75em', boxSizing: 'border-box' } },
-            }}
-          >
-            <MenuItem value={DEFAULT_VALUE}>
-              {t('Workspace default')} — {defaultLabel}
-            </MenuItem>
-            <MenuItem value={SOURCE_PREFERENCE}>{t('English (source)')}</MenuItem>
-            {offered.map((locale) => (
-              <MenuItem key={locale} value={locale} sx={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>
-                {localeDisplayName(locale, locale)}
-              </MenuItem>
-            ))}
-          </Select>
-        </FormControl>
-        <Typography variant="body2" color="text.secondary">
-          {t(
-            'Languages come from the translations enabled in Settings → Translations. "Workspace default" follows whatever the workspace administrator picks.',
-          )}
+    <Stack spacing={3}>
+      <Stack spacing={1}>
+        <Typography variant="h4" component="h1">
+          {t('Account')}
         </Typography>
-
-        {preferences === null && (
-          <ViewBanner status="warning">
-            {t('Your preferences could not be loaded — try reloading the page.')}
-          </ViewBanner>
-        )}
-        {error && <ViewBanner status="error">{error}</ViewBanner>}
+        <Typography color="text.secondary">
+          {t('Your personal preferences. They follow your account on every device.')}
+        </Typography>
       </Stack>
-    </Container>
+
+      <FormControl sx={{ maxWidth: 360 }} disabled={preferences === null || saving}>
+        <InputLabel id="display-language-label">{t('Display language')}</InputLabel>
+        <Select
+          labelId="display-language-label"
+          label={t('Display language')}
+          value={selectValue}
+          onChange={(e) => void onChange(e.target.value)}
+          slotProps={{
+            // A long language endonym wraps instead of being ellipsized away.
+            input: { sx: { height: 'auto', minHeight: '1.75em', boxSizing: 'border-box' } },
+          }}
+        >
+          <MenuItem value={DEFAULT_VALUE}>
+            {t('Workspace default')} — {defaultLabel}
+          </MenuItem>
+          <MenuItem value={SOURCE_PREFERENCE}>{t('English (source)')}</MenuItem>
+          {offered.map((locale) => (
+            <MenuItem
+              key={locale}
+              value={locale}
+              sx={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}
+            >
+              {localeDisplayName(locale, locale)}
+            </MenuItem>
+          ))}
+        </Select>
+      </FormControl>
+      <Typography variant="body2" color="text.secondary">
+        {t(
+          'Languages come from the translations enabled in Settings → Translations. "Workspace default" follows whatever the workspace administrator picks.',
+        )}
+      </Typography>
+
+      {preferences === null && (
+        <ViewBanner status="warning">
+          {t('Your preferences could not be loaded — try reloading the page.')}
+        </ViewBanner>
+      )}
+      {error && <ViewBanner status="error">{error}</ViewBanner>}
+    </Stack>
   )
 }
