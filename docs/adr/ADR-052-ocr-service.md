@@ -30,8 +30,16 @@ count, with direct HTTP as a fallback.
 - **Worker-side S3 fetch.** The worker fetches the object itself, with its own `S3_*` environment
   (endpoint, region, bucket, credentials from `.env`). S3 credentials never travel in a NATS message
   or HTTP body; a request names only an object key (and optionally a bucket).
+- **Callers name an attachment, never an S3 object.** `POST /api/v1/ocr/extract` takes
+  `{attachment_id, language?, mime?}`. The worker reads whatever key it is given, so core resolves the
+  key itself, through the same check that opens an attachment in Euro-Office
+  (`attachments.Handler.OfficeSource`): the caller needs `attachments:attachments:read` on top of
+  `ocr:extract:write` (else 403), and an attachment of another tenant, or anchored on a record their
+  row scope hides, is a 404. `object_key`/`bucket` exist only on the core-to-worker contract.
+  Pitfall: a new OCR source (pictures, Teams files) needs its own authorizing resolver; never accept
+  a key from a client.
 - **Synchronous core trigger.** `POST /api/v1/ocr/extract` (JWT + route-derived
-  `ocr:extract:write`, mounted only when OCR is configured) forwards the request and returns the
+  `ocr:extract:write`, mounted only when OCR and `s3_*` are configured) forwards the request and returns the
   extracted text to the caller, bounded by a 60 s request-reply timeout. The page cap keeps typical
   documents inside that bound. The `ocr` root is on the MCP bridge allowlist, so the operation is
   exposed as a generic MCP operation immediately. Version visibility follows pdf-service exactly:

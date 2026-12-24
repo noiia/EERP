@@ -223,7 +223,9 @@ opened with your own user id: notes to self), to-do lists
 (team and personal lists, items with assignee and due time), team file
 download links (create, list, revoke, download — [ADR-037](adr/ADR-037-teams.md); the
 anonymous public-link route `/api/v1/file-links` is not exposed), notes,
-attachments, images, PDF reports (including every recorded output,
+attachments, text extraction from an attachment (`POST /api/v1/ocr/extract
+{attachment_id, language?, mime?}`, `ocr:extract:write` plus `attachments:attachments:read`,
+[ADR-052](adr/ADR-052-ocr-service.md)), images, PDF reports (including every recorded output,
 `GET /api/v1/reports/outputs/:id`, the PDF a chatter `report` entry points at —
 [ADR-051](adr/ADR-051-issued-report-retention.md)), mail, filters, preferences, settings, users,
 the sale workflow steps (confirm, send, accept, and Update prices:

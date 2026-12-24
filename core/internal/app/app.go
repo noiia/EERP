@@ -590,12 +590,13 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	// store layer is provider-agnostic, reused verbatim rather than duplicated).
 	// The permission middleware derives attachments:attachments:read|write|delete
 	// from the routes.
+	var attachmentsHandler *attachments.Handler // nil without s3_*; OCR authorizes through it
 	if pictures.S3Configured(configContent) {
 		attachmentObjects, err := pictures.NewS3Store(configContent)
 		if err != nil {
 			return fmt.Errorf("Error building S3 object store for attachments: %w", err)
 		}
-		attachmentsHandler := attachments.NewHandler(attachments.NewRepository(app.DB), attachmentObjects).WithRowScope(app.DB)
+		attachmentsHandler = attachments.NewHandler(attachments.NewRepository(app.DB), attachmentObjects).WithRowScope(app.DB)
 		attachmentsGroup := srv.Echo().Group("/api/v1/attachments", uploadLimit, jwtMw, permMw)
 		attachmentsGroup.POST("", attachmentsHandler.Upload)
 		attachmentsGroup.GET("", attachmentsHandler.Find)
@@ -702,11 +703,11 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	}
 
 	// ── OCR ───────────────────────────────────────────────────────────────────
-	// POST /api/v1/ocr/extract triggers text extraction from an S3 object via
-	// ocr-service — mounted only when a way to reach it is configured
-	// (nats_url or ocr_service_url); NATS wins when both are set, same as
+	// POST /api/v1/ocr/extract triggers text extraction from an attachment the
+	// caller may read, via ocr-service — mounted only with s3_* (attachments) and
+	// a way to reach the service (nats_url or ocr_service_url); NATS wins when both are set, same as
 	// report rendering. The route derives ocr:extract:write.
-	if nc != nil || configContent.OCRServiceURL != "" {
+	if attachmentsHandler != nil && (nc != nil || configContent.OCRServiceURL != "") {
 		var ocrClient ocr.Client
 		if nc != nil {
 			ocrClient = ocr.NewNATSClient(nc, 60*time.Second)
@@ -715,9 +716,9 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 			ocrClient = ocr.NewHTTPClient(configContent.OCRServiceURL, &http.Client{})
 		}
 		ocrGroup := srv.Echo().Group("/api/v1/ocr", jwtMw, permMw)
-		ocrGroup.POST("/extract", ocr.NewHandler(ocrClient).Extract)
+		ocrGroup.POST("/extract", ocr.NewHandler(ocrClient, attachmentsHandler.OfficeSource(permRepo.Has).Resolve).Extract)
 	} else {
-		common.Logger.Warn("⚠️  nats_url / ocr_service_url not configured — OCR trigger disabled")
+		common.Logger.Warn("⚠️  s3_* / nats_url|ocr_service_url not configured — OCR trigger disabled")
 	}
 
 	// ── Notebook pages ────────────────────────────────────────────────────────
