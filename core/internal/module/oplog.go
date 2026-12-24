@@ -63,13 +63,14 @@ func bootstrapOperationLogTable(ctx context.Context, db *orm.DB) error {
 // OpLogRepository is the store OpLogger writes to and the Logs handler reads
 // from.
 type OpLogRepository struct {
+	db   *orm.DB
 	logs *orm.Repository[ModuleOperationLog]
 }
 
 // NewOpLogRepository wires the repository. Call once at startup, after
 // bootstrapOperationLogTable has run.
 func NewOpLogRepository(db *orm.DB) *OpLogRepository {
-	return &OpLogRepository{logs: orm.MustRepo[ModuleOperationLog](db)}
+	return &OpLogRepository{db: db, logs: orm.MustRepo[ModuleOperationLog](db)}
 }
 
 // insert writes one log row, best-effort — see OpLogger.Log.
@@ -78,22 +79,17 @@ func (r *OpLogRepository) insert(ctx context.Context, entry ModuleOperationLog) 
 	return err
 }
 
-// forModule returns every log row for moduleName, most recent first.
+// forModule returns moduleName's latest limit log rows, most recent first:
+// both the natural reading order for a log and what groups a still-running
+// operation's entries at the top of the wizard.
 func (r *OpLogRepository) forModule(ctx context.Context, moduleName string, limit int) ([]ModuleOperationLog, error) {
-	rows, err := r.logs.FindAll(ctx, orm.Cond("module_name = $1", moduleName))
+	rows, err := r.logs.Query().
+		Where(orm.Cond("module_name = $1 AND deleted_at IS NULL", moduleName)).
+		OrderBy("created_at DESC, id DESC").
+		Limit(limit).
+		All(ctx, r.db)
 	if err != nil {
 		return nil, fmt.Errorf("module operation log: find: %w", err)
-	}
-	// FindAll has no ORDER BY on this ad-hoc query shape — sort here. Newest
-	// first: both the natural reading order for a log and what groups a
-	// still-running operation's entries at the top of the wizard.
-	for i := 1; i < len(rows); i++ {
-		for j := i; j > 0 && rows[j].CreatedAt.After(rows[j-1].CreatedAt); j-- {
-			rows[j], rows[j-1] = rows[j-1], rows[j]
-		}
-	}
-	if limit > 0 && len(rows) > limit {
-		rows = rows[:limit]
 	}
 	return rows, nil
 }
