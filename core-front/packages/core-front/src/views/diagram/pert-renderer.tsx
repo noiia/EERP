@@ -57,6 +57,9 @@ const LINK_CHUNK = 100 // ids per in[] request: 2000 ids don't fit one URL
 const LINK_PAGE_SIZE = 200
 const DAY_MS = 86_400_000
 
+const values = (r: HasId) => r as unknown as Record<string, unknown>
+const str = (v: unknown) => (typeof v === 'string' && v !== '' ? v : null)
+
 interface LinkRow { id: string; from: string; to: string; type: string; lag: number }
 
 export interface PertRendererProps<T extends HasId> {
@@ -220,21 +223,23 @@ export function PertRenderer<T extends HasId>({
     rows.flatMap((r) => fields.map((f): [string, unknown] => [f.name, (r as unknown as Record<string, unknown>)[f.name]])),
   )
 
-  const values = (r: T) => r as unknown as Record<string, unknown>
-  const str = (v: unknown) => (typeof v === 'string' && v !== '' ? v : null)
-  const removedSet = new Set(removed)
-  const drawnRows = rows.filter((r) => !removedSet.has(r.id))
+  const removedSet = useMemo(() => new Set(removed), [removed])
+  const drawnRows = useMemo(() => rows.filter((r) => !removedSet.has(r.id)), [rows, removedSet])
   // The local pass gives durations and dates while nothing is pinned; criticality only
   // ever comes from the server's schedule of the pinned project (criticality.ts).
-  const pert = computePert(
-    drawnRows.map((r) => ({
-      id: r.id,
-      plannedHours: hoursField ? Number(values(r)[hoursField]) || null : null,
-      dateStart: startField ? str(values(r)[startField]) : null,
-      deadline: endField ? str(values(r)[endField]) : null,
-      parentId: parentField ? str(values(r)[parentField]) : null,
-    })),
-    links,
+  const pert = useMemo(
+    () =>
+      computePert(
+        drawnRows.map((r) => ({
+          id: r.id,
+          plannedHours: hoursField ? Number(values(r)[hoursField]) || null : null,
+          dateStart: startField ? str(values(r)[startField]) : null,
+          deadline: endField ? str(values(r)[endField]) : null,
+          parentId: parentField ? str(values(r)[parentField]) : null,
+        })),
+        links,
+      ),
+    [drawnRows, links, hoursField, startField, endField, parentField],
   )
   const sched = server && !server.cycle ? server : null
   const cycle = server ? server.cycle : !!pert.cycle

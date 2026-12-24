@@ -300,34 +300,14 @@ func schedule(tasks []calcTask, links []calcLink, origin *time.Time, end map[uui
 	}
 	critical := func(id uuid.UUID) bool { return path[id] || (end == nil && tf(id) < cpmEps) }
 
-	reach := func(id uuid.UUID, next map[uuid.UUID][]uuid.UUID, into map[uuid.UUID]bool) {
-		stack := []uuid.UUID{id}
-		for len(stack) > 0 {
-			n := stack[len(stack)-1]
-			stack = stack[:len(stack)-1]
-			for _, m := range next[n] {
-				if !into[m] {
-					into[m] = true
-					stack = append(stack, m)
-				}
-			}
-		}
-	}
+	zero := func(id uuid.UUID) bool { return tf(id) < cpmEps }
+	parallel := parallelSlack(order, succ, zero, tf)
 	drag := map[uuid.UUID]*float64{}
 	for _, id := range order {
-		if !critical(id) || tf(id) >= cpmEps {
-			continue
+		if critical(id) && zero(id) {
+			d := math.Min(dur[id], parallel[id])
+			drag[id] = &d
 		}
-		related := map[uuid.UUID]bool{id: true}
-		reach(id, succ, related)
-		reach(id, pred, related)
-		d := dur[id]
-		for _, o := range order {
-			if !related[o] {
-				d = math.Min(d, math.Max(0, tf(o)))
-			}
-		}
-		drag[id] = &d
 	}
 
 	for _, t := range tasks {
@@ -346,6 +326,89 @@ func schedule(tasks []calcTask, links []calcLink, origin *time.Time, end map[uui
 		rows = append(rows, r)
 	}
 	return rows, finish, true
+}
+
+// parallelSlack is, for every zero-slack task, the least slack among the tasks
+// in parallel with it (neither upstream nor downstream; +Inf when none), in
+// O(V log V + E). A zero-slack task off the longest chain of zero-slack tasks
+// is in parallel with one of that chain — it would extend it otherwise — so
+// its answer is 0. Along the chain, a task o is downstream of a first stretch
+// and upstream of a last one: it is in parallel with the positions between.
+func parallelSlack(order []uuid.UUID, succ map[uuid.UUID][]uuid.UUID, zero func(uuid.UUID) bool, slack func(uuid.UUID) float64) map[uuid.UUID]float64 {
+	// The longest chain: length[id] zero-slack tasks from id on, next its continuation.
+	length, next := map[uuid.UUID]int{}, map[uuid.UUID]uuid.UUID{}
+	var head uuid.UUID
+	for i := len(order) - 1; i >= 0; i-- {
+		id := order[i]
+		for _, n := range succ[id] {
+			if length[n] > length[id] {
+				length[id], next[id] = length[n], n
+			}
+		}
+		if zero(id) {
+			length[id]++
+		}
+		if length[id] > length[head] {
+			head = id
+		}
+	}
+	var chain []uuid.UUID
+	pos := map[uuid.UUID]int{} // 1-based position on the chain
+	for id := head; length[id] > 0; id = next[id] {
+		if zero(id) {
+			chain = append(chain, id)
+			pos[id] = len(chain)
+		}
+	}
+	// after[o]: the last chain position upstream of o (or o's own); before[o]: the first downstream.
+	after, before := map[uuid.UUID]int{}, map[uuid.UUID]int{}
+	for _, id := range order {
+		after[id] = max(after[id], pos[id])
+		for _, n := range succ[id] {
+			after[n] = max(after[n], after[id])
+		}
+	}
+	for i := len(order) - 1; i >= 0; i-- {
+		id := order[i]
+		before[id] = len(chain) + 1
+		if pos[id] > 0 {
+			before[id] = pos[id]
+		}
+		for _, n := range succ[id] {
+			before[id] = min(before[id], before[n])
+		}
+	}
+	// Least slack first, each task settles the still open positions between the two;
+	// open[p] leads to the first open position from p on.
+	least := map[uuid.UUID]float64{}
+	for _, id := range order {
+		if zero(id) {
+			least[id] = 0
+		}
+	}
+	for _, id := range chain {
+		least[id] = math.Inf(1)
+	}
+	open := make([]int, len(chain)+2)
+	for p := range open {
+		open[p] = p
+	}
+	find := func(p int) int {
+		for open[p] != p {
+			open[p] = open[open[p]]
+			p = open[p]
+		}
+		return p
+	}
+	bySlack := slices.Clone(order)
+	slices.SortFunc(bySlack, func(a, b uuid.UUID) int { return cmp.Compare(slack(a), slack(b)) })
+	for _, id := range bySlack {
+		for p := find(after[id] + 1); p < before[id]; p = find(p) {
+			least[chain[p-1]] = math.Max(0, slack(id))
+			open[p] = p + 1
+		}
+	}
+	return least
 }
 
 // Criticality classes (ADR-041 § Critical path classes): critical = on the

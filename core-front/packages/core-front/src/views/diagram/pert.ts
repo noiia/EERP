@@ -51,6 +51,56 @@ export function offsetToDate(origin: Date, days: number): Date {
 }
 
 /**
+ * Go's parallelSlack: for every zero-slack task, the least slack among the tasks in parallel with
+ * it (neither upstream nor downstream; Infinity when none), in O(V log V + E). A zero-slack task off
+ * the longest chain of zero-slack tasks is in parallel with one of that chain, so its answer is 0.
+ */
+function parallelSlack(order: string[], succ: Map<string, string[]>, slack: (id: string) => number): Map<string, number> {
+  const zero = (id: string) => slack(id) < EPS
+  const reversed = [...order].reverse()
+  // length: how many zero-slack tasks the longest chain from a task on holds; next: its continuation.
+  const length = new Map<string, number>()
+  const next = new Map<string, string>()
+  let head: string | undefined
+  for (const id of reversed) {
+    let len = 0
+    for (const s of succ.get(id)!) if (length.get(s)! > len) { len = length.get(s)!; next.set(id, s) }
+    length.set(id, zero(id) ? len + 1 : len)
+    if (length.get(id)! > (head === undefined ? 0 : length.get(head)!)) head = id
+  }
+  const chain: string[] = []
+  const pos = new Map<string, number>() // 1-based position on the chain
+  for (let id = head; id !== undefined; id = next.get(id)) if (zero(id)) pos.set(id, chain.push(id))
+  // after: the last chain position upstream of a task (or its own); before: the first downstream.
+  const after = new Map<string, number>()
+  const before = new Map<string, number>()
+  for (const id of order) {
+    const at = Math.max(after.get(id) ?? 0, pos.get(id) ?? 0)
+    after.set(id, at)
+    for (const s of succ.get(id)!) after.set(s, Math.max(after.get(s) ?? 0, at))
+  }
+  for (const id of reversed) {
+    let at = pos.get(id) ?? chain.length + 1
+    for (const s of succ.get(id)!) at = Math.min(at, before.get(s)!)
+    before.set(id, at)
+  }
+  // Least slack first, each task settles the still open positions between the two; open[p] leads to the first open one from p on.
+  const least = new Map(order.filter(zero).map((id) => [id, pos.has(id) ? Infinity : 0]))
+  const open = Array.from({ length: chain.length + 2 }, (_, p) => p)
+  const find = (p: number) => {
+    while (open[p] !== p) p = open[p] = open[open[p]]
+    return p
+  }
+  for (const id of [...order].sort((a, b) => slack(a) - slack(b))) {
+    for (let p = find(after.get(id)! + 1); p < before.get(id)!; p = find(p)) {
+      least.set(chain[p - 1], Math.max(0, slack(id)))
+      open[p] = p + 1
+    }
+  }
+  return least
+}
+
+/**
  * The critical path method, mirrored by Go's `schedule` (core/modules/project/schedule.go)
  * and pinned to it by core/modules/project/testdata/cpm_fixture.json: a link is fs/ss/ff/sf with a
  * lag in days (linkBound, linkLateFinish), leaf tasks are the activities (a summary's links reach every leaf under it), a dateStart is a "start no earlier
@@ -142,13 +192,20 @@ export function computePert(tasks: PertTaskInput[], links: PertLink[], today: Da
   }
   if (order.length < acts.length) {
     // Leftovers include nodes merely downstream of a cycle; strip those (no leftover successor) to keep only the cycle.
-    let rest = acts.filter((id) => !order.includes(id))
-    for (let changed = true; changed; ) {
-      const next = rest.filter((id) => out.get(id)!.some((s) => rest.includes(s)))
-      changed = next.length !== rest.length
-      rest = next
+    const done = new Set(order)
+    const rest = new Set(acts.filter((id) => !done.has(id)))
+    const ahead = new Map([...rest].map((id) => [id, out.get(id)!.filter((s) => rest.has(s)).length]))
+    const loose = [...rest].filter((id) => ahead.get(id) === 0)
+    while (loose.length) {
+      const id = loose.pop()!
+      rest.delete(id)
+      for (const p of inn.get(id)!) {
+        if (!rest.has(p)) continue
+        ahead.set(p, ahead.get(p)! - 1)
+        if (ahead.get(p) === 0) loose.push(p)
+      }
     }
-    return { nodes, criticalLinks: new Set(), hiddenLinks, cycle: rest, origin, finish: 0 }
+    return { nodes, criticalLinks: new Set(), hiddenLinks, cycle: [...rest], origin, finish: 0 }
   }
 
   const bound = (l: Leaf) => linkBound(l.type, l.lag, nodes[l.from].es, nodes[l.from].ef, nodes[l.to].duration)
@@ -181,17 +238,10 @@ export function computePert(tasks: PertTaskInput[], links: PertLink[], today: Da
   }
   for (const id of order) nodes[id].critical = path.has(id) || (!end && nodes[id].slack < EPS)
 
-  const reach = (id: string, next: Map<string, string[]>, into: Set<string>) => {
-    const stack = [id]
-    while (stack.length) for (const m of next.get(stack.pop()!)!) if (!into.has(m)) { into.add(m); stack.push(m) }
-  }
+  const parallel = parallelSlack(order, out, (id) => nodes[id].slack)
   for (const id of order) {
     const n = nodes[id]
-    if (!n.critical || n.slack >= EPS) continue
-    const related = new Set([id])
-    reach(id, out, related)
-    reach(id, inn, related)
-    n.drag = Math.min(n.duration, ...order.filter((o) => !related.has(o)).map((o) => Math.max(0, nodes[o].slack)))
+    if (n.critical && n.slack < EPS) n.drag = Math.min(n.duration, parallel.get(id)!)
   }
 
   for (const n of Object.values(nodes)) {
