@@ -1365,6 +1365,9 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	srv.Echo().POST("/api/v1/quote/:id/tax_check", saleWorkflow.TaxCheckQuote, jwtMw, permMw, gate)
 	srv.Echo().GET("/api/v1/quote/:id/taxes", saleWorkflow.TaxesQuote, jwtMw, permMw, gate)
 	srv.Echo().GET("/api/v1/invoice/:id/taxes", saleWorkflow.TaxesInvoice, jwtMw, permMw, gate)
+	// The quote/invoice forms' Customer on_change (customer_onchange.go): writes nothing.
+	srv.Echo().POST("/api/v1/quote/:id/onchange", saleWorkflow.OnChangeCustomer, jwtMw, permMw, gate)
+	srv.Echo().POST("/api/v1/invoice/:id/onchange", saleWorkflow.OnChangeCustomer, jwtMw, permMw, gate)
 	srv.Echo().POST("/api/v1/invoice/:id/reprice", saleWorkflow.RepriceInvoice, jwtMw, permMw, gate)
 	// Price lists (#112): item consistency, and a list's first client moves it
 	// from the general default priority (10) to the client default (20).

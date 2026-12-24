@@ -26,6 +26,8 @@ export interface Contact {
   phone?: string | null
   /** The 7 address_* columns the 'address' composite reads and writes. */
   address_street?: string | null
+  /** Default payment method, copied onto a quote/invoice when chosen as its Customer. */
+  payment_method?: string | null
   company?: string
   status?: string
   /** A company (parent) or a person (child), linked many2many through
@@ -122,6 +124,7 @@ export const relationsPageOperations: Operation[] = [
 const formFields: ViewDescriptor['fields'] = [
   ...fields,
   { name: 'address', label: 'Address', type: 'address' },
+  { name: 'payment_method', label: 'Default payment method', type: 'text' },
   {
     name: 'crm_records',
     label: 'CRM records',

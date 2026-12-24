@@ -232,7 +232,10 @@ the sale workflow steps (confirm, send, accept, and Update prices:
 `POST /api/v1/{quote|invoice}/:id/reprice`, which re-prices a draft from its price lists,
 and Recalculate, `POST /api/v1/quote/:id/recalculate`, which gives a quote's lines their
 variants' current taxes, prices unchanged, and the line preview
-`POST /api/v1/{sale_line|quote_line}/:id/onchange`, which writes nothing, and the tax detail
+`POST /api/v1/{sale_line|quote_line}/:id/onchange`, which writes nothing,
+the customer preview `POST /api/v1/{quote|invoice}/:id/onchange {customer_id}` (`:id` a document or
+`new`), which answers the billing address and default payment method to copy from the contact and
+writes nothing (it also needs `contact:contact:read`), and the tax detail
 `GET /api/v1/{quote|invoice}/:id/taxes`, each tax rank by rank with its exact base and amount), the tax links of quote lines and variants
 (`quote_line_tax`, `variant_tax`; a new line's taxes can also be set by `tax_ids` on its create),
 roles, module management and automated backups (`/api/v1/backups`: status,

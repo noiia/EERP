@@ -445,6 +445,13 @@ func TestApp_ProductFlow(t *testing.T) {
 	variant := f.create("product_variant", map[string]any{"product_id": p1})
 
 	taxIncluded := strings.Contains(string(f.expect(http.MethodGet, "/api/v1/settings/tax", nil, http.StatusOK)), "tax_included")
+	customer := f.create("contact", withRequired(t, "contact", map[string]any{"name": "Flow", "address_city": "Toulouse", "payment_method": "Check"}))
+	for _, table := range []string{"invoice", "quote"} {
+		got := string(f.expect(http.MethodPost, "/api/v1/"+table+"/new/onchange", map[string]any{"customer_id": customer}, http.StatusOK))
+		if !strings.Contains(got, `"customer_address_city":"Toulouse"`) || !strings.Contains(got, `"payment_method":"Check"`) {
+			t.Errorf("%s customer onchange = %s", table, got)
+		}
+	}
 	invoice := f.create("invoice", map[string]any{"customer_name": "Flow"})
 	line := f.create("sale_line", map[string]any{"invoice_id": invoice, "variant_id": variant, "quantity": 2})
 	t.Cleanup(func() { _, _ = f.a.db.DB.Exec(ctx, `DELETE FROM sale_line_tax WHERE sale_line_id = $1`, line) })
