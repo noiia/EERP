@@ -1,5 +1,6 @@
 'use server'
-import { ApiError, apiRequest, createServerApiClient } from '@eerp/core-front/server'
+import { apiRequest, createServerApiClient } from '@eerp/core-front/server'
+import { attempt, type SaveResult } from './save-result'
 
 // Server Actions for Settings -> Global settings -> Reports: the workspace-wide
 // PDF report letterhead (footer/address). Same shape as app-settings.ts:
@@ -15,12 +16,6 @@ import { ApiError, apiRequest, createServerApiClient } from '@eerp/core-front/se
 // createServerApiClient(token).list('report_page_format', { filter: { name } })
 // directly — the generic entity client already unwraps Go's {data,total}
 // envelope, so no extra helper is needed here.
-
-export type SaveResult = { ok: true } | { ok: false; message: string }
-
-function failure(e: unknown, fallback: string): SaveResult {
-  return { ok: false, message: e instanceof ApiError ? e.message : fallback }
-}
 
 export interface ReportsLayout {
   footer: string
@@ -39,12 +34,10 @@ export async function getReportsLayout(): Promise<ReportsLayout> {
 /** Save the workspace-wide letterhead. Go authorizes: callers without
  * settings:reports:write get the error envelope back as a message. */
 export async function setReportsLayout(layout: ReportsLayout): Promise<SaveResult> {
-  try {
-    await apiRequest('PUT', '/settings/reports/layout', layout)
-    return { ok: true }
-  } catch (e) {
-    return failure(e, 'Could not save the reports letterhead.')
-  }
+  return attempt(
+    () => apiRequest('PUT', '/settings/reports/layout', layout),
+    'Could not save the reports letterhead.',
+  )
 }
 
 /**

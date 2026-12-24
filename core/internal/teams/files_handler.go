@@ -3,6 +3,7 @@ package teams
 import (
 	"archive/zip"
 	"context"
+	"core/internal/httperr"
 	"errors"
 	"fmt"
 	"io"
@@ -24,6 +25,8 @@ type folderJSON struct {
 	Name      string     `json:"name"`
 	ParentID  *uuid.UUID `json:"parent_id"`
 	CreatedBy uuid.UUID  `json:"created_by"`
+	CreatedAt time.Time  `json:"created_at"`
+	UpdatedAt time.Time  `json:"updated_at"`
 }
 
 type crumbJSON struct {
@@ -40,22 +43,25 @@ type fileJSON struct {
 	UploadedBy     uuid.UUID  `json:"uploaded_by"`
 	UploadedByName string     `json:"uploaded_by_name"`
 	CreatedAt      time.Time  `json:"created_at"`
+	UpdatedAt      time.Time  `json:"updated_at"`
 	SharedWith     int        `json:"shared_with"`
 }
 
-func toFolderJSON(f Folder) folderJSON { return folderJSON{f.ID, f.Name, f.ParentID, f.CreatedBy} }
+func toFolderJSON(f Folder) folderJSON {
+	return folderJSON{f.ID, f.Name, f.ParentID, f.CreatedBy, f.CreatedAt, f.UpdatedAt}
+}
 
 func (h *Handler) toFileJSON(f File, users map[uuid.UUID]auth.Users, shared int) fileJSON {
-	return fileJSON{f.ID, f.Name, f.FolderID, f.Mime, f.Size, f.UploadedBy, displayName(users[f.UploadedBy]), f.CreatedAt, shared}
+	return fileJSON{f.ID, f.Name, f.FolderID, f.Mime, f.Size, f.UploadedBy, displayName(users[f.UploadedBy]), f.CreatedAt, f.UpdatedAt, shared}
 }
 
 // nameTaken answers 409: the target folder already holds a folder (or file) of that name.
 func nameTaken(c *echo.Context, kind string) error {
-	return errorJSON(c, http.StatusConflict, "NAME_TAKEN", "A "+kind+" with this name already exists in this folder.")
+	return httperr.Write(c, http.StatusConflict, "NAME_TAKEN", "A "+kind+" with this name already exists in this folder.")
 }
 
 func invalid(c *echo.Context, msg string) error {
-	return errorJSON(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", msg)
+	return httperr.Write(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", msg)
 }
 
 // targetFolder resolves a folder id from a request body: "" is the root (nil).
@@ -166,6 +172,109 @@ func (h *Handler) ListFiles(c *echo.Context) error {
 	return c.JSON(http.StatusOK, out)
 }
 
+// searchLimit caps each list a search answers.
+const searchLimit = 200
+
+// SearchFiles serves GET /:id/files/search?q=: the folders and files of the whole
+// team whose name contains q (ignoring case) that the caller can see, each with
+// its path from the root (the folders holding it).
+func (h *Handler) SearchFiles(c *echo.Context) error {
+	team, role, err := h.access(c, CanRead)
+	if role == "" {
+		return err
+	}
+	ctx := c.Request().Context()
+	id := auth.MustIdentity(ctx)
+	q := strings.TrimSpace(c.QueryParam("q"))
+	type folderHit struct {
+		folderJSON
+		Path []crumbJSON `json:"path"`
+	}
+	type fileHit struct {
+		fileJSON
+		Path []crumbJSON `json:"path"`
+	}
+	out := map[string]any{"folders": []folderHit{}, "files": []fileHit{}}
+	if q == "" || len(q) > 200 {
+		return c.JSON(http.StatusOK, out)
+	}
+	all, files, err := h.repo.SearchTree(ctx, id.TenantID, team, q)
+	if err != nil {
+		return err
+	}
+	byID := make(map[uuid.UUID]Folder, len(all))
+	for _, f := range all {
+		byID[f.ID] = f
+	}
+	// path of folder (nil = root), root first; bounded against a corrupted cycle.
+	path := func(folder *uuid.UUID) []crumbJSON {
+		var p []crumbJSON
+		for folder != nil && len(p) < 1000 {
+			f, ok := byID[*folder]
+			if !ok {
+				break
+			}
+			p = append([]crumbJSON{{f.ID, f.Name}}, p...)
+			folder = f.ParentID
+		}
+		return p
+	}
+	// shortcut: one visibility walk per distinct folder involved; batch it if team trees get large.
+	seen := map[uuid.UUID]bool{}
+	visible := func(folder *uuid.UUID) (bool, error) {
+		if folder == nil {
+			return true, nil
+		}
+		if v, ok := seen[*folder]; ok {
+			return v, nil
+		}
+		v, err := h.folderVisible(c, id.TenantID, team, id.UserID, role, folder)
+		seen[*folder] = v
+		return v, err
+	}
+	lq := strings.ToLower(q)
+	folders := []folderHit{}
+	for _, f := range all {
+		if len(folders) == searchLimit || !strings.Contains(strings.ToLower(f.Name), lq) {
+			continue
+		}
+		if ok, err := visible(&f.ID); err != nil {
+			return err
+		} else if ok {
+			folders = append(folders, folderHit{toFolderJSON(f), path(f.ParentID)})
+		}
+	}
+	var hits []File
+	for _, f := range files {
+		if len(hits) == searchLimit {
+			break
+		}
+		if ok, err := visible(f.FolderID); err != nil {
+			return err
+		} else if ok {
+			hits = append(hits, f)
+		}
+	}
+	ids := make([]uuid.UUID, len(hits))
+	for i, f := range hits {
+		ids[i] = f.ID
+	}
+	counts, err := h.repo.ShareCounts(ctx, id.TenantID, ids)
+	if err != nil {
+		return err
+	}
+	users, err := h.userMap(ctx, id.TenantID)
+	if err != nil {
+		return err
+	}
+	fh := make([]fileHit, len(hits))
+	for i, f := range hits {
+		fh[i] = fileHit{h.toFileJSON(f, users, counts[f.ID]), path(f.FolderID)}
+	}
+	out["folders"], out["files"] = folders, fh
+	return c.JSON(http.StatusOK, out)
+}
+
 // CreateFolder serves POST /:id/folders {name, parent_id?}.
 func (h *Handler) CreateFolder(c *echo.Context) error {
 	team, role, err := h.access(c, CanWrite)
@@ -177,7 +286,7 @@ func (h *Handler) CreateFolder(c *echo.Context) error {
 		ParentID string `json:"parent_id"`
 	}
 	if err := c.Bind(&b); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	ctx := c.Request().Context()
 	id := auth.MustIdentity(ctx)
@@ -221,7 +330,7 @@ func (h *Handler) UpdateFolder(c *echo.Context) error {
 		ParentID *string `json:"parent_id"`
 	}
 	if err := c.Bind(&b); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	if b.Name != nil {
 		f.Name = *b.Name
@@ -274,7 +383,7 @@ func (h *Handler) hiddenBelow(c *echo.Context, folder uuid.UUID, role string) (b
 	if err != nil || !hidden {
 		return false, err
 	}
-	return true, errorJSON(c, http.StatusConflict, "CONFLICT", "This folder contains folders you can't see.")
+	return true, httperr.Write(c, http.StatusConflict, "CONFLICT", "This folder contains folders you can't see.")
 }
 
 // DeleteFolder serves DELETE /:id/folders/:folder: the whole subtree, then its objects.
@@ -397,7 +506,7 @@ func (h *Handler) UploadFile(c *echo.Context) error {
 	id := auth.MustIdentity(ctx)
 	fh, err := c.FormFile("file")
 	if err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "A multipart file field is required.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "A multipart file field is required.")
 	}
 	if _, err := validName(fh.Filename); err != nil {
 		return badName(c)
@@ -470,7 +579,7 @@ func (h *Handler) UpdateFile(c *echo.Context) error {
 		FolderID *string `json:"folder_id"`
 	}
 	if err := c.Bind(&b); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	ctx := c.Request().Context()
 	id := auth.MustIdentity(ctx)
@@ -530,12 +639,16 @@ func (h *Handler) DeleteFile(c *echo.Context) error {
 // non-member, or a member its folder is hidden from, gets a 404 unless shared is
 // set and the file is shared with them (role is then ""). ok false means the response is written.
 func (h *Handler) fileRole(c *echo.Context, shared bool) (f File, role string, ok bool, err error) {
-	ctx := c.Request().Context()
-	id := auth.MustIdentity(ctx)
 	fid, err := echo.PathParam[uuid.UUID](c, "file")
 	if err != nil {
 		return File{}, "", false, notFound(c, "file")
 	}
+	return h.fileRoleByID(c, shared, fid)
+}
+
+func (h *Handler) fileRoleByID(c *echo.Context, shared bool, fid uuid.UUID) (f File, role string, ok bool, err error) {
+	ctx := c.Request().Context()
+	id := auth.MustIdentity(ctx)
 	if f, err = h.repo.FindFile(ctx, id.TenantID, fid); errors.Is(err, orm.ErrNotFound) {
 		return File{}, "", false, notFound(c, "file")
 	} else if err != nil {
@@ -571,6 +684,11 @@ func (h *Handler) DownloadFile(c *echo.Context) error {
 	if !ok {
 		return err
 	}
+	return h.streamFile(c, f)
+}
+
+// streamFile sends the file's current object as an attachment.
+func (h *Handler) streamFile(c *echo.Context, f File) error {
 	body, contentType, err := h.objects.Get(c.Request().Context(), f.ObjectKey)
 	if err != nil {
 		return fmt.Errorf("teams: read object: %w", err)
@@ -630,7 +748,7 @@ func (h *Handler) PutShares(c *echo.Context) error {
 		UserIDs []uuid.UUID `json:"user_ids"`
 	}
 	if err := c.Bind(&b); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	ctx := c.Request().Context()
 	users, err := h.userMap(ctx, f.TenantID)

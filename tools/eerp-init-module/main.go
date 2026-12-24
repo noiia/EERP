@@ -272,7 +272,6 @@ const moduleJSONTmpl = `{
             "{{.Pascal}}Views.ts"
         ]
     },
-    "is_service": false,
     "auto_install": false
 }
 `

@@ -191,6 +191,12 @@ func (r *Repository) filterConditions(ctx context.Context, f ListFilter) ([]quer
 		}
 		conds = append(conds, query.NewCondition(fmt.Sprintf("%s::text = ANY($1)", col), f.In[col]))
 	}
+	for _, col := range sortedKeys(f.NotIn) {
+		if err := r.checkColumn(ctx, col); err != nil {
+			return nil, err
+		}
+		conds = append(conds, query.NewCondition(fmt.Sprintf("(%s IS NULL OR %s::text <> ALL($1))", col, col), f.NotIn[col]))
+	}
 
 	empty := append([]string(nil), f.Empty...)
 	sort.Strings(empty)
@@ -303,16 +309,15 @@ func (r *Repository) FindAll(ctx context.Context, f ListFilter) ([]map[string]an
 		b = b.Columns(append(r.meta.StructMeta.Columns(), distanceExpr)...).
 			OrderBy(orderExpr).OrderBy(r.meta.PKField.Column)
 	} else if f.Order != "" {
-		col, dir := strings.TrimPrefix(f.Order, "-"), "ASC"
-		if col != f.Order {
-			dir = "DESC"
-		}
 		// Same gate as every filter column: unknown, unpublished or group-gated
 		// columns can't be sorted on (sorting would leak their order).
-		if err := r.checkColumn(ctx, col); err != nil {
+		terms, err := r.orderClauses(ctx, f.Order)
+		if err != nil {
 			return nil, Total{}, err
 		}
-		b = b.OrderBy(col + " " + dir).OrderBy(r.meta.PKField.Column + " " + dir)
+		for _, t := range terms {
+			b = b.OrderBy(t)
+		}
 	}
 
 	page, pageSize := f.Page, f.PageSize
@@ -374,31 +379,31 @@ type cachingDB interface {
 // cacheable=false skips the cache entirely (no lookup, so no store either):
 // entries are invalidated by THIS table's generation only, so a read whose
 // result depends on another table can't be cached — see ListFilter.cacheable.
-func (r *Repository) lookup(ctx context.Context, cacheable bool, sql string, args []any, dst any) (string, bool) {
+func (r *Repository) lookup(ctx context.Context, cacheable bool, sql string, args []any, dst any) (qcache.Ticket, bool) {
 	// A row-scoped result depends on who asks, which the key doesn't capture.
 	if !cacheable || r.meta.RowScope != nil {
-		return "", false
+		return qcache.Ticket{}, false
 	}
 	c, name := cacheFor(r.db)
 	if c == nil {
-		return "", false
+		return qcache.Ticket{}, false
 	}
 	return c.Lookup(ctx, name, r.meta.TableName, sql, args, dst)
 }
 
-func (r *Repository) store(ctx context.Context, key string, v any) {
-	if key == "" {
+func (r *Repository) store(ctx context.Context, t qcache.Ticket, v any) {
+	if !t.Valid() {
 		return
 	}
 	if c, _ := cacheFor(r.db); c != nil {
-		c.Store(ctx, key, v)
+		c.Store(ctx, t, v)
 	}
 }
 
 // readCache is what lookup/store use of *qcache.Cache.
 type readCache interface {
-	Lookup(ctx context.Context, database, table, sql string, args []any, dst any) (string, bool)
-	Store(ctx context.Context, key string, v any)
+	Lookup(ctx context.Context, database, table, sql string, args []any, dst any) (qcache.Ticket, bool)
+	Store(ctx context.Context, t qcache.Ticket, v any)
 }
 
 // cacheFor returns the executor's read cache and database name (nil when the

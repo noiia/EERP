@@ -39,7 +39,11 @@ function chunks<V>(values: V[]): V[][] {
 export function useRecordColors(entity: string, field: FieldDescriptor | null, ids: string[]) {
   const ops = useRelationOps()
   const [colors, setColors] = useState<Map<string, string[]>>(() => new Map())
+  // Each color's group name (color → label), for the diagram legends; empty until read.
+  const [groups, setGroups] = useState<Map<string, string>>(() => new Map())
   const [version, setVersion] = useState(0)
+  // The id set (and reload) the colors were last settled for: an export waits until it matches.
+  const [settled, setSettled] = useState<string | null>(null)
   const reload = useCallback(() => setVersion((v) => v + 1), [])
 
   const rel = field?.relation
@@ -48,17 +52,20 @@ export function useRecordColors(entity: string, field: FieldDescriptor | null, i
   const cols = rel ? junctionColumns(rel, entity) : null
   const configKey =
     rel?.via && cols
-      ? [rel.entity, rel.via, cols.own, cols.related, colorField].join('\u0000')
+      ? [rel.entity, rel.via, cols.own, cols.related, colorField, rel.labelField ?? 'name'].join('\u0000')
       : null
   const idsKey = [...ids].sort().join(',')
+  const readKey = `${configKey}|${idsKey}|${version}`
 
   useEffect(() => {
     if (!ops || configKey == null || idsKey === '') {
       setColors(new Map())
+      setGroups(new Map())
+      setSettled(readKey)
       return
     }
     setColors(cachedColors(configKey, idsKey.split(',')))
-    const [related, via, own, link, colorKey] = configKey.split('\u0000')
+    const [related, via, own, link, colorKey, labelKey] = configKey.split('\u0000')
     let cancelled = false
     const load = async () => {
       const junctions: RelationRecord[] = []
@@ -78,9 +85,13 @@ export function useRecordColors(entity: string, field: FieldDescriptor | null, i
         ...new Set(junctions.map((j) => j[link]).filter((v): v is string => typeof v === 'string')),
       ]
       const byId = new Map<string, unknown>()
+      const names = new Map<string, string>()
       for (const chunk of chunks(relatedIds)) {
-        for (const r of await ops.list(related, { in: { id: chunk }, pageSize: COLOR_CHUNK }))
-          byId.set(r.id, r[colorKey])
+        for (const r of await ops.list(related, { in: { id: chunk }, pageSize: COLOR_CHUNK })) {
+          const c = r[colorKey]
+          byId.set(r.id, c)
+          if (isHex6Color(c) && !names.has(c)) names.set(c, String(r[labelKey] ?? ''))
+        }
       }
       const out = new Map<string, string[]>()
       for (const j of junctions) {
@@ -89,19 +100,27 @@ export function useRecordColors(entity: string, field: FieldDescriptor | null, i
         const key = String(j[own])
         out.set(key, [...(out.get(key) ?? []), color])
       }
-      return out
+      return { out, names }
     }
     void load()
-      .then((out) => {
+      .then(({ out, names }) => {
         useRecordColorsStore.getState().put(configKey, idsKey.split(','), out)
-        if (!cancelled) setColors(out)
+        if (!cancelled) {
+          setColors(out)
+          setGroups(names)
+          setSettled(readKey)
+        }
       })
       // Decoration only: a refused read (no right on the junction) keeps what was cached.
-      .catch(() => {})
+      .catch(() => {
+        if (!cancelled) setSettled(readKey)
+      })
     return () => {
       cancelled = true
     }
   }, [ops, configKey, idsKey, version])
 
-  return { colors, reload }
+  /** True once the colors of exactly these ids were read (or refused, or there is nothing to read). */
+  const ready = settled === readKey
+  return { colors, groups, reload, ready }
 }

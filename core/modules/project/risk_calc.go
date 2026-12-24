@@ -10,17 +10,63 @@ import (
 type calcTask struct {
 	ID                  uuid.UUID
 	PlannedHours        float64
+	DurationDays        *float64 // elapsed duration, set by hand; nil = derived
 	DateStart, Deadline *time.Time
 	Closed              bool
+	// ParentID and MilestoneID feed the schedule only (summary tasks, end points).
+	ParentID, MilestoneID *uuid.UUID
 }
 
-// calcLink: From blocks To.
-type calcLink struct{ From, To uuid.UUID }
+// calcLink: From is the predecessor, To the successor. Type is fs (also ""),
+// ss, ff or sf; Lag is in days, negative for a lead.
+type calcLink struct {
+	From, To uuid.UUID
+	Type     string
+	Lag      float64
+}
+
+// linkBound is the earliest start a link allows its successor (duration
+// succDur): the predecessor's start (ss, sf) or finish (fs, ff), plus the lag,
+// minus the successor's duration when the link constrains its finish (ff, sf).
+// It is the one place the four relation types are defined, mirrored by pert.ts
+// linkBound.
+func linkBound(typ string, lag, predES, predEF, succDur float64) float64 {
+	switch typ {
+	case "ss":
+		return predES + lag
+	case "ff":
+		return predEF + lag - succDur
+	case "sf":
+		return predES + lag - succDur
+	}
+	return predEF + lag
+}
+
+// linkLateFinish is the latest finish a link allows its predecessor (duration
+// predDur) given the successor's late start and finish: the backward-pass
+// mirror of linkBound.
+func linkLateFinish(typ string, lag, succLS, succLF, predDur float64) float64 {
+	switch typ {
+	case "ss":
+		return succLS - lag + predDur
+	case "ff":
+		return succLF - lag
+	case "sf":
+		return succLF - lag + predDur
+	}
+	return succLS - lag
+}
 
 const hoursPerDay = 8 // PERT convention, same as pert.ts HOURS_PER_DAY
 
-// taskDays mirrors pert.ts taskDuration: hours, else date span, else 1 day.
+// taskDays is a task's duration in days: its duration_days, else its effort
+// (planned hours / 8, 0 = not filled), else its date span, else 1 day. Before
+// duration_days existed the rule was the same minus its first step, so a task
+// without one schedules as it always did. Mirrored by pert.ts taskDuration.
 func taskDays(t calcTask) float64 {
+	if t.DurationDays != nil && *t.DurationDays > 0 {
+		return *t.DurationDays
+	}
 	if t.PlannedHours > 0 {
 		return t.PlannedHours / hoursPerDay
 	}

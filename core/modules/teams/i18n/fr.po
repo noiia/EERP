@@ -320,6 +320,18 @@ msgstr "Liste à puces"
 msgid "Numbered list"
 msgstr "Liste numérotée"
 
+msgid "Checklist"
+msgstr "Liste de cases à cocher"
+
+msgid "Check"
+msgstr "Cocher"
+
+msgid "Uncheck"
+msgstr "Décocher"
+
+msgid "The checkbox could not be changed."
+msgstr "La case n'a pas pu être modifiée."
+
 msgid "Link"
 msgstr "Lien"
 
@@ -370,3 +382,161 @@ msgstr "Options du dossier"
 
 msgid "New subfolder"
 msgstr "Nouveau sous-dossier"
+
+msgid "Reply"
+msgstr "Répondre"
+
+msgid "Replying to"
+msgstr "En réponse à"
+
+msgid "Cancel reply"
+msgstr "Annuler la réponse"
+
+msgid "Go to the answered message"
+msgstr "Aller au message d'origine"
+
+msgid "Deleted message"
+msgstr "Message supprimé"
+
+msgid "Ctrl+click to open"
+msgstr "Ctrl+clic pour ouvrir"
+
+msgid "Search all files"
+msgstr "Rechercher dans tous les fichiers"
+
+msgid "Sort by"
+msgstr "Trier par"
+
+msgid "No files found."
+msgstr "Aucun fichier trouvé."
+
+msgid "Name (A to Z)"
+msgstr "Nom (A à Z)"
+
+msgid "Name (Z to A)"
+msgstr "Nom (Z à A)"
+
+msgid "Last modified (newest)"
+msgstr "Dernière modification (récente)"
+
+msgid "Last modified (oldest)"
+msgstr "Dernière modification (ancienne)"
+
+msgid "Size (largest)"
+msgstr "Taille (la plus grande)"
+
+msgid "Size (smallest)"
+msgstr "Taille (la plus petite)"
+
+msgid "Download links"
+msgstr "Liens de téléchargement"
+
+msgid "Anyone signed in to this workspace with the link can download this file until it expires."
+msgstr "Toute personne connectée à cet espace de travail disposant du lien peut télécharger ce fichier jusqu'à son expiration."
+
+msgid "Expires on"
+msgstr "Expire le"
+
+msgid "Create link"
+msgstr "Créer un lien"
+
+msgid "Link copied"
+msgstr "Lien copié"
+
+msgid "Revoke"
+msgstr "Révoquer"
+
+
+msgid "Download file"
+msgstr "Télécharger le fichier"
+
+
+msgid "Workspace members only"
+msgstr "Membres de l'espace de travail uniquement"
+
+msgid "Anyone with the link"
+msgstr "Toute personne disposant du lien"
+
+msgid "Anyone who gets this link can download the file without signing in."
+msgstr "Toute personne qui reçoit ce lien peut télécharger le fichier sans se connecter."
+
+msgid "Public"
+msgstr "Public"
+
+msgid "Copy this link"
+msgstr "Copiez ce lien"
+
+msgid "Downloads"
+msgstr "Téléchargements"
+
+msgid "This link has expired, been revoked, or does not exist."
+msgstr "Ce lien a expiré, a été révoqué ou n'existe pas."
+
+msgid "To-do lists"
+msgstr "Listes de tâches"
+
+msgid "To do lists"
+msgstr "Listes de tâches"
+
+msgid "Add team to-do list"
+msgstr "Ajouter une liste de tâches d’équipe"
+
+msgid "Add personal to-do list"
+msgstr "Ajouter une liste de tâches personnelle"
+
+msgid "New team to-do list"
+msgstr "Nouvelle liste de tâches d’équipe"
+
+msgid "New personal to-do list"
+msgstr "Nouvelle liste de tâches personnelle"
+
+msgid "Assigned to me"
+msgstr "Assignées à moi"
+
+msgid "Hide done"
+msgstr "Masquer les terminées"
+
+msgid "List options"
+msgstr "Options de la liste"
+
+msgid "Add an item"
+msgstr "Ajouter une tâche"
+
+msgid "Late"
+msgstr "En retard"
+
+msgid "Assignee"
+msgstr "Responsable"
+
+msgid "Nobody"
+msgstr "Personne"
+
+msgid "Due"
+msgstr "Échéance"
+
+msgid "Delete item"
+msgstr "Supprimer la tâche"
+
+msgid "No item matches the filters."
+msgstr "Aucune tâche ne correspond aux filtres."
+
+msgid "This list is empty."
+msgstr "Cette liste est vide."
+
+msgid "Rename list"
+msgstr "Renommer la liste"
+
+msgid "Delete list"
+msgstr "Supprimer la liste"
+
+msgid "Its items are deleted with it."
+msgstr "Ses tâches sont supprimées avec elle."
+
+msgid "Create a list with the + next to To do lists."
+msgstr "Créez une liste avec le + à côté de Listes de tâches."
+
+msgid "This list no longer exists."
+msgstr "Cette liste n’existe plus."
+
+msgid "(you)"
+msgstr "(vous)"

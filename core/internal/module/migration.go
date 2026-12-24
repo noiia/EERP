@@ -2,6 +2,7 @@ package module
 
 import (
 	"context"
+	"core/internal/locks"
 	"errors"
 	"fmt"
 
@@ -123,15 +124,25 @@ func createIndex(ctx context.Context, db orm.Executor, op types.Operation) error
 
 // ensureTable creates the table with BaseModel columns if it does not exist.
 // Module-specific columns are added separately via ALTER TABLE ADD COLUMN.
+// Tables created before ids were UUIDv7 get their id default switched, once;
+// the check spares every later boot the ALTER's ACCESS EXCLUSIVE lock.
 func ensureTable(ctx context.Context, db orm.Executor, table string) error {
 	// #nosec G201 — table names come from module manifests, not user input.
 	_, err := db.Exec(ctx, fmt.Sprintf(`
-		CREATE TABLE IF NOT EXISTS %s (
-			id         UUID        NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
+		CREATE TABLE IF NOT EXISTS %[1]s (
+			id         UUID        NOT NULL DEFAULT uuidv7() PRIMARY KEY,
 			created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 			updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
 			deleted_at TIMESTAMPTZ
-		)`, table))
+		);
+		DO $$ BEGIN
+			IF EXISTS (SELECT 1 FROM pg_attrdef d
+				JOIN pg_attribute a ON a.attrelid = d.adrelid AND a.attnum = d.adnum
+				WHERE d.adrelid = '%[1]s'::regclass AND a.attname = 'id'
+				  AND pg_get_expr(d.adbin, d.adrelid) = 'gen_random_uuid()') THEN
+				ALTER TABLE %[1]s ALTER COLUMN id SET DEFAULT uuidv7();
+			END IF;
+		END $$`, table))
 	return err
 }
 
@@ -235,7 +246,7 @@ func ensureIndexes(ctx context.Context, db orm.Executor, table string, fields []
 // with a duplicate key), and several processes can migrate one database at
 // once: backend replicas booting together, or `go test ./...` running
 // package test binaries in parallel.
-const schemaLockKey int64 = 7311990001
+const schemaLockKey = locks.Schema
 
 // withSchemaLock runs fn while holding the schema advisory lock. The lock is
 // session-scoped, so it lives on one dedicated pooled connection; fn's own

@@ -8,12 +8,12 @@
     "description": "Sale module — invoice management and PDF export",
     "app_mode": true,
     "menu_icon": "file-invoice-dollar",
+    "menu_color": "#1f9466",
     "depends": ["warehouse"],
     "static_files": {
         "views": [
             "sale_views.ts"
         ]
     },
-    "is_service": true,
     "auto_install": true
 }

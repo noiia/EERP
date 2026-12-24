@@ -2,6 +2,7 @@ package cron
 
 import (
 	"context"
+	"core/internal/httperr"
 	"errors"
 	"fmt"
 	"net/http"
@@ -49,24 +50,24 @@ func (h *Handler) DownloadLog(c *echo.Context) error {
 
 	id, err := echo.PathParam[uuid.UUID](c, "id")
 	if err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "id must be a UUID.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "id must be a UUID.")
 	}
 
 	history, err := h.store.FindInTenant(c.Request().Context(), identity.TenantID, id)
 	if err != nil {
 		if errors.Is(err, orm.ErrNotFound) {
-			return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "No such cron history entry.")
+			return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "No such cron history entry.")
 		}
 		return fmt.Errorf("cron: download log: find history: %w", err)
 	}
 	if history.LogsFilepath == "" {
-		return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "This run has no log file.")
+		return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "This run has no log file.")
 	}
 
 	file, err := os.Open(history.LogsFilepath)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "The log file is no longer available.")
+			return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "The log file is no longer available.")
 		}
 		return fmt.Errorf("cron: download log: open %s: %w", history.LogsFilepath, err)
 	}
@@ -75,14 +76,4 @@ func (h *Handler) DownloadLog(c *echo.Context) error {
 	c.Response().Header().Set("Content-Disposition",
 		fmt.Sprintf(`attachment; filename="%s"`, filepath.Base(history.LogsFilepath)))
 	return c.Stream(http.StatusOK, "text/plain; charset=utf-8", file)
-}
-
-func errorJSON(c *echo.Context, status int, code, msg string) error {
-	return c.JSON(status, map[string]any{
-		"error": map[string]any{
-			"code":       code,
-			"message":    msg,
-			"request_id": c.Response().Header().Get(echo.HeaderXRequestID),
-		},
-	})
 }

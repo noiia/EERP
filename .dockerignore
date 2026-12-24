@@ -18,3 +18,8 @@ graphify-out
 # The frontend module manifest is regenerated at build (keep the dir, drop contents).
 core-front/apps/shell/src/generated/*
 !core-front/apps/shell/src/generated/.gitkeep
+# eerp-upgrade's test fixtures, local run leftovers and upgrade zips (its Dockerfile copies the tool).
+tools/eerp-upgrade/testdata
+tools/eerp-upgrade/cache
+tools/eerp-upgrade/*.log
+tools/eerp-upgrade/upgrade

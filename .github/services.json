@@ -16,5 +16,23 @@
     "image": "eerp-pdf-service",
     "dockerfile": "tools/pdf-service/Dockerfile",
     "paths": ["tools/pdf-service/**"]
+  },
+  {
+    "name": "eerp-upgrade",
+    "image": "eerp-upgrade",
+    "dockerfile": "tools/eerp-upgrade/Dockerfile",
+    "paths": ["tools/eerp-upgrade/**", "core/**"]
+  },
+  {
+    "name": "cron-builder",
+    "image": "eerp-cron-builder",
+    "dockerfile": "tools/cron-builder/Dockerfile",
+    "paths": ["tools/cron-builder/**"]
+  },
+  {
+    "name": "ocr-service",
+    "image": "eerp-ocr-service",
+    "dockerfile": "tools/ocr-service/Dockerfile",
+    "paths": ["tools/ocr-service/**"]
   }
 ]

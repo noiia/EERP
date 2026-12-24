@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 
+	"core/internal/reports"
+
 	"github.com/jackc/pgx/v5"
 )
 
@@ -24,26 +26,30 @@ type ManifestEntry struct {
 // database is skipped.
 var manifestSources = []struct {
 	table string
-	live  bool // filter deleted_at IS NULL
+	where string // extra row filter, "" = every row
+	args  func() []any
 }{
-	{"picture", false},
-	{"attachment", false},
-	{"chat_attachment", true}, // Teams: files of direct conversations
-	{"team_file", true},       // Teams: folder files, channel uploads included
+	{"picture", "", nil},
+	{"attachment", "", nil},
+	{"chat_attachment", "deleted_at IS NULL", nil}, // Teams: files of direct conversations
+	{"team_file", "deleted_at IS NULL", nil},       // Teams: folder files, channel uploads included
+	// Generated PDFs of the reports kept as issued (invoices, rent receipts);
+	// other reports' PDFs stay out of backups.
+	{"report_archive", "report = ANY($1)", func() []any { return []any{reports.PersistedNames()} }},
 }
 
 // BuildManifest queries dbName itself (not necessarily the currently active
 // database) for every S3 object it references. Deliberately scoped to the
-// rows of manifestSources — generated report PDFs (internal/reports) have no
-// durable DB row for their own S3 key at all, so they can never be
-// discovered this way; they're always regeneratable on demand from the
-// underlying invoice/quote/receipt data, which IS in the SQL dump. Bundling
+// rows of manifestSources — a generated report PDF is included only when its
+// report is in reports.PersistedReports (invoices and rent receipts, kept as
+// issued); the others are regeneratable from the data the SQL dump carries.
+// Bundling
 // only what a DB-side manifest can actually describe (rather than trying to
 // enumerate the whole bucket) is what keeps an extraction scoped to exactly
 // this database's own objects out of a bucket potentially shared by several
 // EERP databases on the same instance.
-func BuildManifest(ctx context.Context, conn connInfo, dbName string) ([]ManifestEntry, error) {
-	c, err := pgx.Connect(ctx, conn.dsn(dbName))
+func BuildManifest(ctx context.Context, conn Conn, dbName string) ([]ManifestEntry, error) {
+	c, err := pgx.Connect(ctx, conn.DSN(dbName))
 	if err != nil {
 		return nil, fmt.Errorf("dbmanage: connect to %s: %w", dbName, err)
 	}
@@ -59,11 +65,15 @@ func BuildManifest(ctx context.Context, conn connInfo, dbName string) ([]Manifes
 			continue
 		}
 		where := ""
-		if src.live {
-			where = " WHERE deleted_at IS NULL"
+		if src.where != "" {
+			where = " WHERE " + src.where
 		}
-		// #nosec G201 — table is one of manifestSources' literals, never request input.
-		rows, err := c.Query(ctx, fmt.Sprintf(`SELECT tenant_id, object_key, mime FROM %s%s`, src.table, where))
+		var args []any
+		if src.args != nil {
+			args = src.args()
+		}
+		// #nosec G201 — table and filter are manifestSources' literals, never request input.
+		rows, err := c.Query(ctx, fmt.Sprintf(`SELECT tenant_id, object_key, mime FROM %s%s`, src.table, where), args...)
 		if err != nil {
 			return nil, fmt.Errorf("dbmanage: query %s: %w", src.table, err)
 		}

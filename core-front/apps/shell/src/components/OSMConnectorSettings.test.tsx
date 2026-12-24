@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { SaveFeedbackHost, useSaveFeedbackStore } from '@eerp/core-front'
 import type { OSMConnector } from '@/lib/osm-settings'
 
 // The save is a Server Action; the component only sees its result object.
@@ -15,6 +16,7 @@ const disabled: OSMConnector = { enabled: false, base_url: '', user_agent: '' }
 beforeEach(() => {
   saveMock.mockReset()
   saveMock.mockResolvedValue({ ok: true })
+  useSaveFeedbackStore.setState({ pending: 0, savedAt: null })
 })
 
 describe('OSMConnectorSettings', () => {
@@ -67,6 +69,21 @@ describe('OSMConnectorSettings', () => {
     render(<OSMConnectorSettings canEdit initialConnector={disabled} />)
     fireEvent.blur(screen.getByLabelText('Base URL'))
     expect(await screen.findByText('Missing permission settings:integrations:write')).toBeInTheDocument()
+  })
+
+  it('shows Saving… then Saved through the save-feedback host', async () => {
+    let resolveSave!: (result: { ok: true }) => void
+    saveMock.mockImplementation(() => new Promise<{ ok: true }>((resolve) => { resolveSave = resolve }))
+    render(
+      <>
+        <OSMConnectorSettings canEdit initialConnector={disabled} />
+        <SaveFeedbackHost />
+      </>,
+    )
+    fireEvent.click(screen.getByLabelText('Enabled'))
+    expect(await screen.findByText('Saving…')).toBeInTheDocument()
+    resolveSave({ ok: true })
+    expect(await screen.findByText('Saved.')).toBeInTheDocument()
   })
 
   it('renders read-only without the write permission', () => {

@@ -42,6 +42,7 @@ func nextNumber(ctx context.Context, ex orm.Executor, tenant, company uuid.UUID,
 	pattern := fmt.Sprintf(`^%s-%d-(\d+)$`, k.prefix, year)
 	var n int
 	// #nosec G201 — the table name comes from sequenceKinds, never the caller.
+	// raw upsert: a counter seeded from the documents' highest number, returned in the same statement.
 	err := ex.QueryRow(ctx, fmt.Sprintf(`
 		INSERT INTO sale_sequence (tenant_id, company_id, kind, year, last)
 		SELECT $1, $2, $3, $4, COALESCE(MAX(substring(number from $5)::int), 0) + 1

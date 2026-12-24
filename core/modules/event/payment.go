@@ -12,6 +12,7 @@ import (
 	"core/internal/common"
 	eerpmail "core/internal/mail"
 	"core/internal/payment"
+	"core/internal/settings"
 	"core/modules/sale"
 	"core/orm"
 	"core/orm/access"
@@ -82,6 +83,12 @@ func (s *Service) checkout(ctx context.Context, tenant, id uuid.UUID) (string, e
 	if err != nil || currency == "" {
 		return "", fmt.Errorf("no workspace currency: %w", err)
 	}
+	// The card is charged the total as displayed: rounded to the currency's digits.
+	decimals, err := settings.ResolveCurrencyDecimals(ctx, settings.Source{Store: settings.NewRepository(s.db)}, tenant, currency)
+	if err != nil {
+		return "", err
+	}
+	total = settings.RoundMoney(total, decimals)
 	co, err := prov.Provider.CreateCheckout(ctx, tenant, payment.CheckoutRequest{
 		Reference: PaymentReference(id), Amount: payment.MinorUnits(total, currency), Currency: currency,
 		Description: fmt.Sprintf("%s × %d", eventName, b.Seats), CustomerEmail: b.Email,

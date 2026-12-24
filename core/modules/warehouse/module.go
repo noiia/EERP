@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"core/internal/module"
+	"core/internal/settings"
 	"core/orm"
 	"core/orm/model"
 
@@ -30,6 +31,9 @@ func init() {
 type Product struct {
 	model.BaseModel
 	Name string `db:"name" json:"name"`
+	// Type decides whether stock is tracked: stocked (quantities and cost),
+	// consumable (moved, never counted) or service. Absent on create = stocked.
+	Type string `db:"type" json:"type"`
 	// Description is long-form catalog copy, added for the public website's
 	// product pages (ADR-024); optional, blank by default.
 	Description string `db:"description" json:"description"`
@@ -71,10 +75,6 @@ type ProductVariant struct {
 	// snapshotFromVariant (handler.go and quote_handler.go) prefers this over
 	// Product.UnitPrice when present.
 	UnitPrice *float64 `db:"unit_price" json:"unit_price"`
-	// TaxRate, when set, is this variant's own extra tax rate (0..1) — sale's
-	// snapshot puts it in the line's tax_rate beside the product's taxes
-	// (sale.ProductTax); nil means none.
-	TaxRate *float64 `db:"tax_rate" json:"tax_rate"`
 	// Picture is the flag behind the form's boolean/picture widget: true ⇔ a
 	// picture exists on the (table, record, picture) anchor; the picture
 	// service owns the bytes. Public-declared, so the website shows it.
@@ -101,12 +101,43 @@ type ProductUoms struct {
 	Symbol string `db:"symbol" json:"symbol"`
 }
 
+// Product types.
+const (
+	ProductStocked    = "stocked"
+	ProductConsumable = "consumable"
+	ProductService    = "service"
+)
+
 type warehouseModule struct{}
 
 func (m *warehouseModule) Name() string { return "warehouse" }
 
 func (m *warehouseModule) Register() error {
-	if err := orm.Register[Product](orm.WithPublicFields(orm.AllPublicFields)); err != nil {
+	if err := settings.RegisterGraphPreset("stock_quant", stockQuantGraphPreset); err != nil {
+		return err
+	}
+	if err := orm.Register[Product](orm.WithPublicFields(orm.AllPublicFields), orm.WithRowScope(ProductScope)); err != nil {
+		return err
+	}
+	if err := orm.Register[ProductCompany](); err != nil {
+		return err
+	}
+	if err := orm.Register[StockLocation](orm.WithRowScope(LocationScope)); err != nil {
+		return err
+	}
+	if err := orm.Register[StockLocationCompany](orm.WithRowScope(locationShareScope)); err != nil {
+		return err
+	}
+	if err := orm.Register[StockQuant](orm.WithRowScope(quantScope)); err != nil {
+		return err
+	}
+	if err := orm.Register[StockCost](orm.WithRowScope(costScope)); err != nil {
+		return err
+	}
+	if err := orm.Register[StockMove](orm.WithRowScope(moveScope)); err != nil {
+		return err
+	}
+	if err := orm.Register[StockMoveLine](orm.WithRowScope(lineScope)); err != nil {
 		return err
 	}
 	if err := orm.Register[ProductVariant](orm.WithPublicFields(orm.AllPublicFields)); err != nil {
@@ -247,5 +278,52 @@ func (m *warehouseModule) Migrate(ctx context.Context, db *orm.DB) error {
 	)`); err != nil {
 		return fmt.Errorf("warehouse: create warehouse_sequence: %w", err)
 	}
-	return seedDefaultUoms(ctx, db)
+	// product_company: one live link per (product, company).
+	if _, err := db.Exec(ctx, `CREATE UNIQUE INDEX IF NOT EXISTS idx_product_company_unique
+		ON product_company (tenant_id, product_id, company_id) WHERE deleted_at IS NULL`); err != nil {
+		return fmt.Errorf("warehouse: create product_company index: %w", err)
+	}
+	if _, err := db.Exec(ctx, `CREATE UNIQUE INDEX IF NOT EXISTS idx_stock_location_company_unique
+		ON stock_location_company (tenant_id, location_id, company_id) WHERE deleted_at IS NULL`); err != nil {
+		return fmt.Errorf("warehouse: create stock_location_company index: %w", err)
+	}
+	for _, q := range []string{
+		`CREATE UNIQUE INDEX IF NOT EXISTS uq_stock_quant_key ON stock_quant (tenant_id, location_id, product_id, ` + nilVariantSQL + `) WHERE deleted_at IS NULL`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS uq_stock_cost_key ON stock_cost (tenant_id, company_id, product_id, ` + nilVariantSQL + `) WHERE deleted_at IS NULL`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS uq_stock_move_line_pos_ticket ON stock_move_line (pos_ticket_id) WHERE pos_ticket_id IS NOT NULL AND deleted_at IS NULL`,
+	} {
+		if _, err := db.Exec(ctx, q); err != nil {
+			return fmt.Errorf("warehouse: stock index: %w", err)
+		}
+	}
+	// Retype once: each ALTER runs only while the column isn't yet that numeric(p,s).
+	for _, c := range []struct {
+		table, col string
+		p, s       int
+	}{
+		{"stock_quant", "quantity", 14, 3}, {"stock_quant", "value", 14, 4}, {"stock_cost", "average_cost", 14, 4},
+		{"stock_move", "weight", 14, 3}, {"stock_move_line", "asked_qty", 14, 3}, {"stock_move_line", "done_qty", 14, 3}, {"stock_move_line", "unit_cost", 14, 4},
+	} {
+		var n int
+		if err := db.QueryRow(ctx, `SELECT count(*) FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = $1 AND column_name = $2 AND numeric_precision = $3 AND numeric_scale = $4`,
+			c.table, c.col, c.p, c.s).Scan(&n); err != nil {
+			return fmt.Errorf("warehouse: inspect %s.%s: %w", c.table, c.col, err)
+		}
+		if n == 0 {
+			if _, err := db.Exec(ctx, fmt.Sprintf(`ALTER TABLE %s ALTER COLUMN %s TYPE numeric(%d,%d)`, c.table, c.col, c.p, c.s)); err != nil {
+				return fmt.Errorf("warehouse: retype %s.%s: %w", c.table, c.col, err)
+			}
+		}
+	}
+	if _, err := db.Exec(ctx, `UPDATE product SET type = 'stocked' WHERE type IS NULL OR type = ''`); err != nil {
+		return fmt.Errorf("warehouse: backfill product type: %w", err)
+	}
+	// Raw inserts (the dev seed's SQL) leave type out: make them stocked too.
+	if _, err := db.Exec(ctx, `ALTER TABLE product ALTER COLUMN type SET DEFAULT 'stocked'`); err != nil {
+		return fmt.Errorf("warehouse: default product type: %w", err)
+	}
+	if err := seedDefaultUoms(ctx, db); err != nil {
+		return err
+	}
+	return seedGraphPresets(ctx, db)
 }

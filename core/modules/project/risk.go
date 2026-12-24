@@ -77,7 +77,7 @@ func recomputeProject(ctx context.Context, ex orm.Executor, tenant, project uuid
 	}
 
 	var links []calcLink
-	rows, err = ex.Query(ctx, `SELECT d.depends_on_id, d.task_id FROM project_task_dependency d
+	rows, err = ex.Query(ctx, `SELECT d.depends_on_id, d.task_id, d.relation_type, d.lag_days FROM project_task_dependency d
 		JOIN project_task a ON a.id = d.task_id AND a.deleted_at IS NULL
 		JOIN project_task b ON b.id = d.depends_on_id AND b.deleted_at IS NULL
 		WHERE d.project_id = $1 AND d.tenant_id = $2 AND d.deleted_at IS NULL`, project, tenant)
@@ -86,10 +86,12 @@ func recomputeProject(ctx context.Context, ex orm.Executor, tenant, project uuid
 	}
 	for rows.Next() {
 		var l calcLink
-		if err := rows.Scan(&l.From, &l.To); err != nil {
+		var lag int
+		if err := rows.Scan(&l.From, &l.To, &l.Type, &lag); err != nil {
 			rows.Close()
 			return err
 		}
+		l.Lag = float64(lag)
 		links = append(links, l)
 	}
 	rows.Close()

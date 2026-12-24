@@ -38,7 +38,7 @@ author does nothing.
 ```mermaid
 flowchart LR
     Boot["Registry.Boot (tables, columns, btree/gist indexes)"] --> Run["App.Run"]
-    Run --> M["searchindex.Run: now, then hourly"]
+    Run --> M["searchindex.ensure job: now, then hourly"]
     Seed["POST /dev_seed (after the seed)"] --> E
     M --> E["Ensure"]
     E --> C["Candidates: TEXT columns of exposed tables"]
@@ -68,7 +68,7 @@ flowchart LR
   nothing is to do, because any DDL bumps the whole database's Redis cache generation (ADR-022).
   `pg_trgm` is checked (and installed if absent) at most once per pass, only when an index must be
   built, so a role refused `CREATE EXTENSION` yields one error, not one per column.
-- **Cadence:** `searchindex.Run` runs right after boot (off the boot path: a first build can take
+- **Cadence:** the `searchindex.ensure` job (`internal/app/jobs.go`) runs right after boot (off the boot path: a first build can take
   minutes) and hourly, from `App.Run`. Dev seeding calls `Ensure` itself once the seed succeeds, inside
   the background job, under a "Building search indexes" progress step (a failure is logged, never a
   seed failure; it is skipped if the maintainer is mid-pass). Only tables with fresh statistics

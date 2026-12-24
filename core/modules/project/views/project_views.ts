@@ -55,6 +55,14 @@ const projectFormFields: Fields = [
   { name: 'company_id', label: 'Company', type: 'relation', relation: company },
   { name: 'date_start', label: 'Start date', type: 'date' },
   { name: 'date_end', label: 'End date', type: 'date' },
+  // The critical path settings (ADR-041 § Critical path classes), also set from the Gantt/PERT toolbar.
+  {
+    name: 'critical_path_mode',
+    label: 'Critical path mode',
+    type: 'selection',
+    selection: { options: ['constrained', 'logical'], labels: { constrained: 'Constrained mode', logical: 'Logical mode' } },
+  },
+  { name: 'near_critical_threshold_days', label: 'Near-critical within (days)', type: 'number', default: null },
   { name: 'description', label: 'Description', type: 'text', widget: 'long' },
   {
     name: 'members',
@@ -89,12 +97,29 @@ const projectFormFields: Fields = [
       ],
     },
   },
+  {
+    // ADR-050: named date ranges drawn behind the Gantt and around PERT boxes.
+    name: 'zones',
+    label: 'Zones',
+    type: 'relation',
+    relation: { entity: 'project_zone', kind: 'one2many', inverseField: 'project_id', labelField: 'name', formPath: '/project/zones/:id' },
+    widgetOptions: {
+      deletable: true,
+      columns: [
+        { key: 'date_start', label: 'Start' },
+        { key: 'date_end', label: 'End' },
+        { key: 'kind', label: 'Kind' },
+        { key: 'color', label: 'Color' },
+      ],
+    },
+  },
 ]
 
 export const projectPagesOperations: Operation[] = [
   { op: 'addNode', node: { kind: 'page', title: 'Members', children: [{ kind: 'field', name: 'members' }] }, target: FORM_NOTEBOOK_ID, position: 'first' },
   { op: 'addNode', node: { kind: 'page', title: 'Stages', children: [{ kind: 'field', name: 'stages' }] }, target: FORM_NOTEBOOK_ID, position: 'last' },
   { op: 'addNode', node: { kind: 'page', title: 'Milestones', children: [{ kind: 'field', name: 'milestones' }] }, target: FORM_NOTEBOOK_ID, position: 'last' },
+  { op: 'addNode', node: { kind: 'page', title: 'Zones', children: [{ kind: 'field', name: 'zones' }] }, target: FORM_NOTEBOOK_ID, position: 'last' },
 ]
 
 /** The project's tasks list, scoped to it — an exact filter, so its board's columns are editable. */
@@ -171,6 +196,8 @@ const taskListFields: Fields = [
   { name: 'deadline', label: 'Deadline', type: 'date' },
   { name: 'priority', label: 'Priority', type: 'boolean', widget: 'stars' },
   { name: 'planned_hours', label: 'Planned hours', type: 'number' },
+  // Elapsed days, beats planned hours in the schedule; empty or 0 = derived (hours, then dates).
+  { name: 'duration_days', label: 'Duration (days)', type: 'number', default: null },
   { name: 'spent_hours', label: 'Spent hours', type: 'number', readOnly: true },
   { name: 'blocked', label: 'Blocked', type: 'boolean', readOnly: true },
   // When the task moved into a closed stage (Go's trigger; ADR-041).
@@ -185,7 +212,7 @@ const taskViewModeDefaults: ViewDescriptor['viewModeDefaults'] = {
   enableGraphs: true,
   ganttStartField: 'date_start',
   ganttEndField: 'deadline',
-  ganttDependencies: { entity: 'project_task_dependency', fromField: 'depends_on_id', toField: 'task_id' },
+  ganttDependencies: { entity: 'project_task_dependency', fromField: 'depends_on_id', toField: 'task_id', typeField: 'relation_type', lagField: 'lag_days', manualField: 'relation_manual', scopeField: 'project_id' },
   // The task form's color_groups: colors the Gantt bars and the cards' ribbon.
   colorTagsField: 'color_groups',
   // WBS/PERT diagram modes (ADR-039); PERT dates reuse the Gantt start/end fields.
@@ -194,7 +221,7 @@ const taskViewModeDefaults: ViewDescriptor['viewModeDefaults'] = {
   wbsOrderField: 'wbs_number',
   // WBS deliverables: each task's milestone under it, level-1 ones on a footer row (ADR-039).
   wbsDeliverables: { field: 'milestone_id', entity: 'project_milestone', formPath: '/project/milestones/:id', labelField: 'name', doneField: 'task_done_count', totalField: 'task_count' },
-  pertDependencies: { entity: 'project_task_dependency', fromField: 'depends_on_id', toField: 'task_id' },
+  pertDependencies: { entity: 'project_task_dependency', fromField: 'depends_on_id', toField: 'task_id', typeField: 'relation_type', lagField: 'lag_days', manualField: 'relation_manual' },
   pertHoursField: 'planned_hours',
   // OBS chart of the pinned project (ADR-039).
   obs: { entity: 'project_obs_box', projectField: 'project_id', projectEntity: 'project', companyField: 'company_id', canEdit: 'project.canEditStages' },
@@ -203,8 +230,13 @@ const taskViewModeDefaults: ViewDescriptor['viewModeDefaults'] = {
   // Gantt schedule and baselines of the pinned project (ADR-041).
   ganttSchedule: { scopeField: 'project_id', scopeEntity: 'project', path: 'schedule' },
   ganttBaseline: { entity: 'project_baseline', taskEntity: 'project_baseline_task', scopeField: 'project_id', linkField: 'task_id', startField: 'date_start', endField: 'deadline' },
+  // Plan exchange with GanttProject over the pinned project (ADR-042): the Gantt
+  // toolbar's Export/Import menus list these formats, and canImport gates Import.
+  ganttExchange: { scopeField: 'project_id', scopeEntity: 'project', formats: [{ key: 'gan', label: 'GanttProject (.gan)', accept: '.gan' }, { key: 'mspdi', label: 'Microsoft Project (.xml)', accept: '.xml' }], canImport: 'project.canEditStages' },
   // Milestones of the pinned project as diamonds on their deadline.
   ganttMilestones: { entity: 'project_milestone', scopeField: 'project_id', dateField: 'deadline', labelField: 'name', reachedField: 'reached', formPath: '/project/milestones/:id' },
+  // Zones of the pinned project (ADR-050): bands on the Gantt and roadmap, regions on the PERT.
+  zones: { entity: 'project_zone', scopeField: 'project_id', startField: 'date_start', endField: 'date_end', labelField: 'name', colorField: 'color', kindField: 'kind', formPath: '/project/zones/:id' },
   // Kanban swimlanes: one lane per assignee, over the task's assignees junction.
   kanbanSwimlanes: { label: 'Assignee', via: 'project_task_user', ownField: 'task_id', relatedField: 'user_id', entity: 'users', labelField: 'email' },
   // Insights and Matrices modes over the pinned project (ADR-041); the DSM
@@ -221,6 +253,7 @@ const taskViewModeDefaults: ViewDescriptor['viewModeDefaults'] = {
     urgentDays: 7,
     taskEntity: 'project_task',
     taskFormPath: '/project/tasks/:id',
+    parentField: 'parent_id',
   },
   // PBS diagram mode over the pinned project: its deliverables (ADR-039).
   pbs: { entity: 'project_pbs_item', projectField: 'project_id', projectEntity: 'project', taskField: 'pbs_item_id', canEdit: 'project.canEditStages' },
@@ -295,20 +328,15 @@ const taskFormFields: Fields = [
       ],
     },
   },
-  // Dependencies as task tags over the junction (names, not ids): Blocked by
-  // writes project_task_dependency rows; Blocking is its read-only inverse.
+  // The task's predecessors and successors over project_task_dependency, each with its
+  // relation type and lag, added and edited through the dependency wizard.
   {
-    name: 'blocked_by',
-    label: 'Blocked by',
+    name: 'dependencies',
+    label: 'Dependencies',
     type: 'relation',
+    widget: 'dependencies',
+    widgetOptions: { typeField: 'relation_type', lagField: 'lag_days', manualField: 'relation_manual', scopeField: 'project_id' },
     relation: { entity: 'project_task', kind: 'many2many', via: 'project_task_dependency', viaFields: { own: 'task_id', related: 'depends_on_id' }, labelField: 'name' },
-  },
-  {
-    name: 'blocking',
-    label: 'Blocking',
-    type: 'relation',
-    readOnly: true,
-    relation: { entity: 'project_task', kind: 'many2many', via: 'project_task_dependency', viaFields: { own: 'depends_on_id', related: 'task_id' }, labelField: 'name' },
   },
   {
     name: 'timesheets',
@@ -351,11 +379,29 @@ const taskFormFields: Fields = [
 export const taskPagesOperations: Operation[] = [
   { op: 'addNode', node: { kind: 'page', title: 'Description', children: [{ kind: 'field', name: 'description' }] }, target: FORM_NOTEBOOK_ID, position: 'first' },
   { op: 'addNode', node: { kind: 'page', title: 'Subtasks', children: [{ kind: 'field', name: 'subtasks' }] }, target: FORM_NOTEBOOK_ID, position: 'last' },
-  { op: 'addNode', node: { kind: 'page', title: 'Blocked by', children: [{ kind: 'field', name: 'blocked_by' }] }, target: FORM_NOTEBOOK_ID, position: 'last' },
-  { op: 'addNode', node: { kind: 'page', title: 'Blocking', children: [{ kind: 'field', name: 'blocking' }] }, target: FORM_NOTEBOOK_ID, position: 'last' },
+  { op: 'addNode', node: { kind: 'page', title: 'Dependencies', children: [{ kind: 'field', name: 'dependencies' }] }, target: FORM_NOTEBOOK_ID, position: 'last' },
   { op: 'addNode', node: { kind: 'page', title: 'Timesheets', children: [{ kind: 'field', name: 'timesheets' }] }, target: FORM_NOTEBOOK_ID, position: 'last' },
   { op: 'addNode', node: { kind: 'page', title: 'RACI', children: [{ kind: 'field', name: 'raci' }] }, target: FORM_NOTEBOOK_ID, position: 'last' },
 ]
+
+// ── zones (ADR-050) ──────────────────────────────────────────────────────────
+
+const zoneListFields: Fields = [
+  { name: 'name', label: 'Name', type: 'text', required: true },
+  { name: 'project_id', label: 'Project', type: 'relation', required: true, relation: project },
+  { name: 'date_start', label: 'Start', type: 'date', required: true },
+  { name: 'date_end', label: 'End (included)', type: 'date', required: true },
+  {
+    name: 'kind',
+    label: 'Kind',
+    type: 'selection',
+    widget: 'radio',
+    selection: { options: ['info', 'phase', 'unavailability'], labels: { info: 'Information', phase: 'Phase', unavailability: 'Unavailability' } },
+  },
+  { name: 'color', label: 'Color', type: 'text', widget: 'pastel', default: 'sky' },
+]
+
+const zoneFormFields: Fields = [...zoneListFields, { name: 'description', label: 'Description', type: 'text', widget: 'long' }]
 
 // ── milestones, timesheets, stages, tags ─────────────────────────────────────
 
@@ -413,7 +459,7 @@ const colorFields: Fields = [
 // number fields whose labels carry the legend words (spreadsheet legend).
 
 const riskCategory = { entity: 'project_risk_category', kind: 'many2one', labelField: 'name' } as const
-const riskImpact: Fields[number] = { name: 'impact_on', label: 'Impact on', type: 'selection', widget: 'radio', selection: { options: ['delay', 'cost', 'quality'] } }
+const riskImpact: Fields[number] = { name: 'impact_on', label: 'Impact on', type: 'selection', widget: 'radio', selection: { options: ['delay', 'cost', 'quality'], labels: { delay: 'Delay', cost: 'Cost', quality: 'Quality' } } }
 const likelihood = 'Likelihood (1 unlikely, 2 likely, 3 very likely)'
 const detectability = 'Detectability (1 easy, 2 difficult, 3 impossible)'
 
@@ -446,7 +492,7 @@ const riskFormFields: Fields = [
       center: 'name',
       satellites: [
         { field: 'category_id', label: 'Risk category', entity: 'project_risk_category' },
-        { field: 'description', label: 'Risk type' },
+        { field: 'description', label: 'Description' },
         { field: 'phase_task_id', label: 'Project phase', entity: 'project_task' },
       ],
     },
@@ -454,7 +500,7 @@ const riskFormFields: Fields = [
   // The project is chosen at creation only: Go refuses to move a risk.
   { ...riskListFields[1], states: { readOnly: { field: 'id', op: 'set' } } },
   riskListFields[2],
-  { name: 'description', label: 'Risk type', type: 'text' },
+  { name: 'description', label: 'Description', type: 'text', widget: 'long' },
   // Top-level tasks of the same project; Go's 422 guards the top-level part (a relation filter can't express "no parent").
   { name: 'phase_task_id', label: 'Project phase', type: 'relation', relation: { ...task, filterFields: sameProject } },
   riskImpact,
@@ -724,6 +770,23 @@ const routes: FrontModule['routes'] = [
     descriptor: { entity: 'project', viewType: 'dashboard', fields: [], hideFromTopBar: true, permissions: perm('project') },
   },
   // Weekly capacities, edited from the Configuration menu (no top-bar entry).
+  {
+    path: '/project/zones',
+    descriptor: {
+      entity: 'project_zone',
+      viewType: 'tree',
+      navLabel: 'Zones',
+      hideFromTopBar: true,
+      fields: zoneListFields,
+      formPath: '/project/zones/:id',
+      createPermission: write('project_zone'),
+      permissions: perm('project_zone'),
+    },
+  },
+  {
+    path: '/project/zones/:id',
+    descriptor: { entity: 'project_zone', viewType: 'form', fields: zoneFormFields, permissions: perm('project_zone') },
+  },
   {
     path: '/project/capacities',
     descriptor: {

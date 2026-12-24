@@ -1,11 +1,12 @@
 'use client'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
 import { erpPath } from '../navigation'
 import Avatar from '@mui/material/Avatar'
 import Box from '@mui/material/Box'
 import Chip from '@mui/material/Chip'
 import List from '@mui/material/List'
+import ListItem from '@mui/material/ListItem'
 import ListItemButton from '@mui/material/ListItemButton'
 import Typography from '@mui/material/Typography'
 import { useT } from '../i18n/translate'
@@ -35,49 +36,62 @@ function CatalogRow({
   subtitle,
   changed,
   onClick,
+  action,
 }: {
   icon: unknown
   title: string
   subtitle: string | undefined
   changed: boolean
   onClick?: () => void
+  action?: ReactNode
 }) {
   const t = useT()
   const hasIcon = typeof icon === 'string' && icon.length > 0
   const avatarContent = hasIcon ? icon : title.charAt(0).toUpperCase()
+  // The action sits beside the row's button (ListItem's secondaryAction), never
+  // inside it: a control nested in a button is invalid and steals its clicks.
   return (
-    <ListItemButton onClick={onClick} divider sx={{ py: 1.5, alignItems: 'flex-start' }}>
-      <Avatar
-        variant="rounded"
-        sx={{ width: 40, height: 40, mr: 2, fontSize: hasIcon ? 20 : 16 }}
+    <ListItem disablePadding divider secondaryAction={action}>
+      <ListItemButton
+        onClick={onClick}
+        sx={{ py: 1.5, alignItems: 'flex-start', ...(action ? { pr: 10 } : {}) }}
       >
-        {avatarContent}
-      </Avatar>
-      <Box sx={{ minWidth: 0, flex: 1 }}>
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-          <Typography sx={{ fontSize: 14, fontWeight: 700 }} noWrap>
-            {title}
-          </Typography>
-          {changed ? <Chip size="small" color="info" label={t('Updated')} /> : null}
+        <Avatar
+          variant="rounded"
+          sx={{ width: 40, height: 40, mr: 2, fontSize: hasIcon ? 20 : 16 }}
+        >
+          {avatarContent}
+        </Avatar>
+        <Box sx={{ minWidth: 0, flex: 1 }}>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+            <Typography sx={{ fontSize: 14, fontWeight: 700 }} noWrap>
+              {title}
+            </Typography>
+            {changed ? <Chip size="small" color="info" label={t('Updated')} /> : null}
+          </Box>
+          {subtitle ? (
+            <Typography sx={{ fontSize: 12 }} color="text.secondary" noWrap>
+              {subtitle}
+            </Typography>
+          ) : null}
         </Box>
-        {subtitle ? (
-          <Typography sx={{ fontSize: 12 }} color="text.secondary" noWrap>
-            {subtitle}
-          </Typography>
-        ) : null}
-      </Box>
-    </ListItemButton>
+      </ListItemButton>
+    </ListItem>
   )
 }
 
 export interface CatalogRendererProps<T extends HasId> {
   descriptor: ViewDescriptor<T>
   initialData: T[]
+  /** Optional control rendered at the end of each row (e.g. the App Store's
+   * Active switch) — a host page's hook, never set by a descriptor. */
+  rowAction?: (record: T) => ReactNode
 }
 
 export function CatalogRenderer<T extends HasId>({
   descriptor,
   initialData,
+  rowAction,
 }: CatalogRendererProps<T>) {
   const t = useT()
   const router = useRouter()
@@ -105,7 +119,9 @@ export function CatalogRenderer<T extends HasId>({
         const title = String(row[catalog.title] ?? '')
         const subtitleValue = catalog.subtitle ? row[catalog.subtitle] : undefined
         const icon = catalog.icon ? row[catalog.icon] : undefined
-        const onClick = formPath ? () => router.push(erpPath(formPath.replace(':id', record.id))) : undefined
+        const onClick = formPath
+          ? () => router.push(erpPath(formPath.replace(':id', record.id)))
+          : undefined
         return (
           <CatalogRow
             key={record.id}
@@ -114,6 +130,7 @@ export function CatalogRenderer<T extends HasId>({
             subtitle={subtitleValue != null ? String(subtitleValue) : undefined}
             changed={recentlyChanged.has(record.id)}
             onClick={onClick}
+            action={rowAction?.(record)}
           />
         )
       })}

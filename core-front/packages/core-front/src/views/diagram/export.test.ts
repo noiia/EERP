@@ -1,15 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const pdf = vi.hoisted(() => ({ addImage: vi.fn(), text: vi.fn(), save: vi.fn(), rect: vi.fn(), getTextWidth: vi.fn(() => 10), setFillColor: vi.fn() }))
-vi.mock('html-to-image', () => ({ toPng: vi.fn(async () => 'data:image/png;base64,AAA') }))
+vi.mock('html-to-image', () => ({ toPng: vi.fn(async () => 'data:image/png;base64,AAA'), toSvg: vi.fn(async () => 'data:image/svg+xml,AAA') }))
 vi.mock('jspdf', () => ({
   jsPDF: vi.fn(function () {
     return { ...pdf, internal: { pageSize: { getWidth: () => 420, getHeight: () => 297 } } }
   }),
 }))
 
-import { toPng } from 'html-to-image'
-import { diagramToPng, elementToPng, pixelRatioFor, exportPdf, exportPng, pdfColor, pdfFormat, type DiagramBounds } from './export'
+import { toPng, toSvg } from 'html-to-image'
+import { diagramToPng, diagramToSvg, elementToPng, elementToSvg, pixelRatioFor, exportPdf, exportPng, pdfFormat, revealClippedText, type DiagramBounds } from './export'
 
 const bounds = { x: 10, y: 20, width: 800, height: 400 }
 
@@ -24,23 +24,23 @@ describe('pdfFormat', () => {
 })
 
 describe('diagramToPng', () => {
-  it('renders the viewport at pixelRatio 3', async () => {
+  it('renders the viewport at 600 dpi (600/96 image pixels per CSS pixel)', async () => {
     const el = document.createElement('div')
     expect(await diagramToPng(el, bounds)).toBe('data:image/png;base64,AAA')
-    expect(vi.mocked(toPng).mock.calls[0][1]).toMatchObject({ pixelRatio: 3 })
+    expect(vi.mocked(toPng).mock.calls[0][1]).toMatchObject({ pixelRatio: 600 / 96 })
   })
 
-  it('steps down to 2 when 3 would pass the side or area limit', () => {
-    expect(pixelRatioFor(6000, 400)).toBe(2)
-    expect(pixelRatioFor(5000, 5000)).toBe(2)
-    expect(pixelRatioFor(7000, 7000)).toBe(1)
+  it('lowers the ratio just enough to fit the side or area limit', () => {
+    expect(pixelRatioFor(32000, 400)).toBe(0.5)
+    expect(pixelRatioFor(15000, 15000)).toBeCloseTo(Math.sqrt(150_000_000) / 15000)
+    expect(pixelRatioFor(300, 200, 4)).toBe(4)
   })
 
-  it('drops to pixelRatio 1 past the canvas size limit', async () => {
+  it('keeps every huge diagram inside the canvas limits', async () => {
     const el = document.createElement('div')
-    await diagramToPng(el, { x: 0, y: 0, width: 9000, height: 400 })
-    await diagramToPng(el, { x: 0, y: 0, width: 400, height: 9000 })
-    expect(vi.mocked(toPng).mock.calls.map((c) => c[1]?.pixelRatio)).toEqual([1, 1])
+    await diagramToPng(el, { x: 0, y: 0, width: 40000, height: 400 })
+    const { width, pixelRatio } = vi.mocked(toPng).mock.calls[0][1]!
+    expect(width! * pixelRatio!).toBeLessThanOrEqual(16000)
   })
 })
 
@@ -51,17 +51,22 @@ describe('elementToPng', () => {
     Object.defineProperty(el, 'scrollHeight', { value: 120 })
     await elementToPng(el, '#000')
     const o = vi.mocked(toPng).mock.calls[0][1]!
-    expect(o).toMatchObject({ width: 300, height: 120, pixelRatio: 3, backgroundColor: '#000' })
+    expect(o).toMatchObject({ width: 300, height: 120, pixelRatio: 600 / 96, backgroundColor: '#000' })
     expect(o.style).toBeUndefined()
   })
 })
 
-describe('pdfColor', () => {
-  it('turns CSS colors jsPDF refuses into hex, blending alpha over white', () => {
-    expect(pdfColor('#ff0000')).toBe('#ff0000')
-    expect(pdfColor('rgb(255, 0, 0)')).toBe('#ff0000')
-    expect(pdfColor('rgba(255, 255, 255, 0.3)')).toBe('#ffffff')
-    expect(pdfColor('rgba(0, 0, 0, 0.26)')).toBe('#bdbdbd')
+describe('SVG export', () => {
+  it('captures the diagram and an element as SVG, with the same framing as PNG', async () => {
+    const el = document.createElement('div')
+    expect(await diagramToSvg(el, bounds, '#000')).toBe('data:image/svg+xml,AAA')
+    expect(vi.mocked(toSvg).mock.calls[0][1]).toMatchObject({ width: 880, height: 480, backgroundColor: '#000' })
+    expect(vi.mocked(toSvg).mock.calls[0][1]!.style).toBeDefined()
+    Object.defineProperty(el, 'scrollWidth', { value: 300 })
+    Object.defineProperty(el, 'scrollHeight', { value: 120 })
+    await elementToSvg(el)
+    expect(vi.mocked(toSvg).mock.calls[1][1]).toMatchObject({ width: 300, height: 120, backgroundColor: '#ffffff' })
+    expect(toPng).not.toHaveBeenCalled()
   })
 })
 
@@ -82,19 +87,23 @@ describe('exportPng', () => {
 })
 
 describe('exportPdf', () => {
-  it('writes title, date, image and legend, saved as <filename>.pdf', async () => {
-    await exportPdf(
-      document.createElement('div'),
-      bounds,
-      { title: 'Plan', date: new Date(2026, 10, 12), legend: [{ color: '#ff0000', label: 'Critical' }, { color: 'rgba(0, 0, 0, 0.26)', label: 'Closed' }] },
-      'plan',
-    )
+  it('writes title, date and image (the legend is in the image), saved as <filename>.pdf', async () => {
+    await exportPdf(document.createElement('div'), bounds, { title: 'Plan', date: new Date(2026, 10, 12) }, 'plan')
     expect(pdf.addImage).toHaveBeenCalledOnce()
-    expect(pdf.text.mock.calls.map((c) => c[0])).toEqual(
-      expect.arrayContaining(['Plan', new Date(2026, 10, 12).toLocaleDateString(), 'Critical']),
-    )
-    expect(pdf.setFillColor.mock.calls.map((c) => c[0])).toEqual(['#ff0000', '#bdbdbd'])
+    expect(pdf.text.mock.calls.map((c) => c[0])).toEqual(['Plan', new Date(2026, 10, 12).toLocaleDateString()])
     expect(pdf.save).toHaveBeenCalledWith('plan.pdf')
+  })
+
+  it('renders the image at 600 dpi of its printed size, small or huge', async () => {
+    for (const width of [200, 20000]) {
+      vi.mocked(toPng).mockClear()
+      pdf.addImage.mockClear()
+      const b = { x: 0, y: 0, width, height: 100 }
+      await exportPdf(document.createElement('div'), b, { title: 'T', date: new Date() }, 'p')
+      const { width: w, pixelRatio } = vi.mocked(toPng).mock.calls[0][1]!
+      const printedMm = pdf.addImage.mock.calls[0][4] as number
+      expect(w! * pixelRatio!).toBeCloseTo((printedMm / 25.4) * 600)
+    }
   })
 })
 
@@ -272,5 +281,77 @@ describe('diagramToPng keeps every line, dash and arrowhead the canvas shows', (
     expect(viewport.querySelector('marker')).toBeNull()
     expect(root.querySelector('marker[id="m-default"]')).not.toBeNull()
     expect(viewport.outerHTML).toBe(before)
+  })
+})
+
+describe('revealClippedText', () => {
+  const setup = () => {
+    const root = document.createElement('div')
+    const box = document.createElement('div')
+    box.style.height = '64px'
+    box.style.overflow = 'hidden'
+    const title = document.createElement('p')
+    title.style.whiteSpace = 'nowrap'
+    title.style.textOverflow = 'ellipsis'
+    title.style.overflow = 'hidden'
+    title.textContent = 'A very long title that would be cut'
+    box.appendChild(title)
+    root.appendChild(box)
+    document.body.appendChild(root)
+    // jsdom has no layout: the title reports itself cut, the box its wrapped title as taller than itself.
+    Object.defineProperty(title, 'scrollWidth', { configurable: true, value: 300 })
+    Object.defineProperty(title, 'clientWidth', { configurable: true, value: 100 })
+    Object.defineProperty(box, 'scrollHeight', { configurable: true, value: 120 })
+    Object.defineProperty(box, 'clientHeight', { configurable: true, value: 64 })
+    Object.defineProperty(box, 'offsetHeight', { configurable: true, value: 64 })
+    return { root, box, title }
+  }
+  afterEach(() => {
+    document.body.innerHTML = ''
+  })
+
+  it('wraps an ellipsized title and grows the box clipping it, then restores both', () => {
+    const { root, box, title } = setup()
+    const restore = revealClippedText(root)
+    expect(title.style.whiteSpace).toBe('normal')
+    expect(title.style.textOverflow).toBe('clip')
+    expect(title.style.overflow).toBe('visible')
+    expect(box.style.overflow).toBe('visible')
+    expect(box.style.height).toBe('auto')
+    expect(box.style.minHeight).toBe('64px')
+    restore()
+    expect(title.style.whiteSpace).toBe('nowrap')
+    expect(title.style.textOverflow).toBe('ellipsis')
+    expect(title.style.overflow).toBe('hidden')
+    expect(box.style.height).toBe('64px')
+    expect(box.style.overflow).toBe('hidden')
+    expect(box.style.minHeight).toBe('')
+  })
+
+  it('keeps a title that fits on its one line, with no ellipsis or clip a wider font could trigger', () => {
+    const { root, box, title } = setup()
+    Object.defineProperty(title, 'scrollWidth', { configurable: true, value: 100 })
+    const restore = revealClippedText(root)
+    expect(title.style.whiteSpace).toBe('nowrap')
+    expect(title.style.textOverflow).toBe('clip')
+    expect(title.style.overflow).toBe('visible')
+    expect(box.style.height).toBe('64px')
+    expect(box.style.overflow).toBe('visible')
+    restore()
+    expect(title.style.textOverflow).toBe('ellipsis')
+    expect(title.style.overflow).toBe('hidden')
+    expect(box.style.overflow).toBe('hidden')
+  })
+
+  it('applies to every element capture and leaves the element as it was', async () => {
+    const { root, title } = setup()
+    let during = ''
+    vi.mocked(toSvg).mockImplementationOnce(async () => {
+      during = title.style.whiteSpace
+      return 'data:image/svg+xml,AAA'
+    })
+    await elementToSvg(root)
+    expect(during).toBe('normal')
+    expect(title.style.whiteSpace).toBe('nowrap')
   })
 })

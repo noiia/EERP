@@ -775,6 +775,33 @@ async function seedPbs(
   }
 }
 
+/**
+ * Two warehouses, a planned reception of three products and a planned delivery.
+ * Both moves stay planned: stock only changes when a person validates one
+ * (the form's Validate button), so the demo shows the workflow from its start.
+ */
+async function seedStock(products: { id: string }[]): Promise<SeedEntityResult[]> {
+  const places = await createMany<{ id: string }>('stock_location', [
+    { name: 'Main warehouse', kind: 'warehouse' },
+    { name: 'Overflow warehouse', kind: 'warehouse' },
+  ])
+  const [main] = places.records
+  const three = products.slice(0, 3)
+  if (!main || three.length < 3) return [places.result]
+  const day = 86_400_000
+  const moves = await createMany<{ id: string }>('stock_move', [
+    { move_type: 'reception', destination_location_id: main.id, planned_date: new Date(Date.now() + day).toISOString() },
+    { move_type: 'delivery', source_location_id: main.id, planned_date: new Date(Date.now() + 3 * day).toISOString() },
+  ])
+  const [reception, delivery] = moves.records
+  if (!reception || !delivery) return [places.result, moves.result]
+  const lines = await createMany('stock_move_line', [
+    ...three.map((p, i) => ({ move_id: reception.id, product_id: p.id, asked_qty: 10 * (i + 1), unit_cost: 40 + 10 * i })),
+    { move_id: delivery.id, product_id: three[0].id, asked_qty: 2 },
+  ])
+  return [places.result, moves.result, lines.result]
+}
+
 async function seedProjects(contacts: { records: { id: string }[]; bodies: Record<string, unknown>[] }): Promise<SeedEntityResult[]> {
   const results: SeedEntityResult[] = []
   const add = (r: SeedEntityResult) => results.push(r)
@@ -1061,6 +1088,7 @@ export async function seedDemoData(volume: SeedVolume = 'light', groups: string[
   results.push(quoteLinesOutcome.result)
   results.push(await applyStatuses('quote', quotesOutcome))
 
+  results.push(...(await seedStock(productsOutcome.records)))
   results.push(...(await seedProjects(contactsOutcome)))
 
   const preferences = await getMyLocalePreferences()

@@ -8,12 +8,12 @@
     "description": "Warehouse module — products and product variants",
     "app_mode": true,
     "menu_icon": "warehouse",
-    "depends": [],
+    "menu_color": "#a0782a",
+    "depends": ["auth"],
     "static_files": {
         "views": [
             "warehouse_views.ts"
         ]
     },
-    "is_service": true,
     "auto_install": true
 }

@@ -39,8 +39,10 @@ import {
   findPicture,
   generateReportPDF,
   onSessionExpired,
+  proxyPos,
   resolvePictureDataURL,
   streamPicture,
+  streamReportOutput,
   streamReportPDF,
 } from './ApiClient'
 import { ApiError } from './errors'
@@ -192,6 +194,7 @@ describe('ServerApiClient', () => {
 
     await createServerApiClient().list('crm', {
       in: { status: ['open', 'won'] },
+      nin: { stage: ['lost'] },
       gt: { score: '10' },
       gte: { created_at: '2026-01-01' },
       lt: { score: '100' },
@@ -201,6 +204,7 @@ describe('ServerApiClient', () => {
     const [url] = fetchMock.mock.calls[0] as unknown as [string]
     const query = new URL(url).searchParams
     expect(query.get('in[status]')).toBe('open,won')
+    expect(query.get('nin[stage]')).toBe('lost')
     expect(query.get('gt[score]')).toBe('10')
     expect(query.get('gte[created_at]')).toBe('2026-01-01')
     expect(query.get('lt[score]')).toBe('100')
@@ -620,6 +624,20 @@ describe('ServerApiClient', () => {
 // generateReportPDF/streamReportPDF — the /api/reports BFF route handlers'
 // call-site (docs/roadmaps/pdf-reports.md Phase 4), same session-cookie path
 // as the picture functions above (not the print route's separate tokenOverride).
+describe('proxyPos', () => {
+  it('forwards to /api/v1/pos<path> and relays a non-OK response untouched', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse(409, { error: { code: 'CHAIN_ERROR', message: 'x' } }))
+    vi.stubGlobal('fetch', fetchMock)
+    const res = await proxyPos('POST', '/sync', { a: 1 })
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
+    expect(url).toBe('http://api.test/api/v1/pos/sync')
+    expect(init.method).toBe('POST')
+    expect(init.body).toBe(JSON.stringify({ a: 1 }))
+    expect(authHeader(init)).toBe('Bearer old')
+    expect(res.status).toBe(409)
+  })
+})
+
 describe('generateReportPDF', () => {
   it('POSTs to Go and translates its download_url into this BFF\'s own proxy path', async () => {
     const fetchMock = vi.fn(async () =>
@@ -725,5 +743,20 @@ describe('streamReportPDF', () => {
     )
     const err = await captureError(streamReportPDF('nope'))
     expect(err.code).toBe('NOT_FOUND')
+  })
+
+  it('streams a recorded PDF inline, or as a download', async () => {
+    const fetchMock = vi.fn(async () => new Response('%PDF-bytes', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    await expect((await streamReportOutput('o1', false)).text()).resolves.toBe('%PDF-bytes')
+    await streamReportOutput('o1', true)
+    const urls = (fetchMock.mock.calls as unknown as [string][]).map(([url]) => url)
+    expect(urls).toEqual(['http://api.test/api/v1/reports/outputs/o1', 'http://api.test/api/v1/reports/outputs/o1?download=1'])
+  })
+
+  it('throws the ApiError Go answers (e.g. 403 without the report permission)', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => jsonResponse(403, { error: { code: 'FORBIDDEN', message: 'no' } })))
+    const err = await captureError(streamReportOutput('o1', false))
+    expect(err.code).toBe('FORBIDDEN')
   })
 })

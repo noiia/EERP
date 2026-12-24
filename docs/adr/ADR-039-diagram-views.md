@@ -22,7 +22,7 @@ its `viewModeDefaults`:
 |---|---|---|
 | `wbsParentField` | WBS | field holding the parent record (tree edges) |
 | `wbsGroupField` | WBS | one tree per value (e.g. `project_id`) |
-| `pertDependencies` | PERT | `{entity, fromField, toField}` dependency table, same shape as `ganttDependencies` |
+| `pertDependencies` | PERT | `{entity, fromField, toField, typeField?, lagField?}` dependency table, same shape as `ganttDependencies`; with the two optional fields edges show and compute their relation type and lag (ADR-041 § Critical path method) and a double-click edits them in the dependency wizard |
 | `pertHoursField` | PERT | estimate in hours (duration) |
 | `wbsOrderField` | WBS, PERT | dotted order number (`3.1.2`), optional — see below |
 
@@ -76,6 +76,13 @@ On both canvases, Shift+click adds a box to the selection and Shift+drag on empt
 selection rectangle (React Flow's own keys); dragging a selected box moves the whole selection, each
 box landing on the nearest free spot. A group move changes only the layout, never a WBS parent.
 
+Hovering a box (WBS, PERT, OBS, PBS canvases) or a Gantt bar highlights its network: the box, every
+ancestor and every descendant at any depth (links followed backwards, then forwards: parents and
+predecessors up, children and successors down) keep their look, everything else fades to 25% opacity
+(`relatedIds` in `core-front/packages/core-front/src/views/highlight.ts`). Siblings are not part of the
+network. In the Gantt the network is the parent tree plus the dependency links, folded rows included;
+nothing fades during a drag or an export.
+
 Box positions and folded branches are stored per user in `user_view_layout`, through
 `GET|PUT /api/v1/me/view_layout/:entity/:mode` (`mode` is `wbs` or `pert`). A second user sees their own
 layout, never the first one's. Edits to the records themselves (hours, parent, dependency arrows) are not
@@ -94,14 +101,50 @@ one parent share one vertical line. Wide project trees stay readable this way: a
 every level would push the leaves kilometers apart. Levels 1 and 2 keep the top-down rows. Display only:
 drops, numbers and parent links behave as before.
 
+Once a level-3 task shows level-4 children (unfolded), its whole family of level-3 siblings leaves the
+column and spreads in a top-down row under their level-2 parent, like levels 1 and 2. Each level-3 box
+then heads a column: its level-4 children (and deeper) stack under it as above. A family whose level-3
+tasks are all leaves, or all folded, keeps the single column.
+
 ### Export
 
-A PNG/PDF export draws every box in full (also when zoomed out) and prints its fields as plain wrapping
+A PNG/SVG/PDF export draws every box in full (also when zoomed out) and prints its fields as plain wrapping
 text, a label over each value, rather than the editing widgets: an input can't wrap, so a long name was
 clipped and a multi-line field showed a scrollbar in the image. Each box grows to its content. Many2one
 values print by label (read once for the whole diagram), dates and numbers in the workspace formats. The
 image is rendered at 3× when the browsers' canvas limits allow (16 000 px a side, 150 M pixels), else 2×,
 else 1×.
+
+No export loses text: for the capture only, `revealClippedText` (`views/diagram/export.ts`) wraps every
+text cut by an ellipsis or a line clamp and grows the boxes clipping it, in every project export (diagrams,
+Gantt, RACI, risk views). A text that fits keeps its single line but loses its ellipsis and clip, so a
+viewer whose font runs a little wider shows it a few pixels long rather than as "Tas…". On a diagram canvas a grown box then pushes the boxes below it in its column down
+by its growth, keeping their gaps (`pushDown`, `collide.ts`), so none covers another; the positions are
+never saved.
+
+The Gantt's export is the whole plan, not the window on screen: three one-row reads find the first and
+last day the list's scheduled tasks cover, the timeline is redrawn over that span at the current zoom
+(whole columns, a fixed width per day: 48 px in Day, 16 in Week, 5 in Month), every row unfolded and every
+title on one line, and the capture waits until that span's tasks and their dependency links are read
+(60 s at most). It holds the Gantt's 1 000-task cap; the screen returns to its own range afterwards.
+The Gantt's dependency arrows are plain positioned boxes and a CSS-triangle head, like its bars, not an
+inline `<svg>`: an SVG export carries the page as HTML inside a `<foreignObject>`, and a nested svg there
+(its `url(#marker)` arrowheads, `%` coordinates, `currentColor`) is what SVG viewers render least
+consistently — the arrows went missing while the bars showed.
+
+Folds decide what an export holds: the WBS exports the boxes on screen, so a folded branch is
+left out. The WBS **Layers** menu folds whole levels at once: one checkbox per task level, named
+by its shape ("Layer X", "Layer X.Y", "Layer X.Y.Z"…); unticking level *k* folds every box of
+level *k − 1* that has children (level 0 = the group roots, so "Layer X" is disabled without
+groups), ticking it unfolds every box above it, and a level partly folded by hand shows as
+indeterminate. These are the canvas's own folds, saved with the user's layout.
+
+PERT's **Critical path only** button switches to a read-only canvas of the critical boxes and the
+critical arrows alone, made to be exported: the chain, in earliest-start order, is folded into a
+landscape rectangle (`layoutRectangle`) read line by line, first step top-left, last bottom-right
+(a short last line is right-aligned). Up to 4 boxes stay one line; more take ⌈√(4n/3)⌉ columns
+(12 boxes: 4 × 3). That canvas never reads or saves the user's PERT layout; the button again
+returns to the full diagram. It is disabled on a dependency cycle (no critical path).
 
 ### Removing tasks from the PERT
 
@@ -145,8 +188,13 @@ labels below the same zoom.
 
 ### Client-side export
 
-PNG and PDF are produced in the browser (`html-to-image` + `jspdf`, loaded on the first export), not through
-`internal/reports`. That pipeline renders a server-known print route; the server cannot see the
+PNG, SVG and PDF are produced in the browser (`html-to-image` + `jspdf`, loaded on the first export), not through
+`internal/reports`. The SVG is html-to-image's vector capture of the same element the PNG is taken from (same
+framing, background and edge preparation, no pixel ratio): boxes are HTML inside `<foreignObject>`, which browsers
+and Inkscape render but some vector editors show as empty, so the PNG stays the format for slides and documents.
+Every project-task view with an Export menu (WBS, PERT, OBS, PBS, Gantt and its roadmap, RACI, the risk matrix,
+Ishikawa and register) offers it. Each diagram's legend is drawn inside the captured element, so all three formats carry it
+([ADR-049](ADR-049-diagram-legends.md)). That pipeline renders a server-known print route; the server cannot see the
 user's arrangement, which lives in their layout and the current viewport.
 
 ### PERT conventions
@@ -154,7 +202,7 @@ user's arrangement, which lives in their layout and the current viewport.
 - 8 hours = 1 day; durations and dates are in calendar days.
 - A task with no estimate counts as 1 day and carries a "No estimate" badge.
 - Time zero is the earliest start among the drawn tasks.
-- Critical = slack < 1e-6 days.
+- The critical path method is the schedule's ([ADR-041](ADR-041-project-analytics-views.md) § Critical path method): leaf tasks are the activities (the `wbsParentField` makes summaries), a `date_start` is a start-no-earlier-than constraint, critical = on the longest path or zero total float (1e-6 days), and each box shows its slack, free slack and, on a zero-float critical task, its drag.
 - Dependency rows are read from both ends (`in[toField]` and `in[fromField]`), so a link whose other end is filtered out is counted as a hidden link and not drawn (over the cap, nothing is drawn at all).
 - A record whose `closed` field is `true` is drawn faded — the one column name the engine assumes; it still counts in the critical path.
 - A dependency cycle disables the critical path, with a warning.
@@ -193,6 +241,22 @@ company field, a `canEdit` guard).
   the pin is lost.
 - *Controlled canvas.* `DiagramCanvas` takes `positions` + `onMove` (a rejected write snaps the box
   back) and never reads or saves a per-user layout in this mode; boxes never placed are laid out like WBS.
+- *Folding.* A box with children carries a chevron that hides its branch (a `+N` count shows how
+  many boxes are hidden); folded boxes and their lines leave the canvas, the auto-layout and the
+  export. Folds are a reading aid, not part of the shared chart: they live in the view and reset on
+  reload, since saving them per user would need the per-user layout this mode deliberately has none of.
+- *Balanced families.* An org chart grows sideways (many people per manager), which leaves the
+  screen's height empty and shrinks every box once fitted. The OBS auto-layout (*Re-arrange*, and
+  never-placed boxes) is `layoutTreeGrid`. Levels 1 and 2 each share one horizontal line (amended
+  2026-11-20): the roots sit side by side on the top row and every root's children side by side on
+  the row below, however many, so the chart's first two levels read as two ranks. From level 3 on,
+  a parent with up to 3 children has them side by side under it; with more, they go in a grid of
+  ⌈√n⌉ columns (each cell holding the child's whole subtree), so a large deep family stays about
+  as tall as it is wide instead of hanging as one vertical column. A grid child is entered from the
+  left by a bus line (`BusEdge`: down from the parent, along the gap above the grid, down the gap
+  left of the child's subtree, into the child), chosen from the tree's shape (`treeGridEdges`: more
+  than 3 siblings under a non-root parent), not the saved positions, so it holds after a reload or
+  a hand move. PBS uses the same layout and lines.
 - *Colors.* A box has a free `#rrggbb` color; the text color is derived for contrast.
 - *Deleting.* Deleting a box clears its children's `parent_id` in the same transaction, so the
   children become roots instead of disappearing.

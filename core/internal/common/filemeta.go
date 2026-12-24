@@ -64,14 +64,17 @@ func (fmMap FileMetaMap) CheckDependencies() (bool, map[string][]string) {
 	missingDeps := make(map[string][]string, len(fmMap))
 
 	for _, fileMeta := range fmMap {
-		existingDeps[filepath.Base(filepath.Dir(fileMeta.Path))] = fileMeta.Active
+		existingDeps[filepath.Base(filepath.Dir(fileMeta.Path))] = true
 	}
 
-	Logger.Debug("existing maps and active status", zap.Any("deps", existingDeps))
+	Logger.Debug("existing modules", zap.Any("deps", existingDeps))
 
+	// Only presence counts: every module loads active or not, and `active` is owned
+	// by the database (ADR-047), so an inactive dependency in a module.json EERP
+	// rewrote (e.g. a deactivation on another database) must not block a boot.
 	for _, fileMeta := range fmMap {
 		for _, deps := range fileMeta.Dependences {
-			if active, ok := existingDeps[deps]; !ok || !active {
+			if !existingDeps[deps] {
 				missingDeps[deps] = append(missingDeps[deps], filepath.Base(filepath.Dir(fileMeta.Path)))
 			}
 		}

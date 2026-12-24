@@ -1,5 +1,6 @@
 'use server'
-import { ApiError, apiRequest } from '@eerp/core-front/server'
+import { apiRequest } from '@eerp/core-front/server'
+import { attempt, type SaveResult } from './save-result'
 
 // Server Actions for Settings -> Global settings -> Integrations: the
 // workspace's OpenStreetMap (Nominatim) connector, used to autocomplete
@@ -9,12 +10,6 @@ import { ApiError, apiRequest } from '@eerp/core-front/server'
 // by settings:integrations:read|write. Mutations return a result object
 // instead of throwing — Next masks errors thrown inside Server Actions in
 // production.
-
-export type SaveResult = { ok: true } | { ok: false; message: string }
-
-function failure(e: unknown, fallback: string): SaveResult {
-  return { ok: false, message: e instanceof ApiError ? e.message : fallback }
-}
 
 export interface OSMConnector {
   enabled: boolean
@@ -36,10 +31,8 @@ export async function getOSMConnector(): Promise<OSMConnector> {
 /** Save the workspace's OSM connector config. Go authorizes: callers without
  * settings:integrations:write get the error envelope back as a message. */
 export async function setOSMConnector(connector: OSMConnector): Promise<SaveResult> {
-  try {
-    await apiRequest('PUT', '/settings/integrations/osm', connector)
-    return { ok: true }
-  } catch (e) {
-    return failure(e, 'Could not save the OpenStreetMap connector.')
-  }
+  return attempt(
+    () => apiRequest('PUT', '/settings/integrations/osm', connector),
+    'Could not save the OpenStreetMap connector.',
+  )
 }

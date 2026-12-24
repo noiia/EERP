@@ -6,6 +6,7 @@ package project
 
 import (
 	"core/internal/module"
+	"core/internal/settings"
 	"core/orm"
 )
 
@@ -20,6 +21,8 @@ func (m *projectModule) Name() string { return "project" }
 func (m *projectModule) Register() error {
 	p := currentPermissions
 	for _, err := range []error{
+		settings.RegisterGraphPreset("project_task", taskGraphPreset),
+		settings.RegisterGraphPreset("project_risk", riskGraphPreset),
 		orm.Register[Project](orm.WithTableName("project"), orm.WithRowScope(ProjectScope(p)),
 			orm.WithReadOnlyFields("task_count", "planned_hours", "spent_hours")),
 		orm.Register[ProjectMember](orm.WithTableName("project_member"), orm.WithRowScope(ChildScope(p))),
@@ -48,6 +51,7 @@ func (m *projectModule) Register() error {
 		orm.Register[ProjectBaselineTask](orm.WithTableName("project_baseline_task"), orm.WithRowScope(ChildScope(p))),
 		orm.Register[ProjectTaskRaci](orm.WithTableName("project_task_raci"), orm.WithRowScope(TaskChildScope(p))),
 		orm.Register[ProjectCapacity](orm.WithTableName("project_capacity")),
+		orm.Register[ProjectZone](orm.WithTableName("project_zone"), orm.WithRowScope(ChildScope(p))),
 		orm.Register[ProjectPbsItem](orm.WithTableName("project_pbs_item"), orm.WithRowScope(ChildScope(p)),
 			orm.WithReadOnlyFields("task_count", "done_count")),
 	} {

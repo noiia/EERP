@@ -41,6 +41,9 @@ msgstr ""
 msgid "Core"
 msgstr ""
 
+msgid "Cron builder"
+msgstr ""
+
 msgid "PDF worker"
 msgstr ""
 
@@ -432,7 +435,6 @@ msgstr ""
 
 msgid "shown"
 msgstr ""
-
 
 msgid "ERP"
 msgstr ""
@@ -977,7 +979,6 @@ msgstr ""
 
 msgid "Maximum number of events"
 msgstr ""
-
 
 msgid "Event page"
 msgstr ""
@@ -2472,6 +2473,12 @@ msgstr ""
 msgid "No results"
 msgstr ""
 
+msgid "Applications"
+msgstr ""
+
+msgid "Pages"
+msgstr ""
+
 msgid "Searching…"
 msgstr ""
 
@@ -2646,6 +2653,36 @@ msgstr ""
 msgid "Export PDF"
 msgstr ""
 
+msgid "Export SVG"
+msgstr ""
+
+msgid "Export PNG (simple)"
+msgstr ""
+
+msgid "Export PDF (simple)"
+msgstr ""
+
+msgid "Export SVG (simple)"
+msgstr ""
+
+msgid "Export PNG (complete)"
+msgstr ""
+
+msgid "Export PDF (complete)"
+msgstr ""
+
+msgid "Export SVG (complete)"
+msgstr ""
+
+msgid "Export XLSX"
+msgstr ""
+
+msgid "Export CSV"
+msgstr ""
+
+msgid "Risk register"
+msgstr ""
+
 msgid "Fit view"
 msgstr ""
 
@@ -2769,6 +2806,9 @@ msgstr ""
 msgid "After remediation"
 msgstr ""
 
+msgid "Temperature"
+msgstr ""
+
 msgid "Now"
 msgstr ""
 
@@ -2850,6 +2890,9 @@ msgstr ""
 msgid "Dependency cycle: no critical path"
 msgstr ""
 
+msgid "The export timed out while loading the tasks."
+msgstr ""
+
 msgid "PBS"
 msgstr ""
 
@@ -2871,70 +2914,10 @@ msgstr ""
 msgid "No milestone yet for {name}"
 msgstr ""
 
-msgid "New note"
-msgstr ""
-
-msgid "Invalid note file."
-msgstr ""
-
-msgid "This note contains formatting that this editor does not support."
-msgstr ""
-
-msgid "Discard unsaved changes?"
-msgstr ""
-
 msgid "Strikethrough"
 msgstr ""
 
-msgid "Task list"
-msgstr ""
-
-msgid "Blockquote"
-msgstr ""
-
 msgid "Code block"
-msgstr ""
-
-msgid "Subscript"
-msgstr ""
-
-msgid "Superscript"
-msgstr ""
-
-msgid "This note has changed. Reopen it before saving again."
-msgstr ""
-
-msgid "Only .ocnote files can be edited as notes."
-msgstr ""
-
-msgid "The note is too large."
-msgstr ""
-
-msgid "The note must contain a Tiptap JSON document."
-msgstr ""
-
-msgid "The note version is required."
-msgstr ""
-
-msgid "Align left"
-msgstr ""
-
-msgid "Align center"
-msgstr ""
-
-msgid "Align right"
-msgstr ""
-
-msgid "Insert table"
-msgstr ""
-
-msgid "Insert image"
-msgstr ""
-
-msgid "Image address"
-msgstr ""
-
-msgid "Text color"
 msgstr ""
 
 msgid "Download"
@@ -2943,157 +2926,25 @@ msgstr ""
 msgid "Loading…"
 msgstr ""
 
-msgid "Document tools"
-msgstr ""
-
-msgid "Text style"
-msgstr ""
-
-msgid "Normal text"
-msgstr ""
-
-msgid "Font family"
-msgstr ""
-
-msgid "Font size"
-msgstr ""
-
 msgid "Default"
-msgstr ""
-
-msgid "Line spacing"
-msgstr ""
-
-msgid "Justify"
-msgstr ""
-
-msgid "Custom color"
-msgstr ""
-
-msgid "Reset color"
 msgstr ""
 
 msgid "Table size"
 msgstr ""
 
-msgid "Add row above"
-msgstr ""
-
-msgid "Add row below"
-msgstr ""
-
-msgid "Add column before"
-msgstr ""
-
-msgid "Add column after"
-msgstr ""
-
-msgid "Toggle header row"
-msgstr ""
-
-msgid "Merge cells"
-msgstr ""
-
-msgid "Split cell"
-msgstr ""
-
-msgid "Delete row"
-msgstr ""
-
-msgid "Delete column"
-msgstr ""
-
-msgid "Delete table"
-msgstr ""
-
-msgid "Upload image"
-msgstr ""
-
-msgid "Image from URL"
-msgstr ""
-
-msgid "Remove image"
-msgstr ""
-
-msgid "Horizontal line"
-msgstr ""
-
-msgid "Clear formatting"
-msgstr ""
-
 msgid "Link address"
-msgstr ""
-
-msgid "Link text"
-msgstr ""
-
-msgid "Enter a valid address."
 msgstr ""
 
 msgid "Insert"
 msgstr ""
 
-msgid "Choose an image smaller than 5 MB."
-msgstr ""
-
-msgid "The image could not be loaded."
-msgstr ""
-
-msgid "Find and replace"
-msgstr ""
-
-msgid "Find in document"
-msgstr ""
-
-msgid "Replace with"
-msgstr ""
-
-msgid "Replace all"
-msgstr ""
-
-msgid "Previous result"
-msgstr ""
-
-msgid "Next result"
-msgstr ""
-
-msgid "Match case"
-msgstr ""
-
-msgid "Whole words"
-msgstr ""
-
-msgid "Close search"
-msgstr ""
-
-msgid "Document outline"
-msgstr ""
-
 msgid "Outline"
-msgstr ""
-
-msgid "Close outline"
 msgstr ""
 
 msgid "Headings"
 msgstr ""
 
-msgid "Untitled heading"
-msgstr ""
-
-msgid "Add headings to navigate your document."
-msgstr ""
-
-msgid "Note content"
-msgstr ""
-
-msgid "Code language"
-msgstr ""
-
 msgid "Print"
-msgstr ""
-
-msgid "Allow pop-ups to print this document."
 msgstr ""
 
 msgid "words"
@@ -3108,16 +2959,274 @@ msgstr ""
 msgid "Read only"
 msgstr ""
 
-msgid "Your changes have not been saved yet."
-msgstr ""
-
 msgid "Keep editing"
 msgstr ""
 
-msgid "Discard changes"
+msgid "Records: {n}"
 msgstr ""
 
-msgid "Records: {n}"
+msgid "Diagram"
+msgstr ""
+
+msgid "Refresh"
+msgstr ""
+
+msgid "Source"
+msgstr ""
+
+msgid "Configure"
+msgstr ""
+
+msgid "New document"
+msgstr ""
+
+msgid "Document type"
+msgstr ""
+
+msgid "Document"
+msgstr ""
+
+msgid "Spreadsheet"
+msgstr ""
+
+msgid "Presentation"
+msgstr ""
+
+msgid "Opening document"
+msgstr ""
+
+msgid "Euro-Office is not configured."
+msgstr ""
+
+msgid "The document could not be opened. Try again or download the file."
+msgstr ""
+
+msgid "Euro-Office did not respond. Try again or download the file."
+msgstr ""
+
+msgid "Close document?"
+msgstr ""
+
+msgid "Changes are still being sent to Euro-Office. Keep this document open until synchronization is complete."
+msgstr ""
+
+msgid "Close anyway"
+msgstr ""
+
+msgid "Euro-Office reported an error. Keep the document open or download a copy from its File menu."
+msgstr ""
+
+msgid "Reload document?"
+msgstr ""
+
+msgid "Reload anyway"
+msgstr ""
+
+msgid "Risk matrix"
+msgstr ""
+
+msgid "days"
+msgstr ""
+
+msgid "Slack"
+msgstr ""
+
+msgid "Current risk"
+msgstr ""
+
+msgid "Residual risk"
+msgstr ""
+
+msgid "Snapshot"
+msgstr ""
+
+msgid "Tasks"
+msgstr ""
+
+msgid "No scheduled tasks"
+msgstr ""
+
+msgid "No dates"
+msgstr ""
+
+msgid "No records for this diagram"
+msgstr ""
+
+msgid "Unscored risks"
+msgstr ""
+
+msgid "Dependency cycle: critical path unavailable"
+msgstr ""
+
+msgid "* Estimated duration: 1 day"
+msgstr ""
+
+msgid "Partial diagram: record limit reached"
+msgstr ""
+
+msgid "Insert ERP diagram"
+msgstr ""
+
+msgid "Update ERP diagram"
+msgstr ""
+
+msgid "Insert diagram"
+msgstr ""
+
+msgid "Update diagram"
+msgstr ""
+
+msgid "Search projects…"
+msgstr ""
+
+msgid "Loading diagram"
+msgstr ""
+
+msgid "Select a project to preview its diagram."
+msgstr ""
+
+msgid "The diagram is embedded as a snapshot, including in PDF exports. Double-click it in Euro-Office to refresh its data or change its settings."
+msgstr ""
+
+msgid "The original diagram source is unavailable or access was denied."
+msgstr ""
+
+msgid "The original project is unavailable or access was denied."
+msgstr ""
+
+msgid "Projects could not be loaded."
+msgstr ""
+
+msgid "The diagram could not be loaded. Check your access and try again."
+msgstr ""
+
+msgid "The diagram could not be inserted. Try again."
+msgstr ""
+
+msgid "No diagram source is available for your account. Enable a module with project diagrams and check your permissions."
+msgstr ""
+
+msgid "The diagram editor could not be loaded. Try again."
+msgstr ""
+
+msgid "Loading diagram editor"
+msgstr ""
+
+# ── Plan exchange with GanttProject: the Gantt toolbar menus and the import
+# wizard (docs/adr/ADR-042-project-plan-exchange.md) ─────────────────────────
+
+msgid "Import"
+msgstr ""
+
+msgid "Choose a plan file to compare with this project."
+msgstr ""
+
+msgid "Plan file"
+msgstr ""
+
+msgid "The file is too large."
+msgstr ""
+
+msgid "1 warning"
+msgstr ""
+
+msgid "{n} warnings"
+msgstr ""
+
+msgid "Select all"
+msgstr ""
+
+msgid "Select all removals"
+msgstr ""
+
+msgid "{n} of {m} selected"
+msgstr ""
+
+msgid "No changes"
+msgstr ""
+
+msgid "new"
+msgstr ""
+
+msgid "Select change"
+msgstr ""
+
+msgid "(was unscheduled)"
+msgstr ""
+
+msgid "has"
+msgstr ""
+
+msgid "1 timesheet"
+msgstr ""
+
+msgid "{n} timesheets"
+msgstr ""
+
+msgid "1 risk link"
+msgstr ""
+
+msgid "{n} risk links"
+msgstr ""
+
+msgid "1 subtask"
+msgstr ""
+
+msgid "{n} subtasks"
+msgstr ""
+
+msgid "The project changed since the preview"
+msgstr ""
+
+msgid "1 change applied"
+msgstr ""
+
+msgid "{n} changes applied"
+msgstr ""
+
+msgid "Apply 1 change"
+msgstr ""
+
+msgid "Apply {n} changes"
+msgstr ""
+
+msgid "Preview again"
+msgstr ""
+
+msgid "under"
+msgstr ""
+
+msgid "after"
+msgstr ""
+
+msgid "Update"
+msgstr ""
+
+msgid "Depends on"
+msgstr ""
+
+msgid "Remove dependency"
+msgstr ""
+
+msgid "Assign"
+msgstr ""
+
+msgid "Unassign"
+msgstr ""
+
+msgid "Create milestone"
+msgstr ""
+
+msgid "Update milestone"
+msgstr ""
+
+msgid "Delete milestone"
+msgstr ""
+
+msgid "Dates"
+msgstr ""
+
+msgid "Planned h."
 msgstr ""
 
 msgid "Add task"
@@ -3127,4 +3236,1177 @@ msgid "Remove from diagram"
 msgstr ""
 
 msgid "No match"
+msgstr ""
+
+msgid "EERP could not be reached. Try again."
+msgstr ""
+
+msgid "Connecting apps to EERP is not enabled on this server."
+msgstr ""
+
+msgid "Return to the application"
+msgstr ""
+
+msgid "{app} wants to use EERP on your behalf, through its MCP connector."
+msgstr ""
+
+msgid "Request from {host}. It will see and do only what your own roles allow, until you revoke it in Settings → Account."
+msgstr ""
+
+msgid "Deny"
+msgstr ""
+
+msgid "Allow"
+msgstr ""
+
+msgid "Connect {app}?"
+msgstr ""
+
+msgid "Connect an app"
+msgstr ""
+
+msgid "never"
+msgstr ""
+
+msgid "Authorized apps"
+msgstr ""
+
+msgid "AI assistants you connected to EERP through MCP. They act with your own permissions."
+msgstr ""
+
+msgid "No app is connected."
+msgstr ""
+
+msgid "Revoke"
+msgstr ""
+
+msgid "Connected"
+msgstr ""
+
+msgid "Last used"
+msgstr ""
+
+msgid "Expand all"
+msgstr ""
+
+msgid "Collapse all"
+msgstr ""
+
+msgid "Layers"
+msgstr ""
+
+msgid "Layer {n}"
+msgstr ""
+
+msgid "Critical path only"
+msgstr ""
+
+msgid "PERT - critical path"
+msgstr ""
+
+msgid "Filter the list on one {name} to see this."
+msgstr ""
+
+# Settings → Developer → Automated backups
+msgid "Action failed."
+msgstr ""
+
+msgid "Automated backups"
+msgstr ""
+
+msgid "Automated backups are not configured on this server (backup_dir in the configuration file)."
+msgstr ""
+
+msgid "Backup history"
+msgstr ""
+
+msgid "Backup running."
+msgstr ""
+
+msgid "Backup started."
+msgstr ""
+
+msgid "Backups"
+msgstr ""
+
+msgid "Cancel backup"
+msgstr ""
+
+msgid "Cancelled"
+msgstr ""
+
+msgid "Clean up now"
+msgstr ""
+
+msgid "Daily"
+msgstr ""
+
+msgid "Day of the month"
+msgstr ""
+
+msgid "Days"
+msgstr ""
+
+msgid "Details"
+msgstr ""
+
+msgid "Each run writes one restorable zip per database (S3 files included) into"
+msgstr ""
+
+msgid "Enable automated backups"
+msgstr ""
+
+msgid "Enabled"
+msgstr ""
+
+msgid "Ended"
+msgstr ""
+
+msgid "Every (hours)"
+msgstr ""
+
+msgid "Every X hours"
+msgstr ""
+
+msgid "Frequency"
+msgstr ""
+
+msgid "Friday"
+msgstr ""
+
+msgid "ID"
+msgstr ""
+
+msgid "Include S3 files"
+msgstr ""
+
+msgid "Keep local backups (days)"
+msgstr ""
+
+msgid "Keep this well above Backrest's snapshot interval. The newest backup is always kept."
+msgstr ""
+
+msgid "Last failure"
+msgstr ""
+
+msgid "Last success"
+msgstr ""
+
+msgid "Local backups"
+msgstr ""
+
+msgid "Monday"
+msgstr ""
+
+msgid "Monthly"
+msgstr ""
+
+msgid "Next run"
+msgstr ""
+
+msgid "No backup has run yet."
+msgstr ""
+
+msgid "Nothing to cancel."
+msgstr ""
+
+msgid "Point Backrest at that folder, mounted read-only: its snapshots are separate from these runs."
+msgstr ""
+
+msgid "Removed {n} expired backups."
+msgstr ""
+
+msgid "Run now"
+msgstr ""
+
+msgid "Running"
+msgstr ""
+
+msgid "Saturday"
+msgstr ""
+
+msgid "Scheduler"
+msgstr ""
+
+msgid "Size"
+msgstr ""
+
+msgid "Started"
+msgstr ""
+
+msgid "Starting at"
+msgstr ""
+
+msgid "Success"
+msgstr ""
+
+msgid "Sunday"
+msgstr ""
+
+msgid "Thursday"
+msgstr ""
+
+msgid "Time"
+msgstr ""
+
+msgid "Timezone"
+msgstr ""
+
+msgid "Tuesday"
+msgstr ""
+
+msgid "Wednesday"
+msgstr ""
+
+msgid "Weekly"
+msgstr ""
+
+msgid "Writing {db}…"
+msgstr ""
+
+msgid "Last modified"
+msgstr ""
+
+msgid "More actions"
+msgstr ""
+
+msgid "Timeline"
+msgstr ""
+
+msgid "Roadmap"
+msgstr ""
+
+msgid "Gantt view"
+msgstr ""
+
+msgid "No milestones yet."
+msgstr ""
+
+msgid "Risks to export"
+msgstr ""
+
+msgid "Clear selection"
+msgstr ""
+
+msgid "Residual"
+msgstr ""
+
+msgid "Low"
+msgstr ""
+
+msgid "High"
+msgstr ""
+
+msgid "Priority"
+msgstr ""
+
+msgid "Capacity"
+msgstr ""
+
+msgid "Show all"
+msgstr ""
+
+msgid "Show less"
+msgstr ""
+
+msgid "h/week"
+msgstr ""
+
+msgid "Workspace-wide"
+msgstr ""
+
+msgid "Export {label}"
+msgstr ""
+
+msgid "Import {label}"
+msgstr ""
+
+msgid "Create “{name}” ({n} tasks)"
+msgstr ""
+
+msgid "MS Project's .mpp format can't be read. In MS Project, use File → Save As → XML Format, then pick that file."
+msgstr ""
+
+msgid "Confirm"
+msgstr ""
+
+msgid "Runs once"
+msgstr ""
+
+msgid "Invalid schedule"
+msgstr ""
+
+msgid "Every hour"
+msgstr ""
+
+msgid "Every day at 00:00"
+msgstr ""
+
+msgid "Every Sunday at 00:00"
+msgstr ""
+
+msgid "On day 1 of every month at 00:00"
+msgstr ""
+
+msgid "Every 1 January at 00:00"
+msgstr ""
+
+msgid "Every day at {time}"
+msgstr ""
+
+msgid "Every weekday at {time}"
+msgstr ""
+
+msgid "Every {day} at {time}"
+msgstr ""
+
+msgid "On day {day} of every month at {time}"
+msgstr ""
+
+msgid "Every hour at minute {minute}"
+msgstr ""
+
+msgid "Every {n} minutes"
+msgstr ""
+
+msgid "Custom schedule: {expr}"
+msgstr ""
+
+msgid "Line"
+msgstr ""
+
+msgid "Code cron limits"
+msgstr ""
+
+msgid "A code cron that goes past one of these limits is stopped and its run marked failed."
+msgstr ""
+
+msgid "Memory per run (MB)"
+msgstr ""
+
+msgid "Time per run (seconds)"
+msgstr ""
+
+msgid "API calls per run"
+msgstr ""
+
+msgid "Module data deleted"
+msgstr ""
+
+msgid "Module data purge failed"
+msgstr ""
+
+msgid "Delete data"
+msgstr ""
+
+msgid "Deactivate the module first."
+msgstr ""
+
+msgid "Data deletion is scheduled for this module."
+msgstr ""
+
+msgid "Data deletion scheduled {date}"
+msgstr ""
+
+msgid "Data deleted"
+msgstr ""
+
+msgid "Delete the data of {module} on {date}?"
+msgstr ""
+
+msgid "Tables deleted: {tables}"
+msgstr ""
+
+msgid "All data stored by this module will be deleted for every company on that date. You can roll it back until then from Settings → Developer."
+msgstr ""
+
+msgid "Data deletion"
+msgstr ""
+
+msgid "Module data deleted from the App Store stays recoverable until its countdown ends."
+msgstr ""
+
+msgid "No data deletion requested."
+msgstr ""
+
+msgid "Module"
+msgstr ""
+
+msgid "Tables"
+msgstr ""
+
+msgid "Rows"
+msgstr ""
+
+msgid "Requested by"
+msgstr ""
+
+msgid "Requested at"
+msgstr ""
+
+msgid "Purge in"
+msgstr ""
+
+msgid "Pending"
+msgstr ""
+
+msgid "Done"
+msgstr ""
+
+msgid "Rolled back"
+msgstr ""
+
+msgid "Roll back"
+msgstr ""
+
+msgid "Delay before deletion (days)"
+msgstr ""
+
+msgid "Deactivating {module} also deactivates the modules that depend on it:"
+msgstr ""
+
+msgid "Deactivate all"
+msgstr ""
+
+msgid "Activating {module} also activates the modules it depends on:"
+msgstr ""
+
+msgid "Activate all"
+msgstr ""
+
+msgid "Read cache"
+msgstr ""
+
+msgid "The read cache is off (no redis_url)."
+msgstr ""
+
+msgid "Could not load the read cache statistics."
+msgstr ""
+
+msgid "Lookups"
+msgstr ""
+
+msgid "Hits"
+msgstr ""
+
+msgid "Stored"
+msgstr ""
+
+msgid "Skipped"
+msgid "Reorder"
+msgstr ""
+
+msgid "Reset order"
+msgstr ""
+
+msgid "Move down"
+msgstr ""
+
+msgid "The order could not be saved."
+msgstr ""
+
+#: src/views/password-policy.tsx, app/settings/authentication/PasswordPolicyForm.tsx
+msgid "Password rules"
+msgstr ""
+
+#: src/views/password-policy.tsx, app/settings/authentication/PasswordPolicyForm.tsx
+msgid "At least {n} characters"
+msgstr ""
+
+#: src/views/password-policy.tsx, app/settings/authentication/PasswordPolicyForm.tsx
+msgid "At most 72 bytes"
+msgstr ""
+
+#: src/views/password-policy.tsx, app/settings/authentication/PasswordPolicyForm.tsx
+msgid "An uppercase letter"
+msgstr ""
+
+#: src/views/password-policy.tsx, app/settings/authentication/PasswordPolicyForm.tsx
+msgid "A lowercase letter"
+msgstr ""
+
+#: src/views/password-policy.tsx, app/settings/authentication/PasswordPolicyForm.tsx
+msgid "A digit"
+msgstr ""
+
+#: src/views/password-policy.tsx, app/settings/authentication/PasswordPolicyForm.tsx
+msgid "A special character"
+msgstr ""
+
+#: src/views/password-policy.tsx, app/settings/authentication/PasswordPolicyForm.tsx
+msgid "The password does not meet the rules below."
+msgstr ""
+
+#: src/views/password-policy.tsx, app/settings/authentication/PasswordPolicyForm.tsx
+msgid "Password policy"
+msgstr ""
+
+#: src/views/password-policy.tsx, app/settings/authentication/PasswordPolicyForm.tsx
+msgid "Minimum length"
+msgstr ""
+
+#: src/views/password-policy.tsx, app/settings/authentication/PasswordPolicyForm.tsx
+msgid "Save password policy"
+msgstr ""
+
+#: src/views/password-policy.tsx, app/settings/authentication/PasswordPolicyForm.tsx
+msgid "Applies when a password is set (new accounts, password changes); existing passwords keep working."
+msgstr ""
+
+#: src/views/password-policy.tsx, app/settings/authentication/PasswordPolicyForm.tsx
+msgid "Could not load the password policy."
+msgstr ""
+
+#: src/views/password-policy.tsx
+msgid "Password strength"
+msgstr ""
+
+#: src/views/password-policy.tsx
+msgid "Weak"
+msgstr ""
+
+#: src/views/password-policy.tsx
+msgid "Fair"
+msgstr ""
+
+#: src/views/password-policy.tsx
+msgid "Good"
+msgstr ""
+
+#: src/views/password-policy.tsx
+msgid "Strong"
+msgstr ""
+
+#: src/views/office-file.tsx
+msgid "Document bar"
+msgstr ""
+
+#: src/views/office-file.tsx
+msgid "Show the document bar"
+msgstr ""
+
+#: src/views/office-file.tsx
+msgid "Hide the document bar"
+msgstr ""
+
+msgid "Free slack: {n} d"
+msgstr ""
+
+msgid "Drag: {n} d"
+msgstr ""
+
+msgid "Critical path to"
+msgstr ""
+
+msgid "Project end"
+msgstr ""
+
+msgid "Module indicator"
+msgstr ""
+
+msgid "Unit"
+msgstr ""
+
+msgid "Dependency"
+msgstr ""
+
+msgid "Relation type"
+msgstr ""
+
+msgid "Finish to start"
+msgstr ""
+
+msgid "Start to start"
+msgstr ""
+
+msgid "Finish to finish"
+msgstr ""
+
+msgid "Start to finish"
+msgstr ""
+
+msgid "Lag (days)"
+msgstr ""
+
+msgid "Negative for a lead"
+msgstr ""
+
+msgid "A whole number from -365 to 365"
+msgstr ""
+
+msgid "Edit dependency"
+msgstr ""
+
+msgid "broken by the planned dates"
+msgstr ""
+
+msgid "Change dependency"
+msgstr ""
+
+msgid "Linked task"
+msgstr ""
+
+msgid "Lag"
+msgstr ""
+
+msgid "Add dependency"
+msgstr ""
+
+msgid "Add dependency…"
+msgstr ""
+
+msgid "{task} is the:"
+msgstr ""
+
+msgid "Successor"
+msgstr ""
+
+msgid "Predecessor"
+msgstr ""
+
+msgid "No task can be linked"
+msgstr ""
+
+msgid "Next"
+msgstr ""
+
+msgid "Predecessors"
+msgstr ""
+
+msgid "Successors"
+msgstr ""
+
+msgid "{b} can start when {a} finishes"
+msgstr ""
+
+msgid "{b} can start {n} days after {a} finishes"
+msgstr ""
+
+msgid "{b} can start {n} days before {a} finishes"
+msgstr ""
+
+msgid "{b} can start when {a} starts"
+msgstr ""
+
+msgid "{b} can start {n} days after {a} starts"
+msgstr ""
+
+msgid "{b} can start {n} days before {a} starts"
+msgstr ""
+
+msgid "{b} can finish when {a} finishes"
+msgstr ""
+
+msgid "{b} can finish {n} days after {a} finishes"
+msgstr ""
+
+msgid "{b} can finish {n} days before {a} finishes"
+msgstr ""
+
+msgid "{b} can finish when {a} starts"
+msgstr ""
+
+msgid "{b} can finish {n} days after {a} starts"
+msgstr ""
+
+msgid "{b} can finish {n} days before {a} starts"
+msgstr ""
+
+msgid "{link}: the dates now suit {type} instead of {current}"
+msgstr ""
+
+msgid "Dismiss"
+msgstr ""
+
+msgid "Paused"
+msgstr ""
+
+msgid "{n} seconds left"
+msgstr ""
+
+msgid "This dependency no longer exists."
+msgstr ""
+
+# Diagram legends (packages/core-front/src/views/legend)
+msgid "Legend position"
+msgstr ""
+
+msgid "Top left"
+msgstr ""
+
+msgid "Top right"
+msgstr ""
+
+msgid "Bottom left"
+msgstr ""
+
+msgid "Bottom right"
+msgstr ""
+
+msgid "Nothing to explain in this view"
+msgstr ""
+
+msgid "Color group"
+msgstr ""
+
+msgid "From its start date to its end date"
+msgstr ""
+
+msgid "Critical task"
+msgstr ""
+
+msgid "On the critical path: zero total slack, so any delay moves the finish"
+msgstr ""
+
+msgid "The dates saved in the selected baseline"
+msgstr ""
+
+msgid "The successor waits for its predecessor"
+msgstr ""
+
+msgid "The successor starts once the predecessor finishes (no label on the link)"
+msgstr ""
+
+msgid "The successor starts once the predecessor starts"
+msgstr ""
+
+msgid "The successor finishes once the predecessor finishes"
+msgstr ""
+
+msgid "The successor finishes once the predecessor starts"
+msgstr ""
+
+msgid "Days added after the link type (+2d); a negative lag is a lead (-1d)"
+msgstr ""
+
+msgid "Link not met"
+msgstr ""
+
+msgid "The bars' dates no longer satisfy the link type and lag"
+msgstr ""
+
+msgid "Milestone marked reached"
+msgstr ""
+
+msgid "Not reached and its deadline is past"
+msgstr ""
+
+msgid "Not reached, deadline still ahead"
+msgstr ""
+
+msgid "Tasks grouped by the group field"
+msgstr ""
+
+msgid "Subtask"
+msgstr ""
+
+msgid "From a task to its subtasks"
+msgstr ""
+
+msgid "Its subtasks are hidden: their count and hours"
+msgstr ""
+
+msgid "The milestone the task leads to, with its done / total tasks"
+msgstr ""
+
+msgid "No milestone yet"
+msgstr ""
+
+msgid "Click it to create the milestone of this task"
+msgstr ""
+
+msgid "Its earliest/latest start and finish and its slack"
+msgstr ""
+
+msgid "Zero total slack: any delay moves the project end"
+msgstr ""
+
+msgid "Links between critical tasks with zero slack"
+msgstr ""
+
+msgid "Other dependencies"
+msgstr ""
+
+msgid "Links with slack to spare"
+msgstr ""
+
+msgid "No planned hours: the task counts as zero days"
+msgstr ""
+
+msgid "Task in a closed stage"
+msgstr ""
+
+msgid "Organization box"
+msgstr ""
+
+msgid "A person, a contact or free text"
+msgstr ""
+
+msgid "Reports to"
+msgstr ""
+
+msgid "From a box to the box above it"
+msgstr ""
+
+msgid "Tasks done"
+msgstr ""
+
+msgid "Share of the tasks producing it that are closed"
+msgstr ""
+
+msgid "A leaf deliverable no task is linked to"
+msgstr ""
+
+msgid "Part of"
+msgstr ""
+
+msgid "From a deliverable to its parts"
+msgstr ""
+
+msgid "Criticity 4 or less (likelihood × severity × detectability)"
+msgstr ""
+
+msgid "Criticity 5 to 12"
+msgstr ""
+
+msgid "Criticity above 12"
+msgstr ""
+
+msgid "Not scored"
+msgstr ""
+
+msgid "A score is missing"
+msgstr ""
+
+msgid "Effect"
+msgstr ""
+
+msgid "The project the causes act on"
+msgstr ""
+
+msgid "Risks grouped by their category"
+msgstr ""
+
+msgid "Priority set and deadline within {n} days (or overdue)"
+msgstr ""
+
+msgid "Priority set, no deadline within {n} days"
+msgstr ""
+
+msgid "No priority, deadline within {n} days (or overdue)"
+msgstr ""
+
+msgid "No priority and no deadline within {n} days"
+msgstr ""
+
+msgid "Does the work"
+msgstr ""
+
+msgid "Accountable"
+msgstr ""
+
+msgid "Answers for the result (one per task)"
+msgstr ""
+
+msgid "Consulted"
+msgstr ""
+
+msgid "Gives input before the work"
+msgstr ""
+
+msgid "Informed"
+msgstr ""
+
+msgid "Told of the result"
+msgstr ""
+
+msgid "Every task needs one accountable person"
+msgstr ""
+
+msgid "From subtasks"
+msgstr ""
+
+msgid "Italic: the union of its subtasks' roles"
+msgstr ""
+
+msgid "The row task depends on the column task"
+msgstr ""
+
+msgid "Same task"
+msgstr ""
+
+
+# Project zones (packages/core-front/src/views/zones.tsx, pastel-widget.tsx)
+msgid "Zones"
+msgstr ""
+
+msgid "Information"
+msgstr ""
+
+msgid "Phase"
+msgstr ""
+
+msgid "Unavailability"
+msgstr ""
+
+msgid "Custom color"
+msgstr ""
+
+msgid "Use a light #rrggbb color: dark text must stay readable on it"
+msgstr ""
+
+msgid "Rose"
+msgstr ""
+
+msgid "Peach"
+msgstr ""
+
+msgid "Sand"
+msgstr ""
+
+msgid "Mint"
+msgstr ""
+
+msgid "Sky"
+msgstr ""
+
+msgid "Lavender"
+msgstr ""
+
+msgid "Lilac"
+msgstr ""
+
+msgid "Sage"
+msgstr ""
+
+msgid "Aqua"
+msgstr ""
+
+msgid "Stone"
+msgstr ""
+
+
+msgid "On the critical path: zero slack, so any delay moves the finish"
+msgstr ""
+
+msgid "Near-critical task"
+msgstr ""
+
+msgid "Slack of {n} days or less"
+msgstr ""
+
+msgid "Other task"
+msgstr ""
+
+msgid "More than {n} days of slack"
+msgstr ""
+
+msgid "Critical link"
+msgstr ""
+
+msgid "Drives its successor with zero slack"
+msgstr ""
+
+msgid "Near-critical link"
+msgstr ""
+
+msgid "Constrained mode"
+msgstr ""
+
+msgid "Start dates hold tasks back: a task pinned by its date can drive the finish"
+msgstr ""
+
+msgid "Logical mode"
+msgstr ""
+
+msgid "Dependencies only: start dates are ignored, the path is the longest chain of links"
+msgstr ""
+
+msgid "How far the task can slip before it moves the finish (hatched, after its bar)"
+msgstr ""
+
+msgid "On the path to the chosen milestone"
+msgstr ""
+
+msgid "Critical: zero slack, any delay moves the finish"
+msgstr ""
+
+msgid "Near-critical: slack within {n} days"
+msgstr ""
+
+msgid "Slack above {n} days"
+msgstr ""
+
+msgid "Critical path mode"
+msgstr ""
+
+msgid "Near-critical within (days)"
+msgstr ""
+
+msgid "Show tasks"
+msgstr ""
+
+msgid "All tasks"
+msgstr ""
+
+msgid "Critical only"
+msgstr ""
+
+msgid "Critical and near-critical"
+msgstr ""
+
+msgid "Critical path: {d} d ({h} h)"
+msgstr ""
+
+msgid "No project end date"
+msgstr ""
+
+msgid "{n} d late"
+msgstr ""
+
+msgid "Margin: {n} d"
+msgstr ""
+
+msgid "{c} critical, {n} near-critical"
+msgstr ""
+
+msgid "Critical"
+msgstr ""
+
+msgid "Near-critical"
+msgstr ""
+
+msgid "Dim tasks off the path"
+msgstr ""
+
+msgid "Sent to"
+msgstr ""
+
+msgid "Statement"
+msgstr ""
+
+msgid "You don't have access to this document."
+msgstr ""
+
+msgid "Company"
+msgstr ""
+
+msgid "The companies hosted on this workspace and their profiles."
+msgstr ""
+
+msgid "Global settings"
+msgstr ""
+
+msgid "Colors, PDF report layout, and more."
+msgstr ""
+
+msgid "Apps"
+msgstr ""
+
+msgid "Installed applications and their settings."
+msgstr ""
+
+msgid "Rights"
+msgstr ""
+
+msgid "Base"
+msgstr ""
+
+msgid "Default settings every app inherits unless it overrides them."
+msgstr ""
+
+msgid "Colors"
+msgstr ""
+
+msgid "Performance mode"
+msgstr ""
+
+msgid "Page formats"
+msgstr ""
+
+msgid "Integrations"
+msgstr ""
+
+msgid "Tax"
+msgstr ""
+
+msgid "Units"
+msgstr ""
+
+msgid "Accounts"
+msgstr ""
+
+msgid "Crons"
+msgstr ""
+
+msgid "Demo data"
+msgstr ""
+
+msgid "Search applications, pages and settings…"
+msgstr ""
+
+msgid "Type an application name followed by \":\" to search inside it."
+msgstr ""
+
+msgid "Taxes are computed by ascending rank: each rank applies to the base plus the taxes of the previous ranks, and taxes sharing a rank share the same base."
+msgstr ""
+
+msgid "Decrease"
+msgstr ""
+
+msgid "Increase"
+msgstr ""
+
+msgid "records"
+msgstr ""
+
+msgid "Not saved"
+msgstr ""
+
+msgid "One value for all"
+msgstr ""
+
+msgid "One value per record"
+msgstr ""
+
+msgid "Each value shifted by"
+msgstr ""
+
+msgid "Filters"
+msgstr ""
+
+msgid "Condition"
+msgstr ""
+
+msgid "is"
+msgstr ""
+
+msgid "is not"
+msgstr ""
+
+msgid "is one of"
+msgstr ""
+
+msgid "is none of"
+msgstr ""
+
+msgid "No tax"
+msgstr ""
+
+msgid "Rank"
+msgstr ""
+
+msgid "Currency decimals"
+msgstr ""
+
+msgid "Currency default"
+msgstr ""
+
+msgid "Currency code"
+msgstr ""
+
+msgid "Digits shown for amounts in each currency. Stored values stay exact; only their display, PDFs and card charges are rounded."
+msgstr ""
+
+msgid "Could not save the currency decimals."
 msgstr ""

@@ -16,9 +16,10 @@ interface ChatterMessageDTO {
   record_id: string
   author_id: string
   author_email: string
-  kind: 'message' | 'log'
+  kind: 'message' | 'log' | 'report'
   body: string
   created_at: string
+  report?: { id: string; name: string } | null
 }
 
 function fromDTO(dto: ChatterMessageDTO): ChatterMessageRecord {
@@ -29,6 +30,7 @@ function fromDTO(dto: ChatterMessageDTO): ChatterMessageRecord {
     kind: dto.kind,
     body: dto.body,
     createdAt: dto.created_at,
+    ...(dto.report ? { report: dto.report } : {}),
   }
 }
 
@@ -46,7 +48,7 @@ export async function listChatterMessages(
 export async function createChatterMessage(
   table: string,
   recordId: string,
-  kind: ChatterMessageRecord['kind'],
+  kind: 'message' | 'log',
   body: string,
 ): Promise<ChatterMessageRecord> {
   const dto = await apiRequest<ChatterMessageDTO>('POST', '/chatter_messages', {

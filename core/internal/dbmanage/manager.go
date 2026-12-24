@@ -1,6 +1,7 @@
 package dbmanage
 
 import (
+	"context"
 	"sync"
 	"time"
 
@@ -9,7 +10,8 @@ import (
 	"core/internal/types"
 	"core/orm"
 
-	"github.com/bytecodealliance/wasmtime-go/v50"
+	"github.com/bytecodealliance/wasmtime-go/v51"
+	"github.com/jackc/pgx/v5"
 )
 
 // Manager holds everything a database-management action needs: the live app
@@ -27,7 +29,7 @@ type Manager struct {
 	presenceHub *presence.Hub
 	objects     pictures.ObjectStore // nil when s3_* isn't configured
 	provisioner Provisioner
-	conn        connInfo
+	conn        Conn
 	masterKey   string
 	configPath  string
 	pool        func(dsn string) orm.Config // cfg.PoolConfig: size + timings for a standby pool
@@ -55,7 +57,7 @@ func NewManager(
 	cfg *types.Config,
 	configPath string,
 ) *Manager {
-	conn := connInfo{Host: cfg.DbHost, Port: cfg.DbPort, User: cfg.DbUser, Password: cfg.DbPassword}
+	conn := ConnFromConfig(cfg)
 	return &Manager{
 		app:         app,
 		presenceHub: presenceHub,
@@ -89,4 +91,24 @@ func (m *Manager) setActiveName(name string) {
 	m.mu.Lock()
 	m.active = name
 	m.mu.Unlock()
+}
+
+// DatabaseNames lists the EERP databases on this server (ListDatabases).
+func (m *Manager) DatabaseNames(ctx context.Context) ([]string, error) {
+	dbs, err := ListDatabases(ctx, m.conn, m.ActiveName())
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, len(dbs))
+	for i, d := range dbs {
+		names[i] = d.Name
+	}
+	return names, nil
+}
+
+// MaintenanceConn opens a connection to the server's `postgres` database —
+// one that no database switch, delete or restore ever touches (server-wide
+// advisory locks).
+func (m *Manager) MaintenanceConn(ctx context.Context) (*pgx.Conn, error) {
+	return pgx.Connect(ctx, m.conn.DSN("postgres"))
 }

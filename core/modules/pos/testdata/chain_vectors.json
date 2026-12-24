@@ -1,0 +1,188 @@
+{
+  "tickets": [
+    {
+      "ticket": {
+        "device_code": "T01",
+        "number": 1,
+        "session_id": "s1",
+        "market_id": "m1",
+        "kind": "sale",
+        "cancels_ref": null,
+        "issued_at": "2026-11-28T09:30:00.123Z",
+        "lines": [
+          {
+            "product_id": "p1",
+            "variant_id": null,
+            "name": "Miel",
+            "quantity": 2,
+            "unit_ttc": 600,
+            "total_ttc": 1200,
+            "tax": 200,
+            "rate_bp": 2000
+          }
+        ],
+        "payments": [
+          {
+            "method": "cash",
+            "amount": 1500,
+            "card_payment_id": null
+          }
+        ],
+        "total_ttc": 1200,
+        "total_tax": 200,
+        "change": 300,
+        "grand_total": 1200,
+        "prev_hash": "409097d6b309d34bb0eaab5c28edf0a1765d904aac0a89c17a4e1b6adc094454",
+        "hash": "",
+        "signature": ""
+      },
+      "canonical": "[1,\"T01\",1,\"s1\",\"m1\",\"sale\",null,\"2026-11-28T09:30:00.123Z\",[[\"p1\",null,\"Miel\",2,600,1200,200,2000]],[[\"cash\",1500,null]],1200,200,300,1200,\"409097d6b309d34bb0eaab5c28edf0a1765d904aac0a89c17a4e1b6adc094454\"]",
+      "prev": "409097d6b309d34bb0eaab5c28edf0a1765d904aac0a89c17a4e1b6adc094454",
+      "hash": "e7ac403ed244ea30564b743da3501bb34b5d356f8d09d4d854b9b844afb16965"
+    },
+    {
+      "ticket": {
+        "device_code": "T01",
+        "number": 2,
+        "session_id": "s1",
+        "market_id": "m1",
+        "kind": "sale",
+        "cancels_ref": null,
+        "issued_at": "2026-11-28T09:31:00.000Z",
+        "lines": [
+          {
+            "product_id": "p2",
+            "variant_id": "v2",
+            "name": "Miel \u0026 \u003cThym\u003e é € 🍯 \u2028\u2029",
+            "quantity": 1,
+            "unit_ttc": 550,
+            "total_ttc": 550,
+            "tax": 30,
+            "rate_bp": 550
+          }
+        ],
+        "payments": [
+          {
+            "method": "card",
+            "amount": 550,
+            "card_payment_id": "pay_1"
+          }
+        ],
+        "total_ttc": 550,
+        "total_tax": 30,
+        "change": 0,
+        "grand_total": 550,
+        "prev_hash": "aa",
+        "hash": "",
+        "signature": ""
+      },
+      "canonical": "[1,\"T01\",2,\"s1\",\"m1\",\"sale\",null,\"2026-11-28T09:31:00.000Z\",[[\"p2\",\"v2\",\"Miel \u0026 \u003cThym\u003e é € 🍯 \\u2028\\u2029\",1,550,550,30,550]],[[\"card\",550,\"pay_1\"]],550,30,0,550,\"aa\"]",
+      "prev": "aa",
+      "hash": "df7bdd230bae0f5b2d836e3a260ee2e4f48f52dfc690e8d6edb1e2104acdb0a4"
+    },
+    {
+      "ticket": {
+        "device_code": "T01",
+        "number": 3,
+        "session_id": "s1",
+        "market_id": "m1",
+        "kind": "cancel",
+        "cancels_ref": "T01-000001",
+        "issued_at": "2026-11-28T09:40:00.500Z",
+        "lines": [
+          {
+            "product_id": "p1",
+            "variant_id": null,
+            "name": "Miel",
+            "quantity": -2,
+            "unit_ttc": 600,
+            "total_ttc": -1200,
+            "tax": -200,
+            "rate_bp": 2000
+          }
+        ],
+        "payments": [
+          {
+            "method": "cash",
+            "amount": -1200,
+            "card_payment_id": null
+          }
+        ],
+        "total_ttc": -1200,
+        "total_tax": -200,
+        "change": 0,
+        "grand_total": -1200,
+        "prev_hash": "bb",
+        "hash": "",
+        "signature": ""
+      },
+      "canonical": "[1,\"T01\",3,\"s1\",\"m1\",\"cancel\",\"T01-000001\",\"2026-11-28T09:40:00.500Z\",[[\"p1\",null,\"Miel\",-2,600,-1200,-200,2000]],[[\"cash\",-1200,null]],-1200,-200,0,-1200,\"bb\"]",
+      "prev": "bb",
+      "hash": "6230ca9f558691198ba0b8ebb0c4ec1c895c3030fe9678b6419a91e58150654f"
+    },
+    {
+      "ticket": {
+        "device_code": "T01",
+        "number": 4,
+        "session_id": "s1",
+        "market_id": "m1",
+        "kind": "sale",
+        "cancels_ref": null,
+        "issued_at": "2026-11-28T09:41:00.000Z",
+        "lines": [
+          {
+            "product_id": "p3",
+            "variant_id": null,
+            "name": "a\u0001b\bc\fd\ne",
+            "quantity": 1,
+            "unit_ttc": 100,
+            "total_ttc": 100,
+            "tax": 17,
+            "rate_bp": 2000
+          }
+        ],
+        "payments": [
+          {
+            "method": "cash",
+            "amount": 100,
+            "card_payment_id": null
+          }
+        ],
+        "total_ttc": 100,
+        "total_tax": 17,
+        "change": 0,
+        "grand_total": 100,
+        "prev_hash": "cc",
+        "hash": "",
+        "signature": ""
+      },
+      "canonical": "[1,\"T01\",4,\"s1\",\"m1\",\"sale\",null,\"2026-11-28T09:41:00.000Z\",[[\"p3\",null,\"a\\u0001b\\bc\\fd\\ne\",1,100,100,17,2000]],[[\"cash\",100,null]],100,17,0,100,\"cc\"]",
+      "prev": "cc",
+      "hash": "55bb9dc3649f9d33d41577686c56c5826003d162eaa63ac5c0e8375ffdaf5364"
+    }
+  ],
+  "events": [
+    {
+      "event": {
+        "device_code": "T01",
+        "seq": 1,
+        "kind": "session_open",
+        "at": "2026-11-28T09:00:00.000Z",
+        "payload": "{\"float\":5000,\"note\":\"é\u003c\u0026\u003e\"}",
+        "prev_hash": "409097d6b309d34bb0eaab5c28edf0a1765d904aac0a89c17a4e1b6adc094454",
+        "hash": "",
+        "signature": ""
+      },
+      "canonical": "[1,\"T01\",1,\"session_open\",\"2026-11-28T09:00:00.000Z\",\"{\\\"float\\\":5000,\\\"note\\\":\\\"é\u003c\u0026\u003e\\\"}\",\"409097d6b309d34bb0eaab5c28edf0a1765d904aac0a89c17a4e1b6adc094454\"]",
+      "prev": "409097d6b309d34bb0eaab5c28edf0a1765d904aac0a89c17a4e1b6adc094454",
+      "hash": "38404ac58979dda5dd182d72d6dbfef8e198b690c7afcae5e67d50dc908de294"
+    }
+  ],
+  "signatures": [
+    {
+      "public_key": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEFk4WBWPQ2fckl5xrHnv88H7I+dxs9s3LhwVXnp9pwwHaQg8mVbSO2BbFJ/AiQqSezGmbf7LkwkNrLm5yECgcaQ==",
+      "hash": "e7ac403ed244ea30564b743da3501bb34b5d356f8d09d4d854b9b844afb16965",
+      "signature": "CVwe4RlrIY4+HU4JPUKcwEjdMl3FnQEciVYx48AGNrtQbNHHZaM8PSbwiTZFPG9bsCpBtXzwofvfA8SA/b1j6A=="
+    }
+  ]
+}

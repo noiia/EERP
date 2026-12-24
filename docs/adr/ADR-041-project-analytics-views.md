@@ -150,8 +150,12 @@ is no project to compute them for, and the controls stay hidden:
   `ops.get('project', '<id>/schedule')`, once per pinned id and toggle state,
   so a bar move never refetches it — and outlines the critical tasks with a
   2px `error.main` outline (a non-color cue besides the color one). Every
-  bar present in the schedule reports its slack in its `aria-label`
-  (`, slack N d`). A `cycle: true` answer draws no outline and says
+  bar present in the schedule reports its figures in its `aria-label`
+  (`, slack N d, free slack N d`, plus `, drag N d` on a zero-float critical
+  task). While the toggle is on and the project has milestones, a
+  `Critical path to` select (desktop only) picks the end point: `Project end`
+  (the default) or a milestone, re-read as `<id>/schedule?milestone=<id>`;
+  the pick resets when the pin changes. A `cycle: true` answer draws no outline and says
   "Dependency cycle: no critical path" instead. The toggle state is kept per
   entity for the tab session (`eerp.gantt.critical.<entity>`), the zoom's
   pattern.
@@ -170,6 +174,169 @@ is no project to compute them for, and the controls stay hidden:
   `states.visible` is the field-only condition DSL (it cannot await) — so the
   `project.canEditStages` kanban guard runs inside the handler, before the
   prompt.
+
+### Critical path method (2026-12-17)
+
+`GET /api/v1/project/:id/schedule` computes the critical path: Go's
+`schedule` (`core/modules/project/schedule.go`). Since 2026-12-21 it is the
+only place criticality is decided (see *Critical path classes* below); the
+engine's `computePert` (`views/diagram/pert.ts`) still runs
+`core/modules/project/testdata/cpm_fixture.json` for the durations and dates
+an unpinned PERT diagram shows, but no diagram reads its `critical` flags. Why:
+"zero slack" alone missed how planners read a schedule (a path can be the
+longest one and still have float), ignored the planned start dates, and
+counted a summary task as an activity of its own.
+
+```mermaid
+flowchart LR
+    T[Leaf tasks + typed links] --> F[Forward pass: ES = max(0, date_start, each link's bound)]
+    F --> B[Backward pass from the project finish: LS, LF, total and free float]
+    B --> P[Trace back from the end point through driving predecessors]
+    P --> C[Critical + drag]
+```
+
+- **Activities are the leaf tasks.** A task with subtasks is a summary: its
+  own hours are ignored, a link to or from it reaches every leaf under it, and
+  its row rolls its leaves up (earliest start, latest finish, least float,
+  no drag) and is **never critical**: a level-1 task already spans its whole
+  chapter, so counting it would count that time twice. The schedule answer
+  flags it `summary: true`, and the Gantt neither outlines a summary bar nor
+  labels it with float figures; the PERT diagram leaves summaries out of the
+  critical boxes too.
+- **Relation types and lag** (2026-12-17). Each `project_task_dependency`
+  carries `relation_type` — `fs` (finish to start, the default), `ss`, `ff`
+  or `sf` — and `lag_days`, whole calendar days from −365 to 365 (negative is
+  a lead). Why: finish-to-start alone serialised work that runs in parallel
+  (a review that must end with, not after, another task), inflating the
+  critical path. For a link from P to S with lag L, where d is a duration:
+
+  | Type | Forward pass (S) | Backward pass (P) |
+  |---|---|---|
+  | fs | ES(S) ≥ EF(P) + L | LF(P) ≤ LS(S) − L |
+  | ss | ES(S) ≥ ES(P) + L | LS(P) ≤ LS(S) − L |
+  | ff | EF(S) ≥ EF(P) + L | LF(P) ≤ LF(S) − L |
+  | sf | EF(S) ≥ ES(P) + L | LS(P) ≤ LF(S) − L |
+
+  `linkBound` / `linkLateFinish` (Go `risk_calc.go`, TS `pert.ts`) are the
+  only definitions. An early start is never before day 0, so a lead or a
+  finish link that would start a task before the origin is clamped there.
+  Any directed cycle is refused, whatever its types. A link on a summary task
+  still reaches every leaf under it, for all four types — exact for fs and ff,
+  stricter than "the summary's start" for ss and sf from a summary
+  predecessor (each leaf, not the earliest one, constrains the successor).
+  Only an `fs` link sets a task's `blocked` flag: EERP doesn't record when a
+  task starts, so the other types have nothing to wait on. The risk
+  severity's forward pass reads the types too. Lags count calendar days like
+  durations; no working-day calendar.
+- **A planned `date_start` is a "start no earlier than" constraint**, in days
+  from the schedule's start (the project's `date_start`, else its earliest
+  task's, else today; the PERT diagram uses its earliest drawn task). The
+  waiting time it adds counts in the longest path.
+- **Total float** (`slack`) = LS − ES; **free float** (`free_slack`) = how
+  far the task can slip before it moves a successor's early start or the
+  project finish: the least, over its outgoing links, of the successor's ES
+  minus that link's bound (for fs with no lag: the successor's start − EF).
+- **Critical** = on the longest path, traced back from the end point through
+  each link whose bound equals the start (the binding constraint, whatever its
+  type). With no end point that is
+  the tasks finishing last, and any zero-float task is critical too. With
+  `?milestone=<id>` the end point is that milestone's tasks and only their
+  longest path is critical, even where it carries float. A malformed id is a
+  400; a milestone with no task gives no path.
+- **Drag** (`drag`, null otherwise) of a zero-float critical task: its
+  duration, capped by the least total float among the tasks in parallel with
+  it (neither upstream nor downstream). Non-critical tasks have none. The
+  method is the same for every relation type, so for ss/ff/sf links it is an
+  upper bound, not the exact gain.
+- The headline indicators' `critical_path_days` (the *Critical path (days)*
+  Graph tile) is this same schedule's finish, from the same start, so the tile
+  and the Gantt always agree. The risk severity (ADR-040) keeps its own
+  forward pass, with the same link types.
+- **Dependency direction**: `project_task_dependency.depends_on_id` blocks
+  `task_id`. The schedule read them the other way round before this change,
+  which gave the right critical tasks but mirrored early/late dates.
+
+Not covered: a status date (scheduling the remaining work from today),
+resource leveling and finish constraints such as the project's `date_end`.
+
+### Critical path classes (2026-12-21)
+
+**Why.** With the method above, one task pinned late by its `date_start`
+became the only critical task, and the rest of the plan showed 15–100 days of
+float: the path was "the wait for a date", not the work. Effort
+(`planned_hours`) also stood in for elapsed time, distorting slack. And each
+diagram colored criticality its own way (the PERT recomputed it in the
+browser), so the views could disagree.
+
+**What changed.**
+
+- **Mode** — `project.critical_path_mode`: `constrained` (NULL, the default,
+  the method above unchanged) or `logical`: every `date_start` constraint is
+  dropped, so the path is the longest chain of dependencies. `?mode=` on the
+  schedule overrides it for one read (400 on another value). The `deadline`
+  is a constraint in neither mode. Indicators follow the project's mode.
+- **Duration precedence** — `project_task.duration_days` (nullable, elapsed
+  days). A task lasts its `duration_days` when > 0, else `planned_hours / 8`
+  when > 0 (0 = not filled), else its `deadline − date_start` span in calendar
+  days, else 1 day. Before, the rule was the same without the first step, so a
+  task with no `duration_days` schedules exactly as it did: existing projects
+  are unchanged until someone fills the field. No data migration: the column
+  is added empty by the boot migration.
+- **Classes** — `critical` (on the traced path), `near` (off it, total slack
+  above 0 and at most the threshold) and `normal`. A summary task takes its
+  worst leaf's class (its own `critical` flag stays false). Off a milestone's
+  path, a zero-slack task is `normal`: it matters to the finish, not to that
+  milestone. The threshold is `project.near_critical_threshold_days`, else
+  10% of the project's span (its finish, in days), rounded.
+- **Links** get their own slack: `linkLateFinish(...) − EF(pred)`, the room the
+  predecessor's finish has before this link alone pushes its successor past
+  its late dates. A link is `critical` only when it **drives** its successor
+  (its bound equals the successor's early start) and both ends are on the
+  path — two critical tasks joined by a link with slack are not enough. A
+  link on a summary task covers its leaves: least slack, worst class.
+
+**The answer** (additive; every field above is kept):
+
+| Field | Meaning |
+|---|---|
+| `mode`, `threshold_days` | what was applied |
+| `tasks[].criticality` | `critical` / `near` / `normal` |
+| `links[]` | `{from, to, type, lag, slack, criticality}`, one per dependency |
+| `critical_path` | the critical leaf tasks, by early start then early finish |
+| `critical_path_days`, `critical_path_hours` | first start to last finish of that path (8 h a day) |
+| `margin_days` | project `date_end` − finish (negative = late), null without one |
+| `critical_count`, `near_count` | leaf tasks per class |
+
+```mermaid
+flowchart LR
+    S[schedule endpoint] -->|parseSchedule| M[criticality.ts]
+    M --> G[Gantt]
+    M --> P[PERT]
+    M --> W[WBS]
+    M --> O[Office PERT preview]
+    M --> L[Legend entries]
+```
+
+**Frontend.** `views/criticality.ts` is the one encoding module: it parses the
+answer and maps a class to its marks — critical a 3 px solid `error` outline or
+line, near a 2 px dashed `warning` one, normal the plain divider — plus the
+legend entries (`criticalityEncodings(prefix, …)`, `{n}` = the threshold, and
+the active mode with its one-line explanation) and the tooltip text
+(`scheduleSummary`: ES/EF/LS/LF, total and free slack, drag, then the reason
+for the class). Width and dash carry the class as well as color, so it is
+never color-only. `use-schedule.ts` reads the pinned project's schedule;
+`critical-path-controls.tsx` holds the mode select and threshold input (saved
+on the project: manager or admin, disabled otherwise), the path summary line,
+the class badge and the "critical only / critical and near-critical" filter.
+Show, dim-off-path and the filter are per user (`useUiStore.criticalPath`).
+The Gantt adds a hatched slack tail after each scheduled bar.
+
+**Pitfalls.** Criticality exists only for a pinned project: an unpinned PERT
+shows its local durations and slack but no class. The PERT reads the schedule
+of the whole project, so a box taken off the diagram still counts. The task
+list (DataGrid) has no slack column yet. Non-working periods are not modelled;
+a calendar would plug into `taskDays` and the link lags, the only places that
+turn days into offsets.
 
 ### Matrices mode: Eisenhower, RACI and dependency matrix (WP8)
 
@@ -195,19 +362,39 @@ its own extras on top of the shared task set:
 - **RACI** (`raci.tsx`): rows are the tasks in `wbs_number` order, columns
   are the project's manager plus its `project_member` rows (plus anyone
   already holding a role). A cell holds the task x user's
-  `project_task_raci` rows, one per role, so one person can be both `A`
-  and `R` (unique live `(task_id, user_id, role)`). With write permission a
-  click opens a menu of the four roles as checkboxes, each tick a create or
-  delete, optimistic and reverted on a rejection. Several accountables are
+  `project_task_raci` row: one explicit role per person and task
+  (unique live `(task_id, user_id)`). Legacy duplicates are soft-deleted
+  during migration, keeping the oldest assignment (then ID as a tie-breaker). With write permission a
+  click opens a single-choice role menu. Changing role updates the existing
+  row atomically; clicking the selected role clears it. Changes are optimistic
+  and reverted on a rejection. Several accountables are
   allowed: rather than blocking the edit (the former 422 `ONE_ACCOUNTABLE`),
   the tasks with more than one `A` are listed in a warning above the grid,
   since the matrix is a planning aid and a temporary double assignment
   during a hand-over is legitimate. A row without an `A` is flagged "No one
   accountable". *Bulk edit* adds a checkbox per row and sets one person's
-  roles on every ticked row. The task form hosts the same rows as a `raci` one2many page.
+  role on every ticked row. The task form hosts the same rows as a `raci` one2many page.
   Read-only users see the letters only. On phone the grid becomes a per-task
   card listing `R / A / C / I` and an `Edit` dialog with one select per
-  person.
+  person. Task titles and people names are never clipped: they wrap inside
+  their column (task column ≤ 280 px, people columns ≤ 40 characters), so long
+  names make taller rows instead of wider columns, and the desktop grid's
+  *Export* (PNG / PDF, client-side like the diagram exports) captures the grid
+  exactly as shown.
+  - *Task tree* (the matrix config's `parentField`, `parent_id` for Project):
+    rows are indented under their parent with a chevron to collapse a branch
+    (*Expand all* / *Collapse all*), and a *Parent task* select narrows the
+    grid to one parent and its subtree. A parent's cell is **computed** by
+    default: the union of its subtasks' shown roles for that person, drawn
+    muted and italic ("Computed from subtasks"; `*` on phone) and never
+    stored. Choosing a role on a computed cell stores that single role as a
+    hand-set override (ordinary `project_task_raci` rows); *Use computed
+    values* deletes them. Why computed, not stored: a parent's RACI is a
+    summary of who works on its children, so storing it would go stale with
+    every child edit. Pitfalls: an override can't be *empty* (no rows means
+    computed); the "several accountable" warning counts hand-set cells only,
+    since a computed parent naturally sums several children's accountables;
+    a parent outside the 1000 loaded tasks makes its children roots.
 - **Dependency structure matrix** (`dsm.tsx`): rows and columns are the
   tasks in `wbs_number` order (the WBS diagram's `compareOrder`, dotted
   numbers compared segment by segment), and a dependency "A depends on B"
@@ -372,3 +559,43 @@ documented no-op there (the mind-map and Ishikawa elements are plain SVG
 with explicit presentation attributes and no markers), so the WP11 PBS
 diagram and the WBS deliverables footer exports are covered by the same
 call.
+
+### Default Graph tiles: project indicators (2026-11-20)
+
+**Why.** A project's headline figures — how far along it is, how much of its time and of
+its planned hours are used, how long its critical path is, how its tasks split across
+stages, color groups and top-level WBS tasks, and how many contacts each OBS branch holds —
+span several tables (the project's dates, stages, color groups, the dependency graph, the
+OBS chart). Graph mode's stat and pie tiles aggregate one entity's rows (ADR-023), so they
+cannot express them.
+
+**What.** `GET /api/v1/project/:id/indicators` (`indicators.go`, `project:project:read`,
+404 when the project is not visible, like the metrics) answers one object: numbers
+(`tasks_total`, `tasks_done`, `done_pct`, `time_elapsed_pct` — the share of
+`[date_start, date_end]` already past, 0 before it starts, over 100 once overdue, null
+without both dates —, `planned_hours`, `spent_hours`, `spent_pct`, `critical_path_days`
+and `critical_path_hours` — the PERT finish of `schedule.go`, null on a cycle) and slice
+lists `[{label, value, color?}]` (`by_stage` in column order with *No stage*, `by_color` in
+each group's own color with *No color group*, a task in two groups counted in both,
+`by_wbs_l1` — each top-level task counting itself and its whole subtree —, and
+`obs_contacts_l1` / `obs_contacts_l2` — the contact boxes in each level-1 / level-2 box's
+subtree, itself included, boxes without contacts left out). A percentage is null on a
+zero denominator. MCP reads it as `eerp_get_project` section `indicators`.
+
+**How it shows.** A stat or pie tile whose `config.source` is
+`{scopeField, scopeEntity, path, key, unit?, scopeLabel?}` (the engine's
+`graph-indicators.ts`, generic: any module may serve such an endpoint) reads
+`GET /{scopeEntity}/<pinned id>/{path}` once per pinned id (all tiles share the answer,
+cached 30 s) and draws `key`: a stat shows the number with its unit, a pie the slices (a
+slice's `color` beats the palette, labels go through `t()`). While the list is not filtered
+on one project, the tile asks for that filter instead. The project module seeds this layout
+as `views.project_task.graph` in every company that has none (`presets.go`, from
+`Migrate`; an admin's own layout is never touched). A company that already had a layout
+(a dev seed's, an earlier edit) therefore gets no seed: the preset is also registered with
+`settings.RegisterGraphPreset`, rides the layout GET as `defaults`, and the Graph edit mode's
+**Add default graphs** button puts the missing tiles into the draft. Such a tile has no ✎ (the widget dialog
+can't build a source), only hide/move/resize.
+
+Pitfalls: the cache is not invalidated by writes, so a figure can lag 30 s behind an
+edit; a company that already had a task Graph layout keeps it — delete the setting to get
+the preset at the next boot.

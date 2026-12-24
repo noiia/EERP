@@ -2,7 +2,13 @@
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import Button from '@mui/material/Button'
+import Dialog from '@mui/material/Dialog'
+import DialogActions from '@mui/material/DialogActions'
+import DialogContent from '@mui/material/DialogContent'
+import DialogContentText from '@mui/material/DialogContentText'
+import DialogTitle from '@mui/material/DialogTitle'
 import Stack from '@mui/material/Stack'
+import Switch from '@mui/material/Switch'
 import Tooltip from '@mui/material/Tooltip'
 import {
   ErrorAlert,
@@ -27,23 +33,51 @@ import { setModuleActive } from '@/lib/module-actions'
 // active-gate before it even writes module.json (internal/module/
 // runtime.go), so there is nothing to tell the operator to come back for —
 // no more "requires restart" notice.
-export function ActivateButton({ name, active }: { name: string; active: boolean }) {
+//
+// Deactivating a module also deactivates every active module depending on it,
+// and activating one also activates every inactive module it depends on (the
+// backend does both in the same call). activeDependents / inactiveDependencies
+// list them, and a confirm dialog names them before anything changes.
+export function ActivateButton({
+  name,
+  active,
+  purgePending = false,
+  displayName = name,
+  activeDependents = [],
+  inactiveDependencies = [],
+  compact = false,
+}: {
+  name: string
+  active: boolean
+  purgePending?: boolean
+  displayName?: string
+  activeDependents?: { name: string; display_name?: string }[]
+  inactiveDependencies?: { name: string; display_name?: string }[]
+  /** A switch instead of a button: the App Store list's per-row toggle. */
+  compact?: boolean
+}) {
   const t = useT()
   const router = useRouter()
   const allowed = usePermission('modules:modules:write')
   const [pending, startTransition] = useTransition()
   const [optimisticActive, setOptimisticActive] = useState(active)
   const [error, setError] = useState<SerializedError | null>(null)
+  const [confirming, setConfirming] = useState(false)
   const markChanged = useRecentlyChangedStore((s) => s.markChanged)
 
   // Hidden entirely without the permission — CreateBar's posture, not a
   // disabled affordance (the hooks above still run unconditionally either way).
-  if (!allowed) return null
+  // The list's switch stays, disabled: there it is also the state display.
+  if (!allowed && !compact) return null
 
   // Mirrors the backend's self-protection: the store must not brick its own UI.
   const selfProtected = name === 'appstore' && optimisticActive
 
-  const onClick = () => {
+  // The modules the click changes too, in the direction it goes.
+  const carried = optimisticActive ? activeDependents : inactiveDependencies
+
+  const toggle = () => {
+    setConfirming(false)
     const next = !optimisticActive
     setError(null)
     setOptimisticActive(next)
@@ -60,11 +94,19 @@ export function ActivateButton({ name, active }: { name: string; active: boolean
     })
   }
 
-  const button = (
+  const onClick = () => (carried.length > 0 ? setConfirming(true) : toggle())
+  const button = compact ? (
+    <Switch
+      checked={optimisticActive}
+      disabled={!allowed || pending || selfProtected || (purgePending && !optimisticActive)}
+      onChange={onClick}
+      slotProps={{ input: { 'aria-label': `${t('Active')}: ${displayName}` } }}
+    />
+  ) : (
     <Button
       variant="contained"
       color={optimisticActive ? 'error' : 'primary'}
-      disabled={pending || selfProtected}
+      disabled={pending || selfProtected || (purgePending && !optimisticActive)}
       onClick={onClick}
     >
       {optimisticActive ? t('Deactivate') : t('Activate')}
@@ -73,14 +115,40 @@ export function ActivateButton({ name, active }: { name: string; active: boolean
 
   return (
     <Stack spacing={1} sx={{ alignItems: 'flex-end' }}>
-      {selfProtected ? (
-        <Tooltip title={t('The App Store cannot deactivate itself.')}>
+      {selfProtected || purgePending ? (
+        <Tooltip
+          title={
+            selfProtected ? t('The App Store cannot deactivate itself.') : t('Data deletion is scheduled for this module.')
+          }
+        >
           <span>{button}</span>
         </Tooltip>
       ) : (
         button
       )}
       <ErrorAlert error={error} />
+      <Dialog open={confirming} onClose={() => setConfirming(false)}>
+        <DialogTitle>{optimisticActive ? t('Deactivate') : t('Activate')}</DialogTitle>
+        <DialogContent>
+          <DialogContentText>
+            {(optimisticActive
+              ? t('Deactivating {module} also deactivates the modules that depend on it:')
+              : t('Activating {module} also activates the modules it depends on:')
+            ).replace('{module}', displayName)}
+          </DialogContentText>
+          <ul>
+            {carried.map((d) => (
+              <li key={d.name}>{d.display_name || d.name}</li>
+            ))}
+          </ul>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setConfirming(false)}>{t('Cancel')}</Button>
+          <Button color={optimisticActive ? 'error' : 'primary'} onClick={toggle}>
+            {optimisticActive ? t('Deactivate all') : t('Activate all')}
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Stack>
   )
 }

@@ -18,3 +18,15 @@ ignoredBuiltDependencies:
   - core-js
   - core-js-pure
   - msw
+# Transitive packages with advisories fixed in the same major (deps-check.yml):
+# cross-spawn via eslint (dev only), dompurify via jspdf (PDF export).
+# minimatch (eslint, dev only) has no patched 10.x: drop its override once
+# eslint and typescript-eslint depend on 11 themselves.
+overrides:
+  cross-spawn: ^7.1.1
+  dompurify: ^3.5.0
+  minimatch: ^11.0.8
+  # pdf.js's optional native canvas is only for rendering under Node; the
+  # browser draws on its own canvas. Left in, jsdom picks it up as its canvas
+  # in every test.
+  '@napi-rs/canvas': '-'

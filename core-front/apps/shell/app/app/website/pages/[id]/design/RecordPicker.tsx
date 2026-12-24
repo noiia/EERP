@@ -34,7 +34,7 @@ export function RecordPicker({ table, labelField, value, onChange, multiple, lab
       .then((o) => setKnown((k) => ({ ...k, ...Object.fromEntries(o.map((x) => [x.id, x.label])) })))
   }, [table, labelField, missing])
 
-  const toOption = (id: string): Option => ({ id, label: known[id] ?? id.slice(0, 8) })
+  const toOption = (id: string): Option => ({ id, label: known[id] ?? id.slice(-8) }) // the end: a UUIDv7 starts with its timestamp
   const remember = (picked: Option[]) => setKnown((k) => ({ ...k, ...Object.fromEntries(picked.map((o) => [o.id, o.label])) }))
   const common = {
     size: 'small' as const,

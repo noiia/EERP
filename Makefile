@@ -1,8 +1,12 @@
 root := $(CURDIR)
 
-.PHONY: rebuild-and-run clean build run run-back run-back-tests run-pdf-tests run-front-tests run-deadcode run-coverage-gate test run-front-dev garage-init logs run-docker-prod bootstrap bootstrap-prod renew-certs-prod
+.PHONY: rebuild-and-run clean build run run-back run-back-tests run-pdf-tests run-ocr-tests run-front-tests run-deadcode run-coverage-gate test test-back test-pdf test-ocr test-front test-cron-builder run-front-dev garage-init logs run-docker-prod bootstrap bootstrap-prod renew-certs-prod build-upgrade test-upgrade
 
 CONFIG ?= $(root)/eerp-config.json
+
+# Go's default install dir, appended so the Go targets work from a shell whose PATH
+# lacks it; a `go` already on PATH still wins.
+export PATH := $(PATH):/usr/local/go/bin
 
 # Which `docker compose` invocation the compose-touching targets below use.
 # run-docker-prod overrides this to layer compose.prod.yml on top (see there) — every
@@ -44,6 +48,13 @@ run-back-tests:
 run-pdf-tests:
 	cd $(root)/tools/pdf-service && go test ./... $(ARGS)
 
+run-ocr-tests:
+	cd $(root)/tools/ocr-service && go test ./... $(ARGS)
+
+# The cron builder (tools/cron-builder) and its SDK, a module of its own.
+test-cron-builder:
+	cd $(root)/tools/cron-builder && go test ./... $(ARGS) && cd sdk/eerp && go test ./...
+
 # The CI's dead code gate (.github/workflows/test-check.yml): fails on any Go
 # function unreachable from core's main that isn't deliberate public API listed
 # in .github/deadcode-allowlist.txt. Same tool version and C-locale sort as CI;
@@ -83,19 +94,53 @@ run-coverage-gate:
 	cd $(root) && go run github.com/vladopajic/go-test-coverage/v2@$(GO_TEST_COVERAGE_VERSION) --config=$(COVER_CONFIG)
 
 # Every check the CI runs, coverage gates included — what must pass before a push
-# (CLAUDE.md "Before pushing"): Go backend (+ the Redis-backed cache tests) and its
-# total coverage floor, the dead code gate, pdf-service and its floor, then the
-# frontend's lint, typecheck and tests with each package's vitest thresholds.
-# Stops at the first failure. Pitfall: the Go figure is measured against your dev
-# database; CI uses a fresh one (see .github/.testcoverage.yml).
+# (CLAUDE.md "Before pushing"), as independent chains run at the same time:
+# test-back (Go backend + the Redis-backed cache tests, its total coverage floor,
+# the dead code gate), test-pdf (pdf-service and its floor), test-ocr
+# (ocr-service and its floor) and test-front (the frontend's lint, typecheck
+# and tests with each package's vitest thresholds). Each chain stops at its own
+# first failure; make fails once they've all ended.
+# A chain's output is printed whole when it ends (--output-sync), so the logs
+# don't interleave: the shorter chains report first. Run one chain alone with
+# `make test-back` (or test-pdf, test-ocr, test-front). Pitfall: the Go figure is measured
+# against your dev database; CI uses a fresh one (see .github/.testcoverage.yml).
 GO_COVER_ARGS := -coverprofile=./cover.out -covermode=atomic -coverpkg=./...
 test:
+	@$(MAKE) --no-print-directory -j5 --output-sync=target test-back test-pdf test-ocr test-front test-cron-builder
+
+# The database upgrade tool (tools/eerp-upgrade): not part of `make test`, see its README.
+build-upgrade:
+	cd $(root)/tools/eerp-upgrade && go build -ldflags "-X core/internal/version.Version=$$(git describe --tags --exact-match 2>/dev/null | sed 's/^v//' | rg . || echo dev)" -o $(root)/bin/eerp-upgrade .
+
+test-upgrade:
+	$(COMPOSE) up -d --wait db
+	cd $(root)/tools/eerp-upgrade && CONFIG="$(CONFIG)" EERP_UPGRADE_SLOW=1 go test ./... -timeout 30m $(ARGS)
+
+# The same, for a host without PostgreSQL 18 client tools: runs in a Go + pg 18
+# client container on the host network, as the host user, sharing the Go caches.
+test-upgrade-docker:
+	$(COMPOSE) up -d --wait db
+	docker build -q -t eerp-test-upgrade -f $(root)/tools/eerp-upgrade/docker/test.Dockerfile $(root)/tools/eerp-upgrade/docker
+	docker run --rm --network host -u $$(id -u):$$(id -g) -e HOME=/tmp -e GOFLAGS=-buildvcs=false -e GOTOOLCHAIN=local \
+		-v $(abspath $(root)/..):$(abspath $(root)/..) -v $$(go env GOMODCACHE):$$(go env GOMODCACHE) -v $$(go env GOCACHE):$$(go env GOCACHE) \
+		-e GOMODCACHE=$$(go env GOMODCACHE) -e GOCACHE=$$(go env GOCACHE) -w $(abspath $(root))/tools/eerp-upgrade eerp-test-upgrade \
+		sh -c 'CONFIG="$(abspath $(CONFIG))" EERP_UPGRADE_SLOW=1 go test ./... -timeout 30m $(ARGS)'
+
+test-back:
 	$(COMPOSE) up -d --wait redis
 	REDIS_URL=redis://127.0.0.1:6379/0 $(MAKE) --no-print-directory run-back-tests ARGS="-timeout 30m $(GO_COVER_ARGS) $(ARGS)"
 	$(MAKE) --no-print-directory run-coverage-gate COVER_CONFIG=.github/.testcoverage.yml
 	$(MAKE) --no-print-directory run-deadcode
+
+test-pdf:
 	$(MAKE) --no-print-directory run-pdf-tests ARGS="$(GO_COVER_ARGS) $(ARGS)"
 	$(MAKE) --no-print-directory run-coverage-gate COVER_CONFIG=.github/.testcoverage-pdf-service.yml
+
+test-ocr:
+	$(MAKE) --no-print-directory run-ocr-tests ARGS="$(GO_COVER_ARGS) $(ARGS)"
+	$(MAKE) --no-print-directory run-coverage-gate COVER_CONFIG=.github/.testcoverage-ocr-service.yml
+
+test-front:
 	$(MAKE) --no-print-directory run-front-tests FRONT_TEST=test:coverage
 
 run-front-dev:

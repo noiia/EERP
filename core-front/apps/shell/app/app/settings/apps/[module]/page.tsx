@@ -20,6 +20,8 @@ import PropertyManagementSettings from '@/components/PropertyManagementSettings'
 import WarehouseSettings from '@/components/WarehouseSettings'
 import { getWarehouseSettings } from '@/lib/warehouse-settings'
 import { getPropertyManagementSettings } from '@/lib/propertymanagement-settings'
+import { ReceiptPreview } from '@/pos/ui/ReceiptPreview'
+import type { MarketRow } from '@/pos/ui/PosMarkets'
 // Side-effect import: registers every discovered module's FrontModule into
 // the shared registry before enumerating its tree views (mirrors
 // Settings -> Views' own page, which this one replaces).
@@ -114,6 +116,7 @@ export default async function AppSettingsPage({
               canEdit={hasPermission(permissions, 'settings:propertymanagement:write')}
             />
           )}
+          {module === 'pos' && hasPermission(permissions, 'pos:markets:read') && <PosReceiptSection />}
           <ViewsSettingsSection module={module} canEdit={hasPermission(permissions, 'settings:views:write')} />
         </>
       )}
@@ -140,6 +143,21 @@ async function WarehouseSettingsSection({ canEdit }: { canEdit: boolean }) {
   return (
     <Container maxWidth="md" sx={{ pb: 6 }}>
       <WarehouseSettings initial={settings} canEdit={canEdit} />
+    </Container>
+  )
+}
+
+// The Point of Sale app's receipt preview: what each market's till prints.
+async function PosReceiptSection() {
+  let markets: MarketRow[] = []
+  try {
+    markets = await createServerApiClient().list<MarketRow>('pos_market', { order: 'name' })
+  } catch (e) {
+    toApiError(e) // no market list: the preview says there is none to show
+  }
+  return (
+    <Container maxWidth="md" sx={{ pb: 6 }}>
+      <ReceiptPreview markets={markets} />
     </Container>
   )
 }

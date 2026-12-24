@@ -104,11 +104,11 @@ export type JsonValue =
  * the draft field holding the record id (omitted = this record).
  */
 export const FIELD_WIDGETS: Record<FieldType, readonly string[]> = {
-  text: ['simple', 'long', 'phone', 'table', 'color', 'url', 'password', 'username', 'user-presence', 'html', 'mindmap'],
+  text: ['simple', 'long', 'phone', 'table', 'color', 'pastel', 'url', 'password', 'username', 'user-presence', 'html', 'mindmap', 'code', 'schedule'],
   number: ['float', 'int', 'percent', 'stars', 'duration', 'phone', 'monetary'],
   boolean: ['switch', 'picture', 'signature', 'file', 'stars'],
   date: ['simple', 'datetime'],
-  relation: ['search', 'tags', 'list', 'carousel', 'summary', 'colortags'],
+  relation: ['search', 'tags', 'list', 'carousel', 'summary', 'colortags', 'dependencies'],
   address: ['form'],
   selection: ['select', 'linked', 'radio'],
   totals: ['recap'],
@@ -142,7 +142,8 @@ const RELATION_KIND_WIDGET_OVERRIDES: Record<RelationKind, readonly string[]> = 
   many2one: ['summary'],
   one2many: ['carousel'],
   // Chips with a color dot over related records carrying a color (colortags-widget).
-  many2many: ['colortags'],
+  // A task's typed predecessors and successors over a link table (dependencies-widget).
+  many2many: ['colortags', 'dependencies'],
 }
 
 /**
@@ -528,6 +529,27 @@ export function validateStatusBarDescriptor<T>(descriptor: ViewDescriptor<T>): v
   }
   if (field.type !== 'selection') {
     throw new Error(`statusBar.field "${name}" must be type 'selection', got "${field.type}"`)
+  }
+}
+
+/**
+ * Validate a descriptor's `inlineEditFields`, when declared: tree views
+ * only, each named field must exist and be `type: 'number'` (v1). A no-op
+ * when omitted.
+ */
+export function validateInlineEditDescriptor<T>(descriptor: ViewDescriptor<T>): void {
+  if (!descriptor.inlineEditFields) return
+  if (descriptor.viewType !== 'tree') {
+    throw new Error(`inlineEditFields requires a tree view, got viewType '${descriptor.viewType}'`)
+  }
+  for (const name of descriptor.inlineEditFields) {
+    const field = descriptor.fields.find((f) => f.name === name)
+    if (!field) {
+      throw new Error(`inlineEditFields field "${name}" is not declared in this view's fields`)
+    }
+    if (field.type !== 'number') {
+      throw new Error(`inlineEditFields field "${name}" must be type 'number', got "${field.type}"`)
+    }
   }
 }
 
@@ -1191,6 +1213,12 @@ export interface HeaderButtonDescriptor {
    * one, or both.
    */
   states?: { visible?: Condition; readOnly?: Condition }
+  /** A msgid: when set, a click first asks this question in a dialog and only
+   * a "Confirm" runs the action — for irreversible steps. */
+  confirm?: string
+  /** A `module:resource:action` the caller needs to see the button (UI gating
+   * only — Go still authorizes the action). */
+  permission?: string
 }
 
 export interface ViewDescriptor<T = Record<string, unknown>> {
@@ -1198,6 +1226,11 @@ export interface ViewDescriptor<T = Record<string, unknown>> {
   entity: string
   viewType: ViewType
   fields: FieldDescriptor[]
+  /**
+   * Append-only entity (e.g. POS tickets): the form shows no Save, Reset or Delete and
+   * the list no bulk Delete, whatever the caller's grants. Display only; Go enforces.
+   */
+  readOnly?: boolean
   /** Required when viewType is 'catalog' (validateCatalogDescriptor enforces
    * it); meaningless otherwise. */
   catalog?: CatalogDescriptor
@@ -1277,6 +1310,13 @@ export interface ViewDescriptor<T = Record<string, unknown>> {
    * unfiltered, as every descriptor before this existed.
    */
   listFilter?: EntityListOptions
+  /**
+   * Tree views only: names of fields editable straight from the list (a
+   * number field edited in its grid cell, written back on commit). v1
+   * supports `type: 'number'` fields only — see
+   * validateInlineEditDescriptor.
+   */
+  inlineEditFields?: string[]
   /**
    * For `viewType: 'form'` only: the built-in status breadcrumb
    * (see StatusBarDescriptor). Omitted ⇒ no breadcrumb renders — opt-in,

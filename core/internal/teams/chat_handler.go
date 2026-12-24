@@ -2,12 +2,14 @@ package teams
 
 import (
 	"context"
+	"core/internal/httperr"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"mime"
 	"mime/multipart"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -69,6 +71,25 @@ type messageJSON struct {
 	EditedAt        *time.Time       `json:"edited_at"`
 	Attachments     []attachmentJSON `json:"attachments"`
 	Reactions       []reactionJSON   `json:"reactions"`
+	ReplyTo         *replyJSON       `json:"reply_to"`
+}
+
+// replyJSON quotes the message a reply answers; a deleted one keeps only its id.
+type replyJSON struct {
+	ID         uuid.UUID `json:"id"`
+	AuthorName string    `json:"author_name"`
+	Body       string    `json:"body"`
+	Deleted    bool      `json:"deleted"`
+}
+
+// replyExcerpt is how much of the answered body a reply quotes.
+const replyExcerpt = 200
+
+func excerpt(body string) string {
+	if r := []rune(body); len(r) > replyExcerpt {
+		return string(r[:replyExcerpt]) + "…"
+	}
+	return body
 }
 
 type messageFrame struct {
@@ -86,7 +107,7 @@ type reactionFrame struct {
 }
 
 func notFound(c *echo.Context, what string) error {
-	return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "No such "+what+".")
+	return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "No such "+what+".")
 }
 
 // participants splits a DirectKey into its two users.
@@ -154,7 +175,7 @@ func (h *Handler) paramAccess(c *echo.Context) (Channel, string, []uuid.UUID, er
 }
 
 func forbidden(c *echo.Context) error {
-	return errorJSON(c, http.StatusForbidden, "FORBIDDEN", "Your role does not allow this.")
+	return httperr.Write(c, http.StatusForbidden, "FORBIDDEN", "Your role does not allow this.")
 }
 
 func (h *Handler) userMap(ctx context.Context, tenant uuid.UUID) (map[uuid.UUID]auth.Users, error) {
@@ -191,6 +212,16 @@ func (h *Handler) wire(ctx context.Context, tenant, viewer uuid.UUID, msgs []Mes
 	if err != nil {
 		return nil, err
 	}
+	var replyIDs []uuid.UUID
+	for _, m := range msgs {
+		if m.ReplyToID != nil {
+			replyIDs = append(replyIDs, *m.ReplyToID)
+		}
+	}
+	answered, err := h.repo.MessagesByID(ctx, tenant, replyIDs)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]messageJSON, len(msgs))
 	for i, m := range msgs {
 		w := messageJSON{ID: m.ID, ChannelID: m.ChannelID, AuthorID: m.AuthorID, AuthorName: displayName(users[m.AuthorID]), AuthorHasAvatar: hasAvatar(users[m.AuthorID]),
@@ -207,6 +238,12 @@ func (h *Handler) wire(ctx context.Context, tenant, viewer uuid.UUID, msgs []Mes
 		}
 		for _, r := range reacts[m.ID] {
 			w.Reactions = append(w.Reactions, reactionJSON(r))
+		}
+		if m.ReplyToID != nil {
+			w.ReplyTo = &replyJSON{ID: *m.ReplyToID, Deleted: true}
+			if a, ok := answered[*m.ReplyToID]; ok && a.DeletedAt == nil {
+				w.ReplyTo = &replyJSON{ID: a.ID, AuthorName: displayName(users[a.AuthorID]), Body: excerpt(a.Body)}
+			}
 		}
 		out[i] = w
 	}
@@ -308,7 +345,7 @@ func (h *Handler) ListMessages(c *echo.Context) error {
 	if s := c.QueryParam("before"); s != "" {
 		t, err := time.Parse(time.RFC3339Nano, s)
 		if err != nil {
-			return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "before must be an RFC3339 timestamp.")
+			return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "before must be an RFC3339 timestamp.")
 		}
 		before = &t
 	}
@@ -340,10 +377,12 @@ func (h *Handler) ListMessages(c *echo.Context) error {
 type postBody struct {
 	Body     string      `json:"body"`
 	Mentions []uuid.UUID `json:"mentions"`
+	ReplyTo  *uuid.UUID  `json:"reply_to"`
 }
 
-// PostMessage serves POST /channels/:channel/messages, JSON {body, mentions} or
-// multipart (body, repeated mentions, repeated files).
+// PostMessage serves POST /channels/:channel/messages, JSON {body, mentions, reply_to} or
+// multipart (body, repeated mentions, reply_to, repeated files). reply_to must be a live
+// message of the same channel (else 422).
 func (h *Handler) PostMessage(c *echo.Context) error {
 	ch, role, audience, err := h.paramAccess(c)
 	if role == "" {
@@ -356,14 +395,21 @@ func (h *Handler) PostMessage(c *echo.Context) error {
 	var files []*multipart.FileHeader
 	if strings.HasPrefix(c.Request().Header.Get(echo.HeaderContentType), echo.MIMEMultipartForm) {
 		if h.objects == nil {
-			return errorJSON(c, http.StatusServiceUnavailable, "STORAGE_UNAVAILABLE", "File storage is not configured.")
+			return httperr.Write(c, http.StatusServiceUnavailable, "STORAGE_UNAVAILABLE", "File storage is not configured.")
 		}
 		form, err := c.MultipartForm()
 		if err != nil {
-			return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed multipart body.")
+			return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed multipart body.")
 		}
 		if v := form.Value["body"]; len(v) > 0 {
 			b.Body = v[0]
+		}
+		if v := form.Value["reply_to"]; len(v) > 0 && v[0] != "" {
+			u, err := uuid.Parse(v[0])
+			if err != nil {
+				return httperr.Write(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "reply_to is not a message of this conversation.")
+			}
+			b.ReplyTo = &u
 		}
 		for _, s := range form.Value["mentions"] {
 			if u, err := uuid.Parse(s); err == nil {
@@ -372,18 +418,18 @@ func (h *Handler) PostMessage(c *echo.Context) error {
 		}
 		files = form.File["files"]
 	} else if err := c.Bind(&b); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	b.Body = strings.TrimSpace(b.Body)
 	if len([]rune(b.Body)) > maxBodyChars {
-		return errorJSON(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "A message is at most 4000 characters.")
+		return httperr.Write(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "A message is at most 4000 characters.")
 	}
 	if b.Body == "" && len(files) == 0 {
-		return errorJSON(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "A message needs a body or a file.")
+		return httperr.Write(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "A message needs a body or a file.")
 	}
 	for _, f := range files {
 		if f.Filename == "" {
-			return errorJSON(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "Every uploaded file needs a name.")
+			return httperr.Write(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "Every uploaded file needs a name.")
 		}
 		if _, err := validName(f.Filename); err != nil && ch.TeamID != nil {
 			return badName(c) // they become team files: same rule as uploads into folders
@@ -392,6 +438,15 @@ func (h *Handler) PostMessage(c *echo.Context) error {
 
 	ctx := c.Request().Context()
 	id := auth.MustIdentity(ctx)
+	if b.ReplyTo != nil {
+		answered, err := h.repo.FindMessage(ctx, id.TenantID, *b.ReplyTo)
+		if errors.Is(err, orm.ErrNotFound) || (err == nil && answered.ChannelID != ch.ID) {
+			return httperr.Write(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "reply_to is not a message of this conversation.")
+		}
+		if err != nil {
+			return err
+		}
+	}
 	stored, err := h.storeFiles(ctx, id.TenantID, files)
 	if err != nil {
 		return err
@@ -400,7 +455,7 @@ func (h *Handler) PostMessage(c *echo.Context) error {
 	for i, a := range stored {
 		keys[i] = a.ObjectKey
 	}
-	m := Message{TenantID: id.TenantID, ChannelID: ch.ID, AuthorID: id.UserID, Body: b.Body}
+	m := Message{TenantID: id.TenantID, ChannelID: ch.ID, AuthorID: id.UserID, Body: b.Body, ReplyToID: b.ReplyTo}
 	if ch.TeamID != nil && len(stored) > 0 {
 		m, err = h.repo.CreateFileMessage(ctx, m, *ch.TeamID, stored)
 	} else {
@@ -523,7 +578,7 @@ func (h *Handler) SetMuted(c *echo.Context) error {
 		Muted bool `json:"muted"`
 	}
 	if err := c.Bind(&b); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	ctx := c.Request().Context()
 	id := auth.MustIdentity(ctx)
@@ -591,11 +646,11 @@ func (h *Handler) ToggleReaction(c *echo.Context) error {
 		Emoji string `json:"emoji"`
 	}
 	if err := c.Bind(&b); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	b.Emoji = strings.TrimSpace(b.Emoji)
 	if b.Emoji == "" || len(b.Emoji) > maxEmojiLen {
-		return errorJSON(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "emoji must be 1-16 bytes.")
+		return httperr.Write(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "emoji must be 1-16 bytes.")
 	}
 	if err := h.repo.ToggleReaction(ctx, id.TenantID, m.ID, id.UserID, b.Emoji); err != nil {
 		return err
@@ -671,11 +726,11 @@ func (h *Handler) EditMessage(c *echo.Context) error {
 	}
 	var b postBody
 	if err := c.Bind(&b); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	b.Body = strings.TrimSpace(b.Body)
 	if len([]rune(b.Body)) > maxBodyChars {
-		return errorJSON(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "A message is at most 4000 characters.")
+		return httperr.Write(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "A message is at most 4000 characters.")
 	}
 	if b.Body != m.Body {
 		if b.Body == "" {
@@ -684,7 +739,7 @@ func (h *Handler) EditMessage(c *echo.Context) error {
 				return err
 			}
 			if len(cur[0].Attachments) == 0 {
-				return errorJSON(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "A message needs a body or a file.")
+				return httperr.Write(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "A message needs a body or a file.")
 			}
 		}
 		if m, err = h.repo.EditMessage(ctx, id.TenantID, m.ID, b.Body); errors.Is(err, orm.ErrNotFound) {
@@ -693,6 +748,59 @@ func (h *Handler) EditMessage(c *echo.Context) error {
 			return err
 		}
 	}
+	return h.answerUpdated(c, ch, role, audience, m)
+}
+
+// SetCheck serves PUT /messages/:message/checks {index, checked}: ticks or clears the
+// message's index-th checkbox (a `- [ ]` Markdown line, 0-based, outside code blocks).
+// Not only its author: anyone who may react to it may tick it (guests may not). The message
+// isn't marked edited; the channel's audience gets a chat_message_updated frame.
+func (h *Handler) SetCheck(c *echo.Context) error {
+	ctx := c.Request().Context()
+	id := auth.MustIdentity(ctx)
+	msgID, err := echo.PathParam[uuid.UUID](c, "message")
+	if err != nil {
+		return notFound(c, "message")
+	}
+	m, err := h.repo.FindMessage(ctx, id.TenantID, msgID)
+	if errors.Is(err, orm.ErrNotFound) {
+		return notFound(c, "message")
+	}
+	if err != nil {
+		return err
+	}
+	ch, role, audience, err := h.channelAccess(c, m.ChannelID)
+	if role == "" {
+		return err
+	}
+	if !CanWrite(role) {
+		return forbidden(c)
+	}
+	var b struct {
+		Index   *int  `json:"index"`
+		Checked *bool `json:"checked"`
+	}
+	if err := c.Bind(&b); err != nil || b.Index == nil || b.Checked == nil || *b.Index < 0 {
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "index (≥ 0) and checked are required.")
+	}
+	m, err = h.repo.SetCheck(ctx, id.TenantID, m.ID, *b.Index, *b.Checked)
+	if errors.Is(err, orm.ErrNotFound) {
+		return notFound(c, "message") // deleted meanwhile
+	}
+	if errors.Is(err, ErrNoSuchCheck) {
+		return httperr.Write(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "The message has no checkbox at that index.")
+	}
+	if err != nil {
+		return err
+	}
+	return h.answerUpdated(c, ch, role, audience, m)
+}
+
+// answerUpdated sends a changed message to the channel's audience (chat_message_updated)
+// and answers it to the caller, its files redacted for what they may see.
+func (h *Handler) answerUpdated(c *echo.Context, ch Channel, role string, audience []uuid.UUID, m Message) error {
+	ctx := c.Request().Context()
+	id := auth.MustIdentity(ctx)
 	out, err := h.wire(ctx, id.TenantID, id.UserID, []Message{m})
 	if err != nil {
 		return err
@@ -743,7 +851,7 @@ func (h *Handler) GetAttachment(c *echo.Context) error {
 		return err
 	}
 	if h.objects == nil {
-		return errorJSON(c, http.StatusServiceUnavailable, "STORAGE_UNAVAILABLE", "File storage is not configured.")
+		return httperr.Write(c, http.StatusServiceUnavailable, "STORAGE_UNAVAILABLE", "File storage is not configured.")
 	}
 	body, contentType, err := h.objects.Get(ctx, a.ObjectKey)
 	if err != nil {
@@ -763,6 +871,8 @@ type directJSON struct {
 	Unread        int           `json:"unread"`
 	LastMessageAt *time.Time    `json:"last_message_at"`
 	Muted         bool          `json:"muted"`
+	// Self marks the caller's conversation with themselves (notes to self), listed first.
+	Self bool `json:"self"`
 }
 
 func (h *Handler) directEntries(ctx context.Context, id auth.Identity) ([]directJSON, error) {
@@ -791,8 +901,10 @@ func (h *Handler) directEntries(ctx context.Context, id auth.Identity) ([]direct
 			}
 		}
 		u := users[other]
-		out[i] = directJSON{d.Channel.ID, directoryJSON{other, displayName(u), u.Email, hasAvatar(u)}, unread[d.Channel.ID], d.LastMessageAt, d.Muted}
+		out[i] = directJSON{d.Channel.ID, directoryJSON{other, displayName(u), u.Email, hasAvatar(u)}, unread[d.Channel.ID], d.LastMessageAt, d.Muted,
+			d.Channel.DirectKey == id.UserID.String()}
 	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Self && !out[j].Self })
 	return out, nil
 }
 
@@ -813,17 +925,14 @@ func (h *Handler) OpenDirect(c *echo.Context) error {
 		UserID uuid.UUID `json:"user_id"`
 	}
 	if err := c.Bind(&b); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
-	}
-	if b.UserID == id.UserID {
-		return errorJSON(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "You can't start a conversation with yourself.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	users, err := h.userMap(ctx, id.TenantID)
 	if err != nil {
 		return err
 	}
 	if _, ok := users[b.UserID]; !ok {
-		return errorJSON(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "user_id is not a staff user of this workspace.")
+		return httperr.Write(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", "user_id is not a staff user of this workspace.")
 	}
 	ch, err := h.repo.GetOrCreateDirect(ctx, id.TenantID, id.UserID, b.UserID)
 	if err != nil {

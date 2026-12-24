@@ -9,7 +9,7 @@ import { useTheme } from '@mui/material/styles'
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react'
 import { useT } from '../../i18n/translate'
 import { byPrefixAndName, FontAwesomeIcon } from '../icons'
-import { useGraphPalette } from '../graph-widgets'
+import { markOf, PBS } from '../legend/legend'
 import { useDetailed } from './task-box'
 
 // One box of a PBS chart: a deliverable the project's tasks produce, with its
@@ -44,10 +44,9 @@ export interface PbsBoxData extends Record<string, unknown> {
   onOpenTasks: () => void
 }
 
-export const PbsBox = memo(function PbsBox({ data, positionAbsoluteX, positionAbsoluteY }: NodeProps<Node<PbsBoxData>>) {
+export const PbsBox = memo(function PbsBox({ data, positionAbsoluteX, positionAbsoluteY, targetPosition }: NodeProps<Node<PbsBoxData>>) {
   const t = useT()
   const theme = useTheme()
-  const palette = useGraphPalette()
   const detailed = useDetailed({ x: positionAbsoluteX, y: positionAbsoluteY, ...PBS_BOX_SIZE })
   const [menu, setMenu] = useState<HTMLElement | null>(null)
   // The color being picked shows at once; one write goes out when the pick is committed.
@@ -79,14 +78,14 @@ export const PbsBox = memo(function PbsBox({ data, positionAbsoluteX, positionAb
       sx={{ width: PBS_BOX_SIZE.w, height: PBS_BOX_SIZE.h, boxSizing: 'border-box', overflow: 'hidden', position: 'relative', p: 1, pr: editable ? 4 : 1 }}
       style={{ backgroundColor: bg, color: fg }}
     >
-      <Handle type="target" position={Position.Top} />
+      <Handle type="target" position={targetPosition ?? Position.Top} />
       {detailed ? (
         <>
           <Typography variant="subtitle2" sx={{ fontWeight: 700 }} noWrap>{row.name}</Typography>
           {progress.total > 0 ? (
             <>
               <Box sx={{ mt: 0.5, height: 8, borderRadius: 1, bgcolor: 'action.disabledBackground', overflow: 'hidden' }}>
-                <Box sx={{ width: `${pct}%`, height: '100%' }} style={{ backgroundColor: palette.categorical[0] }} />
+                <Box sx={{ width: `${pct}%`, height: '100%' }} style={{ backgroundColor: markOf(PBS, 'pbs.progress', theme).color }} />
               </Box>
               <Typography data-testid="pbs-count" variant="caption" sx={{ cursor: 'pointer' }} onClick={data.onOpenTasks}>
                 {progress.done} / {progress.total}
@@ -95,7 +94,7 @@ export const PbsBox = memo(function PbsBox({ data, positionAbsoluteX, positionAb
           ) : (
             // A leaf no task produces yet: the warning, not a bar (single hue plus the
             // label — never color alone).
-            <Typography data-testid="pbs-count" variant="caption" sx={{ cursor: 'pointer' }} style={{ color: theme.palette.warning.main }} onClick={data.onOpenTasks}>
+            <Typography data-testid="pbs-count" variant="caption" sx={{ cursor: 'pointer' }} style={{ color: markOf(PBS, 'pbs.noTask', theme).color }} onClick={data.onOpenTasks}>
               {t('No task produces this')}
             </Typography>
           )}

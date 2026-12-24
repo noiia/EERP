@@ -26,6 +26,8 @@
 #
 # Usage: docker compose -f compose.yml -f compose.prod.yml up -d
 services:
+  euro-office:
+    ports: !reset []
   db:
     # The image is postgis/postgis:18-3.7 (inherited from compose.yml): Postgres 18
     # plus PostGIS, same data directory format, so the existing volume is reused —
@@ -37,7 +39,6 @@ services:
     # deliberately (stop db, copy the old volume into <project>_pgdata, e.g.
     # `docker run --rm -v <old-volume>:/from:ro -v <project>_pgdata:/to alpine cp -a /from/. /to/`),
     # then delete these two lines.
-    volumes: !reset []
     expose:
       - "5432"
 
@@ -52,7 +53,7 @@ services:
       - "6379"
 
   mailpit:
-    profiles: ["dev-only"]   # never started in production — point smtp_* at a real relay
+    profiles: ["dev-only"] # never started in production — point smtp_* at a real relay
     ports: !reset []
 
   core-back:
@@ -67,6 +68,11 @@ services:
     # the dev config.
     volumes: !override
       - ./eerp-config.prod.json:/app/eerp-config.json:ro
+      # Automated backups (backup_dir "/app/backups", docs/adr/ADR-044-automated-backups.md):
+      # completed bundles only — runs are built in .tmp/ and renamed in. Mount the same
+      # volume read-only into Backrest (example below); dev mounts nothing (the backups
+      # then live in the container, or in ./backups when the backend runs on the host).
+      - eerp-backups:/app/backups
 
   core-front:
     build: !reset null
@@ -77,6 +83,14 @@ services:
   pdf-service:
     build: !reset null
     image: ghcr.io/noiia/eerp-pdf-service:${EERP_IMAGE_TAG:-latest}
+
+  ocr-service:
+    build: !reset null
+    image: ghcr.io/noiia/eerp-ocr-service:${EERP_IMAGE_TAG:-latest}
+
+  cron-builder:
+    build: !reset null
+    image: ghcr.io/noiia/eerp-cron-builder:${EERP_IMAGE_TAG:-latest}
 
   # Real HTTPS for the gateway (infra/bootstrap-prod.sh). Never started by `up`
   # (profile): the bootstrap runs it once to obtain the certificate over the HTTP-01
@@ -104,6 +118,17 @@ services:
       - "${GATEWAY_HTTP_PORT:-80}:80"
       - "${GATEWAY_HTTPS_PORT:-443}:443"
 
+  # Backrest example (not started — uncomment and pin an image to use it). It snapshots
+  # the backups folder with Restic on its own schedule; EERP never talks to it.
+  # backrest:
+  #   image: garethgeorge/backrest:<version>
+  #   volumes:
+  #     - eerp-backups:/backup-output:ro
+  #     - backrest-data:/data
+  #     - backrest-config:/config
+  #     - backrest-cache:/cache
+
 volumes:
   letsencrypt:
   acme-webroot:
+  eerp-backups:

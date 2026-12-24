@@ -64,6 +64,38 @@ flowchart LR
 - **Redis is configured as a pure cache** (`compose.yml`): no persistence, 256 MB, `allkeys-lru`.
   Losing it loses nothing.
 
+## Promotion rules
+Not every read is worth a Redis entry: a page read once is stored for nothing. **Rules** decide what
+is stored and for how long (`redis_rules` in the config, [#111](https://github.com/noiia/EERP/issues/111)):
+
+| Key | Default | Meaning |
+|---|---|---|
+| `window_seconds` | 60 | Length of the counting window of a query shape (sql + args), started by its first read and never extended |
+| `min_reads` | 2 | Store a read once its shape was read this many times in the window (`1` = store every read, the behavior before the rules) |
+| `min_latency_ms` | 50 | Or store it at once when its Postgres read took this long |
+| `hot_reads` | 20 | A shape read this many times in the window is **hot** |
+| `hot_ttl_seconds` | 300 | A hot entry lives this long instead of `redis_ttl_seconds` |
+
+```mermaid
+flowchart LR
+    L[Lookup] -->|"pipeline: MGET gens, INCR shape, EXPIRE NX, HINCRBY lookups"| R[(Redis)]
+    L -->|miss| PG[(Postgres)] --> S{rules}
+    S -->|"count ≥ min_reads or slow"| SET["SET entry (hot → hot TTL)"]
+    S -->|otherwise| SKIP[skip]
+```
+
+**Requires Redis ≥ 7** (`EXPIRE … NX`; compose ships Redis 8). On an older server every lookup's pipeline fails, so the cache is effectively off and logs a Redis error once a minute.
+
+Counting rides the pipeline the lookup already sends, so the rules add no round trip; `Store`
+measures the Postgres time since the lookup. Invalid rules (negative, `hot_reads < min_reads`, hot
+TTL below the base TTL) refuse boot when `redis_url` is set.
+
+**Counters**: each database keeps one Redis hash of per-table `lookups`, `stored` and `skipped`
+(`hits` = lookups − stored − skipped, approximate: a read failing between lookup and store counts as
+a hit). `GET /api/v1/cache/stats` (`cache:stats:read`, an MCP read operation) answers
+`{enabled, rules, tables}` for the database being served; Settings → Developer → *Read cache* shows it.
+Counters live as long as Redis does (no persistence): a Redis restart resets them.
+
 ## Consequences
 - Repeated list/form reads skip Postgres entirely; writes cost one pipelined `INCR`.
 - Output is byte-identical to the uncached path: entries are JSON decoded with `UseNumber`, and
@@ -75,7 +107,9 @@ flowchart LR
 ## Pitfalls
 - **Writes that bypass `*orm.DB` are invisible until TTL**: `psql`, another tool, `pg_restore`
   into a live database, or code calling `DB.Pool()` directly. Keep app writes on the executor;
-  lower `redis_ttl_seconds` if external writers are routine.
+  lower `redis_ttl_seconds` if external writers are routine. A **hot** entry lives
+  `hot_ttl_seconds` (5 minutes by default), so an external write to a hot table stays invisible that
+  long.
 - **A `SELECT` calling a writing function** (`SELECT my_fn()`) is classified as a read. The ORM
   never issues one; a module that does should also `Exec` a no-op write on the affected table or
   rely on TTL.

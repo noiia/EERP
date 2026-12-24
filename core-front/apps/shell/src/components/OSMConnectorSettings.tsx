@@ -5,7 +5,7 @@ import Stack from '@mui/material/Stack'
 import Switch from '@mui/material/Switch'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
-import { useT, ViewBanner } from '@eerp/core-front'
+import { trackSave, useT, ViewBanner } from '@eerp/core-front'
 import { setOSMConnector, type OSMConnector } from '@/lib/osm-settings'
 
 // Settings -> Global settings -> Integrations: the workspace's OpenStreetMap
@@ -31,7 +31,7 @@ export default function OSMConnectorSettings({
   async function save(next: OSMConnector) {
     setError(null)
     setSaving(true)
-    const result = await setOSMConnector(next)
+    const result = await trackSave(() => setOSMConnector(next))
     setSaving(false)
     if (!result.ok) setError(result.message)
   }

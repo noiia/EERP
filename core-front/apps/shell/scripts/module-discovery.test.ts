@@ -188,6 +188,18 @@ describe('discoverModuleViews', () => {
   })
 })
 
+describe('menu_color', () => {
+  it('reads menu_color into color and emits it in the registration', () => {
+    writeFileSync(
+      join(repo, 'mods', 'demo', 'module.json'),
+      JSON.stringify({ name: 'demo', app_mode: true, menu_color: '#123456', static_files: { views: ['DemoViews.ts'] } }),
+    )
+    const discovered = discoverModuleViews(repo, readConfig(repo))
+    expect(discovered[0].color).toBe('#123456')
+    expect(renderManifest(discovered, join(repo, 'apps', 'shell', 'src', 'generated'))).toContain('color: "#123456"')
+  })
+})
+
 describe('translationsForDir', () => {
   it('collects .po files (locale = basename) and .pot templates, sorted', () => {
     const bundle = translationsForDir('goonly', join(repo, 'mods', 'goonly'))

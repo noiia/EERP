@@ -1,12 +1,13 @@
 'use server'
-import { ApiError, apiRequest } from '@eerp/core-front/server'
+import { apiRequest } from '@eerp/core-front/server'
+import type { PasswordPolicy } from '@eerp/core-front'
+import { toFailure, type SaveResult } from './save-result'
 
 // Server Actions for Settings -> Authentication (LDAP / OIDC sign-in). Secrets are
 // write-only: the GET never returns them, only has_* flags. Mutations return a
 // result object — Next masks errors thrown inside Server Actions.
 
 /** `message` is Go's message, or '' for an unexpected failure. */
-export type SaveResult = { ok: true } | { ok: false; message: string }
 
 export interface LDAPSettings {
   label: string
@@ -88,7 +89,7 @@ export async function getAuthSettings(): Promise<LoadResult> {
       },
     }
   } catch (e) {
-    return { ok: false, message: e instanceof ApiError ? e.message : '' }
+    return toFailure(e, '')
   }
 }
 
@@ -97,7 +98,7 @@ export async function saveAuthSettings(s: AuthSettingsInput): Promise<SaveResult
     await apiRequest('PUT', '/settings/auth', s)
     return { ok: true }
   } catch (e) {
-    return { ok: false, message: e instanceof ApiError ? e.message : '' }
+    return toFailure(e, '')
   }
 }
 
@@ -107,7 +108,7 @@ export async function testAuthMethod(method: string): Promise<{ ok: boolean; mes
       method,
     })
   } catch (e) {
-    return { ok: false, message: e instanceof ApiError ? e.message : '' }
+    return toFailure(e, '')
   }
 }
 
@@ -119,5 +120,28 @@ export async function listRoles(): Promise<{ id: string; name: string }[]> {
     return Array.isArray(roles) ? roles : (roles.data ?? [])
   } catch {
     return []
+  }
+}
+
+/** The workspace password policy (#114), for Settings → Authentication. */
+export async function getPasswordPolicySettings(): Promise<
+  { ok: true; policy: PasswordPolicy } | { ok: false; message: string }
+> {
+  try {
+    return {
+      ok: true,
+      policy: await apiRequest<PasswordPolicy>('GET', '/settings/auth/password_policy'),
+    }
+  } catch (e) {
+    return toFailure(e, '')
+  }
+}
+
+export async function savePasswordPolicy(p: PasswordPolicy): Promise<SaveResult> {
+  try {
+    await apiRequest('PUT', '/settings/auth/password_policy', p)
+    return { ok: true }
+  } catch (e) {
+    return toFailure(e, '')
   }
 }

@@ -102,6 +102,7 @@ func TestValidate_References(t *testing.T) {
 	hiddenTask := f.task(hidden, nil, nil)
 	pTask, qTask := f.task(p, nil, nil), f.task(q, nil, nil)
 	child := f.task(p, &pTask, nil)
+	grandchild := f.task(p, &child, nil)
 	a, b := f.task(p, nil, nil), f.task(p, nil, nil)
 	f.dependency(p, a, b)
 	foreignTag := other.tag()
@@ -127,6 +128,9 @@ func TestValidate_References(t *testing.T) {
 		{"valid parent", me, http.MethodPost, "project_task", task(map[string]any{"parent_id": pTask, "milestone_id": f.milestone(p)}), 201},
 		{"self dependency", me, http.MethodPost, "project_task_dependency", map[string]any{"task_id": a, "depends_on_id": a}, 422},
 		{"dependency cycle", me, http.MethodPost, "project_task_dependency", map[string]any{"task_id": b, "depends_on_id": a}, 422},
+		{"dependency on its summary task", me, http.MethodPost, "project_task_dependency", map[string]any{"task_id": child, "depends_on_id": pTask}, 422},
+		{"summary task depending on its subtask", me, http.MethodPost, "project_task_dependency", map[string]any{"task_id": pTask, "depends_on_id": grandchild}, 422},
+		{"dependency on an unrelated task's subtask", me, http.MethodPost, "project_task_dependency", map[string]any{"task_id": a, "depends_on_id": child}, 201},
 		{"dependency on a hidden task", me, http.MethodPost, "project_task_dependency", map[string]any{"task_id": a, "depends_on_id": hiddenTask}, 422},
 		{"dependency on another tenant's task", me, http.MethodPost, "project_task_dependency", map[string]any{"task_id": a, "depends_on_id": foreignTask}, 422},
 		{"assignee on a hidden task", me, http.MethodPost, "project_task_user", map[string]any{"task_id": hiddenTask, "user_id": m}, 422},
@@ -141,8 +145,13 @@ func TestValidate_References(t *testing.T) {
 			t.Fatalf("%d %v, want 201 in stage New", code, body)
 		}
 	})
-	t.Run("cross-project dependency takes its task's project", func(t *testing.T) {
-		code, body := f.do(me, http.MethodPost, "project_task_dependency", map[string]any{"task_id": a, "depends_on_id": qTask, "project_id": q})
+	t.Run("cross-project dependency is refused", func(t *testing.T) {
+		if code, body := f.do(me, http.MethodPost, "project_task_dependency", map[string]any{"task_id": a, "depends_on_id": qTask}); code != http.StatusUnprocessableEntity {
+			t.Fatalf("%d %v, want 422", code, body)
+		}
+	})
+	t.Run("dependency takes its task's project", func(t *testing.T) {
+		code, body := f.do(me, http.MethodPost, "project_task_dependency", map[string]any{"task_id": a, "depends_on_id": pTask, "project_id": q})
 		if code != http.StatusCreated || body["project_id"] != p.String() {
 			t.Fatalf("%d %v, want 201 with project_id %s", code, body, p)
 		}
@@ -324,5 +333,68 @@ func TestProjectRules_Company(t *testing.T) {
 	_, body := f.do(me, http.MethodPost, "project", create(company))
 	if got := body["company_id"]; got != company.String() {
 		t.Errorf("company_id = %v, want %v (%v)", got, company, body)
+	}
+}
+
+// A dependency's relation type and lag: defaults for a client that omits them,
+// validation, an update of the type, one link per pair whatever its type, and
+// only a finish-to-start link blocks its task.
+func TestValidate_DependencyRelation(t *testing.T) {
+	f := newFixture(t)
+	m := uuid.New()
+	me := f.caller(m)
+	p := f.project(m, "everyone")
+	a, b, c := f.task(p, nil, nil), f.task(p, nil, nil), f.task(p, nil, nil)
+	other := f.task(f.project(m, "everyone"), nil, nil)
+	link := func(extra map[string]any) map[string]any {
+		body := map[string]any{"task_id": b, "depends_on_id": a}
+		for k, v := range extra {
+			body[k] = v
+		}
+		return body
+	}
+	f.run(t, []writeCase{
+		{"unknown relation type", me, http.MethodPost, "project_task_dependency", link(map[string]any{"relation_type": "xs"}), 422},
+		{"fractional lag", me, http.MethodPost, "project_task_dependency", link(map[string]any{"lag_days": 1.5}), 422},
+		{"lag as text", me, http.MethodPost, "project_task_dependency", link(map[string]any{"lag_days": "3"}), 422},
+		{"manual flag as text", me, http.MethodPost, "project_task_dependency", link(map[string]any{"relation_manual": "yes"}), 422},
+		{"lag past a year", me, http.MethodPost, "project_task_dependency", link(map[string]any{"lag_days": 366}), 422},
+		{"lead past a year", me, http.MethodPost, "project_task_dependency", link(map[string]any{"lag_days": -366}), 422},
+		{"self dependency", me, http.MethodPost, "project_task_dependency", map[string]any{"task_id": a, "depends_on_id": a}, 422},
+		{"other project", me, http.MethodPost, "project_task_dependency", map[string]any{"task_id": a, "depends_on_id": other}, 422},
+	})
+
+	code, body := f.do(me, http.MethodPost, "project_task_dependency", link(nil))
+	if code != http.StatusCreated || body["relation_type"] != "fs" || body["lag_days"] != float64(0) || body["relation_manual"] != false {
+		t.Fatalf("POST without type: %d %v, want 201 fs lag 0", code, body)
+	}
+	id, _ := body["id"].(string)
+	if !f.blocked(b) {
+		t.Fatal("an fs link on an open task: want blocked")
+	}
+
+	code, body = f.do(me, http.MethodPut, "project_task_dependency/"+id, map[string]any{"relation_type": "ss", "lag_days": -2})
+	if code != http.StatusOK || body["relation_type"] != "ss" || body["lag_days"] != float64(-2) {
+		t.Fatalf("PUT ss lag -2: %d %v, want 200", code, body)
+	}
+	if f.blocked(b) {
+		t.Fatal("only an fs link blocks: want unblocked after the change to ss")
+	}
+	code, body = f.do(me, http.MethodPut, "project_task_dependency/"+id, map[string]any{"relation_manual": true})
+	if code != http.StatusOK || body["relation_manual"] != true || body["relation_type"] != "ss" {
+		t.Fatalf("PUT manual: %d %v, want 200 manual ss", code, body)
+	}
+	if code, body := f.do(me, http.MethodPut, "project_task_dependency/"+id, map[string]any{"lag_days": 1}); code != http.StatusOK || body["relation_manual"] != true {
+		t.Fatalf("PUT lag keeps the flag: %d %v", code, body)
+	}
+	if code, body := f.do(me, http.MethodPut, "project_task_dependency/"+id, map[string]any{"lag_days": nil}); code != http.StatusUnprocessableEntity {
+		t.Fatalf("PUT lag null: %d %v, want 422", code, body)
+	}
+
+	if code, body := f.do(me, http.MethodPost, "project_task_dependency", link(map[string]any{"relation_type": "ff"})); code != http.StatusConflict {
+		t.Fatalf("a second link on the same pair: %d %v, want 409", code, body)
+	}
+	if code, body := f.do(me, http.MethodPost, "project_task_dependency", map[string]any{"task_id": c, "depends_on_id": b, "relation_type": "sf", "lag_days": 4}); code != http.StatusCreated {
+		t.Fatalf("POST sf lag 4: %d %v, want 201", code, body)
 	}
 }

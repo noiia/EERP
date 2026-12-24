@@ -32,6 +32,13 @@ stay current as the design evolves.
 
 EERP also provides an optional authenticated **MCP server**, including project access,
 model discovery, business actions, resources and prompts. See the [MCP setup and API guide](docs/mcp.md).
+Hosted assistants connect with OAuth, signing in through the ERP's own login:
+set `mcp_enabled` and `mcp_oauth_issuer` (your public HTTPS origin), then add
+`https://<your host>/api/v1/mcp` as a custom connector in **claude.ai** or
+**Claude Desktop** (Settings → Connectors), **ChatGPT** (Settings → Apps &
+Connectors) or **Claude Code** (`claude mcp add --transport http …`) and allow it
+on EERP's consent page. Step by step: [Connect claude.ai or ChatGPT](docs/mcp.md#connect-claudeai-or-chatgpt)
+([ADR-043](docs/adr/ADR-043-mcp-oauth.md)).
 
 ---
 
@@ -68,9 +75,9 @@ make bootstrap   # = infra/bootstrap.sh — safe to re-run; ROTATE=1 regenerates
 ```
 
 It generates any missing secret into the gitignored `.env` (`POSTGRES_PASSWORD`,
-`EERP_MASTER_KEY`, the S3 key pair, `GARAGE_RPC_SECRET`), creates `eerp-config.json` and
-`eerp-config.docker.json` from their `*.example.json` templates and fills their
-`master_key` / `db_password` / `s3_*` fields, starts the stack waiting on each service's
+`EERP_MASTER_KEY`, the S3 key pair, `GARAGE_RPC_SECRET`, `EERP_EURO_OFFICE_JWT_SECRET`),
+creates `eerp-config.json` and `eerp-config.docker.json` from their `*.example.json`
+templates and fills their `master_key` / `db_password` / `s3_*` / `euro_office_*` fields, starts the stack waiting on each service's
 healthcheck, and provisions Garage (layout, key, bucket) — no second `docker compose up`.
 
 ### Production (one command, on the server)
@@ -105,6 +112,7 @@ CERT_MODE=proxy ERP_HOST=erp.example.com TRUSTED_PROXIES=127.0.0.1 \
 | `SITE_HOST` | no | the public website's own domain |
 | `EERP_IMAGE_TAG` | no (`latest`) | the CI build to run, e.g. `0.105.0` |
 | `SMTP_HOST`, `SMTP_*` | no | outgoing email relay |
+| `MCP_ENABLED` | no (`false`) | `true` turns on the [MCP server](docs/mcp.md) and its OAuth (issuer `https://<ERP_HOST>`) |
 
 Settings come from the environment, else the `.env` of a previous run, else a prompt, and
 are saved — a re-run needs no arguments. First sign-in: `admin@eerp.local` / `admin`
@@ -114,6 +122,10 @@ are saved — a re-run needs no arguments. First sign-in: `admin@eerp.local` / `
 `PULL=1 make bootstrap-prod` refreshes `latest` (never re-pulled silently),
 `ROTATE=1` regenerates the secrets. Behind a proxy, forward to the gateway's **HTTPS** port
 (its plain-HTTP port only redirects, so it loops) and keep WebSocket upgrades on.
+
+**Upgrading an old database:** an extract from `/database/management` or an automated backup of an
+older release (v0.108.0 or later) can be brought up to a release in one step, without installing
+every release in between, with `tools/eerp-upgrade` — see its [README](tools/eerp-upgrade/README.md).
 
 Every use case, with proxy examples and troubleshooting, is in the developer documentation
 ([EERP-Documentation-Wiki](https://github.com/noiia/EERP-Documentation-Wiki), *Developer

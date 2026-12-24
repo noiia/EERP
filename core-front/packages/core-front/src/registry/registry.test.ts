@@ -216,6 +216,11 @@ describe('ModuleRegistry.menu', () => {
     ])
   })
 
+  it('carries the color option through to the menu entry', () => {
+    const registry = new ModuleRegistry().register(crm, { appMode: true, color: '#123456' })
+    expect(registry.menu()[0].color).toBe('#123456')
+  })
+
   it('carries the icon option through to the menu entry', () => {
     const registry = new ModuleRegistry().register(crm, { appMode: true, icon: 'handshake' })
     expect(registry.menu()[0].icon).toBe('handshake')

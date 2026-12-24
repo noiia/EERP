@@ -26,11 +26,14 @@ import { SITE_ACCESS_COOKIE, SITE_REFRESH_COOKIE } from '@/lib/site-session'
 // (ACCESS_TTL_SECONDS), so the browser dropping the cookie IS the "expired" signal —
 // no JWT decoding needed here.
 
-// The upload BFF routes (api/pictures, api/attachments, api/teams) are skipped too: the proxy
-// buffers request bodies only up to Next's 10 MB proxyClientMaxBodySize, below Go's
-// upload_body_limit, and those routes refresh the session themselves.
+// The upload BFF routes (api/pictures, api/attachments, api/teams, api/exchange)
+// are skipped too: the proxy buffers request bodies only up to Next's 10 MB
+// proxyClientMaxBodySize, below Go's upload_body_limit, and those routes refresh
+// the session themselves. api/exchange also carries the .gan export download,
+// which must stream instead of being buffered into memory.
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|favicon.ico|api/auth|api/site-auth|api/pictures|api/attachments|api/teams).*)'],
+  matcher:
+    ['/((?!_next/static|_next/image|favicon.ico|api/auth|api/site-auth|api/pictures|api/attachments|api/teams|api/pos|api/exchange|pos-sw.js).*)'],
 }
 
 // First path segment of every ERP page that used to live at the root (website
@@ -56,12 +59,17 @@ const erpRoots: ReadonlySet<string> = new Set([
 // can't know a nonce it never generated. This header is now the sole source of CSP
 // for the frontend; infra/nginx/nginx.conf's own Content-Security-Policy add_header
 // was removed so the two don't combine into a stricter, nonce-less intersection.
-function cspHeaderValue(nonce: string): string {
-  return `default-src 'self'; script-src 'self' 'nonce-${nonce}' 'strict-dynamic'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'`
+// The recorded report PDFs are the one thing EERP frames itself (the chatter's
+// preview dialog), so only they allow a same-origin parent.
+const FRAMEABLE_PREFIX = '/api/reports/outputs/'
+
+function cspHeaderValue(nonce: string, pathname = ''): string {
+  const ancestors = pathname.startsWith(FRAMEABLE_PREFIX) ? "'self'" : "'none'"
+  return `default-src 'self'; script-src 'self' 'nonce-${nonce}' 'strict-dynamic'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; connect-src 'self'; frame-ancestors ${ancestors}; base-uri 'self'; form-action 'self'`
 }
 
-function withCsp(response: NextResponse, nonce: string): NextResponse {
-  response.headers.set('Content-Security-Policy', cspHeaderValue(nonce))
+function withCsp(response: NextResponse, nonce: string, pathname = ''): NextResponse {
+  response.headers.set('Content-Security-Policy', cspHeaderValue(nonce, pathname))
   return response
 }
 
@@ -186,5 +194,5 @@ export async function proxy(request: NextRequest): Promise<NextResponse> {
   forwardedRequest.set('Content-Security-Policy', cspHeaderValue(nonce))
   const response = NextResponse.next({ request: { headers: forwardedRequest } })
   for (const f of apply) f(response)
-  return withCsp(response, nonce)
+  return withCsp(response, nonce, request.nextUrl.pathname)
 }

@@ -2,6 +2,7 @@ package chatter
 
 import (
 	"context"
+	"core/internal/httperr"
 	"fmt"
 	"net/http"
 	"regexp"
@@ -80,14 +81,25 @@ type messageResponse struct {
 	Kind        string    `json:"kind"`
 	Body        string    `json:"body"`
 	CreatedAt   time.Time `json:"created_at"`
+	// Report: the generated PDF a "report" entry carries; nil otherwise.
+	Report *reportRef `json:"report,omitempty"`
+}
+
+type reportRef struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
 }
 
 func toResponse(m ChatterMessage) messageResponse {
-	return messageResponse{
+	r := messageResponse{
 		ID: m.ID, TableName: m.TableName, RecordID: m.RecordID,
 		AuthorID: m.AuthorID, AuthorEmail: m.AuthorEmail,
 		Kind: m.Kind, Body: m.Body, CreatedAt: m.CreatedAt,
 	}
+	if m.ReportID != nil {
+		r.Report = &reportRef{ID: *m.ReportID, Name: m.ReportName}
+	}
+	return r
 }
 
 // listEnvelope mirrors the generic CRUD list shape ({data, total}) so the
@@ -105,17 +117,17 @@ func (h *Handler) List(c *echo.Context) error {
 
 	table := c.QueryParam("table")
 	if !anchorNamePattern.MatchString(table) {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "table must be a lowercase identifier.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "table must be a lowercase identifier.")
 	}
 	recordID, err := uuid.Parse(c.QueryParam("record"))
 	if err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "record must be a UUID.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "record must be a UUID.")
 	}
 
 	if hide, err := h.hidden(c.Request().Context(), table, recordID); err != nil {
 		return fmt.Errorf("chatter: row scope: %w", err)
 	} else if hide {
-		return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "No such record.")
+		return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "No such record.")
 	}
 
 	messages, err := h.store.ListByAnchor(c.Request().Context(), identity.TenantID, table, recordID)
@@ -144,30 +156,30 @@ func (h *Handler) Create(c *echo.Context) error {
 		Body      string `json:"body"`
 	}
 	if err := c.Bind(&req); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	if !anchorNamePattern.MatchString(req.TableName) {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "table_name must be a lowercase identifier.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "table_name must be a lowercase identifier.")
 	}
 	recordID, err := uuid.Parse(req.RecordID)
 	if err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "record_id must be a UUID.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "record_id must be a UUID.")
 	}
 	if !validKinds[req.Kind] {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", `kind must be "message" or "log".`)
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", `kind must be "message" or "log".`)
 	}
 	body := strings.TrimSpace(req.Body)
 	if body == "" {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "body is required.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "body is required.")
 	}
 	if len(body) > maxBodyLen {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", fmt.Sprintf("body exceeds %d characters.", maxBodyLen))
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", fmt.Sprintf("body exceeds %d characters.", maxBodyLen))
 	}
 
 	if hide, err := h.hidden(c.Request().Context(), req.TableName, recordID); err != nil {
 		return fmt.Errorf("chatter: row scope: %w", err)
 	} else if hide {
-		return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "No such record.")
+		return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "No such record.")
 	}
 
 	author, err := h.users.FindByID(c.Request().Context(), identity.UserID)
@@ -184,14 +196,4 @@ func (h *Handler) Create(c *echo.Context) error {
 		return fmt.Errorf("chatter: create: %w", err)
 	}
 	return c.JSON(http.StatusCreated, toResponse(created))
-}
-
-func errorJSON(c *echo.Context, status int, code, msg string) error {
-	return c.JSON(status, map[string]any{
-		"error": map[string]any{
-			"code":       code,
-			"message":    msg,
-			"request_id": c.Response().Header().Get(echo.HeaderXRequestID),
-		},
-	})
 }

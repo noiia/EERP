@@ -1,8 +1,13 @@
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { ApiError } from '../api/errors'
 import type { EntityActions } from './stores'
+import { useSaveFeedbackStore } from './save-feedback'
 import { useOptimisticFieldMove } from './use-optimistic-field-move'
+
+beforeEach(() => {
+  useSaveFeedbackStore.setState({ pending: 0, savedAt: null })
+})
 
 interface Item {
   id: string
@@ -46,16 +51,17 @@ describe('useOptimisticFieldMove', () => {
         : Promise.resolve({ id, ...body } as Item),
     )
     const { result } = renderHook(() => useOptimisticFieldMove(initial, actionsWith(update), 'status'))
-    let first!: Promise<void>
+    let first!: Promise<boolean>
     act(() => {
       first = result.current.moveField('1', 'won')
     })
     await act(async () => {
-      await result.current.moveField('2', 'lost')
+      expect(await result.current.moveField('2', 'lost')).toBe(true)
     })
     await act(async () => {
       fail(new ApiError({ code: 'BAD', message: 'nope', status: 400 }))
-      await first
+      // A refused write says so, for callers keeping an undo history.
+      expect(await first).toBe(false)
     })
     expect(result.current.records).toEqual([{ id: '1', status: 'open' }, { id: '2', status: 'lost' }])
     expect(result.current.error?.message).toBe('nope')
@@ -120,6 +126,40 @@ describe('useOptimisticFieldMove', () => {
     expect(update).toHaveBeenCalledWith('1', { status: 'won', start: '2026-01-03' })
     expect(result.current.records[0]).toEqual(initial[0])
     expect(result.current.error?.code).toBe('FORBIDDEN')
+  })
+
+  it('tracks a successful move in the save-feedback store', async () => {
+    const initial: Item[] = [{ id: '1', status: 'open' }]
+    const update = vi.fn(async (id: string, body: Partial<Item>) => ({ id, ...body }) as Item)
+    const { result } = renderHook(() => useOptimisticFieldMove(initial, actionsWith(update), 'status'))
+
+    await act(async () => {
+      await result.current.moveField('1', 'won')
+    })
+    expect(useSaveFeedbackStore.getState().pending).toBe(0)
+    expect(typeof useSaveFeedbackStore.getState().savedAt).toBe('number')
+  })
+
+  it('ends the save-feedback store without savedAt on a rejected write, still reverting', async () => {
+    const initial: Item[] = [{ id: '1', status: 'open' }]
+    let reject!: (e: unknown) => void
+    const update = vi.fn(
+      () => new Promise<Item>((_, r) => { reject = r }),
+    )
+    const { result } = renderHook(() => useOptimisticFieldMove(initial, actionsWith(update), 'status'))
+    let moved!: Promise<boolean>
+    act(() => {
+      moved = result.current.moveField('1', 'won')
+    })
+    expect(useSaveFeedbackStore.getState().pending).toBe(1)
+    await act(async () => {
+      reject(new ApiError({ code: 'FORBIDDEN', message: 'no', status: 403 }))
+      await moved
+    })
+    expect(useSaveFeedbackStore.getState().pending).toBe(0)
+    expect(useSaveFeedbackStore.getState().savedAt).toBeNull()
+    expect(result.current.records[0]?.status).toBe('open')
+    expect(result.current.error).toEqual({ code: 'FORBIDDEN', message: 'no', requestId: undefined })
   })
 
   it('moveFields is a no-op when every field already holds its value', async () => {

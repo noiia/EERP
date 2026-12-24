@@ -35,4 +35,13 @@ type ChatterMessage struct {
 	// change-tracking to be an audit trail, which this isn't.
 	Kind string `db:"kind"`
 	Body string `db:"body"`
+	// ReportID/ReportName: set on a "report" entry, which internal/reports
+	// posts itself for every generated PDF (never a client: Create refuses the
+	// kind). ReportID is the report_archive row holding the PDF; Body then
+	// lists the emails it was sent to, if any.
+	ReportID   *uuid.UUID `db:"report_id" json:"report_id"`
+	ReportName string     `db:"report_name" json:"report_name"`
 }
+
+// KindReport is the kind of an entry carrying a generated PDF.
+const KindReport = "report"

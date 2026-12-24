@@ -16,6 +16,9 @@ export type ThemeMode = 'light' | 'dark'
  * strips every transition/animation/shadow. ERP-only — the public site ignores it. */
 export type UiStyle = 'pretty' | 'performance'
 
+export type LegendPosition = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right'
+export interface LegendPrefs { position: LegendPosition; collapsed: boolean; showAll: boolean }
+
 export interface UiState {
   theme: ThemeMode
   uiStyle: UiStyle
@@ -33,6 +36,18 @@ export interface UiState {
   /** The form chatter panel's drag-resized width (px), shared across every
    * entity — a per-user layout preference, not per-entity like viewMode. */
   chatterWidth: number
+  /** RACI matrix person columns' drag-resized widths (px), by user id; absent = fit the name. */
+  raciColumnWidths: Record<string, number>
+  /** Diagram legend panel: its corner, folded state and "Show all" choice, shared by every diagram. */
+  legend: LegendPrefs
+  setLegend: (patch: Partial<LegendPrefs>) => void
+  /** Project zones (ADR-050) hidden from the Gantt, roadmap and PERT. */
+  zonesHidden: boolean
+  setZonesHidden: (hidden: boolean) => void
+  /** The critical path overlay (Gantt, PERT, WBS, PBS): shown, everything off the path
+   * dimmed, and which tasks the lists keep. Per user, every project alike. */
+  criticalPath: CriticalPathPrefs
+  setCriticalPath: (patch: Partial<CriticalPathPrefs>) => void
   setTheme: (theme: ThemeMode) => void
   setUiStyle: (uiStyle: UiStyle) => void
   /** Override a single brand color (live theming). */
@@ -47,7 +62,13 @@ export interface UiState {
   setViewMode: (entity: string, mode: DisplayMode) => void
   setSwimlanes: (entity: string, on: boolean) => void
   setChatterWidth: (width: number) => void
+  /** null forgets the width (the column fits its name again). */
+  setRaciColumnWidth: (userId: string, width: number | null) => void
 }
+
+/** all = every task; critical = critical only; near = critical and near-critical. */
+export type CriticalFilter = 'all' | 'critical' | 'near'
+export interface CriticalPathPrefs { show: boolean; dim: boolean; filter: CriticalFilter }
 
 export const useUiStore = create<UiState>()(
   persist(
@@ -60,6 +81,13 @@ export const useUiStore = create<UiState>()(
       viewMode: {},
       swimlanes: {},
       chatterWidth: layout.chatterWidthDefault,
+      raciColumnWidths: {},
+      legend: { position: 'bottom-left', collapsed: false, showAll: false },
+      setLegend: (patch) => set((state) => ({ legend: { ...state.legend, ...patch } })),
+      zonesHidden: false,
+      setZonesHidden: (zonesHidden) => set({ zonesHidden }),
+      criticalPath: { show: false, dim: false, filter: 'all' },
+      setCriticalPath: (patch) => set((state) => ({ criticalPath: { ...state.criticalPath, ...patch } })),
       setTheme: (theme) => set({ theme }),
       setUiStyle: (uiStyle) => set({ uiStyle }),
       setPaletteColor: (key, value) =>
@@ -74,6 +102,13 @@ export const useUiStore = create<UiState>()(
       setSwimlanes: (entity, on) =>
         set((state) => ({ swimlanes: { ...state.swimlanes, [entity]: on } })),
       setChatterWidth: (chatterWidth) => set({ chatterWidth }),
+      setRaciColumnWidth: (userId, width) =>
+        set((state) => {
+          const raciColumnWidths = { ...state.raciColumnWidths }
+          if (width === null) delete raciColumnWidths[userId]
+          else raciColumnWidths[userId] = width
+          return { raciColumnWidths }
+        }),
     }),
     {
       name: 'eerp-ui',
@@ -92,6 +127,8 @@ export const useUiStore = create<UiState>()(
         return {
           ...current,
           ...saved,
+          legend: { ...current.legend, ...(saved.legend ?? {}) },
+          criticalPath: { ...current.criticalPath, ...(saved.criticalPath ?? {}) },
           palette: keepsLegacyDefault ? DEFAULT_PALETTE : { ...DEFAULT_PALETTE, ...(saved.palette ?? {}) },
         }
       },

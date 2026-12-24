@@ -2,11 +2,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
 import Box from '@mui/material/Box'
-import Button from '@mui/material/Button'
 import CircularProgress from '@mui/material/CircularProgress'
 import IconButton from '@mui/material/IconButton'
-import Menu from '@mui/material/Menu'
-import MenuItem from '@mui/material/MenuItem'
 import Popover from '@mui/material/Popover'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
@@ -20,26 +17,35 @@ import {
   type Connection,
   type Edge,
   type EdgeChange,
+  type EdgeTypes,
   type Node,
   type NodeChange,
   type NodeTypes,
   type ReactFlowInstance,
   useStore,
+  ViewportPortal,
 } from '@xyflow/react'
 import { serializeError, toApiError, type SerializedError } from '../../api/errors'
 import type { EntityListOptions } from '../../api/list-options'
 import { useT } from '../../i18n/translate'
+import type { Encodings, LegendItem } from '../legend/legend'
+import { LegendBlock, LegendPanel, useLegend } from '../legend/legend-view'
+
+export interface LegendSpec { defs: Encodings; present?: Iterable<string>; extra?: LegendItem[]; vars?: Record<string, string | number> }
 import { ErrorAlert } from '../error-alert'
 import { useFillHeight, usePhone } from '../use-phone'
 import { byPrefixAndName, FontAwesomeIcon } from '../icons'
 import { RelationOpsProvider, useRelationOps, type DiagramNote, type RelationOps, type RelationRecord, type ViewLayout } from '../relation-ops'
+import { trackSave } from '../save-feedback'
 import type { HasId } from '../stores'
-import { freeSpot, segmentHitsRect, separateBoxes, type Point, type Rect } from './collide'
+import { freeSpot, pushDown, segmentHitsRect, separateBoxes, type Point, type Rect } from './collide'
 import { historyKey, type UndoHistory } from './history'
+import { DIM_OPACITY, relatedIds } from '../highlight'
 import { DeliverableBox } from './deliverable-box'
-import { ObsBox } from './obs-box'
+import { ExportMenu, ToolButton } from './toolbar'
+import { BusEdge, ObsBox } from './obs-box'
 import { PbsBox } from './pbs-box'
-import { compactTheme, ForceDetail, LabelBox, NOTE_BOX_SIZE, NOTE_LIMIT, NOTE_LINK_LIMIT, NoteBox, TASK_BOX_SIZE, TaskBox, type NoteBoxData } from './task-box'
+import { compactTheme, ForceDetail, LabelBox, SimpleExport, NOTE_BOX_SIZE, NOTE_LIMIT, NOTE_LINK_LIMIT, NoteBox, TASK_BOX_SIZE, TaskBox, type NoteBoxData, type TaskBoxData } from './task-box'
 
 // The canvas WBS and PERT share: React Flow plus the user's own saved arrangement
 // (RelationOps.getViewLayout/saveViewLayout, optional and fail-open). Saved boxes keep
@@ -54,6 +60,9 @@ export const DIAGRAM_RECORD_CAP = 2000
 /** The server's limit on saved positions (and folded ids) per layout. */
 export const LAYOUT_POSITION_LIMIT = 5000
 const PAGE_SIZE = 200
+/** Export legend (px, flow coordinates): gap under the diagram and its narrowest width. */
+const LEGEND_GAP = 24
+const LEGEND_MIN_W = 480
 const SAVE_DELAY_MS = 500
 // Full screen: the history entry's marker, and the wait for React Flow to see its new size.
 const FULLSCREEN_KEY = 'eerpDiagramFullscreen'
@@ -162,6 +171,7 @@ function toggled(prev: Set<string>, picks: { id: string; selected: boolean }[]):
 function DiagramHelp({ mode, links, drop, insert, history, notes }: { mode: 'wbs' | 'pert' | 'obs' | 'pbs'; links: boolean; drop: boolean; insert: boolean; history: boolean; notes: boolean }) {
   const t = useT()
   const [anchor, setAnchor] = useState<HTMLElement | null>(null)
+  const phone = usePhone()
   const shared = mode === 'obs' || mode === 'pbs'
   const tips = [
     t('Scroll to zoom, drag the background to move around.'),
@@ -183,7 +193,7 @@ function DiagramHelp({ mode, links, drop, insert, history, notes }: { mode: 'wbs
   ].filter((x): x is string => !!x)
   return (
     <>
-      <IconButton size="small" aria-label={t('How to use this diagram')} onClick={(e) => setAnchor(e.currentTarget)}>
+      <IconButton size="small" aria-label={t('How to use this diagram')} onClick={(e) => setAnchor(e.currentTarget)} sx={phone ? TOUCH : undefined}>
         <FontAwesomeIcon icon={byPrefixAndName.fas['circle-info']} />
       </IconButton>
       <Popover open={!!anchor} anchorEl={anchor} onClose={() => setAnchor(null)} anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}>
@@ -249,6 +259,8 @@ export interface DiagramCanvasProps {
   onFoldedChange?: (folded: string[]) => void
   onConnect?: (c: Connection) => void
   onEdgesDelete?: (e: Edge[]) => void
+  /** A double-clicked edge (never a note's link): open its editor. */
+  onEdgeOpen?: (e: Edge) => void
   /** An edge end dragged onto another box (only `reconnectable` edges). */
   onReconnect?: (old: Edge, c: Connection) => void
   /** WBS re-parent: the box under the dropped one, and every box's top-left (the dropped
@@ -260,7 +272,9 @@ export interface DiagramCanvasProps {
    * onNodeDrop. `canInsert` (default: any) picks the boxes and lines it applies to. */
   onInsert?: (id: string, edge: Edge) => void
   canInsert?: (id: string, edge: Edge) => boolean
-  legend: { color: string; label: string }[]
+  /** The diagram's legend (legend/legend.ts): its encodings, the keys this view draws and the
+   * data-driven rows (color groups). The panel on screen, a block under the diagram in exports. */
+  legend: LegendSpec
   /** Toolbar content; as a function it gets `centerSpot`: the free top-left nearest the
    * middle of the view for a box of that size. */
   toolbarExtra?: ReactNode | ((centerSpot: (size: { w: number; h: number }) => Point) => ReactNode)
@@ -280,9 +294,46 @@ export interface DiagramCanvasProps {
    * from the FINAL placed boxes on every render (never stored), and they stay out of the
    * saved layout, the collision pass, the drag/move and insert paths and the history. */
   extraNodes?: (placed: Record<string, Point>) => Node[]
+  /** Also offer "simple" PNG/PDF exports: task boxes print as color bar + title only. */
+  simpleExport?: boolean
+  /** Translucent rounded regions drawn behind the boxes they surround, never clickable
+   * (PERT's project zones, ADR-050): each around its visible `nodeIds`, titled. */
+  regions?: DiagramRegion[]
+}
+
+export interface DiagramRegion {
+  id: string
+  label: string
+  nodeIds: string[]
+  /** The title chip's colors and the region's border. */
+  hex: string
+  titleColor: string
+  /** The region's fill (background color, and image for a hatch). */
+  fill: { backgroundColor: string; backgroundImage?: string }
+}
+
+/** Each region's rectangle: around its boxes (`at`: each box's top-left and size), padded, and
+ * one step wider per earlier region sharing a box so nested regions stay apart. Empty ones are dropped. */
+export function regionRects(regions: DiagramRegion[], at: Map<string, Rect>, pad = 16): (DiagramRegion & Rect)[] {
+  const out: (DiagramRegion & Rect)[] = []
+  const used = new Map<string, number>()
+  for (const r of regions) {
+    const rects = r.nodeIds.flatMap((id) => (at.has(id) ? [at.get(id)!] : []))
+    if (!rects.length) continue
+    const depth = Math.max(0, ...r.nodeIds.map((id) => used.get(id) ?? 0))
+    for (const id of r.nodeIds) used.set(id, depth + 1)
+    const p = pad + depth * 8
+    const x = Math.min(...rects.map((b) => b.x)) - p
+    const y = Math.min(...rects.map((b) => b.y)) - p - 18 // room for the title
+    const right = Math.max(...rects.map((b) => b.x + b.w)) + p
+    const bottom = Math.max(...rects.map((b) => b.y + b.h)) + p
+    out.push({ ...r, x, y, w: right - x, h: bottom - y })
+  }
+  return out
 }
 
 const nodeTypes: NodeTypes = { task: TaskBox, label: LabelBox, note: NoteBox, obs: ObsBox, pbs: PbsBox, deliverable: DeliverableBox }
+const edgeTypes: EdgeTypes = { bus: BusEdge }
 const NOTE_EDGE = 'note-link:'
 // No notes is no key: a layout without notes saves as it always did.
 const savedNotes = (notes: DiagramNote[]) => (notes.length ? notes : undefined)
@@ -298,7 +349,8 @@ export function DiagramCanvas(props: DiagramCanvasProps) {
 }
 
 function Canvas(props: DiagramCanvasProps) {
-  const { entity, mode, title, nodes, edges, autoLayout, folded = [], onFoldedChange, onNodeDrop, legend } = props
+  const { entity, mode, title, nodes, edges, autoLayout, folded = [], onFoldedChange, onNodeDrop } = props
+  const legend = useLegend(props.legend.defs, props.legend)
   const t = useT()
   const outer = useTheme()
   const ops = useRelationOps()
@@ -324,10 +376,14 @@ function Canvas(props: DiagramCanvasProps) {
   const [saveError, setSaveError] = useState<SerializedError | null>(null)
   const [exportError, setExportError] = useState<SerializedError | null>(null)
   const [exporting, setExporting] = useState(false)
+  // An export's positions once its boxes grew to their full text (pushDown), null otherwise.
+  const [exportPositions, setExportPositions] = useState<Record<string, Point> | null>(null)
+  // Where the export draws the legend, in flow coordinates under the diagram (null on screen).
+  const [legendAt, setLegendAt] = useState<{ x: number; y: number; w: number } | null>(null)
+  const [simple, setSimple] = useState(false)
   const phone = usePhone()
   // CSS only on the same element: no remount, so unsaved notes and positions stay.
   const [fullscreen, setFullscreen] = useState(false)
-  const [moreAnchor, setMoreAnchor] = useState<HTMLElement | null>(null)
   const fitTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const container = useRef<HTMLDivElement>(null)
   const phoneHeight = useFillHeight(container, phone && !fullscreen)
@@ -408,7 +464,7 @@ function Canvas(props: DiagramCanvasProps) {
 
   const save = (layout: ViewLayout) => {
     if (!saveViewLayout || !layoutMode) return
-    saveViewLayout(entity, layoutMode, layout).then(
+    trackSave(() => saveViewLayout(entity, layoutMode, layout)).then(
       () => setSaveError(null),
       (e: unknown) => setSaveError(serializeError(toApiError(e))),
     )
@@ -508,14 +564,23 @@ function Canvas(props: DiagramCanvasProps) {
   const vertical = mode === 'wbs'
   // A drag frame re-renders only the canvas: every other box keeps its node object, so
   // React Flow skips it (2000 boxes would otherwise all re-render per frame).
-  const built = useRef(new Map<string, { src: Node; position: Point; size?: { width: number; height: number }; selected: boolean; node: Node }>())
+  const built = useRef(new Map<string, { src: Node; position: Point; size?: { width: number; height: number }; selected: boolean; dim: boolean; node: Node }>())
+  // The hovered box's whole network (every ancestor and descendant) keeps its look, the rest
+  // fades. Notes and their links are not part of a network; never while exporting.
+  const [hovered, setHovered] = useState<string | null>(null)
+  const lit = useMemo(
+    () => (hovered && !exporting ? relatedIds(hovered, edges.map((e) => [e.source, e.target] as const)) : null),
+    [hovered, exporting, edges],
+  )
   const bodyNodes: Node[] = all.map((n) => {
-    const position = live[n.id] ?? placed[n.id]
+    const position = exportPositions?.[n.id] ?? live[n.id] ?? placed[n.id]
     const selected = selectedNodes.has(n.id)
+    const dim = !!lit && !lit.has(n.id)
     const prev = built.current.get(n.id)
-    if (prev && prev.src === n && prev.position === position && prev.size === sizes[n.id] && prev.selected === selected) return prev.node
+    if (prev && prev.src === n && prev.position === position && prev.size === sizes[n.id] && prev.selected === selected && prev.dim === dim) return prev.node
     const node: Node = {
       ...n,
+      ...(dim ? { className: [n.className, 'diagram-dim'].filter(Boolean).join(' ') } : {}),
       type: n.type ?? 'task',
       position,
       deletable: false,
@@ -525,7 +590,7 @@ function Canvas(props: DiagramCanvasProps) {
       targetPosition: n.targetPosition ?? (vertical ? Position.Top : Position.Left),
       ...(sizes[n.id] ? { measured: sizes[n.id] } : {}),
     }
-    built.current.set(n.id, { src: n, position, size: sizes[n.id], selected, node })
+    built.current.set(n.id, { src: n, position, size: sizes[n.id], selected, dim, node })
     return node
   })
   // The extra nodes (the WBS deliverables footer) are positioned by the caller from the
@@ -536,11 +601,13 @@ function Canvas(props: DiagramCanvasProps) {
     ...(props.extraNodes
       ? props.extraNodes(placed).map((n) => ({
           ...n,
+          position: exportPositions?.[n.id] ?? n.position,
           draggable: false,
           selectable: false,
           connectable: false,
           deletable: false,
           selected: false,
+          ...(lit ? { className: [n.className, 'diagram-dim'].filter(Boolean).join(' ') } : {}),
           sourcePosition: vertical ? Position.Bottom : Position.Right,
           targetPosition: vertical ? Position.Top : Position.Left,
         }))
@@ -693,7 +760,10 @@ function Canvas(props: DiagramCanvasProps) {
   )
   const accent = outer.palette.primary.main
   const rfEdges = [...edges, ...noteEdges].map((e) => {
-    const sel = selectedEdges.has(e.id) ? { ...e, selected: true } : e
+    const picked = selectedEdges.has(e.id) ? { ...e, selected: true } : e
+    const sel = lit && !(lit.has(e.source) && lit.has(e.target) && !e.id.startsWith(NOTE_EDGE))
+      ? { ...picked, className: [e.className, 'diagram-dim'].filter(Boolean).join(' ') }
+      : picked
     if (e.id !== insertEdge) return sel
     return {
       ...sel,
@@ -726,39 +796,65 @@ function Canvas(props: DiagramCanvasProps) {
     if (rest.length) props.onEdgesDelete?.(rest)
   }
 
-  const exportAs = async (kind: 'png' | 'pdf') => {
+  const exportAs = async (kind: 'png' | 'svg' | 'pdf', simpleBoxes = false) => {
     const viewport = container.current?.querySelector<HTMLElement>('.react-flow__viewport')
     if (!viewport) return
     setExportError(null)
     // Full boxes in the image even when zoomed out: drawn before the capture starts.
-    flushSync(() => setExporting(true))
+    // The boxes as laid out on screen, before the export grows any of them.
+    const before = new Map((instance.current?.getNodes() ?? []).map((n) => [n.id, n]))
+    flushSync(() => {
+      setExporting(true)
+      setSimple(simpleBoxes)
+    })
+    let restoreText = () => {}
+    const frames = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
     try {
-      // Export boxes grow to their content: let React Flow re-measure them before bounding.
-      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
-      const bounds = getNodesBounds(instance.current?.getNodes() ?? rfNodes)
       // html-to-image and jspdf load on the first export, not with the diagram.
-      const { exportPdf, exportPng } = await import('./export')
+      const m = await import('./export')
+      // No title cut short in the image: clipped texts wrap and their boxes grow.
+      restoreText = m.revealClippedText(viewport)
+      // Export boxes grow to their content: let React Flow re-measure them before bounding.
+      await frames()
+      // A grown box pushes the boxes below it down instead of covering them.
+      const grown = (instance.current?.getNodes() ?? []).flatMap((n) => {
+        const was = before.get(n.id)
+        const h = n.measured?.height
+        const w = n.measured?.width
+        if (!was?.measured?.height || !h || !w) return []
+        return [{ id: n.id, x: n.position.x, y: n.position.y, w, h: was.measured.height, grownH: Math.max(h, was.measured.height) }]
+      })
+      if (grown.some((b) => b.grownH > b.h)) {
+        flushSync(() => setExportPositions(pushDown(grown)))
+        await frames()
+      }
+      let bounds = getNodesBounds(instance.current?.getNodes() ?? rfNodes)
+      // The legend goes under the diagram, inside the captured viewport, in every format.
+      if (legend.length) {
+        const at = { x: bounds.x, y: bounds.y + bounds.height + LEGEND_GAP, w: Math.max(bounds.width, LEGEND_MIN_W) }
+        flushSync(() => setLegendAt(at))
+        await frames()
+        const h = viewport.querySelector<HTMLElement>('[data-testid="legend-block"]')?.offsetHeight ?? 0
+        bounds = { ...bounds, width: Math.max(bounds.width, at.w), height: bounds.height + LEGEND_GAP + h }
+      }
       // The diagram's own background: a dark theme's light text stays readable in the image.
       const background = outer.palette.background.paper
-      if (kind === 'png') await exportPng(viewport, bounds, title, background)
-      else await exportPdf(viewport, bounds, { title, date: new Date(), legend, background }, title)
+      if (kind === 'png') await m.exportPng(viewport, bounds, title, background)
+      else if (kind === 'svg') await m.exportSvg(viewport, bounds, title, background)
+      else await m.exportPdf(viewport, bounds, { title, date: new Date(), background }, title)
     } catch (e: unknown) {
       setExportError(serializeError(toApiError(e)))
     } finally {
+      restoreText()
+      setExportPositions(null)
+      setLegendAt(null)
       setExporting(false)
+      setSimple(false)
     }
   }
 
   const fullscreenLabel = fullscreen ? t('Exit full screen') : t('Full screen')
-  const closeMore = () => setMoreAnchor(null)
   const help = <DiagramHelp mode={mode} links={!!props.onConnect} drop={!!onNodeDrop} insert={!!props.onInsert} history={!!props.history} notes={!!props.notes} />
-  const addNoteButton = props.notes ? <Button size="small" onClick={addNote} disabled={notes.length >= NOTE_LIMIT}>{t('Add note')}</Button> : null
-  const legendItems = legend.map((l) => (
-    <Stack key={l.label} direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
-      <Box aria-hidden sx={{ width: 12, height: 12, borderRadius: 0.5, bgcolor: l.color }} />
-      <Typography variant="caption" color="text.secondary">{l.label}</Typography>
-    </Stack>
-  ))
   const extra = typeof props.toolbarExtra === 'function' ? props.toolbarExtra(centerSpot) : props.toolbarExtra
 
   return (
@@ -767,12 +863,24 @@ function Canvas(props: DiagramCanvasProps) {
       sx={fullscreen ? { position: 'fixed', inset: 0, zIndex: (th) => th.zIndex.drawer + 2, bgcolor: 'background.default', height: '100dvh', display: 'flex', flexDirection: 'column', p: 1 } : undefined}
     >
       <ErrorAlert error={saveError ?? exportError} />
-      <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: phone ? 'nowrap' : 'wrap', alignItems: 'center', mb: 1 }}>
-        {phone ? null : help}
-        {phone || props.readOnly ? null : <Button size="small" onClick={rearrange}>{t('Re-arrange')}</Button>}
-        {phone ? null : <Button size="small" onClick={() => void exportAs('png')}>{t('Export PNG')}</Button>}
-        {phone ? null : <Button size="small" onClick={() => void exportAs('pdf')}>{t('Export PDF')}</Button>}
-        <Button size="small" onClick={() => instance.current?.fitView()} sx={phone ? TOUCH : undefined}>{t('Fit view')}</Button>
+      <Stack direction="row" spacing={phone ? 0.5 : 1} useFlexGap sx={{ flexWrap: 'wrap', alignItems: 'center', mb: 1 }}>
+        {help}
+        {props.readOnly ? null : <ToolButton icon="wand-magic-sparkles" label={t('Re-arrange')} onClick={rearrange} />}
+        <ExportMenu
+          options={[
+            { key: 'png', label: t(props.simpleExport ? 'Export PNG (complete)' : 'Export PNG'), icon: 'file-image', onClick: () => void exportAs('png') },
+            { key: 'svg', label: t(props.simpleExport ? 'Export SVG (complete)' : 'Export SVG'), icon: 'file-image', onClick: () => void exportAs('svg') },
+            { key: 'pdf', label: t(props.simpleExport ? 'Export PDF (complete)' : 'Export PDF'), icon: 'file-pdf', onClick: () => void exportAs('pdf') },
+            ...(props.simpleExport
+              ? [
+                  { key: 'png-simple', label: t('Export PNG (simple)'), icon: 'file-image', onClick: () => void exportAs('png', true) },
+                  { key: 'svg-simple', label: t('Export SVG (simple)'), icon: 'file-image', onClick: () => void exportAs('svg', true) },
+                  { key: 'pdf-simple', label: t('Export PDF (simple)'), icon: 'file-pdf', onClick: () => void exportAs('pdf', true) },
+                ]
+              : []),
+          ]}
+        />
+        <ToolButton icon="maximize" label={t('Fit view')} onClick={() => instance.current?.fitView()} />
         {props.history ? (
           <>
             <IconButton size="small" aria-label={t('Undo')} title={t('Undo') + ' (Ctrl+Z)'} disabled={!props.history.canUndo} onClick={() => void props.history?.undo()} sx={phone ? TOUCH : undefined}>
@@ -786,27 +894,8 @@ function Canvas(props: DiagramCanvasProps) {
         <IconButton size="small" aria-label={fullscreenLabel} title={fullscreenLabel} onClick={() => showFullscreen(!fullscreen)} sx={phone ? TOUCH : undefined}>
           <FontAwesomeIcon icon={byPrefixAndName.fas[fullscreen ? 'compress' : 'expand']} />
         </IconButton>
-        {phone ? null : addNoteButton}
-        {phone ? null : legendItems}
-        {phone ? null : extra}
-        {phone ? (
-          <>
-            <IconButton size="small" aria-label={t('More')} onClick={(e) => setMoreAnchor(e.currentTarget)} sx={TOUCH}>
-              <FontAwesomeIcon icon={byPrefixAndName.fas['ellipsis-vertical']} />
-            </IconButton>
-            <Menu open={!!moreAnchor} anchorEl={moreAnchor} onClose={closeMore}>
-              {props.readOnly ? null : <MenuItem onClick={() => { closeMore(); rearrange() }}>{t('Re-arrange')}</MenuItem>}
-              <MenuItem onClick={() => { closeMore(); void exportAs('png') }}>{t('Export PNG')}</MenuItem>
-              <MenuItem onClick={() => { closeMore(); void exportAs('pdf') }}>{t('Export PDF')}</MenuItem>
-              {props.notes ? <MenuItem disabled={notes.length >= NOTE_LIMIT} onClick={() => { closeMore(); addNote() }}>{t('Add note')}</MenuItem> : null}
-              <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap', alignItems: 'center', px: 2, py: 1, maxWidth: 320 }}>
-                {help}
-                {legendItems}
-                {extra ? <Box onClick={closeMore}>{extra}</Box> : null}
-              </Stack>
-            </Menu>
-          </>
-        ) : null}
+        {props.notes ? <ToolButton icon="note-sticky" label={t('Add note')} onClick={addNote} disabled={notes.length >= NOTE_LIMIT} /> : null}
+        {extra}
       </Stack>
       <Box
         ref={container}
@@ -817,6 +906,8 @@ function Canvas(props: DiagramCanvasProps) {
           borderRadius: 1,
           '& .react-flow__handle': { width: 'var(--handle-size, 8px)', height: 'var(--handle-size, 8px)', minWidth: 0, minHeight: 0 },
           '&[data-exporting] .react-flow__handle': { width: 5, height: 5 },
+          '& .react-flow__node, & .react-flow__edge': { transition: 'opacity 120ms' },
+          '& .react-flow__node.diagram-dim, & .react-flow__edge.diagram-dim': { opacity: DIM_OPACITY },
         }}
         data-exporting={exporting || undefined}
       >
@@ -824,13 +915,24 @@ function Canvas(props: DiagramCanvasProps) {
           <BoxOps ops={boxOps}>
           <ThemeProvider theme={compact}>
           <ForceDetail.Provider value={exporting}>
+          <SimpleExport.Provider value={simple}>
           <ReactFlow
             nodes={rfNodes}
             edges={rfEdges}
             onEdgesChange={onEdgesChange}
             nodeTypes={nodeTypes}
+            edgeTypes={edgeTypes}
             onNodesChange={onNodesChange}
             onNodeDragStop={onNodeDragStop}
+            onNodeMouseEnter={(_e, node) => setHovered(node.type === 'note' || node.selectable === false ? null : node.id)}
+            onNodeMouseLeave={() => setHovered(null)}
+            // On the node's wrapper, not the box: the box swaps its zoomed-out face for its full one
+            // (and back) as the view moves, the wrapper stays, so a double-click lands at any zoom.
+            onNodeDoubleClick={(e, node) => {
+              if (node.type !== 'task' || (e.target as HTMLElement).closest('input, textarea, button, [role="combobox"]')) return
+              ;(node.data as TaskBoxData).onOpen()
+            }}
+            onEdgeDoubleClick={props.onEdgeOpen ? (_e, edge) => !edge.id.startsWith(NOTE_EDGE) && props.onEdgeOpen?.(edge) : undefined}
             onConnect={props.onConnect || props.notes ? onConnect : undefined}
             onEdgesDelete={props.onEdgesDelete || props.notes ? onEdgesDelete : undefined}
             nodesConnectable={!props.readOnly && (!!props.onConnect || !!props.notes)}
@@ -846,9 +948,40 @@ function Canvas(props: DiagramCanvasProps) {
             fitView
           >
             <Background />
+            {props.regions?.length ? (
+              <ViewportPortal>
+                {regionRects(props.regions, new Map(bodyNodes.map((n) => [n.id, { x: n.position.x, y: n.position.y, ...size(n) }]))).map((r) => (
+                  // zIndex -1 in the viewport's stacking context: behind the boxes and lines, over the dots.
+                  <Box
+                    key={r.id}
+                    data-testid={`diagram-region-${r.id}`}
+                    sx={{ position: 'absolute', zIndex: -1, pointerEvents: 'none', borderRadius: 3, border: 2, boxSizing: 'border-box' }}
+                    style={{ transform: `translate(${r.x}px, ${r.y}px)`, width: r.w, height: r.h, borderColor: r.hex, ...r.fill }}
+                  >
+                    <Typography
+                      variant="caption"
+                      noWrap
+                      sx={{ position: 'absolute', top: 2, left: 8, px: 0.5, borderRadius: 0.5, fontWeight: 600, lineHeight: '16px', maxWidth: 'calc(100% - 16px)' }}
+                      style={{ backgroundColor: r.hex, color: r.titleColor }}
+                    >
+                      {r.label}
+                    </Typography>
+                  </Box>
+                ))}
+              </ViewportPortal>
+            ) : null}
             <Controls showInteractive={false} />
+            {legendAt ? null : <LegendPanel items={legend} overlay inset={48} />}
+            {legendAt ? (
+              <ViewportPortal>
+                <Box sx={{ position: 'absolute', transform: `translate(${legendAt.x}px, ${legendAt.y}px)`, width: legendAt.w }}>
+                  <LegendBlock items={legend} />
+                </Box>
+              </ViewportPortal>
+            ) : null}
             <HandleScale target={container} />
           </ReactFlow>
+          </SimpleExport.Provider>
           </ForceDetail.Provider>
           </ThemeProvider>
           </BoxOps>

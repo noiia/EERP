@@ -2,6 +2,10 @@
 
 **Status:** Accepted
 
+> Superseded in part by [ADR-046](ADR-046-user-cron-code-wasm.md): crons may now recur
+> (`schedule` + `timezone`), runs are claimed with `FOR UPDATE SKIP LOCKED`, and a cron
+> may run user Go code compiled to WASM instead of a built-in action.
+
 ## Context
 
 The request was to add scheduled background actions to the application: user-creatable from

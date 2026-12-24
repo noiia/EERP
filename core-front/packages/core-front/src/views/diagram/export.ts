@@ -1,18 +1,23 @@
 import { getViewportForBounds } from '@xyflow/react'
-import { toPng } from 'html-to-image'
+import { toPng, toSvg } from 'html-to-image'
 import { jsPDF } from 'jspdf'
 
 export interface DiagramBounds { x: number; y: number; width: number; height: number }
-export interface LegendEntry { color: string; label: string }
 
 const PAD = 40
 // Browsers refuse canvases past about 16384 px a side, or a total area past roughly 2^28
-// pixels (less on some): a bigger diagram exports at a lower ratio, down to 1×.
+// pixels (less on some): a bigger image exports at whatever lower ratio still fits.
 const MAX_CANVAS_SIDE = 16000
 const MAX_CANVAS_AREA = 150_000_000
-/** The sharpest whole ratio (3×, 2×, else 1×) an image of w × h CSS pixels fits the canvas limits at. */
-export const pixelRatioFor = (w: number, h: number) =>
-  [3, 2].find((r) => Math.max(w, h) * r <= MAX_CANVAS_SIDE && w * h * r * r <= MAX_CANVAS_AREA) ?? 1
+/** Export resolution: a PNG holds 600 pixels per inch of the diagram at its natural size (a CSS
+ * pixel is 1/96 in), a PDF 600 pixels per inch of the printed page, whatever the diagram's size. */
+export const EXPORT_DPI = 600
+const CSS_DPI = 96
+const MM_PER_INCH = 25.4
+/** The pixel ratio for an image of w × h CSS pixels: the wanted one (600 dpi by default),
+ * lowered as far as needed to fit the canvas limits. */
+export const pixelRatioFor = (w: number, h: number, wanted = EXPORT_DPI / CSS_DPI) =>
+  Math.min(wanted, MAX_CANVAS_SIDE / Math.max(w, h), Math.sqrt(MAX_CANVAS_AREA / (w * h)))
 const WHITE = '#ffffff'
 const size = (b: DiagramBounds) => ({ w: Math.ceil(b.width) + PAD * 2, h: Math.ceil(b.height) + PAD * 2 })
 
@@ -124,18 +129,83 @@ export function prepareEdgesForCapture(node: HTMLElement, bounds: DiagramBounds)
   }
 }
 
+/** Shows every clipped text in full for a capture, and returns the restore. A text cut by an
+ * ellipsis (`noWrap`, a Chip label) or a line clamp wraps instead, and each box between it and
+ * `root` that then clips it (a fixed height, `overflow: hidden`) grows to its content, so an
+ * exported image never loses a title. Run it before measuring the capture's size: a React Flow
+ * canvas needs a frame afterwards to re-measure its nodes and re-route the edges. */
+export function revealClippedText(root: HTMLElement): () => void {
+  const restores: Array<() => void> = []
+  const set = (el: HTMLElement, prop: string, value: string) => {
+    const old = el.style.getPropertyValue(prop)
+    restores.push(() => (old ? el.style.setProperty(prop, old) : el.style.removeProperty(prop)))
+    el.style.setProperty(prop, value)
+  }
+  // A text that fits keeps its single line (wrapped, a viewer whose font runs a little wider
+  // would break it inside its box), but loses its ellipsis and clip: in that viewer it runs a
+  // few pixels long instead of turning into "Tas…". Only a text cut right now wraps.
+  const clipped: HTMLElement[] = []
+  for (const el of Array.from(root.querySelectorAll<HTMLElement>('*'))) {
+    const cs = getComputedStyle(el)
+    const clamp = cs.getPropertyValue('-webkit-line-clamp')
+    if (cs.textOverflow === 'ellipsis' && el.scrollWidth <= el.clientWidth) {
+      set(el, 'text-overflow', 'clip')
+      set(el, 'overflow', 'visible')
+      // Its own parent often clips too (a label's button, a box): nothing overflows it here, so
+      // unclipping changes nothing on screen.
+      const p = el.parentElement
+      if (p && p !== root && getComputedStyle(p).overflowX === 'hidden' && p.scrollWidth <= p.clientWidth) set(p, 'overflow', 'visible')
+    } else if (cs.textOverflow === 'ellipsis' || (clamp !== '' && clamp !== 'none' && el.scrollHeight > el.clientHeight)) {
+      clipped.push(el)
+    }
+  }
+  for (const el of clipped) {
+    set(el, 'white-space', 'normal')
+    set(el, 'overflow-wrap', 'anywhere')
+    set(el, 'text-overflow', 'clip')
+    set(el, 'overflow', 'visible')
+    set(el, '-webkit-line-clamp', 'none')
+    if (getComputedStyle(el).display === '-webkit-box') set(el, 'display', 'block')
+  }
+  // Innermost first: a grown box's own size is what its parent then reads.
+  for (const el of clipped) {
+    for (let p = el.parentElement; p && p !== root; p = p.parentElement) {
+      const tall = p.scrollHeight > p.clientHeight + 1
+      if (!tall && p.scrollWidth <= p.clientWidth + 1) continue
+      const cs = getComputedStyle(p)
+      if (cs.overflowX !== 'visible' || cs.overflowY !== 'visible') set(p, 'overflow', 'visible')
+      if (tall) {
+        set(p, 'min-height', `${p.offsetHeight}px`)
+        set(p, 'height', 'auto')
+        set(p, 'max-height', 'none')
+      }
+    }
+  }
+  return () => {
+    for (let i = restores.length - 1; i >= 0; i--) restores[i]()
+  }
+}
+
 /** PNG data URL of the whole diagram (not just the visible part), via the xyflow export recipe;
- * at the sharpest ratio the browsers' canvas limits allow (pixelRatioFor). */
-export async function diagramToPng(viewport: HTMLElement, bounds: DiagramBounds, background = WHITE): Promise<string> {
+ * at `ratio` image pixels per CSS pixel (default 600 dpi), capped by the canvas limits (pixelRatioFor). */
+export const diagramToPng = (viewport: HTMLElement, bounds: DiagramBounds, background = WHITE, ratio?: number) =>
+  captureDiagram(toPng, viewport, bounds, background, ratio)
+
+/** SVG data URL of the whole diagram: vector, so it has no resolution to pick (the boxes ride in as
+ * `<foreignObject>` HTML, which browsers and Inkscape render; some vector editors show only the lines). */
+export const diagramToSvg = (viewport: HTMLElement, bounds: DiagramBounds, background = WHITE) =>
+  captureDiagram(toSvg, viewport, bounds, background)
+
+async function captureDiagram(render: typeof toPng, viewport: HTMLElement, bounds: DiagramBounds, background: string, ratio?: number): Promise<string> {
   const { w, h } = size(bounds)
   const v = getViewportForBounds(bounds, w, h, 0.1, 4, 0.05)
   const restore = prepareEdgesForCapture(viewport, bounds)
   try {
-    return await toPng(viewport, {
+    return await render(viewport, {
       backgroundColor: background,
       width: w,
       height: h,
-      pixelRatio: pixelRatioFor(w, h),
+      pixelRatio: pixelRatioFor(w, h, ratio),
       style: { width: `${w}px`, height: `${h}px`, transform: `translate(${v.x}px, ${v.y}px) scale(${v.zoom})` },
     })
   } finally {
@@ -143,37 +213,39 @@ export async function diagramToPng(viewport: HTMLElement, bounds: DiagramBounds,
   }
 }
 
-/** jsPDF only takes hex (or names): an `rgb()`/`rgba()` theme color becomes hex, its alpha blended over white. */
-export function pdfColor(css: string): string {
-  const m = /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*(?:,\s*([\d.]+)\s*)?\)$/.exec(css.trim())
-  if (!m) return css
-  const a = m[4] === undefined ? 1 : Number(m[4])
-  const hex = (c: string) => Math.round(Number(c) * a + 255 * (1 - a)).toString(16).padStart(2, '0')
-  return `#${hex(m[1])}${hex(m[2])}${hex(m[3])}`
+function download(href: string, filename: string): void {
+  const a = document.createElement('a')
+  a.download = filename
+  a.href = href
+  a.click()
 }
 
 export async function exportPng(viewport: HTMLElement, bounds: DiagramBounds, filename: string, background?: string): Promise<void> {
-  const a = document.createElement('a')
-  a.download = `${filename}.png`
-  a.href = await diagramToPng(viewport, bounds, background)
-  a.click()
+  download(await diagramToPng(viewport, bounds, background), `${filename}.png`)
+}
+
+export async function exportSvg(viewport: HTMLElement, bounds: DiagramBounds, filename: string, background?: string): Promise<void> {
+  download(await diagramToSvg(viewport, bounds, background), `${filename}.svg`)
 }
 
 export async function exportPdf(
   viewport: HTMLElement,
   bounds: DiagramBounds,
-  meta: { title: string; date: Date; legend: LegendEntry[]; background?: string },
+  meta: { title: string; date: Date; background?: string },
   filename: string,
 ): Promise<void> {
   const { w, h } = size(bounds)
-  await writePdf(await diagramToPng(viewport, bounds, meta.background), w, h, meta, filename)
+  await writePdf((ratio) => diagramToPng(viewport, bounds, meta.background, ratio), w, h, meta, filename)
 }
 
+/** The legend is part of the image (each diagram draws it under itself for the capture).
+ * Lays the page out first, so the image is rendered at EXPORT_DPI of the size it is printed at:
+ * a small diagram stays sharp when enlarged onto the page, a huge one never needs an oversized canvas. */
 async function writePdf(
-  image: string,
+  render: (ratio: number) => Promise<string>,
   w: number,
   h: number,
-  meta: { title: string; date: Date; legend: LegendEntry[] },
+  meta: { title: string; date: Date },
   filename: string,
 ): Promise<void> {
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: pdfFormat(w, h) })
@@ -181,49 +253,57 @@ async function writePdf(
   const pageH = doc.internal.pageSize.getHeight()
   const margin = 10
   const headerH = 14
-  const legendH = 10
   doc.text(meta.title, margin, margin + 4)
   doc.text(meta.date.toLocaleDateString(), pageW - margin, margin + 4, { align: 'right' })
   const maxW = pageW - margin * 2
-  const maxH = pageH - margin * 2 - headerH - legendH
+  const maxH = pageH - margin * 2 - headerH
   const scale = Math.min(maxW / w, maxH / h)
+  // scale is mm per CSS pixel: image pixels per CSS pixel = printed inches per CSS pixel × dpi.
+  const image = await render((scale / MM_PER_INCH) * EXPORT_DPI)
   doc.addImage(image, 'PNG', margin, margin + headerH, w * scale, h * scale)
-  let x = margin
-  const y = pageH - margin
-  for (const { color, label } of meta.legend) {
-    doc.setFillColor(pdfColor(color))
-    doc.rect(x, y - 3, 3, 3, 'F')
-    doc.text(label, x + 5, y)
-    x += 10 + doc.getTextWidth(label)
-  }
   doc.save(`${filename}.pdf`)
 }
 
 /** PNG data URL of a plain element at its natural size (no viewport transform: for HTML/SVG content that is
  * not an xyflow canvas); same pixel-ratio rule as diagramToPng. The edge preparation applies too — a no-op
  * for the mind-map and Ishikawa elements, whose lines are plain SVG with explicit attributes. */
-export async function elementToPng(el: HTMLElement, background = WHITE): Promise<string> {
+export const elementToPng = (el: HTMLElement, background = WHITE, ratio?: number) => captureElement(toPng, el, background, ratio)
+
+/** SVG data URL of a plain element at its natural size (see diagramToSvg). */
+export const elementToSvg = (el: HTMLElement, background = WHITE) => captureElement(toSvg, el, background)
+
+async function captureElement(render: typeof toPng, el: HTMLElement, background: string, ratio?: number): Promise<string> {
+  const restoreText = revealClippedText(el)
+  try {
+    return await captureRevealed(render, el, background, ratio)
+  } finally {
+    restoreText()
+  }
+}
+
+async function captureRevealed(render: typeof toPng, el: HTMLElement, background: string, ratio?: number): Promise<string> {
   const width = Math.ceil(el.scrollWidth)
   const height = Math.ceil(el.scrollHeight)
   const restore = prepareEdgesForCapture(el, { x: 0, y: 0, width: el.scrollWidth, height: el.scrollHeight })
   try {
-    return await toPng(el, { backgroundColor: background, width, height, pixelRatio: pixelRatioFor(width, height) })
+    return await render(el, { backgroundColor: background, width, height, pixelRatio: pixelRatioFor(width, height, ratio) })
   } finally {
     restore()
   }
 }
 
 export async function exportElementPng(el: HTMLElement, filename: string, background?: string): Promise<void> {
-  const a = document.createElement('a')
-  a.download = `${filename}.png`
-  a.href = await elementToPng(el, background)
-  a.click()
+  download(await elementToPng(el, background), `${filename}.png`)
+}
+
+export async function exportElementSvg(el: HTMLElement, filename: string, background?: string): Promise<void> {
+  download(await elementToSvg(el, background), `${filename}.svg`)
 }
 
 export async function exportElementPdf(
   el: HTMLElement,
-  meta: { title: string; date: Date; legend: LegendEntry[]; background?: string },
+  meta: { title: string; date: Date; background?: string },
   filename: string,
 ): Promise<void> {
-  await writePdf(await elementToPng(el, meta.background), Math.ceil(el.scrollWidth), Math.ceil(el.scrollHeight), meta, filename)
+  await writePdf((ratio) => elementToPng(el, meta.background, ratio), Math.ceil(el.scrollWidth), Math.ceil(el.scrollHeight), meta, filename)
 }

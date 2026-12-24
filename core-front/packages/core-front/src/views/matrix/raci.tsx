@@ -1,10 +1,15 @@
 'use client'
-import { useEffect, useMemo, useState } from 'react'
+import { flushSync } from 'react-dom'
+import { markOf, MATRIX } from '../legend/legend'
+import { LegendBlock, LegendFrame, useLegend } from '../legend/legend-view'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import Box from '@mui/material/Box'
 import Alert from '@mui/material/Alert'
 import Button from '@mui/material/Button'
 import Checkbox from '@mui/material/Checkbox'
+import Radio from '@mui/material/Radio'
 import Dialog from '@mui/material/Dialog'
+import IconButton from '@mui/material/IconButton'
 import ListItemText from '@mui/material/ListItemText'
 import Menu from '@mui/material/Menu'
 import MenuItem from '@mui/material/MenuItem'
@@ -18,14 +23,19 @@ import type { EntityListOptions } from '../../api/list-options'
 import type { MatrixConfig } from '../../api/view-fields'
 import { useT } from '../../i18n/translate'
 import { ErrorAlert } from '../error-alert'
+import { byPrefixAndName, FontAwesomeIcon } from '../icons'
 import { DiagramLoading } from '../diagram/diagram-canvas'
+import { ExportMenu } from '../diagram/toolbar'
 import { usePhone } from '../use-phone'
+import { useUiStore } from '../ui-store'
 import { useRelationOps, type RelationRecord } from '../relation-ops'
 import { dsmOrder } from './dsm'
 import type { MatrixTask } from './matrix-renderer'
 
 const PAGE_SIZE = 200
 const USER_CHUNK = 100
+/** Narrowest a person column can be dragged to (one cell's letters still fit). */
+const MIN_COL = 44
 
 export const RACI_ROLES = ['R', 'A', 'C', 'I'] as const
 type RaciRole = (typeof RACI_ROLES)[number]
@@ -49,20 +59,71 @@ const lettersOf = (r: Roles): RaciRole[] => RACI_ROLES.filter((role) => role in 
 const clip = (s: string) => (s.length > 40 ? `${s.slice(0, 39)}…` : s)
 const wrap = { whiteSpace: 'normal', overflowWrap: 'anywhere', wordBreak: 'break-word' } as const
 
+/** The task tree read from `parentField` (a parent outside the loaded tasks makes a root). */
+export function raciTree(tasks: MatrixTask[], parentField?: string) {
+  const ids = new Set(tasks.map((task) => task.id))
+  const parentOf = new Map<string, string>()
+  const kidsOf = new Map<string, string[]>()
+  for (const task of tasks) {
+    const parent = parentField ? task[parentField] : null
+    if (typeof parent !== 'string' || !ids.has(parent) || parent === task.id) continue
+    parentOf.set(task.id, parent)
+    kidsOf.set(parent, [...(kidsOf.get(parent) ?? []), task.id])
+  }
+  // Ancestors nearest first, cycle-safe.
+  const ancestors = (id: string) => {
+    const out: string[] = []
+    for (let p = parentOf.get(id); p && !out.includes(p) && p !== id; p = parentOf.get(p)) out.push(p)
+    return out
+  }
+  return { parentOf, kidsOf, ancestors }
+}
+
+/** A cell as shown: its own roles when it has any, else (a parent task) the union of its
+ * subtasks' shown roles for that person — `computed` then. Leaves never compute. */
+export interface Effective {
+  roles: RaciRole[]
+  computed: boolean
+}
+export function effectiveRoles(
+  taskId: string,
+  userId: string,
+  stored: (taskId: string, userId: string) => RaciRole[],
+  kidsOf: Map<string, string[]>,
+  cache = new Map<string, Effective>(),
+  seen = new Set<string>(),
+): Effective {
+  const key = `${taskId}:${userId}`
+  const hit = cache.get(key)
+  if (hit) return hit
+  const own = stored(taskId, userId)
+  let out: Effective = { roles: own, computed: false }
+  const kids = kidsOf.get(taskId) ?? []
+  if (!own.length && kids.length && !seen.has(taskId)) {
+    seen.add(taskId)
+    const union = new Set(kids.flatMap((k) => effectiveRoles(k, userId, stored, kidsOf, cache, seen).roles))
+    seen.delete(taskId)
+    out = { roles: RACI_ROLES.filter((r) => union.has(r)), computed: union.size > 0 }
+  }
+  cache.set(key, out)
+  return out
+}
+
 /**
  * The RACI accountability matrix (ADR-041): rows are the tasks in WBS order,
  * columns are the project's manager plus its members (the `project_member`
- * rows, plus anyone already holding a RACI role). A cell is the set of
- * `project_task_raci` rows of one task x user (one row per role, so a user
- * may be both A and R). With write permission a click opens a menu of the
- * four roles to tick, saved at once through create / delete (optimistic,
+ * rows, plus anyone already holding a RACI role). A cell holds the
+ * `project_task_raci` row of one task x user (one explicit role per person).
+ * With write permission a click opens a menu of the
+ * four roles to choose, saved at once through update or create / delete (optimistic,
  * reverted on a rejection). A task with several accountables is listed in a
  * warning on top, one without an `A` is flagged "No one accountable". Bulk
- * edit ticks several rows and sets one person's roles on all of them.
+ * edit ticks several rows and sets one person's role on all of them.
  * Read-only users see the letters only. On phone the grid becomes a per-task
  * card listing `R / A / C / I` and an `Edit` dialog with one select per person.
  */
 export function Raci({ tasks, config, projectId }: RaciProps) {
+  const pendingCells = useRef(new Set<string>())
   const t = useT()
   const th = useTheme()
   const ops = useRelationOps()
@@ -78,6 +139,13 @@ export function Raci({ tasks, config, projectId }: RaciProps) {
   const [picked, setPicked] = useState<string[]>([])
   const [bulkUser, setBulkUser] = useState('')
   const [bulkRoles, setBulkRoles] = useState<RaciRole[]>([])
+  const [root, setRoot] = useState('')
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
+  const [projectName, setProjectName] = useState('')
+  const [exporting, setExporting] = useState(false)
+  const table = useRef<HTMLTableElement>(null)
+  const colWidths = useUiStore((s) => s.raciColumnWidths)
+  const setColWidth = useUiStore((s) => s.setRaciColumnWidth)
 
   const listPage = ops?.listPage
   const get = ops?.get
@@ -112,13 +180,14 @@ export function Raci({ tasks, config, projectId }: RaciProps) {
         const key = `${r.task_id}:${r.user_id}`
         map[key] = { ...map[key], [String(r.role)]: r.id }
       }
-      return { cols, map }
+      return { cols, map, name: String(proj?.name ?? '') }
     }
     load().then(
       (r) => {
         if (cancelled) return
         setPeople(r.cols)
         setCells(r.map)
+        setProjectName(r.name)
       },
       (e: unknown) => {
         if (cancelled) return
@@ -132,28 +201,57 @@ export function Raci({ tasks, config, projectId }: RaciProps) {
     }
   }, [listPage, get, raciEntity, projectField, userLabelField, projectId])
 
-  const rows = useMemo(() => dsmOrder(tasks), [tasks])
+  const ordered = useMemo(() => dsmOrder(tasks), [tasks])
+  const tree = useMemo(() => raciTree(tasks, config.parentField), [tasks, config.parentField])
+  const parents = ordered.filter((task) => tree.kidsOf.has(task.id))
+  // The rows shown: the picked parent's subtree (all without one), minus collapsed branches.
+  const rows = ordered.filter((task) => {
+    const up = tree.ancestors(task.id)
+    if (!root) return !up.some((a) => collapsed.has(a))
+    if (task.id === root) return true
+    const k = up.indexOf(root)
+    return k >= 0 && !up.slice(0, k + 1).some((a) => collapsed.has(a))
+  })
+  const depthOf = (id: string) => {
+    const up = tree.ancestors(id)
+    return root ? Math.max(0, up.indexOf(root) + 1) : up.length
+  }
   const rolesOf = (taskId: string, userId: string): Roles => cells[`${taskId}:${userId}`] ?? {}
-  const accountables = (taskId: string) => people?.filter((p) => 'A' in rolesOf(taskId, p.id)).length ?? 0
+  const cache = new Map<string, Effective>()
+  const shown = (taskId: string, userId: string) => effectiveRoles(taskId, userId, (tid, uid) => lettersOf(rolesOf(tid, uid)), tree.kidsOf, cache)
+  const accountables = (taskId: string, manualOnly = false) =>
+    people?.filter((p) => {
+      const e = shown(taskId, p.id)
+      return e.roles.includes('A') && !(manualOnly && e.computed)
+    }).length ?? 0
   const put = (key: string, value: Roles) => setCells((cs) => ({ ...cs, [key]: value }))
 
-  // Make one cell hold exactly `next`: delete the dropped roles' rows, create
-  // the added ones. Optimistic; on a failure the cell keeps what did commit.
+  // Change an existing role atomically when update is available. Otherwise,
+  // remove before creating. On failure the cell keeps only what committed.
   async function setRoles(taskId: string, userId: string, next: RaciRole[]): Promise<boolean> {
-    if (!ops) return false
+    if (!ops || next.length > 1) return false
     const key = `${taskId}:${userId}`
+    if (pendingCells.current.has(key)) return false
+    pendingCells.current.add(key)
     const current = rolesOf(taskId, userId)
     const done: Roles = { ...current }
     setError(null)
     put(key, Object.fromEntries(next.map((role) => [role, current[role] ?? ''])))
     try {
-      for (const role of RACI_ROLES) {
-        const id = current[role]
-        if (id !== undefined && !next.includes(role)) {
-          if (id) await ops.remove(raciEntity, id)
+      const existing = lettersOf(current)
+      if (existing.length === 1 && next.length === 1 && existing[0] !== next[0] && ops.update) {
+        const row = await ops.update(raciEntity, current[existing[0]]!, { role: next[0] })
+        delete done[existing[0]]
+        done[next[0]] = row.id
+      } else {
+        // Remove before creating, regardless of R/A/C/I sort order.
+        for (const role of existing) {
+          if (next.includes(role)) continue
+          if (current[role]) await ops.remove(raciEntity, current[role]!)
           delete done[role]
-        } else if (id === undefined && next.includes(role)) {
-          done[role] = (await ops.create(raciEntity, { task_id: taskId, user_id: userId, role })).id
+        }
+        for (const role of next) {
+          if (done[role] === undefined) done[role] = (await ops.create(raciEntity, { task_id: taskId, user_id: userId, role })).id
         }
       }
       put(key, done)
@@ -162,12 +260,15 @@ export function Raci({ tasks, config, projectId }: RaciProps) {
       put(key, done)
       setError(serializeError(toApiError(e)))
       return false
+    } finally {
+      pendingCells.current.delete(key)
     }
   }
 
+  // Ticking a computed cell writes its roles by hand from then on; "Use computed values" goes back.
   function toggle(taskId: string, userId: string, role: RaciRole) {
-    const have = lettersOf(rolesOf(taskId, userId))
-    void setRoles(taskId, userId, have.includes(role) ? have.filter((r) => r !== role) : [...have, role])
+    const have = shown(taskId, userId).roles
+    void setRoles(taskId, userId, have.length === 1 && have[0] === role ? [] : [role])
   }
 
   async function applyBulk() {
@@ -176,14 +277,14 @@ export function Raci({ tasks, config, projectId }: RaciProps) {
   }
 
   function openDialog(taskId: string) {
-    setDraft(Object.fromEntries((people ?? []).map((p) => [p.id, lettersOf(rolesOf(taskId, p.id))])))
+    setDraft(Object.fromEntries((people ?? []).map((p) => [p.id, shown(taskId, p.id).roles])))
     setEditing(taskId)
   }
 
   async function commitDialog(taskId: string) {
     for (const p of people ?? []) {
       const next = draft[p.id] ?? []
-      if (next.join() === lettersOf(rolesOf(taskId, p.id)).join()) continue
+      if (next.join() === shown(taskId, p.id).roles.join()) continue
       if (!(await setRoles(taskId, p.id, next))) return
     }
     setEditing(null)
@@ -202,37 +303,137 @@ export function Raci({ tasks, config, projectId }: RaciProps) {
     ) : null
   const rolesSelect = (value: RaciRole[], onChange: (v: RaciRole[]) => void, label: string, testId?: string) => (
     <Select
-      multiple
       displayEmpty
       size="small"
-      value={value}
-      onChange={(e) => onChange(RACI_ROLES.filter((r) => (e.target.value as string[]).includes(r)))}
-      renderValue={(v) => (v.length ? v.join(', ') : '–')}
+      value={value.length === 1 ? value[0] : ''}
+      onChange={(e) => onChange(e.target.value ? [e.target.value as RaciRole] : [])}
+      renderValue={(v) => v || '–'}
       inputProps={{ 'aria-label': label, 'data-testid': testId }}
       sx={{ minWidth: 96, minHeight: phone ? 48 : 40 }}
     >
+      <MenuItem value="">–</MenuItem>
       {RACI_ROLES.map((role) => (
         <MenuItem key={role} value={role}>
-          <Checkbox size="small" checked={value.includes(role)} sx={{ p: 0.5, mr: 1 }} />
+          <Radio size="small" checked={value.length === 1 && value.includes(role)} sx={{ p: 0.5, mr: 1 }} />
           <ListItemText primary={role} />
         </MenuItem>
       ))}
     </Select>
   )
 
+  // The grid already shows every title in full (wrapped), so the export captures it as is.
+  const doExport = (kind: 'png' | 'svg' | 'pdf') => {
+    const el = table.current
+    if (!el) return
+    flushSync(() => setExporting(true))
+    const name = `raci-${projectId}`
+    const bg = th.palette.background.paper
+    const meta = { title: [projectName, t('RACI')].filter(Boolean).join(' — '), date: new Date(), background: bg }
+    import('../diagram/export')
+      .then((m) => (kind === 'png' ? m.exportElementPng(el, name, bg) : kind === 'svg' ? m.exportElementSvg(el, name, bg) : m.exportElementPdf(el, meta, name)))
+      .catch((e: unknown) => setError(serializeError(toApiError(e))))
+      .finally(() => setExporting(false))
+  }
+
+  // Drag a person column's right edge; the width is kept per user id in localStorage.
+  const startResize = (userId: string) => (e: React.PointerEvent<HTMLElement>) => {
+    const handle = e.currentTarget
+    const startX = e.clientX
+    const startW = handle.parentElement?.getBoundingClientRect().width ?? MIN_COL
+    handle.setPointerCapture?.(e.pointerId)
+    const move = (ev: PointerEvent) => setColWidth(userId, Math.max(MIN_COL, Math.round(startW + ev.clientX - startX)))
+    const up = () => {
+      handle.removeEventListener('pointermove', move)
+      handle.removeEventListener('pointerup', up)
+    }
+    handle.addEventListener('pointermove', move)
+    handle.addEventListener('pointerup', up)
+    e.preventDefault()
+  }
+  const resizeByKey = (userId: string) => (e: React.KeyboardEvent<HTMLElement>) => {
+    const step = e.key === 'ArrowRight' ? 8 : e.key === 'ArrowLeft' ? -8 : 0
+    if (!step) return
+    const current = colWidths[userId] ?? e.currentTarget.parentElement?.getBoundingClientRect().width ?? MIN_COL
+    setColWidth(userId, Math.max(MIN_COL, Math.round(current + step)))
+    e.preventDefault()
+  }
+
+  // The legend lists the roles this matrix shows.
+  const raciPresent = new Set<string>()
+  for (const task of people ? rows : []) {
+    if (!accountables(task.id)) raciPresent.add('raci.noAccountable')
+    for (const p of people!) {
+      const cell = shown(task.id, p.id)
+      for (const r of cell.roles) raciPresent.add(`raci.${r}`)
+      if (cell.computed) raciPresent.add('raci.computed')
+    }
+  }
+  const legend = useLegend(MATRIX, { present: raciPresent })
   if (!people) return <DiagramLoading />
   const editingTask = editing ? rows.find((task) => task.id === editing) : null
-  const multiA = rows.filter((task) => accountables(task.id) > 1)
+  // A computed parent may sum several children's accountables: only hand-set ones warn.
+  const multiA = rows.filter((task) => accountables(task.id, true) > 1)
   const headerStyle = { border: `1px solid ${th.palette.divider}`, padding: th.spacing(0.5, 1), ...wrap } as const
-  const menuRoles = menu ? lettersOf(rolesOf(menu.taskId, menu.userId)) : []
+  const menuRoles = menu ? shown(menu.taskId, menu.userId).roles : []
+  const menuManualParent = !!menu && tree.kidsOf.has(menu.taskId) && lettersOf(rolesOf(menu.taskId, menu.userId)).length > 0
+  const chevron = (task: MatrixTask) =>
+    tree.kidsOf.has(task.id) ? (
+      <IconButton
+        size="small"
+        aria-label={`${collapsed.has(task.id) ? t('Expand') : t('Collapse')} ${task.name}`}
+        aria-expanded={!collapsed.has(task.id)}
+        onClick={() =>
+          setCollapsed((c) => {
+            const next = new Set(c)
+            if (!next.delete(task.id)) next.add(task.id)
+            return next
+          })
+        }
+        sx={{ p: 0.25, mr: 0.5, width: phone ? 40 : 24, height: phone ? 40 : 24 }}
+      >
+        <FontAwesomeIcon icon={byPrefixAndName.fas[collapsed.has(task.id) ? 'chevron-right' : 'chevron-down']} style={{ fontSize: 12 }} />
+      </IconButton>
+    ) : (
+      <Box component="span" sx={{ display: 'inline-block', width: phone ? 40 : 24, mr: 0.5, flexShrink: 0 }} />
+    )
+  const indent = (task: MatrixTask) => ({ pl: depthOf(task.id) * 2 })
 
   return (
     <Box sx={{ pt: 0.5 }}>
       <ErrorAlert error={error} />
+      <LegendFrame items={legend}>
       {multiA.length ? (
         <Alert severity="warning" data-testid="raci-multi-accountable" sx={{ mb: 1 }}>
           {`${t('Several people accountable')}: ${multiA.map((task) => task.name).join(', ')}`}
         </Alert>
+      ) : null}
+      {parents.length ? (
+        <Stack direction="row" spacing={1} useFlexGap sx={{ mb: 1, flexWrap: 'wrap', alignItems: 'center' }}>
+          <Select
+            displayEmpty
+            size="small"
+            value={parents.some((task) => task.id === root) ? root : ''}
+            onChange={(e) => {
+              setRoot(e.target.value)
+              setPicked([])
+            }}
+            inputProps={{ 'aria-label': t('Parent task'), 'data-testid': 'raci-parent' }}
+            sx={{ minWidth: 200, maxWidth: phone ? '100%' : 360, minHeight: phone ? 48 : 40 }}
+          >
+            <MenuItem value="">{t('All tasks')}</MenuItem>
+            {parents.map((task) => (
+              <MenuItem key={task.id} value={task.id} sx={{ pl: 2 + tree.ancestors(task.id).length * 2 }}>
+                {clip([task.wbs_number, task.name].filter(Boolean).join(' '))}
+              </MenuItem>
+            ))}
+          </Select>
+          <Button size="small" onClick={() => setCollapsed(new Set())} disabled={!collapsed.size} sx={{ minHeight: phone ? 40 : undefined }}>
+            {t('Expand all')}
+          </Button>
+          <Button size="small" onClick={() => setCollapsed(new Set(parents.map((task) => task.id)))} sx={{ minHeight: phone ? 40 : undefined }}>
+            {t('Collapse all')}
+          </Button>
+        </Stack>
       ) : null}
       {canWrite ? (
         <Stack direction="row" spacing={1} useFlexGap sx={{ mb: 1, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -271,7 +472,7 @@ export function Raci({ tasks, config, projectId }: RaciProps) {
                   </MenuItem>
                 ))}
               </Select>
-              {rolesSelect(bulkRoles, setBulkRoles, t('Roles'), 'raci-bulk-roles')}
+              {rolesSelect(bulkRoles, setBulkRoles, t('Role'), 'raci-bulk-roles')}
               <Button size="small" variant="contained" disabled={!bulkUser || picked.length === 0} onClick={() => void applyBulk()}>
                 {`${t('Apply')} (${picked.length})`}
               </Button>
@@ -279,11 +480,24 @@ export function Raci({ tasks, config, projectId }: RaciProps) {
           ) : null}
         </Stack>
       ) : null}
+      {!phone && rows.length ? (
+        <Stack direction="row" sx={{ mb: 1, justifyContent: 'flex-end' }}>
+          <ExportMenu
+            disabled={exporting}
+            options={[
+              { key: 'png', label: t('Export PNG'), icon: 'file-image', onClick: () => doExport('png') },
+              { key: 'svg', label: t('Export SVG'), icon: 'file-image', onClick: () => doExport('svg') },
+              { key: 'pdf', label: t('Export PDF'), icon: 'file-pdf', onClick: () => doExport('pdf') },
+            ]}
+          />
+        </Stack>
+      ) : null}
       {phone ? (
         <Box data-testid="raci-cards">
           {rows.map((task) => (
             <Box key={task.id} data-testid={`raci-card-${task.id}`} sx={{ border: 1, borderColor: 'divider', borderRadius: 1, p: 1, mb: 1, bgcolor: 'background.paper' }}>
-              <Stack direction="row" sx={{ alignItems: 'flex-start' }}>
+              <Stack direction="row" sx={{ alignItems: 'center', ...indent(task) }}>
+                {chevron(task)}
                 {rowCheckbox(task.id, task.name)}
                 <Typography variant="body2" sx={wrap}>
                   {task.name}
@@ -296,9 +510,14 @@ export function Raci({ tasks, config, projectId }: RaciProps) {
               ) : null}
               {RACI_ROLES.map((role) => (
                 <Typography key={role} variant="body2" sx={wrap}>
-                  {`${role}: ${people.filter((p) => role in rolesOf(task.id, p.id)).map((p) => p.label).join(', ') || '–'}`}
+                  {`${role}: ${people.filter((p) => shown(task.id, p.id).roles.includes(role)).map((p) => p.label + (shown(task.id, p.id).computed ? '*' : '')).join(', ') || '–'}`}
                 </Typography>
               ))}
+              {people.some((p) => shown(task.id, p.id).computed) ? (
+                <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                  {`* ${t('Computed from subtasks')}`}
+                </Typography>
+              ) : null}
               {canWrite ? (
                 <Button size="small" variant="outlined" onClick={() => openDialog(task.id)} sx={{ mt: 0.5, minHeight: 40 }}>
                   {t('Edit')}
@@ -309,13 +528,46 @@ export function Raci({ tasks, config, projectId }: RaciProps) {
         </Box>
       ) : (
         <Box data-testid="raci-grid" sx={{ overflow: 'auto', maxHeight: 'calc(100dvh - 240px)', border: 1, borderColor: 'divider', borderRadius: 1 }}>
-          <table style={{ borderCollapse: 'collapse', width: 'max-content' }}>
+          <table ref={table} style={{ borderCollapse: 'collapse', width: 'max-content' }}>
             <thead data-testid="raci-header">
               <tr>
                 <th style={{ ...headerStyle, textAlign: 'left' }} aria-label="corner" />
                 {people.map((p) => (
-                  <th key={p.id} data-testid={`raci-col-${p.id}`} title={p.label} style={{ ...headerStyle, minWidth: 96, maxWidth: '40ch', whiteSpace: 'nowrap', verticalAlign: 'bottom' }}>
-                    {clip(p.label)}
+                  <th
+                    key={p.id}
+                    data-testid={`raci-col-${p.id}`}
+                    title={p.label}
+                    style={{
+                      ...headerStyle,
+                      position: 'relative',
+                      verticalAlign: 'bottom',
+                      // Unresized: one line, as wide as the name (clipped at 40 characters).
+                      ...(colWidths[p.id] ? { width: colWidths[p.id], minWidth: colWidths[p.id], maxWidth: colWidths[p.id] } : { whiteSpace: 'nowrap', minWidth: MIN_COL }),
+                    }}
+                  >
+                    {colWidths[p.id] || exporting ? p.label : clip(p.label)}
+                    <Box
+                      role="separator"
+                      aria-orientation="vertical"
+                      aria-label={`${t('Resize column')} ${p.label}`}
+                      tabIndex={0}
+                      data-testid={`raci-resize-${p.id}`}
+                      title={t('Drag to resize, double-click to reset')}
+                      onPointerDown={startResize(p.id)}
+                      onKeyDown={resizeByKey(p.id)}
+                      onDoubleClick={() => setColWidth(p.id, null)}
+                      sx={{
+                        position: 'absolute',
+                        top: 0,
+                        right: -4,
+                        bottom: 0,
+                        width: 8,
+                        zIndex: 1,
+                        cursor: 'col-resize',
+                        touchAction: 'none',
+                        '&:hover, &:focus-visible': { bgcolor: 'primary.main', opacity: 0.4, outline: 'none' },
+                      }}
+                    />
                   </th>
                 ))}
               </tr>
@@ -323,11 +575,19 @@ export function Raci({ tasks, config, projectId }: RaciProps) {
             <tbody>
               {rows.map((task) => (
                 <tr key={task.id}>
-                  <th data-testid={`raci-row-${task.id}`} style={{ ...headerStyle, textAlign: 'left', minWidth: 160, maxWidth: 280, fontWeight: 'normal' }}>
-                    <Stack direction="row" sx={{ alignItems: 'flex-start' }}>
+                  <th data-testid={`raci-row-${task.id}`} style={{
+                      ...headerStyle,
+                      textAlign: 'left',
+                      minWidth: 160,
+                      maxWidth: 280,
+                      fontWeight: 'normal',
+                    }}
+                  >
+                    <Stack direction="row" sx={{ alignItems: 'flex-start', ...indent(task) }}>
+                      {chevron(task)}
                       {rowCheckbox(task.id, task.name)}
-                      <Box title={task.name}>
-                        {clip(task.name)}
+                      <Box>
+                        <span data-testid={`raci-name-${task.id}`}>{task.name}</span>
                         {!accountables(task.id) ? (
                           <Typography variant="caption" color="warning.main" sx={{ display: 'block' }}>
                             {t('No one accountable')}
@@ -337,22 +597,31 @@ export function Raci({ tasks, config, projectId }: RaciProps) {
                     </Stack>
                   </th>
                   {people.map((p) => {
-                    const letters = lettersOf(rolesOf(task.id, p.id)).join('/')
+                    const cell = shown(task.id, p.id)
+                    const letters = cell.roles.join('/')
+                    // A computed parent cell reads muted and italic, so a hand-set one stands out.
+                    const computedStyle = cell.computed ? { fontStyle: 'italic', color: markOf(MATRIX, 'raci.computed', th).color } : undefined
+                    const title = cell.computed ? t('Computed from subtasks') : undefined
                     return (
-                      <td key={p.id} style={{ width: 44, height: 44, border: `1px solid ${th.palette.divider}` }}>
+                      <td key={p.id} style={{ minWidth: MIN_COL, height: 44, border: `1px solid ${th.palette.divider}` }}>
                         {canWrite ? (
                           <Button
                             data-testid={`raci-cell-${task.id}-${p.id}`}
+                            data-computed={cell.computed || undefined}
                             size="small"
                             aria-haspopup="menu"
-                            aria-label={`${task.name} – ${p.label}`}
+                            aria-label={`${task.name} – ${p.label}${title ? ` (${title})` : ''}`}
+                            title={title}
                             onClick={(e) => setMenu({ anchor: e.currentTarget, taskId: task.id, userId: p.id })}
                             sx={{ width: '100%', height: '100%', minWidth: 32, minHeight: 32, p: 0, fontWeight: 'medium' }}
+                            style={computedStyle}
                           >
                             {letters}
                           </Button>
                         ) : (
-                          <span data-testid={`raci-cell-${task.id}-${p.id}`}>{letters}</span>
+                          <span data-testid={`raci-cell-${task.id}-${p.id}`} data-computed={cell.computed || undefined} title={title} style={computedStyle}>
+                            {letters}
+                          </span>
                         )}
                       </td>
                     )
@@ -360,16 +629,31 @@ export function Raci({ tasks, config, projectId }: RaciProps) {
                 </tr>
               ))}
             </tbody>
+            {exporting ? (
+              <caption style={{ captionSide: 'bottom', textAlign: 'left' }}>
+                <LegendBlock items={legend} />
+              </caption>
+            ) : null}
           </table>
         </Box>
       )}
       <Menu anchorEl={menu?.anchor ?? null} open={Boolean(menu)} onClose={() => setMenu(null)} data-testid="raci-menu">
         {RACI_ROLES.map((role) => (
           <MenuItem key={role} onClick={() => menu && toggle(menu.taskId, menu.userId, role)}>
-            <Checkbox size="small" checked={menuRoles.includes(role)} sx={{ p: 0.5, mr: 1 }} />
+            <Radio size="small" checked={menuRoles.length === 1 && menuRoles.includes(role)} sx={{ p: 0.5, mr: 1 }} />
             <ListItemText primary={role} />
           </MenuItem>
         ))}
+        {menuManualParent ? (
+          <MenuItem
+            onClick={() => {
+              if (menu) void setRoles(menu.taskId, menu.userId, [])
+              setMenu(null)
+            }}
+          >
+            <ListItemText primary={t('Use computed values')} />
+          </MenuItem>
+        ) : null}
       </Menu>
       {editingTask ? (
         <Dialog open onClose={() => setEditing(null)} fullWidth maxWidth="xs">
@@ -394,6 +678,7 @@ export function Raci({ tasks, config, projectId }: RaciProps) {
           </Box>
         </Dialog>
       ) : null}
+      </LegendFrame>
     </Box>
   )
 }

@@ -2,6 +2,7 @@ package website
 
 import (
 	"context"
+	"core/internal/httperr"
 	"encoding/json"
 	"errors"
 	"math"
@@ -62,17 +63,7 @@ func (e *formFieldError) Error() string { return "invalid form values" }
 var errFormUnusable = errors.New("website: this form can't be submitted")
 
 func formValidationJSON(c *echo.Context, message string, fields []string) error {
-	if fields == nil {
-		fields = []string{}
-	}
-	return c.JSON(http.StatusUnprocessableEntity, map[string]any{
-		"error": map[string]any{
-			"code":       "VALIDATION_ERROR",
-			"message":    message,
-			"request_id": c.Response().Header().Get(echo.HeaderXRequestID),
-			"fields":     fields,
-		},
-	})
+	return httperr.WriteFields(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", message, fields)
 }
 
 // loadForm returns the published page's title and the form block's config;

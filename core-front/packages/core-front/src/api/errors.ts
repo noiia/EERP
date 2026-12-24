@@ -111,7 +111,7 @@ export interface ActionError {
   [ACTION_ERROR]: SerializedError & { status: number }
 }
 
-function isActionError(value: unknown): value is ActionError {
+export function isActionError(value: unknown): value is ActionError {
   return typeof value === 'object' && value !== null && ACTION_ERROR in value
 }
 

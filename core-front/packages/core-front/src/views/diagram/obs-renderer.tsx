@@ -10,20 +10,22 @@ import DialogTitle from '@mui/material/DialogTitle'
 import Stack from '@mui/material/Stack'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
-import type { Connection, Edge, Node } from '@xyflow/react'
+import { Position, type Connection, type Edge, type Node } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { serializeError, toApiError, type SerializedError } from '../../api/errors'
 import type { ObsConfig } from '../../api/view-fields'
 import { useT } from '../../i18n/translate'
+import { useTheme } from '@mui/material/styles'
+import { markOf, OBS } from '../legend/legend'
 import { BannerScope, BannerSlot } from '../banner'
 import { ErrorAlert } from '../error-alert'
-import { byPrefixAndName, FontAwesomeIcon } from '../icons'
 import { kanbanColumnsGuard } from '../kanban-columns'
 import { useRelationOps, type RelationOps, type RelationRecord } from '../relation-ops'
 import { RelationCreateWizard } from '../relation-widgets'
-import { layoutWbs } from './auto-layout'
+import { layoutTreeGrid, treeGridEdges } from './auto-layout'
 import type { Point } from './collide'
 import { DiagramCanvas, DiagramLoading } from './diagram-canvas'
+import { ToolButton } from './toolbar'
 import { useUndoHistory } from './history'
 import { OBS_BOX_SIZE, type ObsBoxData, type ObsRow } from './obs-box'
 import { buildWbs } from './wbs'
@@ -57,6 +59,7 @@ const savedPositions = (rows: ObsRow[]) =>
 
 export function ObsRenderer({ config, projectId }: ObsRendererProps) {
   const t = useT()
+  const theme = useTheme()
   const ops = useRelationOps()
   const { entity, projectField } = config
   const [rows, setRows] = useState<ObsRow[] | null>(null)
@@ -65,6 +68,8 @@ export function ObsRenderer({ config, projectId }: ObsRendererProps) {
   const [reloads, setReloads] = useState(0)
   const [canEdit, setCanEdit] = useState(false)
   const [draft, setDraft] = useState<Draft | null>(null)
+  // shortcut: folds live in this view only (the chart is shared, no per-user layout); persist if asked.
+  const [folded, setFolded] = useState<string[]>([])
   const update = ops?.update
   // Undo/redo of moves, parent links, insertions, colors, text edits and box create/delete.
   const history = useUndoHistory((e) => setError(serializeError(toApiError(e))))
@@ -161,9 +166,14 @@ export function ObsRenderer({ config, projectId }: ObsRendererProps) {
     return history.perform(() => patch(id, body), () => patch(id, old))
   }
 
-  const nodes: Node[] = rows.map((row) => ({
+  const lines = treeGridEdges(rows, positions)
+  const tree = buildWbs(rows.map((r) => ({ id: r.id, parentId: r.parent_id && ids.has(r.parent_id) ? r.parent_id : null })), new Set(folded))
+  const shown = new Set(tree.visible)
+  const toggle = (id: string) => setFolded((f) => (f.includes(id) ? f.filter((x) => x !== id) : [...f, id]))
+  const nodes: Node[] = rows.filter((row) => shown.has(row.id)).map((row) => ({
     id: row.id,
     type: 'obs',
+    targetPosition: lines.inGrid(row.id) ? Position.Left : Position.Top,
     position: { x: 0, y: 0 },
     width: OBS_BOX_SIZE.w,
     height: OBS_BOX_SIZE.h,
@@ -178,16 +188,19 @@ export function ObsRenderer({ config, projectId }: ObsRendererProps) {
         void history.perform(() => removeBox(row.id), () => recreate(kept, row.id, children))
       },
       onEdit: () => setDraft({ kind: row.kind, row }),
+      chevron: tree.nodes[row.id].children.length
+        ? { folded: folded.includes(row.id), hidden: tree.nodes[row.id].hiddenCount, onToggle: () => toggle(row.id) }
+        : undefined,
     } satisfies ObsBoxData,
   }))
   const edges: Edge[] = rows
-    .filter((r) => r.parent_id && ids.has(r.parent_id))
-    .map((r) => ({ id: `${r.parent_id}->${r.id}`, source: r.parent_id!, target: r.id, type: 'smoothstep', deletable: editable }))
+    .filter((r) => r.parent_id && ids.has(r.parent_id) && shown.has(r.id))
+    .map((r) => ({
+      id: `${r.parent_id}->${r.id}`, source: r.parent_id!, target: r.id, deletable: editable,
+      style: { stroke: markOf(OBS, 'obs.link', theme).color }, ...lines.edge(r.id),
+    }))
 
-  const autoLayout = () => {
-    const tree = buildWbs(rows.map((r) => ({ id: r.id, parentId: r.parent_id && ids.has(r.parent_id) ? r.parent_id : null })), new Set())
-    return layoutWbs(tree.nodes, tree.roots, tree.visible, OBS_BOX_SIZE)
-  }
+  const autoLayout = () => layoutTreeGrid(tree.nodes, tree.roots, tree.visible, OBS_BOX_SIZE)
 
   const onConnect = ({ source, target }: Connection) => {
     if (source !== target) void change(target, { parent_id: source })
@@ -264,9 +277,7 @@ export function ObsRenderer({ config, projectId }: ObsRendererProps) {
   const addButtons = (centerSpot: (size: { w: number; h: number }) => Point) => (
     <>
       {([['contact', 'address-book', t('Add contact')], ['user', 'user', t('Add user')], ['text', 'font', t('Add text')]] as const).map(([kind, icon, label]) => (
-        <Button key={kind} size="small" startIcon={<FontAwesomeIcon icon={byPrefixAndName.fas[icon]} />} onClick={() => setDraft({ kind, spot: centerSpot(OBS_BOX_SIZE) })}>
-          {label}
-        </Button>
+        <ToolButton key={kind} icon={icon} label={label} onClick={() => setDraft({ kind, spot: centerSpot(OBS_BOX_SIZE) })} />
       ))}
     </>
   )
@@ -289,7 +300,8 @@ export function ObsRenderer({ config, projectId }: ObsRendererProps) {
         canInsert={canInsert}
         history={editable ? history : undefined}
         readOnly={!editable}
-        legend={[]}
+        legend={{ defs: OBS, present: rows.length ? ['obs.box', ...(edges.length ? ['obs.link'] : [])] : [] }}
+        simpleExport
         toolbarExtra={editable ? addButtons : undefined}
       />
       {draft && ops ? <ObsBoxDialog draft={draft} ops={ops} config={config} projectId={projectId} onSubmit={submit} onClose={() => setDraft(null)} /> : null}

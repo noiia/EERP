@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { toApiError, type SerializedError } from '../api/errors'
+import { trackSave } from './save-feedback'
 import type { EntityActions, HasId } from './stores'
 
 // Shared drag-to-update mechanics for Kanban (Phase 2) and Calendar (Phase 3)
@@ -20,10 +21,11 @@ export interface OptimisticFieldMove<T extends HasId> {
    * to its prior value and `error` is set — the same failure mode a form's
    * Save has, because this is a real write, not a display trick.
    */
-  moveField: (id: string, value: unknown) => Promise<void>
+  moveField: (id: string, value: unknown) => Promise<boolean>
   /** moveField for several fields at once (one PATCH, one revert) — Gantt's
    * bar move shifts its start and end together. */
-  moveFields: (id: string, patch: Record<string, unknown>) => Promise<void>
+  /** Resolves true once the write landed (or had nothing to change), false when it was refused. */
+  moveFields: (id: string, patch: Record<string, unknown>) => Promise<boolean>
   /** Shows a record just created from the view (quick-create) without a reload. */
   addRecord: (record: T) => void
 }
@@ -45,18 +47,20 @@ export function useOptimisticFieldMove<T extends HasId>(
 
   async function moveFields(id: string, patch: Record<string, unknown>) {
     const record = records.find((r) => r.id === id) as Record<string, unknown> | undefined
-    if (!record) return
-    if (Object.entries(patch).every(([k, v]) => (record[k] ?? null) === (v ?? null))) return
+    if (!record) return false
+    if (Object.entries(patch).every(([k, v]) => (record[k] ?? null) === (v ?? null))) return true
     // Restore only this record's patched fields: another record's concurrent write stays.
     const previous = Object.fromEntries(Object.keys(patch).map((k) => [k, record[k]]))
     setError(null)
     setRecords((rs) => rs.map((r) => (r.id === id ? ({ ...r, ...patch } as T) : r)))
     try {
-      await actions.update(id, patch as Partial<T>)
+      await trackSave(() => actions.update(id, patch as Partial<T>))
+      return true
     } catch (e) {
       setRecords((rs) => rs.map((r) => (r.id === id ? ({ ...r, ...previous } as T) : r)))
       const err = toApiError(e)
       setError({ code: err.code, message: err.message, requestId: err.requestId })
+      return false
     }
   }
 

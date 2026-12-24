@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import fixture from '../../../../../../core/modules/project/testdata/risk_pert_fixture.json'
+import cpm from '../../../../../../core/modules/project/testdata/cpm_fixture.json'
 import { computePert, offsetToDate, taskDuration } from './pert'
 
 const t = (id: string, days: number) => ({ id, plannedHours: days * 8 })
@@ -61,4 +62,17 @@ describe('computePert', () => {
   it('matches the shared Go fixture', () => {
     expect(computePert(fixture.tasks, fixture.links).finish).toBeCloseTo(fixture.finish, 6)
   })
+})
+
+describe('computePert matches Go on the shared CPM fixture', () => {
+  for (const c of cpm.cases) {
+    it(c.name, () => {
+      const r = computePert(c.tasks, c.links, new Date(2026, 0, 1), { end: c.end })
+      expect(r.finish).toBeCloseTo(c.finish, 9)
+      for (const [id, w] of Object.entries(c.expect)) {
+        const n = r.nodes[id]
+        expect({ id, es: n.es, ef: n.ef, ls: n.ls, lf: n.lf, slack: n.slack, free: n.freeSlack, drag: n.drag, critical: n.critical }).toEqual({ id, ...w })
+      }
+    })
+  }
 })

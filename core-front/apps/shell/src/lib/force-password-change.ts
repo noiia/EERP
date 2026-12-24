@@ -1,13 +1,12 @@
 'use server'
-import { ApiError, apiRequest } from '@eerp/core-front/server'
+import { apiRequest } from '@eerp/core-front/server'
+import { toFailure, type SaveResult } from './save-result'
 
 // Backs the forced credential-change form (docs/security/pentest-2026-09-24.md's
 // follow-up): the ONE write path PermissionMiddleware still allows a caller with
 // must_change_password set (core/internal/middleware/permission.go's
 // isSelfCredentialRoute) is PUT /users/:id on their OWN id — the same dedicated
 // admin endpoint Settings -> Users already uses, not a new backend route.
-
-export type SaveResult = { ok: true } | { ok: false; message: string }
 
 // Mirrors Go's adminUserResponse / userWriteRequest (core/internal/auth/admin_handler.go)
 // minus password_hash, which never serializes. UpdateProfile WHITELISTS every one
@@ -71,6 +70,6 @@ export async function changeMyPassword(
     })
     return { ok: true }
   } catch (e) {
-    return { ok: false, message: e instanceof ApiError ? e.message : 'Could not change your password.' }
+    return toFailure(e, 'Could not change your password.')
   }
 }

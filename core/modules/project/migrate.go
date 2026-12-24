@@ -22,7 +22,7 @@ func (m *projectModule) Migrate(ctx context.Context, db *orm.DB) error {
 			return fmt.Errorf("project: migrate: %w", err)
 		}
 	}
-	return nil
+	return seedGraphPresets(ctx, db)
 }
 
 // check adds a CHECK constraint once.
@@ -42,6 +42,20 @@ func trigger(name, table, timing, when, fn string) []string {
 	}
 }
 
+const raciSingleRoleMigration = `DO $$ BEGIN
+		 LOCK TABLE project_task_raci IN SHARE ROW EXCLUSIVE MODE;
+		 WITH ranked AS (
+		   SELECT id, row_number() OVER (PARTITION BY task_id, user_id ORDER BY created_at, id) AS n
+		   FROM project_task_raci WHERE deleted_at IS NULL
+		 )
+		 UPDATE project_task_raci r SET deleted_at = now(), updated_at = now()
+		 FROM ranked d WHERE r.id = d.id AND d.n > 1;
+		 DROP INDEX IF EXISTS idx_project_task_raci_role_live;
+		 DROP INDEX IF EXISTS idx_project_task_raci_one_accountable;
+		 CREATE UNIQUE INDEX IF NOT EXISTS idx_project_task_raci_live
+		 ON project_task_raci (task_id, user_id) WHERE deleted_at IS NULL;
+		END $$`
+
 var migrations = slices.Concat(
 	[]string{
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_project_member_live ON project_member (project_id, user_id) WHERE deleted_at IS NULL`,
@@ -49,17 +63,20 @@ var migrations = slices.Concat(
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_project_task_tag_live ON project_task_tag (task_id, tag_id) WHERE deleted_at IS NULL`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_project_task_color_live ON project_task_color (task_id, color_id) WHERE deleted_at IS NULL`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_project_task_dependency_live ON project_task_dependency (task_id, depends_on_id) WHERE deleted_at IS NULL`,
+		// Rows from before relation types got the auto-migration's '' default: finish to start.
+		`UPDATE project_task_dependency SET relation_type = 'fs' WHERE relation_type = ''`,
+		`ALTER TABLE project_task_dependency ALTER COLUMN relation_type SET DEFAULT 'fs'`,
+		check("project_task_dependency", "project_task_dependency_relation_type", "relation_type IN ('fs', 'ss', 'ff', 'sf')"),
+		check("project_task_dependency", "project_task_dependency_lag_days", "lag_days BETWEEN -365 AND 365"),
 		`ALTER TABLE project ALTER COLUMN visibility SET DEFAULT 'everyone'`,
 		`ALTER TABLE project ALTER COLUMN active SET DEFAULT true`,
 		check("project", "project_visibility", "visibility IN ('everyone', 'members')"),
 		check("project_timesheet", "project_timesheet_hours", "hours > 0"),
 
-		// ── RACI and capacities: a user may hold several roles on a task, one
-		// row per role. Several accountables are allowed (the matrix warns);
-		// the older one-role and one-accountable indexes are dropped.
-		`DROP INDEX IF EXISTS idx_project_task_raci_live`,
-		`DROP INDEX IF EXISTS idx_project_task_raci_one_accountable`,
-		`CREATE UNIQUE INDEX IF NOT EXISTS idx_project_task_raci_role_live ON project_task_raci (task_id, user_id, role) WHERE deleted_at IS NULL`,
+		// One explicit role per task/person. Archive legacy duplicates (oldest
+		// assignment wins), retaining their rows for audit. Lock writes until
+		// the replacement index is in place, including during rolling upgrades.
+		raciSingleRoleMigration,
 		check("project_task_raci", "project_task_raci_role", "role IN ('R', 'A', 'C', 'I')"),
 		check("project_capacity", "project_capacity_hours_per_week", "hours_per_week > 0 AND hours_per_week <= 168"),
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_project_capacity_live ON project_capacity (tenant_id, user_id) WHERE deleted_at IS NULL`,
@@ -103,7 +120,7 @@ var migrations = slices.Concat(
 			PERFORM 1 FROM project_task WHERE id = tid FOR UPDATE;
 			UPDATE project_task t SET blocked = v.b
 			FROM (SELECT EXISTS (SELECT 1 FROM project_task_dependency d JOIN project_task b ON b.id = d.depends_on_id
-				WHERE d.task_id = tid AND d.deleted_at IS NULL AND b.deleted_at IS NULL AND NOT b.closed) AS b) v
+				WHERE d.task_id = tid AND d.relation_type = 'fs' AND d.deleted_at IS NULL AND b.deleted_at IS NULL AND NOT b.closed) AS b) v
 			WHERE t.id = tid AND t.blocked IS DISTINCT FROM v.b;
 		END $$`,
 		`CREATE OR REPLACE FUNCTION project_refresh(pid uuid) RETURNS void LANGUAGE plpgsql AS $$
@@ -239,6 +256,7 @@ var migrations = slices.Concat(
 			IF TG_OP = 'INSERT' AND NEW.criticity IS NULL AND NEW.residual_criticity IS NULL AND NEW.deleted_at IS NULL THEN
 				RETURN NULL; -- an unscored risk has nothing to record
 			END IF;
+			-- raw upsert: SQL inside a trigger function.
 			INSERT INTO project_risk_history (tenant_id, risk_id, project_id, recorded_on, criticity, residual_criticity, deleted)
 			VALUES (NEW.tenant_id, NEW.id, NEW.project_id, CURRENT_DATE, NEW.criticity, NEW.residual_criticity, NEW.deleted_at IS NOT NULL)
 			ON CONFLICT (risk_id, recorded_on) DO UPDATE
@@ -357,7 +375,7 @@ var migrations = slices.Concat(
 		"project_timesheet_changed"),
 	trigger("project_dependency_ins_del", "project_task_dependency", "AFTER INSERT OR DELETE", "", "project_dependency_changed"),
 	trigger("project_dependency_upd", "project_task_dependency", "AFTER UPDATE",
-		`(OLD.task_id, OLD.depends_on_id, OLD.deleted_at) IS DISTINCT FROM (NEW.task_id, NEW.depends_on_id, NEW.deleted_at)`,
+		`(OLD.task_id, OLD.depends_on_id, OLD.relation_type, OLD.deleted_at) IS DISTINCT FROM (NEW.task_id, NEW.depends_on_id, NEW.relation_type, NEW.deleted_at)`,
 		"project_dependency_changed"),
 	trigger("project_stage_closed", "project_stage", "AFTER UPDATE OF closed", "OLD.closed IS DISTINCT FROM NEW.closed", "project_stage_closed_changed"),
 	// ── History (ADR-041): closed_at, the stage spans and the daily risk

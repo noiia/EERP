@@ -15,6 +15,7 @@ import {
   outlierFences,
   OTHER_LABEL,
   pieSlices,
+  selectionSlices,
   statValue,
   toNumber,
   xyPoints,
@@ -431,5 +432,34 @@ describe('seriesFromCells / slicesFromCells', () => {
     expect(slices[0]).toEqual({ label: 'g0', count: 10, displayValue: 0 })
     expect(slices.at(-1)).toEqual({ label: OTHER_LABEL, count: 3 + 2 + 1, displayValue: 70 + 80 + 90 })
     expect(slicesFromCells([{ group: 'a', value: 9, count: 4 }], false)).toEqual([{ label: 'a', count: 4, displayValue: 4 }])
+  })
+})
+
+describe('selectionSlices', () => {
+  const options = ['delay', 'cost', 'quality']
+  const palette = ['#a', '#b', '#c', '#d']
+  const label = (o: string) => o.toUpperCase()
+
+  it('orders by option, keeps each option its own color and labels it', () => {
+    const slices = pieSlices(
+      [{ i: 'quality' }, { i: 'quality' }, { i: 'cost' }, { i: '' }, { i: null }],
+      { groupByField: 'i' },
+    )
+    expect(selectionSlices(slices, options, label, palette)).toEqual([
+      { label: 'COST', count: 1, displayValue: 1, color: '#b' },
+      { label: 'QUALITY', count: 2, displayValue: 2, color: '#c' },
+    ])
+  })
+
+  it('puts unknown values last, untouched, and is empty for no slices', () => {
+    const slices = [
+      { label: 'other', count: 5, displayValue: 5 },
+      { label: 'delay', count: 1, displayValue: 1 },
+    ]
+    expect(selectionSlices(slices, options, label, palette)).toEqual([
+      { label: 'DELAY', count: 1, displayValue: 1, color: '#a' },
+      { label: 'other', count: 5, displayValue: 5 },
+    ])
+    expect(selectionSlices([], options, label, palette)).toEqual([])
   })
 })

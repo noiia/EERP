@@ -241,3 +241,102 @@ msgstr "Destinataires"
 
 msgid "Customer:"
 msgstr "Client :"
+
+msgid "Price lists"
+msgstr "Listes de prix"
+
+msgid "Price list"
+msgstr "Liste de prix"
+
+msgid "Valid from"
+msgstr "Valable du"
+
+msgid "Priority"
+msgstr "Priorité"
+
+msgid "Clients"
+msgstr "Clients"
+
+msgid "Prices"
+msgstr "Prix"
+
+msgid "Minimum quantity"
+msgstr "Quantité minimale"
+
+msgid "Discount (%)"
+msgstr "Remise (%)"
+
+msgid "Variant"
+msgstr "Variante"
+
+msgid "Delivery date"
+msgstr "Date de livraison"
+
+msgid "Pricing date"
+msgstr "Date de tarification"
+
+msgid "now"
+msgstr "Maintenant"
+
+msgid "delivery"
+msgstr "Date de livraison"
+
+msgid "discount"
+msgstr "Remise"
+
+msgid "Update prices"
+msgstr "Mettre à jour les prix"
+
+msgid "Active"
+msgstr "Active"
+
+msgid "Rank"
+msgstr "Rang"
+
+msgid "Extra taxes"
+msgstr "Taxes supplémentaires"
+
+msgid "Recalculate"
+msgstr "Recalculer"
+
+msgid "Excl. tax"
+msgstr "HT"
+
+msgid "Subtotal"
+msgstr "Sous-total"
+
+msgid "These lines' product taxes changed since the quote; the invoice keeps the quoted taxes:"
+msgstr "Les taxes produit de ces lignes ont changé depuis le devis ; la facture garde les taxes du devis :"
+
+msgid "Documents"
+msgstr "Documents"
+
+msgid "Total excl. tax"
+msgstr "Total HT"
+
+msgid "Total incl. tax"
+msgstr "Total TTC"
+
+msgid "Average basket"
+msgstr "Panier moyen"
+
+msgid "Revenue per month"
+msgstr "Chiffre d'affaires par mois"
+
+msgid "By status"
+msgstr "Par statut"
+
+msgid "Top customers"
+msgstr "Meilleurs clients"
+
+#. Home search aliases (comma-separated), not shown.
+msgid "search:Sale"
+msgstr "ventes, commercial, facturation, devis"
+
+#. Home search aliases (comma-separated), not shown.
+msgid "search:Taxes"
+msgstr "TVA, impôt"
+
+#. Home search aliases (comma-separated), not shown.
+msgid "search:Price lists"
+msgstr "tarifs, grille tarifaire, remise"

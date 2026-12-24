@@ -31,6 +31,7 @@ func (c *Config) ResolvePaths(dir string) {
 		c.CronLogDir = "cron_logs"
 	}
 	c.CronLogDir = resolve(c.CronLogDir)
+	c.BackupDir = resolve(c.BackupDir)
 }
 
 // DSN is the PostgreSQL connection URL, credentials URL-escaped.
@@ -85,11 +86,18 @@ func DefaultConfig() *Config {
 		ApiConfigPath:         "api.yaml",
 		ModuleRoot:            []string{"modules"},
 		CronLogDir:            "cron_logs",
+		CronMaxConcurrent:     4,
 	}
 }
 
 // Config fields
 type Config struct {
+	// Euro-Office is optional. Public URL reaches the editor from the browser;
+	// internal URL is the same server from Go; storage URL reaches Go from Office.
+	EuroOfficeURL         string `json:"euro_office_url" needed:"false"`
+	EuroOfficeInternalURL string `json:"euro_office_internal_url" needed:"false"`
+	EuroOfficeStorageURL  string `json:"euro_office_storage_url" needed:"false"`
+	EuroOfficeJWTSecret   string `json:"euro_office_jwt_secret" needed:"false"`
 	// MCP is opt-in and uses ERP Bearer JWTs. Writes additionally require both
 	// MCPAllowWrites and the existing API permission. Origins are exact matches;
 	// an empty list allows only native clients that send no Origin header.
@@ -97,7 +105,15 @@ type Config struct {
 	MCPAllowWrites        bool     `json:"mcp_allow_writes" needed:"false"`
 	MCPAllowedOrigins     []string `json:"mcp_allowed_origins" needed:"false"`
 	MCPRateLimitPerMinute int      `json:"mcp_rate_limit_per_minute" needed:"false"`
-	ModuleRoot            []string `json:"module_root" needed:"true"`
+	// MCPOAuthIssuer turns on OAuth sign-in for MCP clients such as claude.ai and
+	// ChatGPT (ADR-043): the public origin users open EERP at, e.g.
+	// "https://erp.example.com". Empty = no OAuth; MCP then takes ERP Bearer
+	// tokens only. MCPOAuthTrustedHosts lists the hosts a client may come from:
+	// its metadata document URL and every redirect URI must be on one of them.
+	// nil = DefaultTrustedHosts (claude.ai, chatgpt.com).
+	MCPOAuthIssuer       string   `json:"mcp_oauth_issuer" needed:"false"`
+	MCPOAuthTrustedHosts []string `json:"mcp_oauth_trusted_hosts" needed:"false"`
+	ModuleRoot           []string `json:"module_root" needed:"true"`
 	// Environment is exactly "development" or "production" — main.go refuses to
 	// boot on anything else (docs/security/pentest-2026-09-24.md's follow-up).
 	// It's the single switch behind two behaviors that used to be separate,
@@ -175,6 +191,11 @@ type Config struct {
 	// generation is simply not mounted, same posture as the picture service.
 	PDFServiceURL   string `json:"pdf_service_url" needed:"false"`
 	FrontendBaseURL string `json:"frontend_base_url" needed:"false"`
+	// OCRServiceURL reaches tools/ocr-service over HTTP when NatsURL is
+	// unset; with NatsURL set, extraction goes over NATS instead (subject
+	// ocr.extract) and this is unused. Both empty = the OCR trigger is
+	// simply not mounted, same posture as the other optional services.
+	OCRServiceURL string `json:"ocr_service_url" needed:"false"`
 	// SiteURL is the public website origin, used to build links in
 	// customer emails (e.g. a booking's cancel link).
 	SiteURL string `json:"site_url" needed:"false"`
@@ -185,6 +206,14 @@ type Config struct {
 	// still a complete, valid setup; set this only once horizontal scaling
 	// is an actual need, not by default.
 	NatsURL string `json:"nats_url" needed:"false"`
+	// CronBuilderURL reaches tools/cron-builder over HTTP (lint/build of
+	// user cron code, ADR-046) when NatsURL is unset; with NatsURL set the
+	// builder is reached on NATS subject cron.build instead. Neither = code
+	// crons can't be built and stay stopped.
+	CronBuilderURL string `json:"cron_builder_url" needed:"false"`
+	// CronMaxConcurrent caps how many crons one process runs at once
+	// (server-wide, not a workspace setting); <= 0 reads as 4.
+	CronMaxConcurrent int `json:"cron_max_concurrent" needed:"false"`
 	// CronLogDir is where the cron scheduler writes each run's log file
 	// (internal/cron), one file per cron_history row — plain local disk, not
 	// S3: unlike pictures/reports, a cron log is small, workspace-internal
@@ -193,15 +222,23 @@ type Config struct {
 	// Relative paths resolve the same way ModuleRoot does (anchored to the
 	// config file's directory). Defaults to "cron_logs".
 	CronLogDir string `json:"cron_log_dir" needed:"false"`
+
+	// BackupDir is where automated backups (internal/backup) write their
+	// settings, history and published bundles — the folder Backrest snapshots.
+	// Empty = automated backups are off (routes and scheduler not mounted).
+	BackupDir string `json:"backup_dir" needed:"false"`
 	// RedisURL enables the OPTIONAL read cache between the generic CRUD API
 	// and Postgres (docs/adr/ADR-022-optional-redis-query-cache.md), e.g.
-	// "redis://redis:6379/0". Empty = no cache, no Redis needed. Set but
+	// "redis://redis:6379/0" (Redis >= 7). Empty = no cache, no Redis needed. Set but
 	// unreachable at boot = logged and the app runs uncached.
 	RedisURL string `json:"redis_url" needed:"false"`
 	// RedisTTLSeconds caps how long a cached read lives even without an
 	// invalidating write (writes from outside the app — psql, another tool —
 	// are only caught by this). Defaults to 60.
 	RedisTTLSeconds int `json:"redis_ttl_seconds" needed:"false"`
+	// RedisRules decide which reads the cache stores and how long a hot one
+	// lives (ADR-022 § Promotion rules); zero fields take their defaults.
+	RedisRules orm.CacheRules `json:"redis_rules" needed:"false"`
 	// SMTP delivery for internal/mail. Empty SMTPHost disables the sender;
 	// enqueued mail waits as pending until it's configured. SMTPTLS is
 	// "starttls" (default), "implicit" (port 465) or "none" (dev Mailpit).

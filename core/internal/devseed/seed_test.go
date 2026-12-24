@@ -26,8 +26,8 @@ import (
 var seededTables = []string{
 	"event_booking", "event_session", "event_availability", "event",
 	"property_management_rent_receipt_line", "property_management_rent_receipt", "property_management",
-	"sale_line_tax", "sale_line", "invoice", "quote_line", "quote", "crm_tag", "tag", "crm", "contact",
-	"product_variant", "product", "sale_tax", "graph_field", "app_settings", "company",
+	"sale_line_tax", "sale_line", "invoice", "quote_line_tax", "quote_line", "quote", "crm_tag", "tag", "crm", "contact",
+	"variant_tax", "product_variant", "product", "sale_tax", "graph_field", "app_settings", "company",
 }
 
 // TestSeed runs the full-volume seed just over the graph threshold into a
@@ -86,7 +86,7 @@ func TestSeed(t *testing.T) {
 		JOIN (SELECT invoice_id, sum(total) tot FROM sale_line WHERE tenant_id = $1 GROUP BY invoice_id) s ON s.invoice_id = i.id`); d > 0.01 {
 		t.Errorf("invoice total differs from its lines by %v", d)
 	}
-	if d := one(`SELECT coalesce(max(abs(l.total - round((l.subtotal * (1 + l.tax_rate + x.rate) + x.fixed)::numeric, 2))), 0)
+	if d := one(`SELECT coalesce(max(abs(l.total - round((l.subtotal * (1 + x.rate) + x.fixed)::numeric, 2))), 0)
 		FROM sale_line l JOIN (SELECT slt.sale_line_id,
 			sum(CASE WHEN t.kind = 'fixed' THEN 0 ELSE t.rate END) rate, sum(CASE WHEN t.kind = 'fixed' THEN t.amount ELSE 0 END) fixed
 			FROM sale_line_tax slt JOIN sale_tax t ON t.id = slt.sale_tax_id WHERE slt.tenant_id = $1 GROUP BY 1) x ON x.sale_line_id = l.id`); d > 0.01 {

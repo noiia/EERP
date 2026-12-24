@@ -21,6 +21,10 @@ import Typography from '@mui/material/Typography'
 import { byPrefixAndName, erpPath, FontAwesomeIcon, useNotificationStore, useT, ViewBanner, IntentLink } from '@eerp/core-front'
 import { getSeedGroups, seedDemoData, type SeedEntityResult, type SeedGroup, type SeedVolume } from '@/lib/dev-seed'
 import { revalidateSeededEntities } from '@/lib/notification-actions'
+import BackupSettings from './BackupSettings'
+import CacheStats from './CacheStats'
+import ModulePurgeSettings from './ModulePurgeSettings'
+import CronLimitsSettings from './CronLimitsSettings'
 
 // Settings → Developer: dev-only tools for testing the software. Two
 // collapsible sections (the same Accordion component Settings -> Global
@@ -148,7 +152,7 @@ export default function DeveloperSettings({ isDev }: { isDev: boolean }) {
             <Stack spacing={2}>
               <Typography variant="body2" color="text.secondary">
                 {t(
-                  'Background scheduled actions — go code registered under an id, run on a schedule as a chosen user, with a full execution history and downloadable logs. Manage them as a normal list, kanban, calendar and graph, exactly like any other entity.',
+                  'Background scheduled actions — a built-in action or your own Go code, run once or on a schedule as a chosen user, with a full execution history and downloadable logs. Manage them as a normal list, kanban, calendar and graph, exactly like any other entity.',
                 )}
               </Typography>
               <Stack direction="row">
@@ -156,6 +160,7 @@ export default function DeveloperSettings({ isDev }: { isDev: boolean }) {
                   {t('Manage crons')}
                 </Button>
               </Stack>
+              <CronLimitsSettings />
             </Stack>
           </AccordionDetails>
         </Accordion>
@@ -181,6 +186,39 @@ export default function DeveloperSettings({ isDev }: { isDev: boolean }) {
                 </Button>
               </Stack>
             </Stack>
+          </AccordionDetails>
+        </Accordion>
+
+        <Accordion defaultExpanded disableGutters>
+          <AccordionSummary
+            expandIcon={<FontAwesomeIcon icon={byPrefixAndName.fas['chevron-down']} />}
+          >
+            <Typography variant="subtitle1">{t('Automated backups')}</Typography>
+          </AccordionSummary>
+          <AccordionDetails>
+            <BackupSettings />
+          </AccordionDetails>
+        </Accordion>
+
+        <Accordion disableGutters>
+          <AccordionSummary
+            expandIcon={<FontAwesomeIcon icon={byPrefixAndName.fas['chevron-down']} />}
+          >
+            <Typography variant="subtitle1">{t('Read cache')}</Typography>
+          </AccordionSummary>
+          <AccordionDetails>
+            <CacheStats />
+          </AccordionDetails>
+        </Accordion>
+
+        <Accordion defaultExpanded disableGutters>
+          <AccordionSummary
+            expandIcon={<FontAwesomeIcon icon={byPrefixAndName.fas['chevron-down']} />}
+          >
+            <Typography variant="subtitle1">{t('Data deletion')}</Typography>
+          </AccordionSummary>
+          <AccordionDetails>
+            <ModulePurgeSettings />
           </AccordionDetails>
         </Accordion>
 

@@ -63,6 +63,130 @@ export function layoutWbs(
   return finish(pos, size, heightOf)
 }
 
+/** A parent with more children than this lays them out in a grid (layoutTreeGrid). */
+export const GRID_MAX_ROW = 3
+/** How far below its parent's bottom a grid's bus line runs: half the gap to the first grid row. */
+export const GRID_BUS_DROP = WBS_GAP_Y / 2
+/** How far left of a grid cell its trunk line runs: half the gap between grid columns. */
+export const GRID_TRUNK_GAP = WBS_GAP_X / 2
+
+/** Tidy tree for an org chart (OBS, PBS). The roots (level 1) share the top row and their
+ * children (level 2) all share the row below, side by side however many there are. Deeper, a
+ * parent with up to GRID_MAX_ROW visible children has them side by side below it, centered
+ * under it; with more, they go in a grid of ceil(√n) columns, so the family stays about as tall
+ * as it is wide: each cell holds a child's whole subtree (left-aligned), the parent is centered
+ * over the grid, and the lines run as a bus — down from the parent, along the gap above the
+ * grid, down the gap left of each column, into the child's left side (BusEdge, treeGridEdges). */
+export function layoutTreeGrid(
+  nodes: Record<string, WbsNode>,
+  roots: string[],
+  visible: string[],
+  size: BoxSize,
+): Record<string, Point> {
+  const vis = new Set(visible)
+  type Block = { pos: Record<string, Point>; w: number; h: number }
+  const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0)
+  // Copies `b`'s positions into `out`, moved by (dx, dy).
+  const put = (out: Record<string, Point>, b: Block, dx: number, dy: number) => {
+    for (const [k, p] of Object.entries(b.pos)) out[k] = { x: p.x + dx, y: p.y + dy }
+  }
+  // `id`'s subtree with its top-left at (0, 0).
+  const block = (id: string, root: boolean): Block => {
+    const kids = nodes[id].children.filter((c) => vis.has(c)).map((c) => block(c, false))
+    if (!kids.length) return { pos: { [id]: { x: 0, y: 0 } }, w: size.w, h: size.h }
+    const pos: Record<string, Point> = {}
+    const top = size.h + WBS_GAP_Y
+    if (kids.length <= GRID_MAX_ROW || root) {
+      let x = 0
+      for (const k of kids) {
+        put(pos, k, x, top)
+        x += k.w + WBS_GAP_X
+      }
+      const first = nodes[id].children.find((c) => c in pos)!
+      const last = [...nodes[id].children].reverse().find((c) => c in pos)!
+      pos[id] = { x: (pos[first].x + pos[last].x) / 2, y: 0 }
+      return { pos, w: Math.max(x - WBS_GAP_X, pos[id].x + size.w), h: top + Math.max(...kids.map((k) => k.h)) }
+    }
+    const cols = Math.ceil(Math.sqrt(kids.length))
+    const colW: number[] = []
+    const rowH: number[] = []
+    kids.forEach((k, i) => {
+      const c = i % cols
+      const r = Math.floor(i / cols)
+      colW[c] = Math.max(colW[c] ?? 0, k.w)
+      rowH[r] = Math.max(rowH[r] ?? 0, k.h)
+    })
+    const gridW = sum(colW) + WBS_GAP_X * (colW.length - 1)
+    const gx = Math.max(0, (size.w - gridW) / 2)
+    kids.forEach((k, i) => {
+      const c = i % cols
+      const r = Math.floor(i / cols)
+      put(pos, k, gx + sum(colW.slice(0, c)) + WBS_GAP_X * c, top + sum(rowH.slice(0, r)) + WBS_GAP_Y * r)
+    })
+    pos[id] = { x: Math.max(0, (gridW - size.w) / 2), y: 0 }
+    return { pos, w: Math.max(gridW, size.w), h: top + sum(rowH) + WBS_GAP_Y * (rowH.length - 1) }
+  }
+  const pos: Record<string, Point> = {}
+  let x = 0
+  for (const r of roots.filter((r) => vis.has(r))) {
+    const b = block(r, true)
+    put(pos, b, x, 0)
+    x += b.w + WBS_GAP_X
+  }
+  return finish(pos, size)
+}
+
+/** A chain this short stays on one line in layoutRectangle. */
+export const RECT_LINE_MAX = 4
+
+/** A chain of boxes (in order) folded into a landscape rectangle, read line by line: the
+ * first box top-left, the last bottom-right (a short last line is right-aligned). Up to
+ * RECT_LINE_MAX boxes stay one line; more take ceil(√(4n/3)) columns (12 boxes: 4 × 3). */
+export function layoutRectangle(ids: string[], size: BoxSize): Record<string, Point> {
+  const n = ids.length
+  const cols = n <= RECT_LINE_MAX ? n : Math.ceil(Math.sqrt((n * 4) / 3))
+  const lines = cols ? Math.ceil(n / cols) : 0
+  const lastLine = (lines - 1) * cols
+  const shift = lines * cols - n
+  return Object.fromEntries(
+    ids.map((id, i) => [
+      id,
+      { x: ((i % cols) + (i >= lastLine ? shift : 0)) * (size.w + PERT_GAP_X), y: Math.floor(i / cols) * (size.h + PERT_GAP_Y) },
+    ]),
+  )
+}
+
+/** How layoutTreeGrid's lines run: a box among more than GRID_MAX_ROW siblings under a
+ * non-root parent sits in a grid, entered from the left by a bus line whose trunk runs in the
+ * gap left of its subtree's leftmost box (`trunk`, px left of the box); any other box is
+ * entered from the top. */
+export function treeGridEdges(rows: { id: string; parent_id: string | null }[], positions: Record<string, Point>) {
+  const ids = new Set(rows.map((r) => r.id))
+  const parentOf = new Map(rows.map((r) => [r.id, r.parent_id && ids.has(r.parent_id) ? r.parent_id : null]))
+  const kidsOf = new Map<string, string[]>()
+  for (const r of rows) {
+    const p = parentOf.get(r.id)
+    if (p) kidsOf.set(p, [...(kidsOf.get(p) ?? []), r.id])
+  }
+  const inGrid = (id: string) => {
+    const p = parentOf.get(id)
+    return !!p && !!parentOf.get(p) && (kidsOf.get(p)?.length ?? 0) > GRID_MAX_ROW
+  }
+  const trunk = (id: string) => {
+    let left = positions[id]?.x ?? 0
+    const seen = new Set<string>()
+    const walk = (k: string) => {
+      if (seen.has(k)) return
+      seen.add(k)
+      left = Math.min(left, positions[k]?.x ?? left)
+      ;(kidsOf.get(k) ?? []).forEach(walk)
+    }
+    walk(id)
+    return (positions[id]?.x ?? 0) - left + GRID_TRUNK_GAP
+  }
+  return { inGrid, edge: (id: string) => (inGrid(id) ? { type: 'bus', data: { trunk: trunk(id) } } : { type: 'smoothstep' }) }
+}
+
 /** Two parts, left to right. Linked records: each connected group of links is its own small
  * graph, in columns (blocker left of dependent, links kept one column long where possible, empty
  * columns dropped — rankColumns), each box inline with its blockers (or, for a box nothing blocks,

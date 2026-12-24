@@ -7,6 +7,7 @@ import type { ComponentType, ReactNode } from 'react'
 type RfNode = { id: string; type: string; data: unknown; position: { x: number; y: number }; width?: number; height?: number }
 type RfEdge = { id: string; source: string; target: string; type?: string; deletable?: boolean }
 type RfProps = {
+  onNodeDoubleClick?: (e: unknown, n: RfNode) => void
   nodes: RfNode[]
   edges: RfEdge[]
   nodeTypes: Record<string, ComponentType<{ id: string; data: unknown }>>
@@ -26,13 +27,14 @@ vi.mock('@xyflow/react', () => ({
         <div className="react-flow__viewport" />
         {props.nodes.map((n) => {
           const C = props.nodeTypes[n.type]
-          return <div key={n.id} data-testid={`node-${n.id}`}><C id={n.id} data={n.data} /></div>
+          return <div key={n.id} data-testid={`node-${n.id}`} onDoubleClick={(e) => props.onNodeDoubleClick?.(e, n)}><C id={n.id} data={n.data} /></div>
         })}
       </div>
     )
   },
   Background: () => null,
   Controls: () => null,
+  ViewportPortal: ({ children }: { children?: React.ReactNode }) => children,
   Handle: () => null,
   useStore: (select: (s: { transform: [number, number, number] }) => unknown) => select({ transform: [0, 0, 1] }),
   Position: { Left: 'left', Right: 'right', Top: 'top', Bottom: 'bottom' },
@@ -40,7 +42,7 @@ vi.mock('@xyflow/react', () => ({
 }))
 const exportPng = vi.hoisted(() => vi.fn(async () => {}))
 const exportPdf = vi.hoisted(() => vi.fn(async () => {}))
-vi.mock('./export', () => ({ exportPng, exportPdf }))
+vi.mock('./export', () => ({ exportPng, exportPdf, revealClippedText: () => () => {} }))
 const nav = vi.hoisted(() => ({ push: vi.fn(), pathname: '/app/project/tasks' }))
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: nav.push }), usePathname: () => nav.pathname }))
 
@@ -313,9 +315,8 @@ describe('PbsRenderer', () => {
     setViewportWidth(390)
     const { ops } = setup()
     await ready()
-    // The toolbar extras live in the More menu on a phone.
-    fireEvent.click(screen.getByRole('button', { name: 'More' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'Add item' }))
+    // Icon only on a phone, the label as its name.
+    fireEvent.click(screen.getByRole('button', { name: 'Add item' }))
     expect(screen.getByLabelText('Parent')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     fireEvent.doubleClick(screen.getByTestId('node-i2').querySelector('[data-testid="pbs-box"]')!)
@@ -326,9 +327,11 @@ describe('PbsRenderer', () => {
   it('exports PNG and PDF like OBS', async () => {
     setup()
     await ready()
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Export PNG' })))
-    await waitFor(() => expect(exportPng).toHaveBeenCalledWith(expect.any(HTMLElement), { x: 0, y: 0, width: 100, height: 50 }, 'PBS', expect.any(String)))
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Export PDF' })))
-    await waitFor(() => expect(exportPdf).toHaveBeenCalledWith(expect.any(HTMLElement), { x: 0, y: 0, width: 100, height: 50 }, expect.objectContaining({ title: 'PBS' }), 'PBS'))
+    act(() => { fireEvent.click(screen.getByRole('button', { name: 'Export' })) })
+    await act(async () => fireEvent.click(screen.getByRole('menuitem', { name: 'Export PNG' })))
+    await waitFor(() => expect(exportPng).toHaveBeenCalledWith(expect.any(HTMLElement), { x: 0, y: 0, width: 480, height: 74 }, 'PBS', expect.any(String)))
+    act(() => { fireEvent.click(screen.getByRole('button', { name: 'Export' })) })
+    await act(async () => fireEvent.click(screen.getByRole('menuitem', { name: 'Export PDF' })))
+    await waitFor(() => expect(exportPdf).toHaveBeenCalledWith(expect.any(HTMLElement), { x: 0, y: 0, width: 480, height: 74 }, expect.objectContaining({ title: 'PBS' }), 'PBS'))
   })
 })

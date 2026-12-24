@@ -25,6 +25,8 @@ interface ActiveCompanyRef {
   /** e.g. "USD" — what `number/monetary` fields (core-front's widgets.tsx)
    * format with, via useCompanyStore's client mirror. */
   currency: string
+  /** Digits that currency shows (Settings → Formats, else its ISO 4217 minor units). */
+  currency_decimals?: number
 }
 
 /**
@@ -54,6 +56,8 @@ export interface LocalePreferences {
   username_at_format?: boolean
   /** The workspace's unit system (GET /me/preferences). */
   unit_system?: 'metric' | 'imperial'
+  /** The caller's home menu tile order (module names, `settings` for Settings); [] = module order. */
+  menu_order?: string[]
   /** This deployment's backend types.Config.Environment ("development"/"production"). */
   environment?: string
 }

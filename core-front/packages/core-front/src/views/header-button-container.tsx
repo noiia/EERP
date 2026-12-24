@@ -3,7 +3,12 @@ import { useState } from 'react'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import CircularProgress from '@mui/material/CircularProgress'
+import Dialog from '@mui/material/Dialog'
+import DialogActions from '@mui/material/DialogActions'
+import DialogContent from '@mui/material/DialogContent'
 import { ApiError } from '../api/errors'
+import { hasPermission } from '../auth/permissions'
+import { useSessionStore } from './session-store'
 import { useT } from '../i18n/translate'
 import { ViewBanner } from './banner'
 import { evaluateCondition, type HeaderButtonDescriptor } from './descriptor'
@@ -51,11 +56,17 @@ export function HeaderButtonContainer({
   const relationOps = useRelationOps()
   const [runningName, setRunningName] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [asking, setAsking] = useState<HeaderButtonDescriptor | null>(null)
+  // A handler's own question (HeaderButtonContext.confirm), answered by the same dialog.
+  const [question, setQuestion] = useState<{ message: string; answer: (yes: boolean) => void } | null>(null)
+  const permissions = useSessionStore((s) => s.identity?.permissions ?? NO_PERMISSIONS)
 
   if (recordId === 'new' || buttons.length === 0) return null
 
-  const visible = buttons.filter((b) =>
-    b.states?.visible ? evaluateCondition(b.states.visible, draft) : true,
+  const visible = buttons.filter(
+    (b) =>
+      (!b.permission || hasPermission(permissions, b.permission)) &&
+      (b.states?.visible ? evaluateCondition(b.states.visible, draft) : true),
   )
   if (visible.length === 0) return null
 
@@ -73,6 +84,7 @@ export function HeaderButtonContainer({
         relationOps,
         runAction: onRunAction,
         navigate: onNavigate,
+        confirm: (message) => new Promise<boolean>((answer) => setQuestion({ message, answer })),
       }),
     )
       // Go's refusal says why (e.g. "Add at least one line…"); anything
@@ -97,7 +109,7 @@ export function HeaderButtonContainer({
             key={button.name}
             variant={button.variant === 'secondary' ? 'outlined' : 'contained'}
             disabled={runningName !== null || readOnly}
-            onClick={() => run(button.name)}
+            onClick={() => (button.confirm ? setAsking(button) : run(button.name))}
             sx={{ display: 'flex', alignItems: 'center', gap: 1 }}
           >
             {runningName === button.name && (
@@ -107,6 +119,53 @@ export function HeaderButtonContainer({
           </Button>
         )
       })}
+      <Dialog
+        open={question !== null}
+        onClose={() => {
+          question?.answer(false)
+          setQuestion(null)
+        }}
+      >
+        <DialogContent sx={{ whiteSpace: 'pre-line' }}>{question?.message}</DialogContent>
+        <DialogActions>
+          <Button
+            onClick={() => {
+              question?.answer(false)
+              setQuestion(null)
+            }}
+          >
+            {t('Cancel')}
+          </Button>
+          <Button
+            variant="contained"
+            onClick={() => {
+              question?.answer(true)
+              setQuestion(null)
+            }}
+          >
+            {t('Confirm')}
+          </Button>
+        </DialogActions>
+      </Dialog>
+      <Dialog open={asking !== null} onClose={() => setAsking(null)}>
+        <DialogContent>{asking?.confirm ? t(asking.confirm) : null}</DialogContent>
+        <DialogActions>
+          <Button onClick={() => setAsking(null)}>{t('Cancel')}</Button>
+          <Button
+            variant="contained"
+            onClick={() => {
+              const name = asking?.name
+              setAsking(null)
+              if (name) run(name)
+            }}
+          >
+            {t('Confirm')}
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Box>
   )
 }
+
+// Stable empty list: a fresh [] in the selector would loop zustand.
+const NO_PERMISSIONS: string[] = []

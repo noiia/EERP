@@ -9,6 +9,7 @@ import (
 	"core/orm/geo"
 	"core/orm/internal/crud"
 	"core/orm/internal/registry"
+	"core/orm/qcache"
 
 	"github.com/google/uuid"
 )
@@ -16,12 +17,12 @@ import (
 // spyCache counts the read cache's traffic; it never hits.
 type spyCache struct{ lookups, stores int }
 
-func (c *spyCache) Lookup(context.Context, string, string, string, []any, any) (string, bool) {
+func (c *spyCache) Lookup(context.Context, string, string, string, []any, any) (qcache.Ticket, bool) {
 	c.lookups++
-	return "key", false
+	return qcache.Ticket{Key: "key"}, false
 }
 
-func (c *spyCache) Store(context.Context, string, any) { c.stores++ }
+func (c *spyCache) Store(context.Context, qcache.Ticket, any) { c.stores++ }
 
 type cachePlace struct {
 	ID        uuid.UUID  `db:"id,pk"`

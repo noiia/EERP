@@ -415,6 +415,39 @@ describe('GraphWidgetBody: pie', () => {
   })
 })
 
+describe('GraphWidgetBody: pie over a selection field', () => {
+  type Risk = { id: string; impact_on: string }
+  const risks: ViewDescriptor<Risk> = {
+    entity: 'project_risk',
+    viewType: 'tree',
+    fields: [
+      { name: 'impact_on', label: 'Impact on', type: 'selection', selection: { options: ['delay', 'cost', 'quality'], labels: { delay: 'Delay', cost: 'Cost', quality: 'Quality' } } },
+    ],
+  }
+  const pie = tile({ type: 'pie', config: { groupByField: 'impact_on' } })
+  const draw = (rows: Risk[]) => <GraphWidgetBody tile={pie} descriptor={risks} records={rows} recordTotal={rows.length} />
+  const labels = () => Array.from(screen.getByRole('img', { name: 'Pie chart' }).querySelectorAll('circle')).map((c) => c.getAttribute('aria-label'))
+
+  it('counts risks per impact in option order with their labels, and follows an impact change', () => {
+    const rows = [
+      { id: '1', impact_on: 'quality' },
+      { id: '2', impact_on: 'quality' },
+      { id: '3', impact_on: 'delay' },
+      { id: '4', impact_on: 'cost' },
+    ]
+    const { rerender } = render(draw(rows))
+    // Option order, not count order: quality (2) stays last.
+    expect(labels()).toEqual(['Delay: 1', 'Cost: 1', 'Quality: 2'])
+    rerender(draw(rows.map((r) => (r.id === '4' ? { ...r, impact_on: 'delay' } : r))))
+    expect(labels()).toEqual(['Delay: 2', 'Quality: 2'])
+  })
+
+  it('shows no chart without risks', () => {
+    render(draw([]))
+    expect(screen.queryByRole('img', { name: 'Pie chart' })).not.toBeInTheDocument()
+  })
+})
+
 describe('GraphWidgetBody: list', () => {
   function opsWith(list: RelationOps['list']): RelationOps {
     return { list, get: vi.fn(), create: vi.fn(), remove: vi.fn() }

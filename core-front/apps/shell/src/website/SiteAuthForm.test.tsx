@@ -4,6 +4,9 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 const pushMock = vi.fn()
 const refreshMock = vi.fn()
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: pushMock, refresh: refreshMock }) }))
+vi.mock('@/lib/password-policy-actions', () => ({
+  getPasswordPolicy: async () => ({ min_length: 10, require_upper: true, require_lower: true, require_digit: true, require_special: false }),
+}))
 
 import { SiteAuthForm } from './SiteAuthForm'
 
@@ -78,14 +81,14 @@ describe('SiteAuthForm', () => {
     expect(screen.getByRole('link', { name: /log in/i }).getAttribute('href')).toBe('/login')
   })
 
-  it('signup refuses a password under 8 characters without posting', async () => {
+  it('signup refuses a password breaking the site rules without posting', async () => {
     const f = vi.fn()
     vi.stubGlobal('fetch', f)
     render(<SiteAuthForm mode="signup" />)
     fill({ name: 'Ada', email: 'v@x.fr', password: 'short' })
     fireEvent.click(screen.getByRole('button', { name: /sign up/i }))
 
-    expect(await screen.findByText('Password must be at least 8 characters.')).toBeTruthy()
+    expect(await screen.findByText('The password does not meet the rules below.')).toBeTruthy()
     expect(f).not.toHaveBeenCalled()
   })
 
@@ -93,12 +96,27 @@ describe('SiteAuthForm', () => {
     const f = vi.fn(async () => json(200, {}))
     vi.stubGlobal('fetch', f)
     render(<SiteAuthForm mode="signup" />)
-    fill({ name: 'Ada', email: 'v@x.fr', password: 'longenough' })
+    fill({ name: 'Ada', email: 'v@x.fr', password: 'Longenough-1' })
     fireEvent.click(screen.getByRole('button', { name: /sign up/i }))
 
     await waitFor(() => expect(pushMock).toHaveBeenCalledWith('/account'))
     expect(f).toHaveBeenCalledWith('/api/site-auth/signup', expect.objectContaining({
-      body: JSON.stringify({ email: 'v@x.fr', password: 'longenough', name: 'Ada' }),
+      body: JSON.stringify({ email: 'v@x.fr', password: 'Longenough-1', name: 'Ada' }),
     }))
+  })
+
+  it('signup shows the site rules live, from the workspace policy', async () => {
+    render(<SiteAuthForm mode="signup" />)
+    fill({ password: 'abc' })
+    expect(await screen.findByText('At least 10 characters')).toBeTruthy()
+    expect(screen.queryByText('A special character')).toBeNull()
+  })
+
+  it('signup explains a 422 from the server as the rules', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => json(422, { error: { code: 'VALIDATION_ERROR', fields: ['password'], rules: ['digit'] } })))
+    render(<SiteAuthForm mode="signup" />)
+    fill({ name: 'Ada', email: 'v@x.fr', password: 'Longenough-1' })
+    fireEvent.click(screen.getByRole('button', { name: /sign up|create/i }))
+    expect(await screen.findByText('The password does not meet the rules below.')).toBeTruthy()
   })
 })

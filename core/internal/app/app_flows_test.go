@@ -144,6 +144,16 @@ func TestApp_SaleFlow(t *testing.T) {
 
 	lineTax := f.create("sale_line_tax", map[string]any{"sale_line_id": line, "sale_tax_id": tax})
 	f.expect(http.MethodPut, "/api/v1/sale_line/"+line, map[string]any{"quantity": 3}, http.StatusOK)
+	// The routes the line forms and the totals hover read, as the seeded admin.
+	if got := string(f.expect(http.MethodGet, "/api/v1/invoice/"+invoice+"/taxes", nil, http.StatusOK)); !strings.Contains(got, `"taxes":[{`) {
+		t.Errorf("invoice taxes = %s, want the line's taxes", got)
+	}
+	if got := string(f.expect(http.MethodPost, "/api/v1/sale_line/"+line+"/onchange", map[string]any{"variant_id": variant, "quantity": 5}, http.StatusOK)); !strings.Contains(got, `"unit_price"`) {
+		t.Errorf("line preview = %s", got)
+	}
+	if got := string(f.expect(http.MethodGet, "/api/v1/settings/format/currencies", nil, http.StatusOK)); !strings.Contains(got, `"decimals"`) {
+		t.Errorf("currency decimals = %s", got)
+	}
 	f.expect(http.MethodPut, "/api/v1/sale_line/not-a-uuid", map[string]any{"quantity": 3}, http.StatusBadRequest)
 
 	// 3 × 10 with a 20% tax: 36 on top of the price, or 30 with tax already included.
@@ -164,6 +174,23 @@ func TestApp_SaleFlow(t *testing.T) {
 	quoteLine := f.create("quote_line", map[string]any{"quote_id": quote, "variant_id": variant, "quantity": 1})
 	f.expect(http.MethodPut, "/api/v1/quote_line/"+quoteLine, map[string]any{"quantity": 4}, http.StatusOK)
 	f.expect(http.MethodDelete, "/api/v1/quote_line/"+quoteLine, nil, http.StatusNoContent)
+
+	// Price lists (#112): a client list prices the customer's lines, and its
+	// first client moved it to the client default priority.
+	customer := f.create("contact", map[string]any{"name": "Price list customer"})
+	list := f.create("price_list", map[string]any{"name": "App test list"})
+	f.create("price_list_client", map[string]any{"price_list_id": list, "contact_id": customer})
+	f.create("price_list_item", map[string]any{"price_list_id": list, "product_id": product, "kind": "fixed", "price": 7, "min_quantity": 0})
+	if got := number(t, f.expect(http.MethodGet, "/api/v1/price_list/"+list, nil, http.StatusOK), "priority"); got != 20 {
+		t.Errorf("priority after the first client = %v, want 20", got)
+	}
+	pricedQuote := f.create("quote", map[string]any{"customer_id": customer})
+	pricedLine := f.create("quote_line", map[string]any{"quote_id": pricedQuote, "variant_id": variant, "quantity": 1})
+	if got := number(t, f.expect(http.MethodGet, "/api/v1/quote_line/"+pricedLine, nil, http.StatusOK), "unit_price"); got != 7 {
+		t.Errorf("quote line unit price = %v, want the list's 7", got)
+	}
+	// Update prices answers the draft (the route is wired, not a 404/405).
+	f.expect(http.MethodPost, "/api/v1/quote/"+pricedQuote+"/reprice", nil, http.StatusOK)
 
 	testSaleWorkflow(t, f, variant)
 }
@@ -326,15 +353,34 @@ func TestApp_AdminAndRecordFeatures(t *testing.T) {
 	}
 
 	// Settings: write back exactly what is there, so the dev workspace is unchanged.
-	for _, path := range []string{"/api/v1/settings/tax", "/api/v1/settings/integrations/osm", "/api/v1/settings/views/crm/fields", "/api/v1/settings/views/crm/graph"} {
+	for _, path := range []string{"/api/v1/settings/views/crm/fields", "/api/v1/settings/views/crm/graph"} {
 		current := decode(t, f.expect(http.MethodGet, path, nil, http.StatusOK))
 		f.expect(http.MethodPut, path, current, http.StatusNoContent)
+	}
+	// A settings.Def route answers 200 with the stored value (#120).
+	for _, path := range []string{"/api/v1/settings/integrations/osm", "/api/v1/settings/tax"} {
+		current := decode(t, f.expect(http.MethodGet, path, nil, http.StatusOK))
+		f.expect(http.MethodPut, path, current, http.StatusOK)
 	}
 	f.expect(http.MethodPut, "/api/v1/settings/tax", map[string]any{"price_mode": "bogus"}, http.StatusBadRequest)
 
 	// Module reload: a re-validation no-op for Go modules, logged as an operation.
 	f.expect(http.MethodPost, "/api/v1/modules/sale/reload", nil, http.StatusOK)
 	f.expect(http.MethodGet, "/api/v1/modules/nope", nil, http.StatusNotFound)
+
+	// Purge delay: write back what is there. A pending purge shows in the modules API.
+	delay := decode(t, f.expect(http.MethodGet, "/api/v1/module_purges/settings", nil, http.StatusOK))
+	f.expect(http.MethodPut, "/api/v1/module_purges/settings", delay, http.StatusOK)
+	f.expect(http.MethodPut, "/api/v1/module_purges/settings", map[string]any{"delay_days": 0}, http.StatusBadRequest)
+	purge := uuid.New()
+	if _, err := f.a.db.DB.Exec(context.Background(), `INSERT INTO module_purge (id, module_name, tables, purge_at, status, error) VALUES ($1, 'pos', '[]', now(), 'pending', '')`, purge); err != nil {
+		t.Fatal(err)
+	}
+	defer f.a.db.DB.Exec(context.Background(), `DELETE FROM module_purge WHERE id = $1`, purge) //nolint:errcheck
+	got := decode(t, f.expect(http.MethodGet, "/api/v1/modules/pos", nil, http.StatusOK))
+	if p, _ := got["purge"].(map[string]any); p == nil || p["id"] != purge.String() || p["purge_at"] == nil {
+		t.Errorf("modules/pos purge overlay = %v", got["purge"])
+	}
 }
 
 // TestApp_ProductFlow: product creation needs no description, references
@@ -389,7 +435,7 @@ func TestApp_ProductFlow(t *testing.T) {
 	if got := str(f.expect(http.MethodGet, "/api/v1/product/"+p3, nil, http.StatusOK), "reference"); got != "LAMP-2" {
 		t.Errorf("manual reference = %q, want LAMP-2", got)
 	}
-	f.expect(http.MethodPut, "/api/v1/settings/warehouse", map[string]any{}, http.StatusBadRequest)
+	f.expect(http.MethodPut, "/api/v1/settings/warehouse", map[string]any{"auto_reference": "yes"}, http.StatusBadRequest)
 
 	// Taxes: a 20% VAT and a fixed 1.5 levy on the desk.
 	vat := f.create("sale_tax", map[string]any{"name": "Flow VAT 20%", "kind": "percentage", "rate": 0.2})
@@ -418,6 +464,16 @@ func TestApp_ProductFlow(t *testing.T) {
 	// product's (here none); a plain quantity edit keeps them.
 	chairVariant := f.create("product_variant", map[string]any{"product_id": p2})
 	f.expect(http.MethodPut, "/api/v1/sale_line/"+line, map[string]any{"quantity": 3}, http.StatusOK)
+	// The routes the line forms and the totals hover read, as the seeded admin.
+	if got := string(f.expect(http.MethodGet, "/api/v1/invoice/"+invoice+"/taxes", nil, http.StatusOK)); !strings.Contains(got, `"taxes":[{`) {
+		t.Errorf("invoice taxes = %s, want the line's taxes", got)
+	}
+	if got := string(f.expect(http.MethodPost, "/api/v1/sale_line/"+line+"/onchange", map[string]any{"variant_id": variant, "quantity": 5}, http.StatusOK)); !strings.Contains(got, `"unit_price"`) {
+		t.Errorf("line preview = %s", got)
+	}
+	if got := string(f.expect(http.MethodGet, "/api/v1/settings/format/currencies", nil, http.StatusOK)); !strings.Contains(got, `"decimals"`) {
+		t.Errorf("currency decimals = %s", got)
+	}
 	if got := string(f.expect(http.MethodGet, "/api/v1/sale_line_tax?filter[sale_line_id]="+line, nil, http.StatusOK)); !strings.Contains(got, vat) {
 		t.Errorf("a quantity edit dropped the line's taxes: %s", got)
 	}
@@ -431,12 +487,22 @@ func TestApp_ProductFlow(t *testing.T) {
 	}
 	f.expect(http.MethodPut, "/api/v1/sale_line/"+line, map[string]any{"variant_id": invoice}, http.StatusUnprocessableEntity)
 
-	// A quote line has no tax links: its rate is the product's percentage taxes.
+	// A quote line gets its variant's taxes as links, like an invoice line.
 	quote := f.create("quote", map[string]any{"customer_name": "Flow"})
 	quoteLine := f.create("quote_line", map[string]any{"quote_id": quote, "variant_id": variant, "quantity": 1})
-	if got := number(t, f.expect(http.MethodGet, "/api/v1/quote_line/"+quoteLine, nil, http.StatusOK), "tax_rate"); math.Abs(got-0.2) > 1e-9 {
-		t.Errorf("quote line tax_rate = %v, want 0.2", got)
+	if got := string(f.expect(http.MethodGet, "/api/v1/quote_line_tax?filter[quote_line_id]="+quoteLine, nil, http.StatusOK)); !strings.Contains(got, vat) {
+		t.Errorf("quote line taxes = %s, want the product's VAT", got)
 	}
+	t.Cleanup(func() { _, _ = f.a.db.DB.Exec(ctx, `DELETE FROM quote_line_tax WHERE quote_line_id = $1`, quoteLine) })
+	eco := f.create("sale_tax", map[string]any{"name": "Flow eco", "kind": "fixed", "amount": 0.5})
+	quoteLineTax := f.create("quote_line_tax", map[string]any{"quote_line_id": quoteLine, "sale_tax_id": eco})
+	f.expect(http.MethodDelete, "/api/v1/quote_line_tax/"+quoteLineTax, nil, http.StatusNoContent)
+	// Recalculate gives the lines their variants' current taxes, prices kept.
+	f.expect(http.MethodPost, "/api/v1/quote/"+quote+"/recalculate", nil, http.StatusOK)
+	if got := string(f.expect(http.MethodGet, "/api/v1/quote_line_tax?filter[quote_line_id]="+quoteLine, nil, http.StatusOK)); !strings.Contains(got, vat) || !strings.Contains(got, levy) {
+		t.Errorf("recalculated quote line taxes = %s, want the product's two", got)
+	}
+	f.expect(http.MethodPost, "/api/v1/quote/"+uuid.NewString()+"/recalculate", nil, http.StatusNotFound)
 }
 
 // TestApp_EventSettings: the Event app's reminder and waiting-list settings —

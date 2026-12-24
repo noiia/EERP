@@ -12,11 +12,13 @@ export interface ChatterMessageRecord {
   /** The author's user id — presence-bubble.tsx's AvatarWithPresence keys on
    * this to show their live status next to the message. */
   authorId: string
-  /** "message" (posted from the composer) or "log" (the form's own summary
-   * of an edit) — both render as "author : body", the log ones styled muted. */
-  kind: 'message' | 'log'
+  /** "message" (posted from the composer), "log" (the form's own summary
+   * of an edit, styled muted) or "report" (a generated PDF, posted by Go:
+   * `report` names it and `body` lists the emails it was sent to). */
+  kind: 'message' | 'log' | 'report'
   body: string
   createdAt: string
+  report?: { id: string; name: string }
 }
 
 export interface ChatterOps {
@@ -25,7 +27,7 @@ export interface ChatterOps {
   create: (
     table: string,
     recordId: string,
-    kind: ChatterMessageRecord['kind'],
+    kind: 'message' | 'log',
     body: string,
   ) => Promise<ChatterMessageRecord>
 }

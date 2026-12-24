@@ -30,6 +30,7 @@ core/orm/query.DeleteBuilder.One
 core/orm/query.DeleteBuilder.Returning
 core/orm/query.InsertBuilder.Exec
 core/orm/query.InsertBuilder.OnConflictDoNothing
+core/modules/warehouse.CreateMarketLocation
 core/orm.Repo
 core/orm.Select
 core/orm.SelectForUpdate

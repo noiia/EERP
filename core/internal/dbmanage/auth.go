@@ -10,6 +10,7 @@
 package dbmanage
 
 import (
+	"core/internal/httperr"
 	"crypto/subtle"
 	"net/http"
 
@@ -24,22 +25,8 @@ import (
 func RequireMasterKey(c *echo.Context, expected string) bool {
 	provided := c.Request().Header.Get("X-Master-Key")
 	if subtle.ConstantTimeCompare([]byte(provided), []byte(expected)) != 1 {
-		_ = errorJSON(c, http.StatusUnauthorized, "UNAUTHORIZED", "Invalid or missing master key.")
+		_ = httperr.Write(c, http.StatusUnauthorized, "UNAUTHORIZED", "Invalid or missing master key.")
 		return false
 	}
 	return true
-}
-
-// errorJSON mirrors the same {error:{code,message,request_id}} envelope every
-// other hand-mounted handler in this codebase uses (internal/pictures,
-// internal/attachments, internal/reports each carry their own identical copy
-// rather than sharing one — following that existing convention here too).
-func errorJSON(c *echo.Context, status int, code, msg string) error {
-	return c.JSON(status, map[string]any{
-		"error": map[string]any{
-			"code":       code,
-			"message":    msg,
-			"request_id": c.Response().Header().Get(echo.HeaderXRequestID),
-		},
-	})
 }

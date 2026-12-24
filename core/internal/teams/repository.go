@@ -29,6 +29,7 @@ type Repository struct {
 	atts     *orm.Repository[Attachment]
 	folders  *orm.Repository[Folder]
 	files    *orm.Repository[File]
+	links    *orm.Repository[Link]
 }
 
 func NewRepository(db *orm.DB) *Repository {
@@ -42,6 +43,7 @@ func NewRepository(db *orm.DB) *Repository {
 		atts:     orm.MustRepo[Attachment](db),
 		folders:  orm.MustRepo[Folder](db),
 		files:    orm.MustRepo[File](db),
+		links:    orm.MustRepo[Link](db),
 	}
 }
 
@@ -213,6 +215,7 @@ func (r *Repository) DeleteTeam(ctx context.Context, tenant, team uuid.UUID) ([]
 		msgs := `(SELECT id FROM chat_message WHERE channel_id IN ` + chans + `)`
 		for _, q := range []string{
 			`DELETE FROM team_file_share WHERE file_id IN (SELECT id FROM team_file WHERE tenant_id=$1 AND team_id=$2)`,
+			`DELETE FROM team_file_link WHERE tenant_id=$1 AND team_id=$2`,
 			`DELETE FROM chat_reaction WHERE message_id IN ` + msgs,
 			`DELETE FROM chat_attachment WHERE message_id IN ` + msgs,
 			`DELETE FROM chat_message_file WHERE message_id IN ` + msgs,
@@ -224,6 +227,8 @@ func (r *Repository) DeleteTeam(ctx context.Context, tenant, team uuid.UUID) ([]
 			`DELETE FROM team_group WHERE tenant_id=$1 AND team_id=$2`,
 			`DELETE FROM team_file WHERE tenant_id=$1 AND team_id=$2`,
 			`DELETE FROM team_folder WHERE tenant_id=$1 AND team_id=$2`,
+			`DELETE FROM todo_item WHERE list_id IN (SELECT id FROM todo_list WHERE tenant_id=$1 AND team_id=$2)`,
+			`DELETE FROM todo_list WHERE tenant_id=$1 AND team_id=$2`,
 			`DELETE FROM team_member WHERE tenant_id=$1 AND team_id=$2`,
 			`DELETE FROM team WHERE tenant_id=$1 AND id=$2`,
 		} {
@@ -446,7 +451,11 @@ func (r *Repository) GetOrCreateDirect(ctx context.Context, tenant, a, b uuid.UU
 		if ch, err = r.channels.WithTx(tx).Create(ctx, Channel{TenantID: tenant, Kind: KindDirect, DirectKey: key}); err != nil {
 			return err
 		}
-		for _, u := range []uuid.UUID{a, b} {
+		users := []uuid.UUID{a, b}
+		if a == b {
+			users = users[:1] // a conversation with yourself has one participant
+		}
+		for _, u := range users {
 			if _, err := r.cursors.WithTx(tx).Create(ctx, ChannelMember{TenantID: tenant, ChannelID: ch.ID, UserID: u}); err != nil {
 				return err
 			}
@@ -723,6 +732,22 @@ func (r *Repository) FindMessage(ctx context.Context, tenant, id uuid.UUID) (Mes
 	return rows[0], nil
 }
 
+// MessagesByID returns the tenant's messages with these ids, soft-deleted ones included, by id.
+func (r *Repository) MessagesByID(ctx context.Context, tenant uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]Message, error) {
+	out := map[uuid.UUID]Message{}
+	if len(ids) == 0 {
+		return out, nil
+	}
+	rows, err := r.messages.FindAll(ctx, orm.Cond("tenant_id = $1", tenant), orm.In("id", ids))
+	if err != nil {
+		return nil, fmt.Errorf("teams: messages by id: %w", err)
+	}
+	for _, m := range rows {
+		out[m.ID] = m
+	}
+	return out, nil
+}
+
 func (r *Repository) FindAttachment(ctx context.Context, tenant, id uuid.UUID) (Attachment, error) {
 	rows, err := r.atts.FindAll(ctx, orm.Cond("tenant_id = $1", tenant), orm.Cond("id = $1", id))
 	if err != nil {
@@ -788,8 +813,8 @@ func (r *Repository) ToggleReaction(ctx context.Context, tenant, message, user u
 		if err != nil || tag.RowsAffected() > 0 {
 			return err
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO chat_reaction (tenant_id, message_id, user_id, emoji) VALUES ($1,$2,$3,$4)
-			ON CONFLICT (message_id, user_id, emoji) WHERE deleted_at IS NULL DO NOTHING`, tenant, message, user, emoji)
+		_, err = orm.MustRepo[Reaction](tx).UpsertPartial(ctx, Reaction{TenantID: tenant, MessageID: message, UserID: user, Emoji: emoji},
+			[]string{"message_id", "user_id", "emoji"}, "deleted_at IS NULL", "")
 		return err
 	})
 }
@@ -822,6 +847,23 @@ func (r *Repository) ListFolder(ctx context.Context, tenant, team uuid.UUID, fol
 	files, err := r.files.FindAll(ctx, orm.Cond("tenant_id = $1", tenant), orm.Cond("team_id = $1", team), orm.Cond("folder_id IS NOT DISTINCT FROM $1", folder))
 	if err != nil {
 		return nil, nil, fmt.Errorf("teams: list files: %w", err)
+	}
+	sort.Slice(fs, func(i, j int) bool { return fs[i].Name < fs[j].Name })
+	sort.Slice(files, func(i, j int) bool { return files[i].Name < files[j].Name })
+	return fs, files, nil
+}
+
+// SearchTree returns every live folder of team (to build paths) and the files
+// whose name contains q, ignoring case, sorted by name.
+func (r *Repository) SearchTree(ctx context.Context, tenant, team uuid.UUID, q string) ([]Folder, []File, error) {
+	fs, err := r.folders.FindAll(ctx, orm.Cond("tenant_id = $1", tenant), orm.Cond("team_id = $1", team))
+	if err != nil {
+		return nil, nil, fmt.Errorf("teams: search folders: %w", err)
+	}
+	pattern := "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(q) + "%"
+	files, err := r.files.FindAll(ctx, orm.Cond("tenant_id = $1", tenant), orm.Cond("team_id = $1", team), orm.Cond("name ILIKE $1", pattern))
+	if err != nil {
+		return nil, nil, fmt.Errorf("teams: search files: %w", err)
 	}
 	sort.Slice(fs, func(i, j int) bool { return fs[i].Name < fs[j].Name })
 	sort.Slice(files, func(i, j int) bool { return files[i].Name < files[j].Name })
@@ -913,7 +955,7 @@ func (r *Repository) UpdateFile(ctx context.Context, f File) (File, error) {
 		if taken[strings.ToLower(f.Name)] {
 			return ErrNameTaken
 		}
-		// Rename/move must not write a stale object key over a concurrent note save.
+		// Rename/move must not write a stale object key over a concurrent document save.
 		result, err := tx.Exec(ctx, `UPDATE team_file SET name=$3, folder_id=$4, updated_at=now()
 			WHERE tenant_id=$1 AND id=$2 AND deleted_at IS NULL`, f.TenantID, f.ID, f.Name, f.FolderID)
 		if err != nil {
@@ -981,12 +1023,15 @@ func (r *Repository) ReplaceFileContent(ctx context.Context, f File, previousKey
 	return result.RowsAffected() == 1, nil
 }
 
-// DeleteFile removes the file and its shares, returning its object key.
+// DeleteFile removes the file, its shares and links, returning its object key.
 func (r *Repository) DeleteFile(ctx context.Context, tenant, id uuid.UUID) (string, error) {
 	var key string
 	err := orm.Transact(ctx, r.db, func(tx *orm.Tx) error {
-		if _, err := tx.Exec(ctx, `DELETE FROM team_file_share WHERE tenant_id=$1 AND file_id=$2`, tenant, id); err != nil {
-			return err
+		for _, q := range []string{`DELETE FROM team_file_share WHERE tenant_id=$1 AND file_id=$2`,
+			`DELETE FROM team_file_link WHERE tenant_id=$1 AND file_id=$2`} {
+			if _, err := tx.Exec(ctx, q, tenant, id); err != nil {
+				return err
+			}
 		}
 		return tx.QueryRow(ctx, `DELETE FROM team_file WHERE tenant_id=$1 AND id=$2 RETURNING object_key`, tenant, id).Scan(&key)
 	})
@@ -1031,6 +1076,7 @@ func (r *Repository) DeleteFolderTree(ctx context.Context, tenant, folder uuid.U
 		}
 		for _, q := range []string{
 			`DELETE FROM team_file_share WHERE file_id IN (SELECT id FROM team_file WHERE tenant_id=$1 AND folder_id = ANY($2))`,
+			`DELETE FROM team_file_link WHERE file_id IN (SELECT id FROM team_file WHERE tenant_id=$1 AND folder_id = ANY($2))`,
 			`DELETE FROM team_file WHERE tenant_id=$1 AND folder_id = ANY($2)`,
 			`DELETE FROM team_folder WHERE tenant_id=$1 AND id = ANY($2)`,
 		} {
@@ -1088,6 +1134,7 @@ func (r *Repository) SetRecipients(ctx context.Context, tenant, file uuid.UUID, 
 		if _, err := tx.Exec(ctx, `DELETE FROM team_file_share WHERE tenant_id=$1 AND file_id=$2`, tenant, file); err != nil {
 			return err
 		}
+		// raw upsert: set-based insert over a list of user ids (unnest).
 		_, err := tx.Exec(ctx, `INSERT INTO team_file_share (tenant_id, file_id, user_id)
 			SELECT $1, $2, u FROM unnest($3::uuid[]) AS u ON CONFLICT DO NOTHING`, tenant, file, users)
 		return err

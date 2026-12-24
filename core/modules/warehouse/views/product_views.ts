@@ -1,4 +1,4 @@
-import { FORM_COLUMNS_ID, FORM_HEADER_ID, type FrontRoute, type ViewDescriptor } from '@eerp/core-front'
+import { FORM_COLUMNS_ID, FORM_HEADER_ID, FORM_NOTEBOOK_ID, type FrontRoute, type ViewDescriptor } from '@eerp/core-front'
 
 // product — the catalog entry (see core/modules/warehouse/module.go's doc
 // comments). Field names match the DB column names the handler returns,
@@ -8,6 +8,7 @@ export interface Product {
   id: string
   tenant_id: string
   name: string
+  type?: 'stocked' | 'consumable' | 'service'
   reference?: string
   unit_price?: number
   picture?: boolean | null
@@ -25,9 +26,51 @@ const productFields: ViewDescriptor['fields'] = [
     type: 'text',
     states: { readOnly: { field: 'context.auto_reference', op: 'eq', value: true } },
   },
+  {
+    name: 'type',
+    label: 'Type',
+    type: 'selection',
+    required: true,
+    default: 'stocked',
+    selection: { options: ['stocked', 'consumable', 'service'] },
+  },
   { name: 'unit_price', label: 'Unit price (excl. tax)', type: 'number', widget: 'float' },
   // No single tax rate any more: a product's taxes are the sale module's
   // Taxes field (product_tax), added to this form by sale_views.ts.
+]
+
+// Read-only Stock page: the rows are already limited to the active company's
+// visible warehouses by the row scope (no stored per-company on-hand column).
+const stockPageFields: ViewDescriptor['fields'] = [
+  {
+    name: 'stock_quants',
+    label: 'On hand',
+    type: 'relation',
+    readOnly: true,
+    relation: { entity: 'stock_quant', kind: 'one2many', inverseField: 'product_id', labelField: 'location_id' },
+    widgetOptions: {
+      columns: [
+        { key: 'location_id', label: 'Location' },
+        { key: 'variant_id', label: 'Variant' },
+        { key: 'quantity', label: 'Quantity' },
+        { key: 'value', label: 'Value' },
+        { key: 'negative', label: 'Negative' },
+      ],
+    },
+  },
+  {
+    name: 'stock_costs',
+    label: 'Average cost',
+    type: 'relation',
+    readOnly: true,
+    relation: { entity: 'stock_cost', kind: 'one2many', inverseField: 'product_id', labelField: 'variant_id' },
+    widgetOptions: {
+      columns: [
+        { key: 'variant_id', label: 'Variant' },
+        { key: 'average_cost', label: 'Average cost' },
+      ],
+    },
+  },
 ]
 
 // Form-only: every ProductVariant referencing this product, embedded
@@ -38,6 +81,7 @@ const productFields: ViewDescriptor['fields'] = [
 const productFormFields: ViewDescriptor['fields'] = [
   { name: 'picture', label: 'Picture', type: 'boolean', widget: 'picture', hideLabel: true },
   ...productFields,
+  ...stockPageFields,
   // The unit the product is sold in (product_uoms): a sale line takes it as
   // its own unit unless it picks another (sale's resolveLineUnit).
   {
@@ -45,6 +89,19 @@ const productFormFields: ViewDescriptor['fields'] = [
     label: 'Unit of measure',
     type: 'relation',
     relation: { entity: 'product_uoms', kind: 'many2one', labelField: 'name' },
+  },
+  {
+    name: 'companies',
+    // The descriptor has no help-text key: the hint rides in the label.
+    label: 'Companies (empty = every company)',
+    type: 'relation',
+    relation: {
+      entity: 'company',
+      kind: 'many2many',
+      via: 'product_company',
+      viaFields: { own: 'product_id', related: 'company_id' },
+      labelField: 'name',
+    },
   },
   {
     name: 'variants',
@@ -91,10 +148,27 @@ const productFormView: ViewDescriptor = {
       children: [
         { kind: 'field', name: 'reference' },
         { kind: 'field', name: 'unit_price' },
+        { kind: 'field', name: 'type' },
         { kind: 'field', name: 'uom_id' },
+        { kind: 'field', name: 'companies' },
       ],
     },
     { kind: 'group', id: 'variants_group', children: [{ kind: 'field', name: 'variants' }] },
+    {
+      kind: 'notebook',
+      id: FORM_NOTEBOOK_ID,
+      children: [
+        {
+          kind: 'page',
+          id: 'product_stock_page',
+          title: 'Stock',
+          children: [
+            { kind: 'field', name: 'stock_quants' },
+            { kind: 'field', name: 'stock_costs' },
+          ],
+        },
+      ],
+    },
   ],
 }
 

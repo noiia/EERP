@@ -50,6 +50,12 @@ describe('chatter actions', () => {
     expect(apiRequestMock).toHaveBeenCalledWith('GET', '/chatter_messages?table=crm&record=r%201')
   })
 
+  it("keeps a report entry's PDF reference", async () => {
+    const report = { id: 'o1', name: 'sale.invoice' }
+    apiRequestMock.mockResolvedValue({ data: [{ ...dto, kind: 'report', body: '', report }] })
+    await expect(listChatterMessages('crm', 'r 1')).resolves.toEqual([{ ...record, kind: 'report', body: '', report }])
+  })
+
   it('posts a message with the backend field names', async () => {
     apiRequestMock.mockResolvedValue(dto)
     await expect(createChatterMessage('crm', 'r 1', 'message', 'hi')).resolves.toEqual(record)

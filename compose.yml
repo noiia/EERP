@@ -1,5 +1,15 @@
+# Container logs rotate at 10 MB, three files kept per service: Docker's default json-file
+# driver never rotates, so a chatty service (a request loop, euro-office) slowly fills the
+# disk. compose.prod.yml inherits it.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   db:
+    logging: *logging
     image: postgis/postgis:18-3.7
     restart: always
     container_name: db
@@ -39,6 +49,7 @@ services:
   # S3-compatible object storage for the picture service (see infra/garage/README.md).
   # Starts empty: `make bootstrap` (or `make garage-init`) creates the layout, key and bucket.
   garage:
+    logging: *logging
     image: dxflrs/garage:v2.5.0
     restart: always
     container_name: garage
@@ -64,6 +75,7 @@ services:
       retries: 10
 
   core-back:
+    logging: *logging
     container_name: backend
     restart: always
     build:
@@ -75,6 +87,7 @@ services:
     # missing, Docker creates a DIRECTORY at this bind-mount source instead.)
     volumes:
       - ./eerp-config.docker.json:/app/eerp-config.json:ro
+    networks: [default, cron-build]
     expose:
       - "8080"
     healthcheck:
@@ -99,6 +112,7 @@ services:
         required: false
 
   core-front:
+    logging: *logging
     container_name: frontend
     restart: always
     build:
@@ -125,6 +139,38 @@ services:
       core-back:
         condition: service_healthy
 
+  # Euro-Office owns editing/collaboration; EERP owns files and permissions.
+  # Bootstrap generates a dedicated JWT secret and configures both services.
+  euro-office:
+    logging: *logging
+    image: ghcr.io/euro-office/documentserver:${EURO_OFFICE_TAG:-v9.3.1}
+    restart: unless-stopped
+    environment:
+      JWT_ENABLED: "true"
+      JWT_SECRET: ${EERP_EURO_OFFICE_JWT_SECRET:-}
+      JWT_HEADER: Authorization
+      JWT_IN_BODY: "false"
+      ALLOW_PRIVATE_IP_ADDRESS: "true"
+      EXAMPLE_ENABLED: "false"
+      ADMINPANEL_ENABLED: "false"
+    expose:
+      - "80"
+    ports:
+      - "127.0.0.1:8092:80"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - euro-office-data:/var/lib/euro-office/documentserver
+      - euro-office-private:/var/www/euro-office/Data
+      - ./infra/euro-office/plugins/erp-diagrams:/var/www/euro-office/documentserver/sdkjs-plugins/erp-diagrams:ro
+    shm_size: 256m
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1/healthcheck | grep -q true"]
+      interval: 15s
+      timeout: 10s
+      retries: 20
+      start_period: 90s
+
   # Standalone PDF renderer (docs/adr/ADR-010, docs/roadmaps/pdf-reports.md). Started by
   # default (no profile) so `docker compose up -d --build` alone is enough for report
   # generation to work — was profile-gated ("pdf") until report generation became a
@@ -137,6 +183,7 @@ services:
   # N replicas subscribed to the same NATS queue group are competing consumers with
   # zero code change. No container_name: a static name would collide across replicas.
   pdf-service:
+    logging: *logging
     restart: always
     build:
       context: .
@@ -154,6 +201,65 @@ services:
       timeout: 5s
       retries: 5
 
+  # Standalone OCR worker (docs/adr/ADR-052-ocr-service.md): extracts text from
+  # S3-stored images/PDFs with tesseract. Started by default like pdf-service
+  # (no profile, no container_name) so `docker compose up -d --build` alone is
+  # enough for extraction to work; core-back reaches it over NATS (queue
+  # `ocr-workers`, subject `ocr.extract`) and falls back to direct HTTP. The
+  # worker fetches objects itself with its own S3 credentials — never passed
+  # in a NATS message or HTTP body. Scale with
+  # `docker compose up -d --build --scale ocr-service=N`; N replicas subscribed
+  # to the same NATS queue group are competing consumers with zero code change.
+  ocr-service:
+    logging: *logging
+    restart: always
+    build:
+      context: .
+      dockerfile: tools/ocr-service/Dockerfile
+    environment:
+      NATS_URL: nats://nats:4222
+      # Garage, as core-back's eerp-config.docker.json sees it: in-network
+      # endpoint, region and bucket. Credentials come from the gitignored .env
+      # infra/bootstrap.sh generates (EERP_S3_*, shared with core-back).
+      S3_ENDPOINT: http://garage:3900
+      S3_REGION: garage
+      S3_BUCKET: eerp
+      S3_ACCESS_KEY: ${EERP_S3_ACCESS_KEY:?run infra/bootstrap.sh (or set EERP_S3_ACCESS_KEY in .env)}
+      S3_SECRET_KEY: ${EERP_S3_SECRET_KEY:?run infra/bootstrap.sh (or set EERP_S3_SECRET_KEY in .env)}
+    expose:
+      - "8093"
+    depends_on:
+      nats:
+        condition: service_healthy
+      garage:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "/app/ocr-service", "-healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Compiles user cron code (Go) to WASM (docs/adr/ADR-046-user-cron-code-wasm.md).
+  # Reached over HTTP only (cron_builder_url): a compiled .wasm exceeds NATS's
+  # 1 MB message cap. Stateless; scale with --scale cron-builder=N (Docker DNS
+  # spreads requests). Without it code crons can't be built and stay stopped.
+  cron-builder:
+    logging: *logging
+    restart: always
+    build:
+      context: .
+      dockerfile: tools/cron-builder/Dockerfile
+    # Only on the internal cron-build network: no route out of Docker (the
+    # build is offline, GOPROXY=off) and nothing but core-back can reach it.
+    networks: [cron-build]
+    expose:
+      - "8091"
+    healthcheck:
+      test: ["CMD", "/app/cron-builder", "-healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
   # Message broker fronting pdf-service replicas for horizontal scaling
   # (docs/roadmaps/pdf-reports.md Phase 5) — core-back's eerp-config.docker.json sets
   # nats_url, so this is the active default render path, not an opt-in one; the direct
@@ -163,6 +269,7 @@ services:
   # nats-server only takes max_payload from a config file, not a CLI flag, so raising it
   # later means mounting one, not just editing this command.
   nats:
+    logging: *logging
     # Alpine variant on purpose: the default (scratch) image has no nc/shell,
     # so the healthcheck below could never run and the service stays unhealthy.
     image: nats:2-alpine
@@ -183,6 +290,7 @@ services:
   # persistence, bounded memory with LRU eviction — losing it loses nothing.
   # Published on 127.0.0.1 only, for host-native tests (REDIS_URL).
   redis:
+    logging: *logging
     image: redis:8-alpine
     restart: always
     container_name: redis
@@ -199,6 +307,7 @@ services:
   # the Mailpit inbox at http://127.0.0.1:8025 — nothing reaches a real
   # address. Optional like redis: core-back waits on it with required: false.
   mailpit:
+    logging: *logging
     image: axllent/mailpit:latest
     restart: always
     container_name: mailpit
@@ -221,6 +330,7 @@ services:
   # so the step needs no network: installing it at start (apk add) failed
   # whenever containers couldn't reach the Alpine mirror.
   gateway-certs:
+    logging: *logging
     image: alpine/openssl:3.5.9
     container_name: gateway-certs
     volumes:
@@ -233,6 +343,7 @@ services:
     restart: "no"
 
   api-gateway:
+    logging: *logging
     image: nginx:1.31-alpine
     container_name: api-gateway
     restart: unless-stopped
@@ -266,8 +377,15 @@ services:
       retries: 5
       start_period: 10s
 
+networks:
+  # The cron builder compiles untrusted user code: no internet egress.
+  cron-build:
+    internal: true
+
 volumes:
   pgdata:
   garage-meta:
   garage-data:
+  euro-office-data:
+  euro-office-private:
   gateway-certs:

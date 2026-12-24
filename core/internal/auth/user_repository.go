@@ -92,6 +92,24 @@ func (r *UserRepository) SetActiveCompany(ctx context.Context, userID uuid.UUID,
 	return nil
 }
 
+// SetMenuOrder stores the user's home menu tile order (a JSON array of
+// module names). nil clears it (module order).
+func (r *UserRepository) SetMenuOrder(ctx context.Context, userID uuid.UUID, order *string) error {
+	n, err := r.users.UpdateQuery().
+		Set("menu_order", order).
+		Set("updated_at", time.Now()).
+		Where(orm.Cond("id = $1", userID)).
+		Where(orm.Cond("deleted_at IS NULL")).
+		Exec(ctx, r.db)
+	if err != nil {
+		return fmt.Errorf("user: set menu order: %w", err)
+	}
+	if n == 0 {
+		return fmt.Errorf("user: set menu order: %w", orm.ErrNotFound)
+	}
+	return nil
+}
+
 // FindRoleNames returns the role names assigned to the given user.
 func (r *UserRepository) FindRoleNames(ctx context.Context, userID uuid.UUID) ([]string, error) {
 	rows, err := r.db.Query(ctx, `
@@ -159,4 +177,15 @@ func (r *UserRepository) FindGroups(ctx context.Context, userID uuid.UUID) ([]st
 		return nil, fmt.Errorf("user: find groups: %w", err)
 	}
 	return groups, nil
+}
+
+// MarkMustChangePassword forces a credential change at the user's next request
+// (a sign-in password found weaker than the policy).
+func (r *UserRepository) MarkMustChangePassword(ctx context.Context, userID uuid.UUID) error {
+	_, err := r.users.UpdateQuery().Set("must_change_password", true).Set("updated_at", time.Now()).
+		Where(orm.Cond("id = $1", userID)).Exec(ctx, r.db)
+	if err != nil {
+		return fmt.Errorf("users: mark must change password: %w", err)
+	}
+	return nil
 }

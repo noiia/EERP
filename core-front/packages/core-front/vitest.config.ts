@@ -16,6 +16,9 @@ export default defineConfig({
   },
   test: {
     environment: 'jsdom',
+    // Same as the shell: the diagram renderers' paging tests take ~1-2 s alone and
+    // pass the 5 s default when make test runs the three chains at once.
+    testTimeout: 15_000,
     globals: true,
     setupFiles: ['./src/test/setup.ts'],
     server: {

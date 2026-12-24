@@ -63,6 +63,57 @@ type Cron struct {
 	// Create override defaults it) reads as "use the default," never
 	// "delete immediately."
 	HistoryRetentionYears int `db:"history_retention_years" json:"history_retention_years"`
+	// Kind says what runs: KindAction (ActionID, Go compiled into the core)
+	// or KindCode (Code, user Go compiled to WASM by the cron builder —
+	// docs/adr/ADR-046-user-cron-code-wasm.md).
+	Kind string `db:"kind" json:"kind"`
+	// Code is a code cron's Go source: package main with
+	// func Run(ctx *eerp.Context) error.
+	Code string `db:"code" json:"code"`
+	// Schedule is a 5-field cron expression (or @daily-style descriptor)
+	// read in Timezone (IANA, empty = UTC); empty = one-shot at
+	// ExecutionDate. After each run ExecutionDate moves to NextRun.
+	Schedule *string `db:"schedule" json:"schedule"`
+	Timezone *string `db:"timezone" json:"timezone"`
+	// BuildStatus/BuildOutput/BuiltAt describe the code's last lint or
+	// build (read-only in the API). Only BuildOK lets a code cron be active.
+	BuildStatus string     `db:"build_status" json:"build_status"`
+	BuildOutput string     `db:"build_output" json:"build_output"`
+	BuiltAt     *time.Time `db:"built_at" json:"built_at"`
+}
+
+// Cron kinds.
+const (
+	KindAction = "action"
+	KindCode   = "code"
+)
+
+// Cron statuses. StatusStopped means "cannot run": a code cron without a
+// passing build, or an action cron whose action no longer exists.
+const (
+	StatusDeactivated = "deactivated"
+	StatusActive      = "active"
+	StatusStopped     = "stopped"
+	StatusArchived    = "archived"
+)
+
+// Build statuses of a code cron.
+const (
+	BuildNone   = "none"
+	BuildOK     = "ok"
+	BuildFailed = "failed"
+	BuildStale  = "stale" // code changed since the last passing build
+)
+
+// CronBuild is a code cron's compiled WASM module, one live row per cron.
+// Off the generic CRUD surface (orm.WithExcluded) so list reads never carry
+// megabytes; stored in the database so extracts and backups include it.
+type CronBuild struct {
+	model.BaseModel
+	CronID     uuid.UUID `db:"cron_id,index"`
+	SourceHash string    `db:"source_hash"` // sha256 hex of the source it was built from
+	Wasm       []byte    `db:"wasm"`
+	Size       int       `db:"size"`
 }
 
 // CronHistory is one execution attempt of a Cron. CreatedAt (from

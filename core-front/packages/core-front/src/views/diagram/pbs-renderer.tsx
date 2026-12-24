@@ -11,19 +11,21 @@ import Select from '@mui/material/Select'
 import Stack from '@mui/material/Stack'
 import TextField from '@mui/material/TextField'
 import { usePathname, useRouter } from 'next/navigation'
-import type { Connection, Edge, Node } from '@xyflow/react'
+import { Position, type Connection, type Edge, type Node } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { serializeError, toApiError, type SerializedError } from '../../api/errors'
 import type { PbsConfig } from '../../api/view-fields'
 import { useT } from '../../i18n/translate'
+import { useTheme } from '@mui/material/styles'
+import { markOf, PBS } from '../legend/legend'
 import { BannerScope, BannerSlot } from '../banner'
 import { ErrorAlert } from '../error-alert'
-import { byPrefixAndName, FontAwesomeIcon } from '../icons'
 import { kanbanColumnsGuard } from '../kanban-columns'
 import { useRelationOps, type RelationRecord } from '../relation-ops'
-import { layoutWbs } from './auto-layout'
+import { layoutTreeGrid, treeGridEdges } from './auto-layout'
 import type { Point } from './collide'
 import { DIAGRAM_RECORD_CAP, DiagramCapNotice, DiagramCanvas, DiagramLoading } from './diagram-canvas'
+import { ToolButton } from './toolbar'
 import { useUndoHistory } from './history'
 import { PBS_BOX_SIZE, type PbsBoxData, type PbsRow } from './pbs-box'
 import { buildWbs } from './wbs'
@@ -98,6 +100,7 @@ function countsOf(items: PbsRow[], tasks: TaskRow[] | null): Map<string, Count> 
 
 export function PbsRenderer({ config, projectId }: PbsRendererProps) {
   const t = useT()
+  const theme = useTheme()
   const ops = useRelationOps()
   const router = useRouter()
   const pathname = usePathname()
@@ -253,9 +256,11 @@ export function PbsRenderer({ config, projectId }: PbsRendererProps) {
     router.push(`${pathname}?${q.toString()}`)
   }
 
+  const lines = treeGridEdges(rows, positions)
   const nodes: Node[] = rows.map((row) => ({
     id: row.id,
     type: 'pbs',
+    targetPosition: lines.inGrid(row.id) ? Position.Left : Position.Top,
     position: { x: 0, y: 0 },
     width: PBS_BOX_SIZE.w,
     height: PBS_BOX_SIZE.h,
@@ -276,11 +281,18 @@ export function PbsRenderer({ config, projectId }: PbsRendererProps) {
   }))
   const edges: Edge[] = rows
     .filter((r) => r.parent_id && ids.has(r.parent_id))
-    .map((r) => ({ id: `${r.parent_id}->${r.id}`, source: r.parent_id!, target: r.id, type: 'smoothstep', deletable: editable }))
+    .map((r) => ({ id: `${r.parent_id}->${r.id}`, source: r.parent_id!, target: r.id, deletable: editable, style: { stroke: markOf(PBS, 'pbs.link', theme).color }, ...lines.edge(r.id) }))
 
+  const totals = rows.map((r) => (counts.get(r.id) ?? { total: 0 }).total)
+  const pbsPresent = [
+    ...(rows.length ? ['pbs.box'] : []),
+    ...(edges.length ? ['pbs.link'] : []),
+    ...(totals.some((n) => n > 0) ? ['pbs.progress'] : []),
+    ...(totals.some((n) => n === 0) ? ['pbs.noTask'] : []),
+  ]
   const autoLayout = () => {
     const tree = buildWbs(rows.map((r) => ({ id: r.id, parentId: r.parent_id && ids.has(r.parent_id) ? r.parent_id : null })), new Set())
-    return layoutWbs(tree.nodes, tree.roots, tree.visible, PBS_BOX_SIZE)
+    return layoutTreeGrid(tree.nodes, tree.roots, tree.visible, PBS_BOX_SIZE)
   }
 
   const onConnect = ({ source, target }: Connection) => {
@@ -356,9 +368,7 @@ export function PbsRenderer({ config, projectId }: PbsRendererProps) {
   }
 
   const addButtons = (centerSpot: (size: { w: number; h: number }) => Point) => (
-    <Button size="small" startIcon={<FontAwesomeIcon icon={byPrefixAndName.fas['box-open']} />} onClick={() => setDraft({ spot: centerSpot(PBS_BOX_SIZE) })}>
-      {t('Add item')}
-    </Button>
+    <ToolButton icon="box-open" label={t('Add item')} onClick={() => setDraft({ spot: centerSpot(PBS_BOX_SIZE) })} />
   )
 
   return (
@@ -380,7 +390,7 @@ export function PbsRenderer({ config, projectId }: PbsRendererProps) {
         canInsert={canInsert}
         history={editable ? history : undefined}
         readOnly={!editable}
-        legend={[]}
+        legend={{ defs: PBS, present: pbsPresent }}
         toolbarExtra={editable ? addButtons : undefined}
       />
       {draft && ops ? <PbsItemDialog draft={draft} rows={rows} onSubmit={submit} onClose={() => setDraft(null)} /> : null}

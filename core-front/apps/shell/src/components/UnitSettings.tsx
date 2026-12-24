@@ -6,7 +6,7 @@ import Radio from '@mui/material/Radio'
 import RadioGroup from '@mui/material/RadioGroup'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
-import { useT, ViewBanner } from '@eerp/core-front'
+import { trackSave, useT, ViewBanner } from '@eerp/core-front'
 import { setUnitSettings, type UnitSettings, type UnitSystem } from '@/lib/unit-settings'
 
 // Settings -> Global settings -> Units: the workspace-wide default unit
@@ -32,7 +32,7 @@ export default function UnitSettings({
   async function save(next: UnitSystem) {
     setError(null)
     setSaving(true)
-    const result = await setUnitSettings({ system: next })
+    const result = await trackSave(() => setUnitSettings({ system: next }))
     setSaving(false)
     if (!result.ok) setError(result.message)
   }

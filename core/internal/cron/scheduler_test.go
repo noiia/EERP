@@ -23,8 +23,7 @@ func TestAttempt_UnknownAndUnconfigured(t *testing.T) {
 		var lines []string
 		logf := func(format string, args ...any) { lines = append(lines, fmt.Sprintf(format, args...)) }
 
-		failed := s.attempt(context.Background(), Cron{ActionID: "does.not.exist"}, logf)
-		if !failed {
+		if err := s.attempt(context.Background(), Cron{ActionID: "does.not.exist"}, logf); err == nil {
 			t.Fatal("expected failed=true for an unregistered action_id")
 		}
 		if !containsSubstring(lines, "unknown action_id") {
@@ -37,8 +36,7 @@ func TestAttempt_UnknownAndUnconfigured(t *testing.T) {
 		var lines []string
 		logf := func(format string, args ...any) { lines = append(lines, fmt.Sprintf(format, args...)) }
 
-		failed := s.attempt(context.Background(), Cron{ActionID: "demo.action", RunAsUserID: nil}, logf)
-		if !failed {
+		if err := s.attempt(context.Background(), Cron{ActionID: "demo.action", RunAsUserID: nil}, logf); err == nil {
 			t.Fatal("expected failed=true with no run_as_user configured")
 		}
 		if !containsSubstring(lines, "no run_as_user configured") {

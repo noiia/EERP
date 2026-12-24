@@ -7,6 +7,7 @@ import type { ComponentType, ReactNode } from 'react'
 type RfNode = { id: string; type: string; data: unknown; position: { x: number; y: number }; height?: number; draggable?: boolean; selectable?: boolean; connectable?: boolean; targetPosition?: string }
 type RfEdge = { id: string; source: string; target: string; markerEnd?: unknown; deletable?: boolean; reconnectable?: boolean; type?: string; sourceHandle?: string }
 type RfProps = {
+  onNodeDoubleClick?: (e: unknown, n: RfNode) => void
   nodes: RfNode[]
   edges: RfEdge[]
   nodeTypes: Record<string, ComponentType<{ id: string; data: unknown; positionAbsoluteX?: number; positionAbsoluteY?: number }>>
@@ -38,13 +39,14 @@ vi.mock('@xyflow/react', async () => {
           <div className="react-flow__viewport" />
           {props.nodes.map((n) => {
             const C = props.nodeTypes[n.type]
-            return <div key={n.id} data-testid={`node-${n.id}`}><C id={n.id} data={n.data} positionAbsoluteX={n.position.x} positionAbsoluteY={n.position.y} /></div>
+            return <div key={n.id} data-testid={`node-${n.id}`} onDoubleClick={(e) => props.onNodeDoubleClick?.(e, n)}><C id={n.id} data={n.data} positionAbsoluteX={n.position.x} positionAbsoluteY={n.position.y} /></div>
           })}
         </div>
       )
     },
     Background: () => null,
     Controls: () => null,
+    ViewportPortal: ({ children }: { children?: React.ReactNode }) => children,
     Handle: () => null,
     useStore: (select: (s: { transform: [number, number, number]; width: number; height: number }) => unknown) =>
       useSyncExternalStore(
@@ -61,7 +63,7 @@ vi.mock('@xyflow/react', async () => {
 })
 const exportPng = vi.hoisted(() => vi.fn(async () => {}))
 const exportPdf = vi.hoisted(() => vi.fn(async () => {}))
-vi.mock('./export', () => ({ exportPng, exportPdf }))
+vi.mock('./export', () => ({ exportPng, exportPdf, revealClippedText: () => () => {} }))
 const push = vi.hoisted(() => vi.fn())
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }))
 
@@ -75,6 +77,7 @@ import type { EntityActions } from '../stores'
 import { useSessionStore } from '../session-store'
 import { moduleRegistry } from '../../registry'
 import { setViewportWidth } from '../../test/viewport'
+import { useUiStore } from '../ui-store'
 
 type Task = { id: string; name: string; parent_id: string | null; project_id: string; planned_hours: number }
 const descriptor: ViewDescriptor = {
@@ -179,6 +182,26 @@ describe('WbsRenderer', () => {
     expect(at('F').y).toBeGreaterThan(at('E').y)
   })
 
+  it('spreads level 3 as column headers once one of them shows level-4 tasks', async () => {
+    setup(undefined, true, {
+      initialData: [
+        ...rows(),
+        { id: 'E', name: 'Wireframes', parent_id: 'B', project_id: 'p1', planned_hours: 1 },
+        { id: 'F', name: 'Icons', parent_id: 'B', project_id: 'p1', planned_hours: 1 },
+        { id: 'G', name: 'Sketch', parent_id: 'E', project_id: 'p1', planned_hours: 1 },
+      ],
+    })
+    await waitFor(() => expect(rf.props.nodes.map((n) => n.id)).toContain('G'))
+    const edge = (target: string) => rf.props.edges.find((e) => e.target === target)!
+    const at = (id: string) => rf.props.nodes.find((n) => n.id === id)!.position
+    expect(edge('E').type).toBeUndefined()
+    expect(edge('F').type).toBeUndefined()
+    expect(at('E').y).toBe(at('F').y)
+    expect(at('F').x).toBeGreaterThan(at('E').x)
+    expect(edge('G')).toMatchObject({ source: 'E', type: 'step', sourceHandle: 'stack' })
+    expect(at('G').y).toBeGreaterThan(at('E').y)
+  })
+
   it('chevron folds and saves folded ids', async () => {
     const { saveViewLayout } = setup()
     await screen.findByTestId('node-A')
@@ -190,6 +213,27 @@ describe('WbsRenderer', () => {
     expect(screen.getByTestId('node-B')).toBeInTheDocument()
     fireEvent.click(screen.getAllByRole('button', { name: 'Collapse' })[0])
     expect(screen.getByText('+3 tasks · 4.33 h')).toBeInTheDocument()
+  })
+
+  it('the Layers menu folds and unfolds whole levels, which the saved layout keeps', async () => {
+    const { saveViewLayout } = setup(undefined, true, {
+      initialData: [...rows(), { id: 'E', name: 'Wireframes', parent_id: 'B', project_id: 'p1', planned_hours: 1 }],
+    })
+    await waitFor(() => expect(rf.props.nodes.map((n) => n.id)).toContain('E'))
+    fireEvent.click(screen.getByRole('button', { name: 'Layers' }))
+    const menu = screen.getByTestId('wbs-layers-menu')
+    const item = (name: string) => within(menu).getByRole('menuitem', { name })
+    expect(within(menu).getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['Layer X', 'Layer X.Y', 'Layer X.Y.Z'])
+    fireEvent.click(item('Layer X.Y'))
+    expect(screen.queryByTestId('node-B')).toBeNull()
+    expect(screen.getByTestId('node-A')).toBeInTheDocument()
+    expect(within(item('Layer X.Y.Z')).getByRole('checkbox')).not.toBeChecked()
+    await waitFor(() => expect(saveViewLayout).toHaveBeenCalledWith('project_task', 'wbs', expect.objectContaining({ folded: ['A'] })), { timeout: 2000 })
+    fireEvent.click(item('Layer X.Y.Z'))
+    expect(screen.getByTestId('node-E')).toBeInTheDocument()
+    fireEvent.click(item('Layer X'))
+    expect(screen.queryByTestId('node-A')).toBeNull()
+    expect(screen.queryByTestId('node-C')).toBeNull()
   })
 
   it('edits a field in the box', async () => {
@@ -345,13 +389,31 @@ describe('WbsRenderer', () => {
       // 5px connector dots in the image (the canvas' [data-exporting] rule).
       smallHandlesDuringExport = document.querySelector('[data-exporting]') != null
     })
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Export PNG' })))
+    act(() => { fireEvent.click(screen.getByRole('button', { name: 'Export' })) })
+    await act(async () => fireEvent.click(screen.getByRole('menuitem', { name: 'Export PNG (complete)' })))
     await waitFor(() => expect(inputsDuringExport).toBe(4))
     expect(smallHandlesDuringExport).toBe(true)
     expect(document.querySelector('[data-exporting]')).toBeNull()
     await waitFor(() => expect(screen.queryAllByLabelText('Name')).toHaveLength(0))
     fireEvent.doubleClick(screen.getByText('2 - Review'))
     expect(push).toHaveBeenCalledWith(expect.stringContaining('/project/tasks/D'))
+  })
+
+  it('a simple export prints every box as its color bar and title only', async () => {
+    setup()
+    await screen.findAllByLabelText('Name')
+    let farDuringExport = -1
+    let fieldsDuringExport = -1
+    exportPdf.mockImplementationOnce(async () => {
+      farDuringExport = screen.queryAllByTestId('task-box-far').length
+      fieldsDuringExport = screen.queryAllByTestId('export-field-name').length
+    })
+    act(() => { fireEvent.click(screen.getByRole('button', { name: 'Export' })) })
+    expect(screen.getByRole('menuitem', { name: 'Export PNG (simple)' })).toBeInTheDocument()
+    await act(async () => fireEvent.click(screen.getByRole('menuitem', { name: 'Export PDF (simple)' })))
+    await waitFor(() => expect(farDuringExport).toBe(4))
+    expect(fieldsDuringExport).toBe(0)
+    await waitFor(() => expect(screen.queryAllByTestId('task-box-far')).toHaveLength(0))
   })
 
   it('draws in full only the boxes in the zone around the camera, the others once it comes near', async () => {
@@ -568,5 +630,63 @@ describe('WBS milestones (deliverables)', () => {
       expect(saved).toBeTruthy()
       expect(Object.keys(saved![2].positions).some((k) => k.startsWith('deliverable:'))).toBe(false)
     }, { timeout: 2000 })
+  })
+})
+
+describe('WBS plan exchange', () => {
+  const exchange = {
+    scopeField: 'project_id',
+    scopeEntity: 'project',
+    formats: [{ key: 'mspdi', label: 'Microsoft Project (.xml)', accept: '.xml' }],
+  }
+  it('offers the plan file menu on a pinned project only', async () => {
+    setup(undefined, true, { exchange, serverOptions: { filter: { project_id: 'p1' } } })
+    fireEvent.click(await screen.findByRole('button', { name: 'Plan file' }))
+    expect(screen.getByRole('menuitem', { name: 'Export Microsoft Project (.xml)' })).toHaveAttribute('href', '/api/exchange/project/p1/mspdi/export')
+    cleanup()
+    setup(undefined, true, { exchange })
+    await act(async () => {})
+    expect(screen.queryByRole('button', { name: 'Plan file' })).toBeNull()
+  })
+})
+
+describe('WbsRenderer critical path', () => {
+  const body = {
+    id: 'p1/schedule', start: '2026-01-05', finish_days: 4, cycle: false, mode: 'constrained', threshold_days: 1,
+    tasks: [
+      { id: 'A', early_start: 0, early_finish: 4, late_start: 0, late_finish: 4, slack: 0, free_slack: 0, drag: null, critical: false, summary: true, criticality: 'critical' },
+      { id: 'B', early_start: 0, early_finish: 4, late_start: 0, late_finish: 4, slack: 0, free_slack: 0, drag: 4, critical: true, summary: false, criticality: 'critical' },
+      { id: 'D', early_start: 0, early_finish: 3.5, late_start: 0.5, late_finish: 4, slack: 0.5, free_slack: 0.5, drag: null, critical: false, summary: false, criticality: 'near' },
+    ],
+    links: [], critical_path: ['B'], critical_path_days: 4, critical_path_hours: 32, margin_days: null, critical_count: 1, near_count: 1,
+  }
+  afterEach(() => useUiStore.setState({ criticalPath: { show: false, dim: false, filter: 'all' } }))
+
+  it('badges, outlines and filters the tasks of a pinned project from its schedule', async () => {
+    useUiStore.setState({ criticalPath: { show: true, dim: false, filter: 'all' } })
+    const get = vi.fn(async () => body)
+    const listPage = vi.fn(async () => ({ records: rows().filter((r) => r.project_id === 'p1'), total: 3 }))
+    setup(undefined, true, { serverOptions: { filter: { project_id: 'p1' } }, schedule: { scopeField: 'project_id', scopeEntity: 'project', path: 'schedule' } }, { get, listPage } as never)
+    await waitFor(() => expect(screen.getAllByTestId('criticality-critical')).toHaveLength(2))
+    expect(get).toHaveBeenCalledWith('project', 'p1/schedule')
+    expect(screen.getAllByTestId('criticality-near')).toHaveLength(1)
+    expect(screen.getAllByText('Slack: 0.5 d').length).toBe(1)
+    const style = (id: string) => (rf.props.nodes.find((n) => n.id === id) as unknown as { style?: Record<string, unknown> }).style ?? {}
+    expect(style('B').outline).toMatch(/^3px solid/)
+    expect(style('D').outline).toMatch(/^2px dashed/)
+    // Critical only: the near-critical box fades, the tree stays whole.
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Show tasks' }))
+    fireEvent.click(await screen.findByRole('option', { name: 'Critical only' }))
+    await waitFor(() => expect(style('D').opacity).toBe(0.25))
+    expect(style('B').opacity).toBeUndefined()
+    expect(rf.props.nodes.map((n) => n.id)).toEqual(expect.arrayContaining(['A', 'B', 'D']))
+  })
+
+  it('offers nothing unpinned', async () => {
+    useUiStore.setState({ criticalPath: { show: true, dim: false, filter: 'all' } })
+    setup(undefined, true, { schedule: { scopeField: 'project_id', scopeEntity: 'project', path: 'schedule' } })
+    await act(async () => {})
+    expect(screen.queryByRole('button', { name: 'Critical path' })).toBeNull()
+    expect(screen.queryByTestId('criticality-critical')).toBeNull()
   })
 })

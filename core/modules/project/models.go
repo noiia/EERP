@@ -28,6 +28,11 @@ type Project struct {
 	TaskCount    int        `db:"task_count" json:"task_count"`
 	PlannedHours float64    `db:"planned_hours" json:"planned_hours"`
 	SpentHours   float64    `db:"spent_hours" json:"spent_hours"`
+	// The critical path settings (schedule.go): mode "constrained" (NULL, the
+	// default: date_start holds a task back) or "logical" (dependencies only);
+	// the near-critical threshold in days (NULL = 10% of the finish, rounded).
+	CriticalPathMode          *string  `db:"critical_path_mode" json:"critical_path_mode"`
+	NearCriticalThresholdDays *float64 `db:"near_critical_threshold_days" json:"near_critical_threshold_days"`
 }
 
 // ProjectMember makes a user see a members-only project. Unique live pair.
@@ -64,8 +69,9 @@ type ProjectTask struct {
 	DateStart        *time.Time `db:"date_start" json:"date_start"`
 	Deadline         *time.Time `db:"deadline" json:"deadline"`
 	PlannedHours     float64    `db:"planned_hours" json:"planned_hours"`
-	Sequence         int        `db:"sequence" json:"sequence"`     // position among its siblings, kept 1..n by trigger
-	WbsNumber        *string    `db:"wbs_number" json:"wbs_number"` // order number, "3.1.2"; trigger-maintained
+	DurationDays     *float64   `db:"duration_days" json:"duration_days"` // elapsed days, beats planned_hours in the schedule
+	Sequence         int        `db:"sequence" json:"sequence"`           // position among its siblings, kept 1..n by trigger
+	WbsNumber        *string    `db:"wbs_number" json:"wbs_number"`       // order number, "3.1.2"; trigger-maintained
 	SpentHours       float64    `db:"spent_hours" json:"spent_hours"`
 	SubtaskHours     float64    `db:"subtask_hours" json:"subtask_hours"`
 	SubtaskCount     int        `db:"subtask_count" json:"subtask_count"`
@@ -127,6 +133,14 @@ type ProjectTaskDependency struct {
 	ProjectID   uuid.UUID `db:"project_id,index" json:"project_id"`
 	TaskID      uuid.UUID `db:"task_id,index" json:"task_id"`
 	DependsOnID uuid.UUID `db:"depends_on_id,index" json:"depends_on_id"`
+	// RelationType is fs (finish to start, the default), ss, ff or sf: which end
+	// of depends_on_id constrains which end of task_id.
+	RelationType string `db:"relation_type" json:"relation_type"`
+	// LagDays shifts that constraint, in calendar days; negative is a lead.
+	LagDays int `db:"lag_days" json:"lag_days"`
+	// RelationManual records that a person chose the type: the Gantt then proposes a
+	// type the bars suggest instead of applying it (false = it follows the bars).
+	RelationManual bool `db:"relation_manual" json:"relation_manual"`
 }
 
 // ProjectMilestone groups tasks toward a deadline.
@@ -170,6 +184,23 @@ type ProjectObsBox struct {
 	Color     *string    `db:"color" json:"color"`           // "#rrggbb" lowercase or null
 	X         float64    `db:"x" json:"x"`
 	Y         float64    `db:"y" json:"y"`
+}
+
+// ProjectZone is a named date range drawn as a pastel band behind a
+// project's time-based views (Gantt timeline and roadmap) and as a region
+// around the PERT boxes it overlaps. Two rows may share a name: one zone
+// with several ranges. date_end is inclusive (its whole day).
+type ProjectZone struct {
+	model.BaseModel
+	TenantID    uuid.UUID `db:"tenant_id"`
+	ProjectID   uuid.UUID `db:"project_id,index" json:"project_id"`
+	Name        string    `db:"name" json:"name"`
+	Description *string   `db:"description" json:"description"`
+	DateStart   time.Time `db:"date_start" json:"date_start"`
+	DateEnd     time.Time `db:"date_end" json:"date_end"`
+	Color       string    `db:"color" json:"color"` // a palette token (zone.go) or a "#rrggbb" readable under dark text
+	Kind        string    `db:"kind" json:"kind"`   // "info" | "phase" | "unavailability"
+	Sequence    int       `db:"sequence" json:"sequence"`
 }
 
 // ProjectRisk is one entry of a project's risk register. Likelihood and detectability are 1-3, severity 1-4;
@@ -281,7 +312,7 @@ type ProjectBaselineTask struct {
 }
 
 // ProjectTaskRaci gives a staff user one R/A/C/I role on a task (the RACI
-// matrix); a user holding several roles has one row per role. project_id is
+// matrix); each task/person pair has at most one live row. project_id is
 // the task's, set server-side like project_task_user. Unique live
 // (task_id, user_id, role) is hand-written in migrate.go.
 type ProjectTaskRaci struct {

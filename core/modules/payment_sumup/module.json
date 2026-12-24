@@ -1,0 +1,13 @@
+{
+    "active": true,
+    "type": "go",
+    "name": "payment_sumup",
+    "display_name": "SumUp payments",
+    "version": "0.0.1",
+    "author": "",
+    "description": "Card payments on SumUp Solo terminals (Point of Sale)",
+    "depends": [],
+    "static_files": {},
+    "auto_install": false,
+    "app_mode": false
+}

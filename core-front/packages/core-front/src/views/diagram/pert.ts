@@ -1,7 +1,13 @@
-export interface PertTaskInput { id: string; plannedHours?: number | null; dateStart?: string | null; deadline?: string | null }
-export interface PertLink { from: string; to: string } // from = blocker, to = dependent
-export interface PertNode { id: string; duration: number; noEstimate: boolean; es: number; ef: number; ls: number; lf: number; slack: number; critical: boolean }
+export interface PertTaskInput { id: string; plannedHours?: number | null; dateStart?: string | null; deadline?: string | null; parentId?: string | null }
+/** A dependency's relation: which end of the predecessor constrains which end of the successor. */
+export type RelationType = 'fs' | 'ss' | 'ff' | 'sf'
+/** from = predecessor, to = successor; `type` defaults to fs, `lag` (days, negative = lead) to 0. */
+export interface PertLink { from: string; to: string; type?: RelationType | string | null; lag?: number | null }
+/** A task's figures, in days from the origin. `slack` is the total float, `freeSlack` the free float; `drag` is set on zero-float critical activities only; a `summary` (a task with subtasks) rolls its leaves up. */
+export interface PertNode { id: string; duration: number; noEstimate: boolean; es: number; ef: number; ls: number; lf: number; slack: number; freeSlack: number; drag: number | null; summary: boolean; critical: boolean }
 export interface PertResult { nodes: Record<string, PertNode>; criticalLinks: Set<string>; hiddenLinks: number; cycle: string[] | null; origin: Date; finish: number }
+/** `end`: the tasks whose longest path is traced (a milestone's tasks); omitted = the project finish. */
+export interface PertOptions { end?: string[] | null }
 
 export const HOURS_PER_DAY = 8
 const DAY_MS = 86_400_000
@@ -17,31 +23,110 @@ export function taskDuration(t: PertTaskInput): { days: number; noEstimate: bool
   return { days: 1, noEstimate: true }
 }
 
+/**
+ * The earliest start a link allows its successor (Go's linkBound): the predecessor's start (ss, sf)
+ * or finish (fs, ff) plus the lag, minus the successor's duration when the link binds its finish.
+ */
+export function linkBound(type: string | null | undefined, lag: number, predEs: number, predEf: number, succDur: number): number {
+  switch (type) {
+    case 'ss': return predEs + lag
+    case 'ff': return predEf + lag - succDur
+    case 'sf': return predEs + lag - succDur
+    default: return predEf + lag
+  }
+}
+
+/** The latest finish a link allows its predecessor (Go's linkLateFinish), the backward mirror of linkBound. */
+export function linkLateFinish(type: string | null | undefined, lag: number, succLs: number, succLf: number, predDur: number): number {
+  switch (type) {
+    case 'ss': return succLs - lag + predDur
+    case 'ff': return succLf - lag
+    case 'sf': return succLf - lag + predDur
+    default: return succLs - lag
+  }
+}
+
 export function offsetToDate(origin: Date, days: number): Date {
   return new Date(origin.getTime() + days * DAY_MS)
 }
 
-export function computePert(tasks: PertTaskInput[], links: PertLink[], today: Date = new Date()): PertResult {
+/**
+ * The critical path method, mirrored by Go's `schedule` (core/modules/project/schedule.go)
+ * and pinned to it by core/modules/project/testdata/cpm_fixture.json: a link is fs/ss/ff/sf with a
+ * lag in days (linkBound, linkLateFinish), leaf tasks are the activities (a summary's links reach every leaf under it), a dateStart is a "start no earlier
+ * than" constraint, critical = on the longest path traced back to the end point (or, with no end
+ * point, zero total float), and a zero-float critical activity's drag is its duration capped by
+ * the least total float of the activities in parallel with it.
+ */
+export function computePert(tasks: PertTaskInput[], links: PertLink[], today: Date = new Date(), opts: PertOptions = {}): PertResult {
   const starts = tasks.map((t) => (t.dateStart ? Date.parse(t.dateStart) : NaN)).filter((n) => !Number.isNaN(n))
   const origin = starts.length
     ? new Date(Math.min(...starts))
     : new Date(today.getFullYear(), today.getMonth(), today.getDate())
 
   const nodes: Record<string, PertNode> = {}
+  const children = new Map<string, string[]>()
   for (const t of tasks) {
     const { days, noEstimate } = taskDuration(t)
-    nodes[t.id] = { id: t.id, duration: days, noEstimate, es: 0, ef: 0, ls: 0, lf: 0, slack: 0, critical: false }
+    nodes[t.id] = { id: t.id, duration: days, noEstimate, es: 0, ef: 0, ls: 0, lf: 0, slack: 0, freeSlack: 0, drag: null, summary: false, critical: false }
   }
+  for (const t of tasks) {
+    if (t.parentId && nodes[t.parentId] && t.parentId !== t.id) {
+      children.set(t.parentId, [...(children.get(t.parentId) ?? []), t.id])
+      nodes[t.parentId].summary = true
+    }
+  }
+  const leafMemo = new Map<string, string[]>()
+  const leaves = (id: string, depth = 0): string[] => {
+    const known = leafMemo.get(id)
+    if (known) return known
+    const kids = children.get(id)
+    // depth guards a parent loop
+    const out = !kids || depth > tasks.length ? [id] : kids.flatMap((k) => leaves(k, depth + 1))
+    leafMemo.set(id, out)
+    return out
+  }
+  const cons = new Map<string, number>()
+  for (const t of tasks) {
+    const at = t.dateStart ? Date.parse(t.dateStart) : NaN
+    if (!Number.isNaN(at)) cons.set(t.id, Math.max(0, (at - origin.getTime()) / DAY_MS))
+  }
+  const acts = Object.keys(nodes).filter((id) => !nodes[id].summary)
+
   const used: PertLink[] = []
   let hiddenLinks = 0
   for (const l of links) {
     if (nodes[l.from] && nodes[l.to]) used.push(l)
     else hiddenLinks++
   }
+  // out/inn: the task graph, one entry per leaf pair (order, drag); outL/inL: the leaf links with their type and lag.
+  type Leaf = { from: string; to: string; type: string; lag: number }
   const out = new Map<string, string[]>()
   const inn = new Map<string, string[]>()
-  for (const id of Object.keys(nodes)) { out.set(id, []); inn.set(id, []) }
-  for (const l of used) { out.get(l.from)!.push(l.to); inn.get(l.to)!.push(l.from) }
+  const outL = new Map<string, Leaf[]>()
+  const inL = new Map<string, Leaf[]>()
+  for (const id of acts) { out.set(id, []); inn.set(id, []); outL.set(id, []); inL.set(id, []) }
+  const seen = new Set<string>()
+  const seenLink = new Set<string>()
+  for (const l of used) {
+    const type = l.type || 'fs', lag = l.lag ?? 0
+    for (const a of leaves(l.from)) {
+      for (const b of leaves(l.to)) {
+        if (a === b) continue
+        const key = `${a}->${b}:${type}:${lag}`
+        if (!seenLink.has(key)) {
+          seenLink.add(key)
+          const leaf = { from: a, to: b, type, lag }
+          outL.get(a)!.push(leaf)
+          inL.get(b)!.push(leaf)
+        }
+        if (seen.has(`${a}->${b}`)) continue
+        seen.add(`${a}->${b}`)
+        out.get(a)!.push(b)
+        inn.get(b)!.push(a)
+      }
+    }
+  }
 
   // Kahn
   const deg = new Map([...inn].map(([id, b]) => [id, b.length]))
@@ -55,9 +140,9 @@ export function computePert(tasks: PertTaskInput[], links: PertLink[], today: Da
       if (deg.get(n) === 0) queue.push(n)
     }
   }
-  if (order.length < Object.keys(nodes).length) {
+  if (order.length < acts.length) {
     // Leftovers include nodes merely downstream of a cycle; strip those (no leftover successor) to keep only the cycle.
-    let rest = Object.keys(nodes).filter((id) => !order.includes(id))
+    let rest = acts.filter((id) => !order.includes(id))
     for (let changed = true; changed; ) {
       const next = rest.filter((id) => out.get(id)!.some((s) => rest.includes(s)))
       changed = next.length !== rest.length
@@ -66,23 +151,66 @@ export function computePert(tasks: PertTaskInput[], links: PertLink[], today: Da
     return { nodes, criticalLinks: new Set(), hiddenLinks, cycle: rest, origin, finish: 0 }
   }
 
+  const bound = (l: Leaf) => linkBound(l.type, l.lag, nodes[l.from].es, nodes[l.from].ef, nodes[l.to].duration)
   for (const id of order) {
     const n = nodes[id]
-    n.es = Math.max(0, ...inn.get(id)!.map((b) => nodes[b].ef))
+    // >= 0: a lead or a finish link never starts a task before the origin
+    n.es = Math.max(cons.get(id) ?? 0, ...inL.get(id)!.map(bound))
     n.ef = n.es + n.duration
   }
   const finish = Math.max(0, ...order.map((id) => nodes[id].ef))
   for (const id of [...order].reverse()) {
     const n = nodes[id]
-    n.lf = Math.min(finish, ...out.get(id)!.map((s) => nodes[s].ls))
+    n.lf = Math.min(finish, ...outL.get(id)!.map((l) => linkLateFinish(l.type, l.lag, nodes[l.to].ls, nodes[l.to].lf, n.duration)))
     n.ls = n.lf - n.duration
     n.slack = n.ls - n.es
-    n.critical = n.slack < EPS
+    // Free float: the room before a successor's early start (or the finish) moves.
+    n.freeSlack = Math.min(finish - n.ef, ...outL.get(id)!.map((l) => nodes[l.to].es - bound(l)))
   }
+
+  // The longest path, traced back from the end point through the predecessors driving each start.
+  const end = opts.end ? new Set(opts.end.filter((id) => nodes[id]).flatMap((id) => leaves(id))) : null
+  const target = end ? Math.max(-1, ...[...end].map((id) => nodes[id].ef)) : finish
+  const from = order.filter((id) => (!end || end.has(id)) && Math.abs(nodes[id].ef - target) < EPS)
+  const path = new Set<string>()
+  while (from.length) {
+    const id = from.shift()!
+    if (path.has(id)) continue
+    path.add(id)
+    for (const l of inL.get(id)!) if (Math.abs(bound(l) - nodes[id].es) < EPS) from.push(l.from)
+  }
+  for (const id of order) nodes[id].critical = path.has(id) || (!end && nodes[id].slack < EPS)
+
+  const reach = (id: string, next: Map<string, string[]>, into: Set<string>) => {
+    const stack = [id]
+    while (stack.length) for (const m of next.get(stack.pop()!)!) if (!into.has(m)) { into.add(m); stack.push(m) }
+  }
+  for (const id of order) {
+    const n = nodes[id]
+    if (!n.critical || n.slack >= EPS) continue
+    const related = new Set([id])
+    reach(id, out, related)
+    reach(id, inn, related)
+    n.drag = Math.min(n.duration, ...order.filter((o) => !related.has(o)).map((o) => Math.max(0, nodes[o].slack)))
+  }
+
+  for (const n of Object.values(nodes)) {
+    if (!n.summary) continue
+    const ls = leaves(n.id).map((id) => nodes[id])
+    n.es = Math.min(...ls.map((l) => l.es))
+    n.ef = Math.max(...ls.map((l) => l.ef))
+    n.ls = Math.min(...ls.map((l) => l.ls))
+    n.lf = Math.max(...ls.map((l) => l.lf))
+    n.slack = Math.min(...ls.map((l) => l.slack))
+    n.freeSlack = Math.min(...ls.map((l) => l.freeSlack))
+    // Only the leaves are activities: a summary already spans its chapter, so it is never on the path itself.
+    n.critical = false
+  }
+
   const criticalLinks = new Set<string>()
   for (const l of used) {
     const a = nodes[l.from], b = nodes[l.to]
-    if (a.critical && b.critical && Math.abs(a.ef - b.es) < EPS) criticalLinks.add(`${l.from}->${l.to}`)
+    if (a.critical && b.critical && Math.abs(linkBound(l.type, l.lag ?? 0, a.es, a.ef, b.duration) - b.es) < EPS) criticalLinks.add(`${l.from}->${l.to}`)
   }
   return { nodes, criticalLinks, hiddenLinks, cycle: null, origin, finish }
 }

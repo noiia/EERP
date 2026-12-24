@@ -2,6 +2,7 @@ package propertymanagement
 
 import (
 	"context"
+	"core/internal/httperr"
 	"fmt"
 	"net/http"
 	"reflect"
@@ -39,7 +40,7 @@ const monthLayout = "2006-01"
 //     Receipt flow, task #21) — mirrors internal/chatter's append-only
 //     posture, enforced here rather than just by hiding the UI control.
 //   - POST/PUT /api/v1/property_management_billing_line — computes the
-//     line's own Total (unit_price + tax_rate + every tagged sale.SaleTax);
+//     line's own Total (unit_price + every tagged sale.SaleTax);
 //     GET/DELETE stay generic.
 //   - POST/DELETE /api/v1/property_management_billing_line_tax — tagging or
 //     untagging a tax recomputes the owning billing line's Total, same
@@ -105,12 +106,12 @@ func (h *Handler) GetProperty(c *echo.Context) error {
 
 	id, err := echo.PathParam[uuid.UUID](c, "id")
 	if err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "invalid id format")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "invalid id format")
 	}
 
 	property, err := findOwned(ctx, h.properties, id, identity.TenantID)
 	if err != nil {
-		return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "Property not found.")
+		return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "Property not found.")
 	}
 
 	out := toColumnMap(h.properties, property)
@@ -133,7 +134,7 @@ func (h *Handler) CreateProperty(c *echo.Context) error {
 
 	var body PropertyManagement
 	if err := c.Bind(&body); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	body.TenantID = identity.TenantID
 
@@ -147,7 +148,7 @@ func (h *Handler) CreateProperty(c *echo.Context) error {
 
 	created, err := h.properties.Create(ctx, body)
 	if err != nil {
-		return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not create the property.")
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not create the property.")
 	}
 	return c.JSON(http.StatusCreated, toColumnMap(h.properties, created))
 }
@@ -201,20 +202,20 @@ func (h *Handler) CreateEquipmentStatus(c *echo.Context) error {
 
 	var body PropertyManagementEquipmentStatus
 	if err := c.Bind(&body); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	body.TenantID = identity.TenantID
 	if _, err := findOwned(ctx, h.equipment, body.PropertyManagementEquipmentID, identity.TenantID); err != nil {
-		return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "Equipment not found.")
+		return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "Equipment not found.")
 	}
 
 	created, err := h.statuses.Create(ctx, body)
 	if err != nil {
-		return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not create the status entry.")
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not create the status entry.")
 	}
 
 	if err := h.rollupCurrentState(ctx, identity.TenantID, created.PropertyManagementEquipmentID); err != nil {
-		return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not update the equipment's current state.")
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not update the equipment's current state.")
 	}
 
 	return c.JSON(http.StatusCreated, toColumnMap(h.statuses, created))
@@ -264,13 +265,13 @@ func latestStatus(entries []PropertyManagementEquipmentStatus) PropertyManagemen
 // it rides the generic CRUD surface again, since every field on a generated
 // receipt is meant to stay editable after the fact.
 func (h *Handler) RejectReceiptDelete(c *echo.Context) error {
-	return errorJSON(c, http.StatusForbidden, "FORBIDDEN", "Rent receipts are append-only; they cannot be deleted.")
+	return httperr.Write(c, http.StatusForbidden, "FORBIDDEN", "Rent receipts are append-only; they cannot be deleted.")
 }
 
 // CreateBillingLine handles POST /api/v1/property_management_billing_line.
 // No taxes can be linked yet (property_management_billing_line_tax rows
 // reference this line's own id, which doesn't exist until Create below) —
-// Total is just UnitPrice plus TaxRate, same "nothing to look up yet" shape
+// Total is just UnitPrice with no tax yet, same "nothing to look up yet" shape
 // as sale/handler.go's Handler.Create.
 func (h *Handler) CreateBillingLine(c *echo.Context) error {
 	identity := auth.MustIdentity(c.Request().Context())
@@ -278,18 +279,18 @@ func (h *Handler) CreateBillingLine(c *echo.Context) error {
 
 	var body PropertyManagementBillingLine
 	if err := c.Bind(&body); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	body.TenantID = identity.TenantID
 	included, err := h.taxIncluded(ctx, identity)
 	if err != nil {
-		return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not resolve the tax price mode.")
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not resolve the tax price mode.")
 	}
-	body.Subtotal, body.Total = computeBillingLineTotal(body.UnitPrice, body.TaxRate, nil, included)
+	body.Subtotal, body.Total = computeBillingLineTotal(body.UnitPrice, nil, included)
 
 	created, err := h.billingLines.Create(ctx, body)
 	if err != nil {
-		return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not create the billing line.")
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not create the billing line.")
 	}
 	return c.JSON(http.StatusCreated, toColumnMap(h.billingLines, created))
 }
@@ -297,24 +298,24 @@ func (h *Handler) CreateBillingLine(c *echo.Context) error {
 // UpdateBillingLine handles PUT /api/v1/property_management_billing_line/:id.
 // Partial-update semantics, same "zero in the body means unchanged"
 // contract sale/handler.go's Handler.Update documents — Name/UnitPrice/
-// TaxRate are the only client-editable fields.
+// are the only client-editable fields (taxes are links).
 func (h *Handler) UpdateBillingLine(c *echo.Context) error {
 	identity := auth.MustIdentity(c.Request().Context())
 	ctx := c.Request().Context()
 
 	id, err := echo.PathParam[uuid.UUID](c, "id")
 	if err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "invalid id format")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "invalid id format")
 	}
 
 	existing, err := findOwned(ctx, h.billingLines, id, identity.TenantID)
 	if err != nil {
-		return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "Billing line not found.")
+		return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "Billing line not found.")
 	}
 
 	var body PropertyManagementBillingLine
 	if err := c.Bind(&body); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 
 	merged := existing
@@ -325,23 +326,20 @@ func (h *Handler) UpdateBillingLine(c *echo.Context) error {
 	if body.UnitPrice != 0 {
 		merged.UnitPrice = body.UnitPrice
 	}
-	if body.TaxRate != 0 {
-		merged.TaxRate = body.TaxRate
-	}
 
 	taxes, err := h.linkedBillingLineTaxes(ctx, identity.TenantID, id)
 	if err != nil {
-		return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not read the line's taxes.")
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not read the line's taxes.")
 	}
 	included, err := h.taxIncluded(ctx, identity)
 	if err != nil {
-		return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not resolve the tax price mode.")
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not resolve the tax price mode.")
 	}
-	merged.Subtotal, merged.Total = computeBillingLineTotal(merged.UnitPrice, merged.TaxRate, taxes, included)
+	merged.Subtotal, merged.Total = computeBillingLineTotal(merged.UnitPrice, taxes, included)
 
 	updated, err := h.billingLines.Update(ctx, merged, id)
 	if err != nil {
-		return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not update the billing line.")
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not update the billing line.")
 	}
 	return c.JSON(http.StatusOK, toColumnMap(h.billingLines, updated))
 }
@@ -354,22 +352,22 @@ func (h *Handler) CreateBillingLineTax(c *echo.Context) error {
 
 	var body PropertyManagementBillingLineTax
 	if err := c.Bind(&body); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	body.TenantID = identity.TenantID
 	if _, err := findOwned(ctx, h.billingLines, body.PropertyManagementBillingLineID, identity.TenantID); err != nil {
-		return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "Billing line not found.")
+		return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "Billing line not found.")
 	}
 	if _, err := findOwned(ctx, h.taxes, body.SaleTaxID, identity.TenantID); err != nil {
-		return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "Tax not found.")
+		return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "Tax not found.")
 	}
 
 	created, err := h.billingLineTaxes.Create(ctx, body)
 	if err != nil {
-		return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not link the tax.")
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not link the tax.")
 	}
 	if err := h.recomputeBillingLineTotal(ctx, identity, created.PropertyManagementBillingLineID); err != nil {
-		return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not update the line's total.")
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not update the line's total.")
 	}
 	return c.JSON(http.StatusCreated, toColumnMap(h.billingLineTaxes, created))
 }
@@ -382,19 +380,19 @@ func (h *Handler) DeleteBillingLineTax(c *echo.Context) error {
 
 	id, err := echo.PathParam[uuid.UUID](c, "id")
 	if err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "invalid id format")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "invalid id format")
 	}
 
 	existing, err := findOwned(ctx, h.billingLineTaxes, id, identity.TenantID)
 	if err != nil {
-		return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "Tax link not found.")
+		return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "Tax link not found.")
 	}
 
 	if _, err := h.billingLineTaxes.Delete(ctx, id); err != nil {
-		return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not unlink the tax.")
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not unlink the tax.")
 	}
 	if err := h.recomputeBillingLineTotal(ctx, identity, existing.PropertyManagementBillingLineID); err != nil {
-		return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not update the line's total.")
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not update the line's total.")
 	}
 	return c.NoContent(http.StatusNoContent)
 }
@@ -417,7 +415,7 @@ func (h *Handler) recomputeBillingLineTotal(ctx context.Context, identity auth.I
 	if err != nil {
 		return err
 	}
-	line.Subtotal, line.Total = computeBillingLineTotal(line.UnitPrice, line.TaxRate, taxes, included)
+	line.Subtotal, line.Total = computeBillingLineTotal(line.UnitPrice, taxes, included)
 	_, err = h.billingLines.Update(ctx, line, lineID)
 	return err
 }
@@ -439,26 +437,11 @@ func (h *Handler) linkedBillingLineTaxes(ctx context.Context, tenant, lineID uui
 
 // computeBillingLineTotal is the pure money math behind a billing line's own
 // Subtotal/Total — pulled out so it's testable without a DB (see
-// handler_test.go). Mirrors sale/handler.go's computeLineTotal exactly
-// (base is just UnitPrice here, no quantity concept — see module.go's
-// PropertyManagementBillingLine doc comment), included switching between
-// tax_excluded/tax_included the same way; duplicated rather than
-// shared/exported across modules, same "small helper, one file each" posture
-// toColumnMap/errorJSON already take in both handler.go files.
-func computeBillingLineTotal(base, legacyRate float64, taxes []sale.SaleTax, included bool) (subtotal, total float64) {
-	rate := legacyRate
-	var fixed float64
-	for _, t := range taxes {
-		if t.Kind == "fixed" {
-			fixed += t.Amount
-		} else {
-			rate += t.Rate
-		}
-	}
-	if included {
-		return (base - fixed) / (1 + rate), base
-	}
-	return base, base + base*rate + fixed
+// handler_test.go). Delegates to sale.ComputeLineTotal: base is just
+// UnitPrice here, no quantity concept — see module.go's
+// PropertyManagementBillingLine doc comment.
+func computeBillingLineTotal(base float64, taxes []sale.SaleTax, included bool) (subtotal, total float64) {
+	return sale.ComputeLineTotal(base, taxes, included)
 }
 
 // CreateRentReceiptLine handles POST /api/v1/property_management_rent_receipt_line
@@ -475,19 +458,19 @@ func (h *Handler) CreateRentReceiptLine(c *echo.Context) error {
 
 	var body PropertyManagementRentReceiptLine
 	if err := c.Bind(&body); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	body.TenantID = identity.TenantID
 	if _, err := findOwned(ctx, h.rentReceipts, body.RentReceiptID, identity.TenantID); err != nil {
-		return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "Rent receipt not found.")
+		return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "Rent receipt not found.")
 	}
 
 	created, err := h.rentReceiptLines.Create(ctx, body)
 	if err != nil {
-		return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not create the receipt line.")
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not create the receipt line.")
 	}
 	if err := h.recomputeReceiptTotals(ctx, identity.TenantID, created.RentReceiptID); err != nil {
-		return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not update the receipt's totals.")
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not update the receipt's totals.")
 	}
 	return c.JSON(http.StatusCreated, toColumnMap(h.rentReceiptLines, created))
 }
@@ -545,14 +528,4 @@ func toColumnMap[T any](repo *orm.Repository[T], entity T) map[string]any {
 		out[f.Column] = f.FieldValue(v).Interface()
 	}
 	return out
-}
-
-func errorJSON(c *echo.Context, status int, code, msg string) error {
-	return c.JSON(status, map[string]any{
-		"error": map[string]any{
-			"code":       code,
-			"message":    msg,
-			"request_id": c.Response().Header().Get(echo.HeaderXRequestID),
-		},
-	})
 }

@@ -13,7 +13,7 @@ import (
 
 // Repository reads and writes companies and resolves a caller's active one.
 // db is kept alongside the typed repository for the raw SQL EnsureDefaultCompany's
-// INSERT (a partial-unique-index ON CONFLICT target Upsert can't express),
+// INSERT (on a conflict, Upsert's re-read by tenant_id would find any company),
 // ResolveActive's COALESCE-guarded UPDATE, and BackfillCompanyID's dynamic
 // table name — none of which fit orm.Repository[T]'s single-entity shape.
 type Repository struct {
@@ -44,14 +44,14 @@ func (r *Repository) FindByID(ctx context.Context, tenantID, id uuid.UUID) (Comp
 // company if none exists yet, and returns it either way. The ON CONFLICT
 // predicate below must match module.go's uq_company_tenant_default index
 // predicate verbatim — Postgres requires syntactic, not just semantic,
-// equality between an index predicate and its ON CONFLICT target — a
-// partial-predicate conflict target orm.Repository.Upsert has no way to
-// express, so the INSERT stays raw SQL. Two concurrent inserts for the same
+// equality between an index predicate and its ON CONFLICT target. The INSERT
+// stays raw SQL (see the raw upsert note below). Two concurrent inserts for the same
 // tenant: the second blocks on the first's row lock, then no-ops once it
 // commits — no advisory lock needed. Exported for reuse by
 // core/modules/settings' one-time migration backfill (which has no user id
 // to resolve a full ResolveActive against) as well as ResolveActive itself.
 func (r *Repository) EnsureDefaultCompany(ctx context.Context, tenantID uuid.UUID) (Company, error) {
+	// raw upsert: on a conflict, Upsert's re-read by tenant_id would return any company of the tenant, not the default one.
 	if _, err := r.db.Exec(ctx, `
 		INSERT INTO company (tenant_id, name, is_default)
 		VALUES ($1, 'Default Company', true)
@@ -119,6 +119,7 @@ func (r *Repository) ResolveActive(ctx context.Context, tenantID, userID uuid.UU
 // holds is left NULL instead of colliding and failing the boot.
 func (r *Repository) BackfillCompanyID(ctx context.Context, table string, uniqueCols ...string) error {
 	// #nosec G201 -- table is a fixed caller-supplied constant, never user input.
+	// raw upsert: set-based, one default company per tenant missing one.
 	if _, err := r.db.Exec(ctx, fmt.Sprintf(`
 		INSERT INTO company (tenant_id, name, is_default)
 		SELECT DISTINCT tenant_id, 'Default Company', true FROM %s WHERE company_id IS NULL

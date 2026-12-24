@@ -1,16 +1,21 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { ComponentType, ReactNode } from 'react'
+import type { GanttExchangeConfig, ZonesConfig } from '../../api/view-fields'
+import { useUiStore } from '../ui-store'
 
 // React Flow stubbed as in wbs-renderer.test.tsx: each node drawn through its nodeTypes component.
 type RfNode = { id: string; type: string; data: unknown; className?: string; position: { x: number; y: number } }
 type RfEdge = { id: string; source: string; target: string; className?: string; markerEnd?: unknown; deletable?: boolean; label?: unknown }
 type RfProps = {
+  onNodeDoubleClick?: (e: unknown, n: RfNode) => void
   nodes: RfNode[]
   edges: RfEdge[]
   nodeTypes: Record<string, ComponentType<{ id: string; data: unknown }>>
   onConnect?: (c: { source: string; target: string }) => void
   onEdgesDelete?: (e: RfEdge[]) => void
+  onEdgeDoubleClick?: (e: unknown, edge: RfEdge) => void
+  nodesDraggable?: boolean
   children?: ReactNode
 }
 const rf = vi.hoisted(() => ({ props: null as unknown as RfProps, zoom: 1 }))
@@ -21,19 +26,21 @@ vi.mock('@xyflow/react', () => ({
       <div data-testid="react-flow">
         {props.nodes.map((n) => {
           const C = props.nodeTypes[n.type]
-          return <div key={n.id} data-testid={`node-${n.id}`}><C id={n.id} data={n.data} /></div>
+          return <div key={n.id} data-testid={`node-${n.id}`} onDoubleClick={(e) => props.onNodeDoubleClick?.(e, n)}><C id={n.id} data={n.data} /></div>
         })}
+        {props.children}
       </div>
     )
   },
   Background: () => null,
   Controls: () => null,
+  ViewportPortal: ({ children }: { children?: React.ReactNode }) => children,
   Handle: () => null,
   useStore: (select: (s: { transform: [number, number, number] }) => unknown) => select({ transform: [0, 0, rf.zoom] }),
   Position: { Left: 'left', Right: 'right', Top: 'top', Bottom: 'bottom' },
   getNodesBounds: () => ({ x: 0, y: 0, width: 100, height: 50 }),
 }))
-vi.mock('./export', () => ({ exportPng: vi.fn(), exportPdf: vi.fn() }))
+vi.mock('./export', () => ({ exportPng: vi.fn(), exportPdf: vi.fn(), revealClippedText: () => () => {} }))
 const push = vi.hoisted(() => vi.fn())
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }))
 
@@ -47,7 +54,7 @@ import { useSessionStore } from '../session-store'
 import { moduleRegistry } from '../../registry'
 
 type Task = { id: string; name: string; planned_hours: number | null; date_start: string | null; deadline: string | null; closed?: boolean }
-type Link = { id: string; depends_on_id: string; task_id: string }
+type Link = { id: string; depends_on_id: string; task_id: string; relation_type?: string; lag_days?: number }
 const descriptor: ViewDescriptor = {
   entity: 'project_task',
   viewType: 'tree',
@@ -72,7 +79,7 @@ const diamondLinks = (): Link[] => [
   { id: 'l4', depends_on_id: 'C', task_id: 'D' },
 ]
 
-function setup(opts: { tasks?: Task[]; links?: Link[]; write?: boolean; linkWrite?: boolean; create?: RelationOps['create']; update?: EntityActions<Task>['update']; listPage?: RelationOps['listPage']; serverOptions?: object; list?: RelationOps['list']; colorTagsField?: string; descriptor?: ViewDescriptor } = {}) {
+function setup(opts: { zones?: ZonesConfig; tasks?: Task[]; links?: Link[]; write?: boolean; linkWrite?: boolean; create?: RelationOps['create']; update?: EntityActions<Task>['update']; listPage?: RelationOps['listPage']; serverOptions?: object; exchange?: GanttExchangeConfig; list?: RelationOps['list']; get?: RelationOps['get']; schedule?: boolean; colorTagsField?: string; descriptor?: ViewDescriptor; dep?: typeof dep & { typeField?: string; lagField?: string } } = {}) {
   const { tasks = diamond(), links = diamondLinks(), write = true, linkWrite = write } = opts
   useSessionStore.setState({
     identity: {
@@ -84,9 +91,10 @@ function setup(opts: { tasks?: Task[]; links?: Link[]; write?: boolean; linkWrit
   } as never)
   const ops: RelationOps = {
     list: opts.list ?? vi.fn(async () => []),
-    get: vi.fn(),
+    get: opts.get ?? vi.fn(),
     create: opts.create ?? vi.fn(async (_e: string, body: Record<string, unknown>) => ({ id: 'new', ...body })),
     remove: vi.fn(async () => {}),
+    update: vi.fn(async (_e: string, id: string, body: Record<string, unknown>) => ({ id, ...body })),
     listPage: opts.listPage ?? vi.fn(async (_e: string, o?: { in?: Record<string, string[]> }) => {
       const records = links.filter((l) => o?.in?.task_id?.includes(l.task_id) || o?.in?.depends_on_id?.includes(l.depends_on_id))
       return { records, total: records.length }
@@ -106,17 +114,58 @@ function setup(opts: { tasks?: Task[]; links?: Link[]; write?: boolean; linkWrit
         colorTagsField={opts.colorTagsField}
         initialData={tasks}
         actions={actions}
-        dependencies={dep}
+        dependencies={opts.dep ?? dep}
         startField="date_start"
         endField="deadline"
         hoursField="planned_hours"
         boxFields={['name', 'planned_hours', 'name', 'nope']}
         onRecordsChange={onRecordsChange}
         serverOptions={opts.serverOptions}
+        exchange={opts.exchange}
+        zones={opts.zones}
+        schedule={opts.schedule ? { scopeField: 'project_id', scopeEntity: 'project', path: 'schedule' } : undefined}
       />
     </RelationOpsProvider>,
   )
   return { ops, actions, onRecordsChange }
+}
+// The server's schedule of the diamond (criticality.ts): A, B, D critical, C near-critical
+// under a 2-day threshold, l1/l3 critical links, l4 near.
+const sched = (over: Record<string, unknown> = {}) => ({
+  start: '2026-01-05', finish_days: 4, cycle: false, mode: 'constrained', threshold_days: 2,
+  tasks: [
+    { id: 'A', early_start: 0, early_finish: 1, late_start: 0, late_finish: 1, slack: 0, free_slack: 0, drag: 1, critical: true, summary: false, criticality: 'critical' },
+    { id: 'B', early_start: 1, early_finish: 3, late_start: 1, late_finish: 3, slack: 0, free_slack: 0, drag: 1, critical: true, summary: false, criticality: 'critical' },
+    { id: 'C', early_start: 1, early_finish: 2, late_start: 2, late_finish: 3, slack: 1, free_slack: 1, drag: null, critical: false, summary: false, criticality: 'near' },
+    { id: 'D', early_start: 3, early_finish: 4, late_start: 3, late_finish: 4, slack: 0, free_slack: 0, drag: 1, critical: true, summary: false, criticality: 'critical' },
+  ],
+  links: [
+    { from: 'A', to: 'B', type: 'fs', lag: 0, slack: 0, criticality: 'critical' },
+    { from: 'A', to: 'C', type: 'fs', lag: 0, slack: 3, criticality: 'normal' },
+    { from: 'B', to: 'D', type: 'fs', lag: 0, slack: 0, criticality: 'critical' },
+    { from: 'C', to: 'D', type: 'fs', lag: 0, slack: 1, criticality: 'near' },
+  ],
+  critical_path: ['A', 'B', 'D'], critical_path_days: 4, critical_path_hours: 32, margin_days: 3, critical_count: 3, near_count: 1,
+  ...over,
+})
+/** setup() pinned to project p1, with the server schedule `body()` and the overlay on. */
+function pinned(body: () => unknown = () => sched(), extra: Parameters<typeof setup>[0] = {}) {
+  useUiStore.setState({ criticalPath: { show: true, dim: false, filter: 'all' } })
+  const links = extra.links ?? diamondLinks()
+  const get = vi.fn(async (_e: string, id: string) => (id.endsWith('/can_manage') ? { can_manage: true } : body())) as unknown as RelationOps['get']
+  return {
+    get,
+    ...setup({
+      ...extra,
+      get,
+      schedule: true,
+      serverOptions: { filter: { project_id: 'p1' } },
+      listPage: vi.fn(async (_e: string, o?: { filter?: Record<string, string>; in?: Record<string, string[]> }) => {
+        const records = o?.filter ? (extra.tasks ?? diamond()) : links.filter((l) => o?.in?.task_id?.includes(l.task_id) || o?.in?.depends_on_id?.includes(l.depends_on_id))
+        return { records, total: records.length }
+      }) as unknown as RelationOps['listPage'],
+    }),
+  }
 }
 const node = (id: string) => rf.props.nodes.find((n) => n.id === id)!
 const critical = () => rf.props.nodes.filter((n) => n.className?.includes('critical')).map((n) => n.id)
@@ -184,23 +233,85 @@ describe('PertRenderer', () => {
     expect(within(menu).getByRole('checkbox')).toBeChecked()
   })
 
-  it('highlights the critical chain', async () => {
+  it('never decides criticality itself: unpinned, it shows figures but no class', async () => {
+    useUiStore.setState({ criticalPath: { show: true, dim: false, filter: 'all' } })
     setup()
     await waitFor(() => expect(rf.props.edges).toHaveLength(4))
-    expect(critical()).toEqual(['A', 'B', 'D'])
-    expect(rf.props.edges.filter((e) => e.className?.includes('critical')).map((e) => e.id)).toEqual(['l1', 'l3'])
+    expect(critical()).toEqual([])
+    expect(rf.props.edges.every((e) => !e.className)).toBe(true)
+    expect(screen.getAllByText(/^Slack/).length).toBe(4)
+  })
+
+  it('draws the server classes: critical red and solid, near-critical amber and dashed, a badge on each', async () => {
+    const { get } = pinned()
+    await waitFor(() => expect(screen.getAllByTestId('criticality-critical')).toHaveLength(3))
+    expect(get).toHaveBeenCalledWith('project', 'p1/schedule')
+    expect(rf.props.nodes.filter((n) => n.className?.split(' ').includes('critical')).map((n) => n.id)).toEqual(['A', 'B', 'D'])
+    expect(node('C').className).toContain('near-critical')
+    expect(screen.getAllByTestId('criticality-near')).toHaveLength(1)
+    const edge = (id: string) => rf.props.edges.find((e) => e.id === id) as RfEdge & { style: Record<string, unknown> }
+    expect(edge('l1').className).toBe('critical')
+    expect(edge('l1').style).toMatchObject({ strokeWidth: 3 })
+    expect(edge('l4').className).toBe('near-critical')
+    expect(edge('l4').style).toMatchObject({ strokeWidth: 2, strokeDasharray: '6 4' })
+    expect(edge('l2').style).toMatchObject({ strokeWidth: 1 })
+    expect(screen.getByTestId('critical-path-summary').textContent).toBe('Critical path: 4 d (32 h) · Margin: 3 d · 3 critical, 1 near-critical · Constrained mode')
+    // The legend names the threshold from the setting.
+    expect(screen.getAllByText('Slack of 2 days or less').length).toBeGreaterThan(0)
+    // Dim everything off the path: the normal link fades.
+    fireEvent.click(screen.getByRole('button', { name: 'Dim tasks off the path' }))
+    await waitFor(() => expect(edge('l2').style).toMatchObject({ opacity: 0.25 }))
+    useUiStore.setState({ criticalPath: { show: false, dim: false, filter: 'all' } })
+  })
+
+  it('saves the mode on the project and reads the schedule again', async () => {
+    const { get, ops } = pinned()
+    const mode = await screen.findByRole('combobox', { name: 'Critical path mode' })
+    await waitFor(() => expect(mode).not.toHaveAttribute('aria-disabled'))
+    fireEvent.mouseDown(mode)
+    fireEvent.click(await screen.findByRole('option', { name: 'Logical mode' }))
+    await waitFor(() => expect(ops.update).toHaveBeenCalledWith('project', 'p1', { critical_path_mode: 'logical' }))
+    await waitFor(() => expect(vi.mocked(get).mock.calls.filter(([, id]) => id === 'p1/schedule').length).toBeGreaterThan(1))
+    useUiStore.setState({ criticalPath: { show: false, dim: false, filter: 'all' } })
+  })
+
+  it('shows figures, closed tasks and opens a box', async () => {
+    setup()
+    await waitFor(() => expect(rf.props.edges).toHaveLength(4))
     expect(rf.props.edges.every((e) => e.markerEnd)).toBe(true)
     expect(node('C').className).toContain('closed')
     expect(screen.getAllByLabelText('Name').map((i) => (i as HTMLInputElement).value)).toEqual(['Spec', 'Build', 'Docs', 'Ship'])
     expect(screen.getAllByText(/^Slack/).length).toBe(4)
+    expect(screen.getAllByText(/Free slack: \d/).length).toBe(4)
+    // Only the zero-float critical tasks carry a drag.
+    expect(screen.getAllByText(/^Drag: \d/).length).toBe(3)
     fireEvent.doubleClick(screen.getByTestId('node-A').firstElementChild!)
     expect(push).toHaveBeenCalledWith(expect.stringContaining('/project/tasks/A'))
   })
 
+  it('Critical path only shows the critical chain alone, read-only, laid out from the first step', async () => {
+    const { ops } = pinned()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Critical path only' })).toBeEnabled())
+    await waitFor(() => expect(rf.props.edges).toHaveLength(4))
+    fireEvent.click(screen.getByRole('button', { name: 'Critical path only' }))
+    expect(rf.props.nodes.map((n) => n.id)).toEqual(['A', 'B', 'D'])
+    expect(rf.props.edges.map((e) => e.id)).toEqual(['l1', 'l3'])
+    // 3 boxes stay one line, in order.
+    expect(node('A').position.y).toBe(node('D').position.y)
+    expect(node('A').position.x).toBeLessThan(node('B').position.x)
+    expect(node('B').position.x).toBeLessThan(node('D').position.x)
+    expect(rf.props.nodesDraggable).toBe(false)
+    expect(screen.queryByRole('button', { name: 'Add task' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Critical path only' }))
+    await waitFor(() => expect(rf.props.nodes.map((n) => n.id)).toEqual(['A', 'B', 'C', 'D']))
+    expect(ops.saveViewLayout).not.toHaveBeenCalled()
+    useUiStore.setState({ criticalPath: { show: false, dim: false, filter: 'all' } })
+  })
+
   it('shows no-estimate badge', async () => {
     setup({ tasks: [...diamond(), { id: 'E', name: 'Idle', planned_hours: null, date_start: null, deadline: null }] })
-    expect(await screen.findByText('No estimate')).toBeInTheDocument()
-    expect(screen.getAllByText('No estimate')).toHaveLength(2) // the badge and the legend
+    // The badge and the legend.
+    await waitFor(() => expect(screen.getAllByText('No estimate')).toHaveLength(2))
   })
 
   it('shows hidden links count', async () => {
@@ -250,8 +361,31 @@ describe('PertRenderer', () => {
     act(() => rf.props.onConnect!({ source: 'B', target: 'C' }))
     expect(ops.create).toHaveBeenCalledWith('project_task_dependency', { depends_on_id: 'B', task_id: 'C' })
     await waitFor(() => expect(rf.props.edges.map((e) => e.id)).toContain('new'))
-    // B → C → D (1 + 2 + 1 + 1): C is now on the critical path.
-    expect(critical()).toEqual(['A', 'B', 'C', 'D'])
+  })
+
+  it('reads the schedule again after a link or a box edit', async () => {
+    const { get, actions } = pinned()
+    const reads = () => vi.mocked(get).mock.calls.filter(([, id]) => id === 'p1/schedule').length
+    await waitFor(() => expect(reads()).toBe(1))
+    act(() => rf.props.onConnect!({ source: 'B', target: 'C' }))
+    await waitFor(() => expect(reads()).toBe(2))
+    await act(() => (node('C').data as TaskBoxData).onCommit('planned_hours', 80))
+    expect(actions.update).toHaveBeenCalledWith('C', { planned_hours: 80 })
+    await waitFor(() => expect(reads()).toBe(3))
+    useUiStore.setState({ criticalPath: { show: false, dim: false, filter: 'all' } })
+  })
+
+  it('labels typed links, computes with them and edits one on double-click', async () => {
+    const links = diamondLinks().map((l) => (l.id === 'l3' ? { ...l, relation_type: 'ss', lag_days: 1 } : l))
+    const { ops } = setup({ links, dep: { ...dep, typeField: 'relation_type', lagField: 'lag_days' } })
+    await waitFor(() => expect(rf.props.edges.find((e) => e.id === 'l3')?.label).toBe('SS +1d'))
+    expect(rf.props.edges.find((e) => e.id === 'l1')?.label).toBeUndefined()
+    act(() => rf.props.onEdgeDoubleClick!({}, rf.props.edges.find((e) => e.id === 'l3')!))
+    fireEvent.click(await screen.findByRole('tab', { name: /Lag$/ }))
+    fireEvent.change(screen.getByLabelText('Lag (days)'), { target: { value: '0' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(ops.update).toHaveBeenCalledWith('project_task_dependency', 'l3', { relation_type: 'ss', lag_days: 0 }))
+    await waitFor(() => expect(rf.props.edges.find((e) => e.id === 'l3')?.label).toBe('SS'))
   })
 
   it('deletes a dependency on edge delete', async () => {
@@ -284,10 +418,11 @@ describe('PertRenderer', () => {
 
   it('recomputes after editing planned hours', async () => {
     const { actions, onRecordsChange } = setup()
-    await waitFor(() => expect(critical()).toEqual(['A', 'B', 'D']))
+    await waitFor(() => expect(screen.getAllByText(/^Slack/).length).toBe(4))
     await act(() => (node('C').data as TaskBoxData).onCommit('planned_hours', 80))
     expect(actions.update).toHaveBeenCalledWith('C', { planned_hours: 80 })
-    expect(critical()).toEqual(['A', 'C', 'D'])
+    // C (10 d) now drives D: its slack is gone.
+    expect(within(screen.getByTestId('node-C')).getByText(/^Slack: 0 d/)).toBeInTheDocument()
     expect(onRecordsChange).toHaveBeenLastCalledWith(expect.arrayContaining([expect.objectContaining({ id: 'C', planned_hours: 80 })]))
   })
 
@@ -374,5 +509,61 @@ describe('PertRenderer', () => {
     expect(ops.remove).not.toHaveBeenCalled()
     expect(rf.props.edges.every((e) => e.deletable === false)).toBe(true)
     expect(screen.getAllByLabelText('Name').every((i) => (i as HTMLInputElement).disabled)).toBe(true)
+  })
+})
+
+describe('PERT plan exchange', () => {
+  const exchange: GanttExchangeConfig = {
+    scopeField: 'project_id',
+    scopeEntity: 'project',
+    formats: [{ key: 'mspdi', label: 'Microsoft Project (.xml)', accept: '.xml' }],
+  }
+  it('offers the plan file menu on a pinned project only', async () => {
+    const links = diamondLinks()
+    setup({
+      exchange,
+      serverOptions: { filter: { project_id: 'p1' } },
+      listPage: vi.fn(async (_e: string, o?: { filter?: Record<string, string>; in?: Record<string, string[]> }) => {
+        const records = o?.filter ? diamond() : links.filter((l) => o?.in?.task_id?.includes(l.task_id) || o?.in?.depends_on_id?.includes(l.depends_on_id))
+        return { records, total: records.length }
+      }) as unknown as RelationOps['listPage'],
+    })
+    fireEvent.click(await screen.findByRole('button', { name: 'Plan file' }))
+    expect(screen.getByRole('menuitem', { name: 'Export Microsoft Project (.xml)' })).toHaveAttribute('href', '/api/exchange/project/p1/mspdi/export')
+    cleanup()
+    setup({ exchange })
+    await act(async () => {})
+    expect(screen.queryByRole('button', { name: 'Plan file' })).toBeNull()
+  })
+})
+
+describe('PertRenderer zones', () => {
+  const zones: ZonesConfig = { entity: 'project_zone', scopeField: 'project_id', startField: 'date_start', endField: 'date_end', labelField: 'name', colorField: 'color', kindField: 'kind' }
+  const day = (offset: number) => {
+    const d = new Date()
+    d.setDate(d.getDate() + offset)
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  }
+  it('surrounds the boxes whose dates overlap a zone, behind them, titled and listed in the legend', async () => {
+    act(() => useUiStore.getState().setZonesHidden(false))
+    const links = diamondLinks()
+    setup({
+      zones,
+      serverOptions: { filter: { project_id: 'p1' } },
+      listPage: vi.fn(async (e: string, o?: { filter?: Record<string, string>; in?: Record<string, string[]> }) => {
+        // Tomorrow only: B (days 1-3) and C (days 1-2) run then; A ends as it starts, D starts after.
+        if (e === 'project_zone') return { records: [{ id: 'z1', name: 'School', date_start: day(1), date_end: day(1), color: 'mint', kind: 'unavailability' }], total: 1 }
+        const records = o?.filter ? diamond() : links.filter((l) => o?.in?.task_id?.includes(l.task_id) || o?.in?.depends_on_id?.includes(l.depends_on_id))
+        return { records, total: records.length }
+      }) as unknown as RelationOps['listPage'],
+    })
+    const region = await screen.findByTestId('diagram-region-z1')
+    expect(within(region).getByText('School')).toBeInTheDocument()
+    expect(region).toHaveStyle({ pointerEvents: 'none' })
+    expect(region.style.backgroundImage).toMatch(/repeating-linear-gradient/)
+    expect(within(screen.getByTestId('diagram-legend')).getByText('Zone: Unavailability')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Zones' }))
+    await waitFor(() => expect(screen.queryByTestId('diagram-region-z1')).toBeNull())
+    act(() => useUiStore.getState().setZonesHidden(false))
   })
 })

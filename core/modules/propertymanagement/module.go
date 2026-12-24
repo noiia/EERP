@@ -13,14 +13,18 @@ package propertymanagement
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
 	"core/internal/module"
+	"core/internal/reports"
+	"core/modules/sale"
 	"core/orm"
 	"core/orm/model"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 func init() {
@@ -160,15 +164,8 @@ type PropertyManagementBillingLine struct {
 	// UnitPrice is "free taxes" (excl. tax) — same field name as
 	// sale.SaleLine's own UnitPrice, read by TaxTotalsWidget.
 	UnitPrice float64 `db:"unit_price" json:"unit_price"`
-	// TaxRate is a 0..1 ratio (the percent widget displays it ×100) — same
-	// convention as sale.SaleLine.TaxRate. Kept alongside the many2many
-	// `taxes` tags below rather than replaced by them (sale.SaleLine.Total's
-	// doc comment has the full "stack, don't replace" rationale) — the two
-	// stack additively into Total.
-	TaxRate float64 `db:"tax_rate" json:"tax_rate"`
 	// Total is this line's own final price — UnitPrice (no quantity here,
-	// see the type doc comment) plus TaxRate above, plus every tax tagged on
-	// it via PropertyManagementBillingLineTax below — computed server-side
+	// see the type doc comment) plus every tax tagged on it via PropertyManagementBillingLineTax below — computed server-side
 	// ONLY (handler.go's CreateBillingLine/UpdateBillingLine and the tax
 	// link handlers), never trusted from the client. Same formula as
 	// sale.SaleLine.Total (handler.go's computeLineTotal), base is just
@@ -329,6 +326,11 @@ type propertyManagementModule struct{}
 func (m *propertyManagementModule) Name() string { return "propertymanagement" }
 
 func (m *propertyManagementModule) Register() error {
+	// A rent receipt PDF shows in the receipt's chatter and its property's.
+	reports.RegisterTarget("propertymanagement.rentReceipt", reports.Target{
+		Table: "property_management_rent_receipt",
+		Also:  receiptProperty,
+	})
 	if err := orm.Register[PropertyManagement](); err != nil {
 		return err
 	}
@@ -396,5 +398,30 @@ func (m *propertyManagementModule) Migrate(ctx context.Context, db *orm.DB) erro
 	`); err != nil {
 		return fmt.Errorf("propertymanagement: backfill generated_at: %w", err)
 	}
+	// A billing line's former single tax_rate becomes a tax link (same total).
+	if err := orm.Transact(ctx, db, func(tx *orm.Tx) error {
+		return sale.ConvertRateColumn(ctx, tx, "property_management_billing_line",
+			"property_management_billing_line_tax", "property_management_billing_line_id")
+	}); err != nil {
+		return fmt.Errorf("propertymanagement: convert billing line tax rates: %w", err)
+	}
 	return nil
+}
+
+// receiptProperty is the property a rent receipt belongs to: a tenant's
+// receipt (child row) reaches it through its month's parent row.
+func receiptProperty(ctx context.Context, ex orm.Executor, tenant, id uuid.UUID) ([]reports.Anchor, error) {
+	var property *uuid.UUID
+	err := ex.QueryRow(ctx, `
+		SELECT COALESCE(r.property_management_id, p.property_management_id)
+		FROM property_management_rent_receipt r
+		LEFT JOIN property_management_rent_receipt p ON p.id = r.parent_id AND p.tenant_id = r.tenant_id
+		WHERE r.id = $1 AND r.tenant_id = $2`, id, tenant).Scan(&property)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && property == nil) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return []reports.Anchor{{Table: "property_management", ID: *property}}, nil
 }

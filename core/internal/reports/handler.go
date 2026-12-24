@@ -1,8 +1,8 @@
 package reports
 
 import (
-	"bytes"
 	"context"
+	"core/internal/httperr"
 	"errors"
 	"fmt"
 	"net/http"
@@ -11,7 +11,9 @@ import (
 	"time"
 
 	"core/internal/auth"
+	"core/internal/chatter"
 	"core/internal/pictures"
+	"core/orm"
 
 	"github.com/labstack/echo/v5"
 )
@@ -41,6 +43,11 @@ type Handler struct {
 	tokens       tokenIssuer
 	permissions  permissionSource
 	frontendBase string
+	// Set by WithArchive: every output is then recorded (archive.go).
+	db       *orm.DB
+	outputs  *orm.Repository[ReportArchive]
+	messages *orm.Repository[chatter.ChatterMessage]
+	live     liveSender // set by WithLive (archive.go)
 }
 
 // NewHandler constructs the reports Handler. frontendBase is core-front's
@@ -72,23 +79,23 @@ func (h *Handler) GeneratePDF(c *echo.Context) error {
 	name := c.Param("name")
 	recordID := c.Param("id")
 	if name == "" || recordID == "" {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "name and id are required.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "name and id are required.")
 	}
 
-	pdf, err := h.Render(ctx, identity, name, recordID)
+	pdf, err := h.render(ctx, identity, name, recordID)
 	if errors.Is(err, ErrForbidden) {
-		return errorJSON(c, http.StatusForbidden, "FORBIDDEN", "Insufficient permissions.")
+		return httperr.Write(c, http.StatusForbidden, "FORBIDDEN", "Insufficient permissions.")
 	}
 	if errors.Is(err, ErrRenderFailed) {
-		return errorJSON(c, http.StatusBadGateway, "RENDER_FAILED", "Could not generate the report.")
+		return httperr.Write(c, http.StatusBadGateway, "RENDER_FAILED", "Could not generate the report.")
 	}
 	if err != nil {
 		return err
 	}
 
-	key := fmt.Sprintf("reports/%s/%s/%s/%d.pdf", identity.TenantID, name, recordID, time.Now().UTC().Unix())
-	if err := h.objects.Put(ctx, key, "application/pdf", int64(len(pdf)), bytes.NewReader(pdf)); err != nil {
-		return fmt.Errorf("reports: store pdf: %w", err)
+	key, err := h.keep(ctx, identity, name, recordID, pdf)
+	if err != nil {
+		return err
 	}
 
 	return c.JSON(http.StatusCreated, map[string]string{
@@ -105,8 +112,14 @@ var ErrRenderFailed = errors.New("reports: render failed")
 // Render renders one record's report to PDF bytes as identity — the same
 // report:<name>:read check and short-lived print token GeneratePDF uses, but
 // nothing stored: for a backend flow that needs the bytes themselves (e.g.
-// sale's quote/invoice Send, which attaches the PDF to an email).
+// sale's quote/invoice Send, which attaches the PDF to an email). Such a
+// flow then calls Record in its own transaction, so the PDF is kept and
+// shown in the chatter only if what it documents commits.
 func (h *Handler) Render(ctx context.Context, identity auth.Identity, name, recordID string) ([]byte, error) {
+	return h.render(ctx, identity, name, recordID)
+}
+
+func (h *Handler) render(ctx context.Context, identity auth.Identity, name, recordID string) ([]byte, error) {
 	required := "report:" + name + ":read"
 	allowed, err := h.permissions.Has(ctx, identity.Roles, required)
 	if err != nil {
@@ -154,26 +167,16 @@ func (h *Handler) DownloadPDF(c *echo.Context) error {
 	key := c.QueryParam("key")
 	tenantPrefix := "reports/" + identity.TenantID.String() + "/"
 	if key == "" || !strings.HasPrefix(key, tenantPrefix) {
-		return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "No such report.")
+		return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "No such report.")
 	}
 
 	body, contentType, err := h.objects.Get(ctx, key)
 	if err != nil {
-		return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "No such report.")
+		return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "No such report.")
 	}
 	defer func() { _ = body.Close() }()
 	if contentType == "" {
 		contentType = "application/pdf"
 	}
 	return c.Stream(http.StatusOK, contentType, body)
-}
-
-func errorJSON(c *echo.Context, status int, code, msg string) error {
-	return c.JSON(status, map[string]any{
-		"error": map[string]any{
-			"code":       code,
-			"message":    msg,
-			"request_id": c.Response().Header().Get(echo.HeaderXRequestID),
-		},
-	})
 }

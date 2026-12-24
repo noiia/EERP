@@ -1,5 +1,5 @@
 'use client'
-import { memo, useCallback, useEffect, useRef, useState, type MouseEvent } from 'react'
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react'
 import Box from '@mui/material/Box'
 import IconButton from '@mui/material/IconButton'
 import Menu from '@mui/material/Menu'
@@ -7,11 +7,12 @@ import MenuItem from '@mui/material/MenuItem'
 import Paper from '@mui/material/Paper'
 import Typography from '@mui/material/Typography'
 import { useTheme } from '@mui/material/styles'
-import { Handle, Position, type Node, type NodeProps } from '@xyflow/react'
+import { BaseEdge, Handle, Position, type Edge, type EdgeProps, type Node, type NodeProps } from '@xyflow/react'
 import { useT } from '../../i18n/translate'
 import { byPrefixAndName, FontAwesomeIcon } from '../icons'
 import { useRelationOps } from '../relation-ops'
-import { useDetailed } from './task-box'
+import { GRID_BUS_DROP } from './auto-layout'
+import { SimpleExport, useDetailed } from './task-box'
 
 // One box of an OBS chart: a contact, a user or free text, with its role title and color.
 // The contact/user label is read through the canvas's cached RelationOps.get.
@@ -38,6 +39,8 @@ export interface ObsBoxData extends Record<string, unknown> {
   onColor: (color: string | null) => Promise<void>
   onDelete: () => void
   onEdit: () => void
+  /** Set when the box has children: folds or unfolds its branch (`hidden` boxes under it while folded). */
+  chevron?: { folded: boolean; hidden: number; onToggle: () => void }
 }
 
 /** The lines under the title: the contact's name and email, the user's name, or the text. */
@@ -67,15 +70,46 @@ function useLines(row: ObsRow): string[] {
   return row.kind === 'text' ? (row.text ? [row.text] : []) : lines
 }
 
-export const ObsBox = memo(function ObsBox({ data, positionAbsoluteX, positionAbsoluteY }: NodeProps<Node<ObsBoxData>>) {
+const FAR_MAX_FONT = 28
+const FAR_MIN_FONT = 10
+
+/** The zoomed-out (and simple export) title: wrapped on words, its font shrunk from 28px
+ * until every line and every word fits the box, so nothing is cropped. */
+export function FarTitle({ text }: { text: string }) {
+  const ref = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    let size = FAR_MAX_FONT
+    el.style.fontSize = `${size}px`
+    // overflowWrap normal: a word longer than the box overflows sideways (caught here) instead of splitting.
+    while (size > FAR_MIN_FONT && (el.scrollHeight > el.clientHeight || el.scrollWidth > el.clientWidth)) {
+      size -= 1
+      el.style.fontSize = `${size}px`
+    }
+  }, [text])
+  return (
+    <Typography
+      ref={ref}
+      data-testid="obs-box-far"
+      sx={{ height: '100%', overflow: 'hidden', lineHeight: 1.2, fontWeight: 600, whiteSpace: 'normal', overflowWrap: 'normal', wordBreak: 'normal' }}
+    >
+      {text}
+    </Typography>
+  )
+}
+
+export const ObsBox = memo(function ObsBox({ data, positionAbsoluteX, positionAbsoluteY, targetPosition }: NodeProps<Node<ObsBoxData>>) {
   const t = useT()
   const theme = useTheme()
   const detailed = useDetailed({ x: positionAbsoluteX, y: positionAbsoluteY, ...OBS_BOX_SIZE })
+  // A simple export prints every box as its zoomed-out form: its color and title only.
+  const simple = useContext(SimpleExport)
   const lines = useLines(data.row)
   const [menu, setMenu] = useState<HTMLElement | null>(null)
   // The color being picked shows at once; one write goes out when the pick is committed.
   const [draft, setDraft] = useState<string | null>(null)
-  const { row, editable } = data
+  const { row, editable, chevron } = data
   const commit = (color: string | null) => {
     setDraft(color)
     void data.onColor(color).finally(() => setDraft(null))
@@ -98,11 +132,12 @@ export const ObsBox = memo(function ObsBox({ data, positionAbsoluteX, positionAb
       variant="outlined"
       data-testid="obs-box"
       onDoubleClick={editable ? data.onEdit : undefined}
-      sx={{ width: OBS_BOX_SIZE.w, height: OBS_BOX_SIZE.h, boxSizing: 'border-box', overflow: 'hidden', position: 'relative', p: 1, pr: editable ? 4 : 1 }}
+      sx={{ width: OBS_BOX_SIZE.w, height: OBS_BOX_SIZE.h, boxSizing: 'border-box', overflow: 'hidden', position: 'relative', p: 1, pr: detailed && !simple && (editable || chevron) ? 4 : 1 }}
       style={{ backgroundColor: bg, color: fg }}
     >
-      <Handle type="target" position={Position.Top} />
-      {detailed ? (
+      {/* A box in a grid of siblings is entered from the left (the renderer sets targetPosition). */}
+      <Handle type="target" position={targetPosition ?? Position.Top} />
+      {detailed && !simple ? (
         <>
           <Typography variant="subtitle2" sx={{ fontWeight: 700 }} noWrap>{row.title}</Typography>
           {lines.map((l, i) => (
@@ -124,11 +159,30 @@ export const ObsBox = memo(function ObsBox({ data, positionAbsoluteX, positionAb
               </Menu>
             </Box>
           ) : null}
+          {chevron ? (
+            <Box className="nodrag" onDoubleClick={stop} sx={{ position: 'absolute', bottom: 2, right: 2, display: 'flex', alignItems: 'center' }}>
+              {chevron.folded ? <Typography variant="caption" sx={{ fontWeight: 600 }}>{`+${chevron.hidden}`}</Typography> : null}
+              <IconButton size="small" aria-label={chevron.folded ? t('Expand') : t('Collapse')} onClick={chevron.onToggle} sx={{ color: 'inherit' }}>
+                <FontAwesomeIcon icon={byPrefixAndName.fas[chevron.folded ? 'chevron-right' : 'chevron-down']} />
+              </IconButton>
+            </Box>
+          ) : null}
         </>
       ) : (
-        <Typography noWrap sx={{ fontSize: 28, lineHeight: 1.4, fontWeight: 600 }}>{row.title || lines[0]}</Typography>
+        <FarTitle text={row.title || lines[0] || ''} />
       )}
       <Handle type="source" position={Position.Bottom} />
     </Paper>
   )
 })
+
+export type BusEdgeType = Edge<{ trunk: number }, 'bus'>
+
+/** The line to a child laid out in a grid (layoutTreeGrid): down from the parent to the bus
+ * GRID_BUS_DROP below it, across to the trunk `trunk` px left of the child, down to the child's
+ * middle, then into its left side. Relative to both ends, so it follows a hand move. */
+export function BusEdge({ sourceX, sourceY, targetX, targetY, data, markerEnd, style, interactionWidth }: EdgeProps<BusEdgeType>) {
+  const busY = sourceY + GRID_BUS_DROP
+  const trunkX = targetX - (data?.trunk ?? 0)
+  return <BaseEdge path={`M${sourceX},${sourceY}V${busY}H${trunkX}V${targetY}H${targetX}`} markerEnd={markerEnd} style={style} interactionWidth={interactionWidth} />
+}

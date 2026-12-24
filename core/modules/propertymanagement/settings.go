@@ -2,7 +2,7 @@ package propertymanagement
 
 import (
 	"context"
-	"encoding/json"
+	"core/internal/httperr"
 	"net/http"
 
 	"core/internal/auth"
@@ -24,49 +24,18 @@ type Settings struct {
 	DisplayTaxesOnReport bool `json:"display_taxes_on_report"`
 }
 
+// SettingsDef is the setting's definition: tenant-wide, zero value by default.
+var SettingsDef = settings.Def[Settings]{Key: SettingsKey, Default: func() Settings { return Settings{} }}
+
 // LoadSettings reads the tenant's settings; absent reads as the zero value.
 func LoadSettings(ctx context.Context, store *settings.Repository, tenant uuid.UUID) (Settings, error) {
-	var s Settings
-	raw, ok, err := store.Get(ctx, tenant, uuid.Nil, SettingsKey)
-	if err != nil || !ok || raw == "" {
-		return s, err
-	}
-	err = json.Unmarshal([]byte(raw), &s)
-	return s, err
+	return SettingsDef.Load(ctx, settings.Source{Store: store}, tenant, uuid.Nil)
 }
 
-// GetSettings handles GET /api/v1/settings/propertymanagement
-// (settings:propertymanagement:read, route-derived).
-func (h *Handler) GetSettings(c *echo.Context) error {
-	ctx := c.Request().Context()
-	identity, ok := auth.IdentityFromContext(ctx)
-	if !ok {
-		return echo.NewHTTPError(http.StatusUnauthorized, "authentication required")
-	}
-	s, err := LoadSettings(ctx, h.settingsStore, identity.TenantID)
-	if err != nil {
-		return err
-	}
-	return c.JSON(http.StatusOK, s)
-}
-
-// PutSettings handles PUT /api/v1/settings/propertymanagement
-// (settings:propertymanagement:write, route-derived).
-func (h *Handler) PutSettings(c *echo.Context) error {
-	ctx := c.Request().Context()
-	identity, ok := auth.IdentityFromContext(ctx)
-	if !ok {
-		return echo.NewHTTPError(http.StatusUnauthorized, "authentication required")
-	}
-	var in Settings
-	if err := json.NewDecoder(c.Request().Body).Decode(&in); err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, "malformed body")
-	}
-	raw, _ := json.Marshal(in)
-	if err := h.settingsStore.Set(ctx, identity.TenantID, uuid.Nil, SettingsKey, string(raw)); err != nil {
-		return err
-	}
-	return c.JSON(http.StatusOK, in)
+// MountSettings serves GET|PUT /settings/propertymanagement
+// (settings:propertymanagement:*, route-derived).
+func (h *Handler) MountSettings(g *echo.Group) {
+	settings.Mount(g, "/propertymanagement", SettingsDef, settings.Source{Store: h.settingsStore})
 }
 
 // GetRentReceipt handles GET /api/v1/property_management_rent_receipt/:id:
@@ -82,11 +51,11 @@ func (h *Handler) GetRentReceipt(c *echo.Context) error {
 	}
 	id, err := echo.PathParam[uuid.UUID](c, "id")
 	if err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "invalid id format")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "invalid id format")
 	}
 	receipt, err := findOwned(ctx, h.rentReceipts, id, identity.TenantID)
 	if err != nil {
-		return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "Rent receipt not found.")
+		return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "Rent receipt not found.")
 	}
 	s, err := LoadSettings(ctx, h.settingsStore, identity.TenantID)
 	if err != nil {

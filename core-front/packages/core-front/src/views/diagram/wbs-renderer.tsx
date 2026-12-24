@@ -1,11 +1,21 @@
 'use client'
 import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
+import Checkbox from '@mui/material/Checkbox'
+import ListItemText from '@mui/material/ListItemText'
+import Menu from '@mui/material/Menu'
+import MenuItem from '@mui/material/MenuItem'
 import Typography from '@mui/material/Typography'
+import { useTheme } from '@mui/material/styles'
 import { MarkerType, Position, type Connection, type Edge, type Node } from '@xyflow/react'
 import '@xyflow/react/dist/style.css'
 import { serializeError, toApiError, type SerializedError } from '../../api/errors'
-import type { WbsDeliverablesConfig } from '../../api/view-fields'
+import { pinnedId, type GanttExchangeConfig, type GanttScheduleConfig, type WbsDeliverablesConfig } from '../../api/view-fields'
+import { useUiStore } from '../ui-store'
+import { criticalityPresent, criticalityVars, round1, scheduleDate, scheduleSummary, taskClassMark } from '../criticality'
+import { useSchedule } from '../use-schedule'
+import { CriticalFilterSelect, CriticalityBadge, passesFilter } from '../critical-path-controls'
+import { DIM_OPACITY } from '../highlight'
 import type { EntityListOptions } from '../../api/list-options'
 import { usePermission } from '../../auth/Can'
 import { useT } from '../../i18n/translate'
@@ -19,9 +29,12 @@ import { useRelationOps } from '../relation-ops'
 import { layoutWbs } from './auto-layout'
 import { DELIVERABLE_BOX_SIZE, type DeliverableBoxData } from './deliverable-box'
 import { DiagramCanvas, DiagramCapNotice, DiagramLoading, useDiagramRecords } from './diagram-canvas'
+import { ToolButton } from './toolbar'
+import { ExchangeMenu } from '../exchange/exchange-menu'
 import { useUndoHistory } from './history'
 import type { Point } from './collide'
 import { colorTagsFieldOf, useRecordColors } from '../use-record-colors'
+import { colorGroupItems, markOf, WBS } from '../legend/legend'
 import { boxFieldOf, LABEL_BOX_SIZE, STACK_HANDLE, TASK_BOX_SIZE, type LabelBoxData, type TaskBoxData } from './task-box'
 import { buildWbs, canReparent } from './wbs'
 
@@ -33,7 +46,6 @@ import { buildWbs, canReparent } from './wbs'
 // deleting one clears the child's parent, dragging an end moves the link. The server
 // renumbers the order after each, so the records are read again.
 
-const FOLDED_COLOR = '#ed6c02'
 const GROUP = 'group:'
 /** The row the deliverable footer sits on: this far below the lowest drawn box. */
 const DELIVERABLE_FOOTER_GAP = 48
@@ -43,8 +55,12 @@ const DELIVERABLE = 'deliverable:'
 /** Item ids per `in[id]=` read (the same chunk size the relation labels use). */
 const DELIVERABLE_CHUNK = 100
 /** From this task level on (1 = a top task, so `1.1.1`), children stack vertically under their
- * parent, each joined by an elbow from the parent's left side. */
+ * parent, each joined by an elbow from the parent's left side — except a level-3 family showing
+ * level-4 tasks, which spreads in a row of column headers. */
 const STACK_LEVEL = 3
+/** The Layers menu's names for levels 1, 2, 3…: "Layer X", "Layer X.Y", "Layer X.Y.Z". */
+const LAYER_LETTERS = 'XYZWVUTS'
+export const layerName = (level: number) => Array.from({ length: level }, (_, i) => LAYER_LETTERS[i % LAYER_LETTERS.length]).join('.')
 
 export interface WbsRendererProps<T extends HasId> {
   descriptor: ViewDescriptor
@@ -64,8 +80,13 @@ export interface WbsRendererProps<T extends HasId> {
   deliverables?: WbsDeliverablesConfig
   onRecordsChange?: (records: T[]) => void
   serverOptions?: EntityListOptions
+  /** Set ⇒ the pinned scope's plan exchange menu (ADR-042), in the canvas toolbar. */
+  exchange?: GanttExchangeConfig
   /** ViewModeDefaults.colorTagsField: each box shows its color groups as a bar along its top. */
   colorTagsField?: string
+  /** Set ⇒ the pinned scope's schedule (criticality.ts): a class badge, outline and slack
+   * on each task box, and the "critical only" filter. */
+  schedule?: GanttScheduleConfig
 }
 
 export function WbsRenderer<T extends HasId>({
@@ -80,16 +101,31 @@ export function WbsRenderer<T extends HasId>({
   deliverables,
   onRecordsChange,
   serverOptions,
+  exchange,
   colorTagsField,
+  schedule: scheduleConfig,
 }: WbsRendererProps<T>) {
   const t = useT()
+  const theme = useTheme()
+  const schedulePin = scheduleConfig ? pinnedId(serverOptions, scheduleConfig.scopeField) : null
+  const criticalOn = useUiStore((s) => s.criticalPath.show)
+  const criticalFilter = useUiStore((s) => s.criticalPath.filter)
+  const setCriticalPath = useUiStore((s) => s.setCriticalPath)
+  const server = useSchedule(scheduleConfig, schedulePin, { enabled: criticalOn })
+  const sched = criticalOn && server && !server.cycle ? server : null
+  const linkColor = markOf(WBS, 'wbs.link', theme).color
   const router = useRouter()
   const { format } = useNumberFormat()
   const { entity, formPath } = descriptor
   const canWrite = usePermission(`${entity}:${entity}:write`)
   const loaded = useDiagramRecords(entity, serverOptions, initialData)
+  const exchangePin = exchange ? pinnedId(serverOptions, exchange.scopeField) : null
+  const exchangeMenu =
+    exchange && exchangePin ? (
+      <ExchangeMenu config={exchange} scopeId={exchangePin} variant="menuItems" onImported={loaded.reload} />
+    ) : null
   const [rows, setRows] = useState(loaded.records)
-  const { colors } = useRecordColors(entity, colorTagsFieldOf(descriptor, colorTagsField), rows.map((r) => r.id))
+  const { colors, groups } = useRecordColors(entity, colorTagsFieldOf(descriptor, colorTagsField), rows.map((r) => r.id))
   const [seen, setSeen] = useState(loaded.records)
   if (seen !== loaded.records) {
     setSeen(loaded.records)
@@ -135,7 +171,31 @@ export function WbsRenderer<T extends HasId>({
     }
     return levels.get(id)!
   }
-  const stacked = (id: string) => levelOf(id) >= STACK_LEVEL
+  const shown = new Set(visible)
+  // Level 3 stacks unless one of its siblings shows level-4 children: then the level-3 siblings
+  // spread side by side as column headers, each with its children stacked under it.
+  const stacked = (id: string) => {
+    const level = levelOf(id)
+    if (level !== STACK_LEVEL) return level > STACK_LEVEL
+    return !nodes[nodes[id].parentId!].children.some((s) => nodes[s].children.some((c) => shown.has(c)))
+  }
+
+  // ---- Layers menu: one checkbox per task level. Level k shows while every box of level
+  // k-1 (0 = the group roots) that has children is unfolded; unticking it folds them all,
+  // ticking it unfolds every box above it. The folds are the canvas's own, so the export
+  // and the saved layout follow.
+  const [layersAnchor, setLayersAnchor] = useState<HTMLElement | null>(null)
+  const parentsAt = (level: number) => Object.keys(nodes).filter((id) => nodes[id].children.length && levelOf(id) === level)
+  const maxLevel = Math.max(0, ...Object.keys(nodes).map(levelOf))
+  const layers = Array.from({ length: maxLevel }, (_, i) => {
+    const level = i + 1
+    const above = Object.keys(nodes).filter((id) => nodes[id].children.length && levelOf(id) < level)
+    const own = parentsAt(level - 1)
+    const shut = above.filter((id) => foldedSet.has(id)).length
+    return { level, checked: shut === 0, indeterminate: shut > 0 && own.some((id) => !foldedSet.has(id)), disabled: own.length === 0, own, above }
+  })
+  const toggleLayer = (l: (typeof layers)[number]) =>
+    setFolded((f) => (l.checked ? [...new Set([...f, ...l.own])] : f.filter((id) => !l.above.includes(id))))
   const groupIds = roots.filter((id) => id.startsWith(GROUP))
   const labelOf = useRelationLabels(
     groupDescriptor ? [groupDescriptor] : [],
@@ -146,7 +206,7 @@ export function WbsRenderer<T extends HasId>({
   const toggle = (id: string) => setFolded((f) => (f.includes(id) ? f.filter((x) => x !== id) : [...f, id]))
   const footer = (id: string) =>
     foldedSet.has(id) ? (
-      <Typography variant="caption" sx={{ color: FOLDED_COLOR, display: 'block', mt: 0.5 }}>
+      <Typography variant="caption" sx={{ display: 'block', mt: 0.5 }} style={{ color: markOf(WBS, 'wbs.folded', theme).color }}>
         {(nodes[id].hiddenCount === 1 ? t('+1 task · {h} h') : t('+{n} tasks · {h} h'))
           .replace('{n}', String(nodes[id].hiddenCount))
           .replace('{h}', format(Math.round(nodes[id].hiddenHours * 100) / 100))}
@@ -259,6 +319,10 @@ export function WbsRenderer<T extends HasId>({
       return { id, type: 'label', position: { x: 0, y: 0 }, width: LABEL_BOX_SIZE.w, height: LABEL_BOX_SIZE.h, data }
     }
     const record = byId.get(id)!
+    const task = sched?.tasks.get(id)
+    const mark = task && task.criticality !== 'normal' ? taskClassMark(task.criticality, theme, 'box', theme.palette.background.paper) : null
+    // The "critical only" filter fades the others instead of removing them: the tree stays whole.
+    const filteredOut = sched && !passesFilter(task?.criticality, criticalFilter)
     const data: TaskBoxData = {
       record: values(record),
       title: titleOf(record),
@@ -274,13 +338,30 @@ export function WbsRenderer<T extends HasId>({
         if (formPath) router.push(erpPath(formPath.replace(':id', id)))
       },
       chevron: chevron(id),
-      footer: footer(id),
+      footer: task ? (
+        <>
+          {footer(id)}
+          <Typography variant="caption" component="div" color="text.secondary" title={scheduleSummary(task, sched!, t, (d) => scheduleDate(sched!, d).toLocaleDateString())}>
+            {t('Slack: {n} d').replace('{n}', String(round1(task.slack)))}
+          </Typography>
+        </>
+      ) : (
+        footer(id)
+      ),
+      badges: task ? <CriticalityBadge criticality={task.criticality} /> : undefined,
       colors: colors.get(id),
       relationLabel,
     }
-    return { id, position: { x: 0, y: 0 }, data, ...(stacked(id) ? { targetPosition: Position.Left } : {}) }
+    return {
+      id,
+      position: { x: 0, y: 0 },
+      data,
+      ...(mark || filteredOut
+        ? { style: { ...(mark ? { outline: `${mark.width}px ${mark.dash ? 'dashed' : 'solid'} ${mark.outline}`, borderRadius: 4 } : {}), ...(filteredOut ? { opacity: DIM_OPACITY } : {}) } }
+        : {}),
+      ...(stacked(id) ? { targetPosition: Position.Left } : {}),
+    }
   })
-  const shown = new Set(visible)
   const edges: Edge[] = [...deliverableEdges, ...visible.flatMap((id) => {
     const p = nodes[id].parentId
     // A group root's line isn't a parent link: it can't be deleted or moved.
@@ -288,8 +369,20 @@ export function WbsRenderer<T extends HasId>({
     if (!p || !shown.has(p)) return []
     // A stacked child: an elbow down the parent's left side, then right into the child.
     const elbow = stacked(id) ? { type: 'step', sourceHandle: STACK_HANDLE } : {}
-    return [{ id: `${p}->${id}`, source: p, target: id, deletable: link, reconnectable: link, ...elbow }]
+    return [{ id: `${p}->${id}`, source: p, target: id, deletable: link, reconnectable: link, style: { stroke: linkColor }, ...elbow }]
   })]
+
+  // The legend lists what this view draws.
+  const present = new Set<string>()
+  for (const id of visible) {
+    present.add(nodes[id].kind === 'group' ? 'wbs.group' : 'wbs.task')
+    if (foldedSet.has(id)) present.add('wbs.folded')
+    if (nodes[id].parentId && shown.has(nodes[id].parentId!)) present.add('wbs.link')
+    if (deliverablesReady && (tiled(id) || isTopTask(id))) present.add(deliverableById.has(deliverableOf(id) ?? '') ? 'wbs.deliverable' : 'wbs.deliverableEmpty')
+  }
+  if (sched) for (const k of criticalityPresent('wbs', sched, visible.filter((id) => nodes[id].kind !== 'group'))) present.add(k)
+  const usedColors = new Set(visible.flatMap((id) => colors.get(id) ?? []))
+  const legend = { defs: WBS, present, vars: criticalityVars(sched), extra: colorGroupItems(new Map([...groups].filter(([c]) => usedColors.has(c))), t) }
 
   const groupOf = (target: string) =>
     target.startsWith(GROUP) ? target.slice(GROUP.length) : str(values(byId.get(target)!)[groupField!])
@@ -411,6 +504,7 @@ export function WbsRenderer<T extends HasId>({
         entity={entity}
         mode="wbs"
         title={t('WBS')}
+        simpleExport
         nodes={rfNodes}
         edges={edges}
         extraNodes={extraDeliverableNodes}
@@ -424,8 +518,31 @@ export function WbsRenderer<T extends HasId>({
         onInsert={canWrite ? onInsert : undefined}
         canInsert={canInsert}
         history={history}
-        legend={[{ color: FOLDED_COLOR, label: t('Folded branch') }]}
+        legend={legend}
+        toolbarExtra={
+          <>
+            {layers.length ? (
+              <ToolButton icon="layer-group" label={t('Layers')} aria-haspopup="menu" onClick={(e) => setLayersAnchor(e.currentTarget)} />
+            ) : null}
+            {schedulePin ? <ToolButton icon="route" label={t('Critical path')} aria-pressed={criticalOn} onClick={() => setCriticalPath({ show: !criticalOn })} /> : null}
+            {sched ? <CriticalFilterSelect value={criticalFilter} onChange={(filter) => setCriticalPath({ filter })} /> : null}
+            {exchangeMenu}
+          </>
+        }
       />
+      <Menu
+        open={!!layersAnchor}
+        onClose={() => setLayersAnchor(null)}
+        anchorEl={layersAnchor}
+        data-testid="wbs-layers-menu"
+      >
+        {layers.map((l) => (
+          <MenuItem key={l.level} dense disabled={l.disabled} onClick={() => toggleLayer(l)}>
+            <Checkbox size="small" checked={l.checked} indeterminate={!l.checked && l.indeterminate} tabIndex={-1} sx={{ p: 0.5, mr: 1 }} />
+            <ListItemText primary={t('Layer {n}').replace('{n}', layerName(l.level))} />
+          </MenuItem>
+        ))}
+      </Menu>
     </>
   )
 }

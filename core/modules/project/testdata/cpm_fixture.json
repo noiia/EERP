@@ -1,0 +1,149 @@
+{
+  "_comment": "The critical path method, shared by schedule.go (schedule) and pert.ts (computePert). A link has an optional type (fs default, ss, ff, sf) and lag (days). Durations are planned hours / 8; the origin is the earliest dateStart. expect: es, ef, ls, lf, slack (total float), free (free float), drag (null when not a zero-float critical activity), critical.",
+  "cases": [
+    {
+      "name": "drag: the worked example (A to E critical, F, G, H in parallel)",
+      "tasks": [
+        {"id": "A", "plannedHours": 80}, {"id": "B", "plannedHours": 160}, {"id": "C", "plannedHours": 40},
+        {"id": "D", "plannedHours": 80}, {"id": "E", "plannedHours": 160}, {"id": "F", "plannedHours": 40},
+        {"id": "G", "plannedHours": 40}, {"id": "H", "plannedHours": 40}
+      ],
+      "links": [
+        {"from": "A", "to": "B"}, {"from": "A", "to": "F"}, {"from": "A", "to": "H"}, {"from": "B", "to": "C"},
+        {"from": "F", "to": "C"}, {"from": "C", "to": "D"}, {"from": "C", "to": "G"}, {"from": "H", "to": "D"},
+        {"from": "D", "to": "E"}, {"from": "G", "to": "E"}
+      ],
+      "end": null,
+      "finish": 65,
+      "expect": {
+        "A": {"es": 0, "ef": 10, "ls": 0, "lf": 10, "slack": 0, "free": 0, "drag": 10, "critical": true},
+        "B": {"es": 10, "ef": 30, "ls": 10, "lf": 30, "slack": 0, "free": 0, "drag": 15, "critical": true},
+        "C": {"es": 30, "ef": 35, "ls": 30, "lf": 35, "slack": 0, "free": 0, "drag": 5, "critical": true},
+        "D": {"es": 35, "ef": 45, "ls": 35, "lf": 45, "slack": 0, "free": 0, "drag": 5, "critical": true},
+        "E": {"es": 45, "ef": 65, "ls": 45, "lf": 65, "slack": 0, "free": 0, "drag": 20, "critical": true},
+        "F": {"es": 10, "ef": 15, "ls": 25, "lf": 30, "slack": 15, "free": 15, "drag": null, "critical": false},
+        "G": {"es": 35, "ef": 40, "ls": 40, "lf": 45, "slack": 5, "free": 5, "drag": null, "critical": false},
+        "H": {"es": 10, "ef": 15, "ls": 30, "lf": 35, "slack": 20, "free": 20, "drag": null, "critical": false}
+      }
+    },
+    {
+      "name": "a start date holds a task back: its predecessor gets float",
+      "tasks": [
+        {"id": "P", "plannedHours": 8, "dateStart": "2026-01-05T00:00:00Z"},
+        {"id": "Q", "plannedHours": 8, "dateStart": "2026-01-09T00:00:00Z"},
+        {"id": "R", "plannedHours": 16}
+      ],
+      "links": [{"from": "P", "to": "Q"}],
+      "end": null,
+      "finish": 5,
+      "expect": {
+        "P": {"es": 0, "ef": 1, "ls": 3, "lf": 4, "slack": 3, "free": 3, "drag": null, "critical": false},
+        "Q": {"es": 4, "ef": 5, "ls": 4, "lf": 5, "slack": 0, "free": 0, "drag": 1, "critical": true},
+        "R": {"es": 0, "ef": 2, "ls": 3, "lf": 5, "slack": 3, "free": 3, "drag": null, "critical": false}
+      }
+    },
+    {
+      "name": "a summary task is its subtasks: its own hours are ignored and its links reach every leaf",
+      "tasks": [
+        {"id": "S", "plannedHours": 80},
+        {"id": "s1", "plannedHours": 8, "parentId": "S"},
+        {"id": "s2", "plannedHours": 16, "parentId": "S"},
+        {"id": "X", "plannedHours": 8}
+      ],
+      "links": [{"from": "s1", "to": "s2"}, {"from": "S", "to": "X"}],
+      "end": null,
+      "finish": 4,
+      "expect": {
+        "S": {"es": 0, "ef": 3, "ls": 0, "lf": 3, "slack": 0, "free": 0, "drag": null, "critical": false},
+        "s1": {"es": 0, "ef": 1, "ls": 0, "lf": 1, "slack": 0, "free": 0, "drag": 1, "critical": true},
+        "s2": {"es": 1, "ef": 3, "ls": 1, "lf": 3, "slack": 0, "free": 0, "drag": 2, "critical": true},
+        "X": {"es": 3, "ef": 4, "ls": 3, "lf": 4, "slack": 0, "free": 0, "drag": 1, "critical": true}
+      }
+    },
+    {
+      "name": "an end point: the longest path to G is critical even with float, the project's other critical tasks are not",
+      "tasks": [
+        {"id": "A", "plannedHours": 80}, {"id": "B", "plannedHours": 160}, {"id": "C", "plannedHours": 40},
+        {"id": "D", "plannedHours": 80}, {"id": "E", "plannedHours": 160}, {"id": "F", "plannedHours": 40},
+        {"id": "G", "plannedHours": 40}, {"id": "H", "plannedHours": 40}
+      ],
+      "links": [
+        {"from": "A", "to": "B"}, {"from": "A", "to": "F"}, {"from": "A", "to": "H"}, {"from": "B", "to": "C"},
+        {"from": "F", "to": "C"}, {"from": "C", "to": "D"}, {"from": "C", "to": "G"}, {"from": "H", "to": "D"},
+        {"from": "D", "to": "E"}, {"from": "G", "to": "E"}
+      ],
+      "end": ["G"],
+      "finish": 65,
+      "expect": {
+        "A": {"es": 0, "ef": 10, "ls": 0, "lf": 10, "slack": 0, "free": 0, "drag": 10, "critical": true},
+        "B": {"es": 10, "ef": 30, "ls": 10, "lf": 30, "slack": 0, "free": 0, "drag": 15, "critical": true},
+        "C": {"es": 30, "ef": 35, "ls": 30, "lf": 35, "slack": 0, "free": 0, "drag": 5, "critical": true},
+        "D": {"es": 35, "ef": 45, "ls": 35, "lf": 45, "slack": 0, "free": 0, "drag": null, "critical": false},
+        "E": {"es": 45, "ef": 65, "ls": 45, "lf": 65, "slack": 0, "free": 0, "drag": null, "critical": false},
+        "F": {"es": 10, "ef": 15, "ls": 25, "lf": 30, "slack": 15, "free": 15, "drag": null, "critical": false},
+        "G": {"es": 35, "ef": 40, "ls": 40, "lf": 45, "slack": 5, "free": 5, "drag": null, "critical": true},
+        "H": {"es": 10, "ef": 15, "ls": 30, "lf": 35, "slack": 20, "free": 20, "drag": null, "critical": false}
+      }
+    },
+    {"name": "relation FS, lag 3: B starts 3 days after A finishes", "tasks": [{"id": "A", "plannedHours": 80}, {"id": "B", "plannedHours": 40}], "links": [{"from": "A", "to": "B", "lag": 3}], "end": null, "finish": 18,
+      "expect": {
+        "A": {"es": 0, "ef": 10, "ls": 0, "lf": 10, "slack": 0, "free": 0, "drag": 10, "critical": true},
+        "B": {"es": 13, "ef": 18, "ls": 13, "lf": 18, "slack": 0, "free": 0, "drag": 5, "critical": true}
+      }
+    },
+    {"name": "relation FS, lag -2 (a lead): B starts 2 days before A finishes", "tasks": [{"id": "A", "plannedHours": 80}, {"id": "B", "plannedHours": 40}], "links": [{"from": "A", "to": "B", "lag": -2}], "end": null, "finish": 13,
+      "expect": {
+        "A": {"es": 0, "ef": 10, "ls": 0, "lf": 10, "slack": 0, "free": 0, "drag": 10, "critical": true},
+        "B": {"es": 8, "ef": 13, "ls": 8, "lf": 13, "slack": 0, "free": 0, "drag": 5, "critical": true}
+      }
+    },
+    {"name": "relation SS, lag 0: B starts with A and carries float", "tasks": [{"id": "A", "plannedHours": 80}, {"id": "B", "plannedHours": 40}], "links": [{"from": "A", "to": "B", "type": "ss"}], "end": null, "finish": 10,
+      "expect": {
+        "A": {"es": 0, "ef": 10, "ls": 0, "lf": 10, "slack": 0, "free": 0, "drag": 10, "critical": true},
+        "B": {"es": 0, "ef": 5, "ls": 5, "lf": 10, "slack": 5, "free": 5, "drag": null, "critical": false}
+      }
+    },
+    {"name": "relation SS, lag 4", "tasks": [{"id": "A", "plannedHours": 80}, {"id": "B", "plannedHours": 40}], "links": [{"from": "A", "to": "B", "type": "ss", "lag": 4}], "end": null, "finish": 10,
+      "expect": {
+        "A": {"es": 0, "ef": 10, "ls": 0, "lf": 10, "slack": 0, "free": 0, "drag": 10, "critical": true},
+        "B": {"es": 4, "ef": 9, "ls": 5, "lf": 10, "slack": 1, "free": 1, "drag": null, "critical": false}
+      }
+    },
+    {"name": "relation FF, lag 0: B finishes with A", "tasks": [{"id": "A", "plannedHours": 80}, {"id": "B", "plannedHours": 40}], "links": [{"from": "A", "to": "B", "type": "ff"}], "end": null, "finish": 10,
+      "expect": {
+        "A": {"es": 0, "ef": 10, "ls": 0, "lf": 10, "slack": 0, "free": 0, "drag": 10, "critical": true},
+        "B": {"es": 5, "ef": 10, "ls": 5, "lf": 10, "slack": 0, "free": 0, "drag": 5, "critical": true}
+      }
+    },
+    {"name": "relation FF, lag 2", "tasks": [{"id": "A", "plannedHours": 80}, {"id": "B", "plannedHours": 40}], "links": [{"from": "A", "to": "B", "type": "ff", "lag": 2}], "end": null, "finish": 12,
+      "expect": {
+        "A": {"es": 0, "ef": 10, "ls": 0, "lf": 10, "slack": 0, "free": 0, "drag": 10, "critical": true},
+        "B": {"es": 7, "ef": 12, "ls": 7, "lf": 12, "slack": 0, "free": 0, "drag": 5, "critical": true}
+      }
+    },
+    {"name": "relation SF, lag 0: B finishes when A starts (A held to day 6 by its start date)", "tasks": [{"id": "A", "plannedHours": 80, "dateStart": "2026-01-07T00:00:00Z"}, {"id": "B", "plannedHours": 40, "dateStart": "2026-01-01T00:00:00Z"}], "links": [{"from": "A", "to": "B", "type": "sf"}], "end": null, "finish": 16,
+      "expect": {
+        "A": {"es": 6, "ef": 16, "ls": 6, "lf": 16, "slack": 0, "free": 0, "drag": 10, "critical": true},
+        "B": {"es": 1, "ef": 6, "ls": 11, "lf": 16, "slack": 10, "free": 10, "drag": null, "critical": false}
+      }
+    },
+    {"name": "a start date later than the link allows wins: the link carries float", "tasks": [{"id": "A", "plannedHours": 80, "dateStart": "2026-01-01T00:00:00Z"}, {"id": "B", "plannedHours": 40, "dateStart": "2026-01-13T00:00:00Z"}], "links": [{"from": "A", "to": "B"}], "end": null, "finish": 17,
+      "expect": {
+        "A": {"es": 0, "ef": 10, "ls": 2, "lf": 12, "slack": 2, "free": 2, "drag": null, "critical": false},
+        "B": {"es": 12, "ef": 17, "ls": 12, "lf": 17, "slack": 0, "free": 0, "drag": 5, "critical": true}
+      }
+    },
+    {"name": "a link later than the start date wins", "tasks": [{"id": "A", "plannedHours": 80, "dateStart": "2026-01-01T00:00:00Z"}, {"id": "B", "plannedHours": 40, "dateStart": "2026-01-04T00:00:00Z"}], "links": [{"from": "A", "to": "B"}], "end": null, "finish": 15,
+      "expect": {
+        "A": {"es": 0, "ef": 10, "ls": 0, "lf": 10, "slack": 0, "free": 0, "drag": 10, "critical": true},
+        "B": {"es": 10, "ef": 15, "ls": 10, "lf": 15, "slack": 0, "free": 0, "drag": 5, "critical": true}
+      }
+    },
+    {"name": "a finish link that would start before the origin is clamped to day 0", "tasks": [{"id": "A", "plannedHours": 40}, {"id": "B", "plannedHours": 80}], "links": [{"from": "A", "to": "B", "type": "ff"}], "end": null, "finish": 10,
+      "expect": {
+        "A": {"es": 0, "ef": 5, "ls": 5, "lf": 10, "slack": 5, "free": 5, "drag": null, "critical": false},
+        "B": {"es": 0, "ef": 10, "ls": 0, "lf": 10, "slack": 0, "free": 0, "drag": 10, "critical": true}
+      }
+    }
+  ]
+}

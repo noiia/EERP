@@ -103,7 +103,7 @@ func TestScheduler_Tick(t *testing.T) {
 		wantChatter bool
 	}{
 		{"due and allowed runs cleanly", "test.ok", &plain, "active", &past, 1, false, false},
-		{"action error is recorded as a failed run", "test.fail", &plain, "active", &past, 1, true, false},
+		{"action error is recorded as a failed run", "test.fail", &plain, "active", &past, 1, true, true},
 		{"missing permission fails and tells the record's chatter", "test.gated", &plain, "active", &past, 1, true, true},
 		{"granted permission runs", "test.gated", &granted, "active", &past, 1, false, false},
 		{"not yet due is left alone", "test.ok", &plain, "active", &future, 0, false, false},
@@ -123,6 +123,7 @@ func TestScheduler_Tick(t *testing.T) {
 	s := NewScheduler(db, auth.NewUserRepository(db), auth.NewPermissionRepository(db), chatter.NewRepository(db), t.TempDir())
 	s.SetNotifier(notify.NewService(notify.NewRepository(db), nil))
 	s.tick(ctx)
+	s.wg.Wait()
 
 	for i, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

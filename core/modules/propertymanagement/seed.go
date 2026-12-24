@@ -2,11 +2,13 @@ package propertymanagement
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
 	"core/internal/auth"
 	"core/orm"
+	"core/orm/model"
 
 	"github.com/google/uuid"
 )
@@ -19,12 +21,12 @@ import (
 // after `make run-back`, without needing the frontend's own Settings -> Developer seed
 // (core-front/CLAUDE.md's dev-seed.ts, which only reaches contact/crm/product/sale/quote).
 //
-// Raw SQL rather than the ORM repositories, mirroring auth.SeedDevAdmin: it keeps this
-// file free of any cross-module Go import for the tenant Contact row — Contact lives in
+// The tenant Contact row stays raw SQL: it keeps this
+// file free of any cross-module Go import for it — Contact lives in
 // contact's UNEXPORTED internal package (core/modules/contact/module.go), and unlike
 // crm's own CRM type it has no exported alias re-exposing it (crm/model.go's own comment
-// explains why an inheriting module needs that re-export at all). Every statement stays
-// idempotent via a fixed id + ON CONFLICT DO NOTHING, safe to run on every startup.
+// explains why an inheriting module needs that re-export at all). The other rows go through
+// Repository.Upsert on a fixed id with DO NOTHING, so every startup can re-run it.
 var (
 	demoContactID          = uuid.MustParse("000000d0-0000-0000-0000-000000000001")
 	demoProperty1ID        = uuid.MustParse("000000d1-0000-0000-0000-000000000001")
@@ -51,84 +53,70 @@ func SeedDemoData(ctx context.Context, db *orm.DB) error {
 	lastPeriod := now.AddDate(0, -1, 0).Format("2006-01")
 	generatedAt := now.AddDate(0, -1, 5)
 
-	statements := []struct {
-		sql  string
-		args []any
-	}{
-		{
-			`INSERT INTO contact (id, tenant_id, name, email, company, status, created_at, updated_at)
-			 VALUES ($1, $2, 'Jean Dupont', 'jean.dupont@example.com', '', 'customer', NOW(), NOW())
-			 ON CONFLICT (id) DO NOTHING`,
-			[]any{demoContactID, auth.DevTenantID},
+	// raw upsert: the contact model is private to the contact module (see above).
+	if _, err := db.Exec(ctx, `INSERT INTO contact (id, tenant_id, name, email, company, status, created_at, updated_at)
+		VALUES ($1, $2, 'Jean Dupont', 'jean.dupont@example.com', '', 'customer', NOW(), NOW())
+		ON CONFLICT (id) DO NOTHING`, demoContactID, auth.DevTenantID); err != nil {
+		return fmt.Errorf("seed property management demo data: %w", err)
+	}
+	at := func(id uuid.UUID) model.BaseModel { return model.BaseModel{ID: id, TenantID: auth.DevTenantID} }
+	property1, property2 := demoProperty1ID, demoProperty2ID
+	streetNo1, streetNo2 := 45, 12
+	parent := demoRentParentID
+	steps := []func() error{
+		func() error {
+			return seedRow(ctx, db, PropertyManagement{BaseModel: at(property1), Name: "Riverside Apartment", AddressNumber: &streetNo1,
+				AddressStreet: "Rue de la Paix", AddressZipCode: "75002", AddressCity: "Paris", AddressCountry: "France",
+				FloorArea: 68.5, LastReceiptMonth: &lastPeriod})
 		},
-		{
-			`INSERT INTO property_management
-			 (id, tenant_id, name, address_number, address_complement, address_street, address_zip_code, address_city, address_state, address_country, floor_area, last_receipt_month, created_at, updated_at)
-			 VALUES ($1, $2, 'Riverside Apartment', 45, '', 'Rue de la Paix', '75002', 'Paris', '', 'France', 68.5, $3, NOW(), NOW())
-			 ON CONFLICT (id) DO NOTHING`,
-			[]any{demoProperty1ID, auth.DevTenantID, lastPeriod},
+		func() error {
+			return seedRow(ctx, db, PropertyManagement{BaseModel: at(property2), Name: "Lakeside Cottage", AddressNumber: &streetNo2,
+				AddressStreet: "Lake View Road", AddressZipCode: "74000", AddressCity: "Annecy", AddressCountry: "France", FloorArea: 120})
 		},
-		{
-			`INSERT INTO property_management
-			 (id, tenant_id, name, address_number, address_complement, address_street, address_zip_code, address_city, address_state, address_country, floor_area, last_receipt_month, created_at, updated_at)
-			 VALUES ($1, $2, 'Lakeside Cottage', 12, '', 'Lake View Road', '74000', 'Annecy', '', 'France', 120, NULL, NOW(), NOW())
-			 ON CONFLICT (id) DO NOTHING`,
-			[]any{demoProperty2ID, auth.DevTenantID},
+		func() error {
+			return seedRow(ctx, db, PropertyManagementTenant{BaseModel: at(demoTenantLinkID), PropertyManagementID: property1, ContactID: demoContactID})
 		},
-		{
-			`INSERT INTO property_management_tenant (id, tenant_id, property_management_id, contact_id, created_at, updated_at)
-			 VALUES ($1, $2, $3, $4, NOW(), NOW()) ON CONFLICT (id) DO NOTHING`,
-			[]any{demoTenantLinkID, auth.DevTenantID, demoProperty1ID, demoContactID},
+		func() error {
+			return seedRow(ctx, db, PropertyManagementEquipment{BaseModel: at(demoEquipmentWaterID), PropertyManagementID: property1,
+				Name: "Water Heater", Quantity: 1, CurrentState: "good", BuyingPrice: 450, BuyingDate: &waterBuyDate})
 		},
-		{
-			`INSERT INTO property_management_equipment
-			 (id, tenant_id, property_management_id, name, quantity, current_state, billing_of_buy, buying_price, buying_date, created_at, updated_at)
-			 VALUES ($1, $2, $3, 'Water Heater', 1, 'good', false, 450.00, $4, NOW(), NOW())
-			 ON CONFLICT (id) DO NOTHING`,
-			[]any{demoEquipmentWaterID, auth.DevTenantID, demoProperty1ID, waterBuyDate},
+		func() error {
+			return seedRow(ctx, db, PropertyManagementEquipment{BaseModel: at(demoEquipmentFridgeID), PropertyManagementID: property1,
+				Name: "Refrigerator", Quantity: 1, CurrentState: "damaged", BuyingPrice: 620, BuyingDate: &fridgeBuyDate})
 		},
-		{
-			`INSERT INTO property_management_equipment
-			 (id, tenant_id, property_management_id, name, quantity, current_state, billing_of_buy, buying_price, buying_date, created_at, updated_at)
-			 VALUES ($1, $2, $3, 'Refrigerator', 1, 'damaged', false, 620.00, $4, NOW(), NOW())
-			 ON CONFLICT (id) DO NOTHING`,
-			[]any{demoEquipmentFridgeID, auth.DevTenantID, demoProperty1ID, fridgeBuyDate},
+		func() error {
+			return seedRow(ctx, db, PropertyManagementEquipmentStatus{BaseModel: at(demoStatusWaterID), PropertyManagementEquipmentID: demoEquipmentWaterID, Date: &waterBuyDate, State: "good"})
 		},
-		{
-			`INSERT INTO property_management_equipment_status (id, tenant_id, property_management_equipment_id, date, state, created_at, updated_at)
-			 VALUES ($1, $2, $3, $4, 'good', NOW(), NOW()) ON CONFLICT (id) DO NOTHING`,
-			[]any{demoStatusWaterID, auth.DevTenantID, demoEquipmentWaterID, waterBuyDate},
+		func() error {
+			return seedRow(ctx, db, PropertyManagementEquipmentStatus{BaseModel: at(demoStatusFridgeGoodID), PropertyManagementEquipmentID: demoEquipmentFridgeID, Date: &fridgeBuyDate, State: "good"})
 		},
-		{
-			`INSERT INTO property_management_equipment_status (id, tenant_id, property_management_equipment_id, date, state, created_at, updated_at)
-			 VALUES ($1, $2, $3, $4, 'good', NOW(), NOW()) ON CONFLICT (id) DO NOTHING`,
-			[]any{demoStatusFridgeGoodID, auth.DevTenantID, demoEquipmentFridgeID, fridgeBuyDate},
+		func() error {
+			return seedRow(ctx, db, PropertyManagementEquipmentStatus{BaseModel: at(demoStatusFridgeBadID), PropertyManagementEquipmentID: demoEquipmentFridgeID, Date: &fridgeBadDate, State: "damaged"})
 		},
-		{
-			`INSERT INTO property_management_equipment_status (id, tenant_id, property_management_equipment_id, date, state, created_at, updated_at)
-			 VALUES ($1, $2, $3, $4, 'damaged', NOW(), NOW()) ON CONFLICT (id) DO NOTHING`,
-			[]any{demoStatusFridgeBadID, auth.DevTenantID, demoEquipmentFridgeID, fridgeBadDate},
+		func() error {
+			return seedRow(ctx, db, PropertyManagementRentReceipt{BaseModel: at(demoRentParentID), PropertyManagementID: &property1, IsParent: true,
+				Period: lastPeriod, GeneratedAt: &generatedAt, PropertyName: "Riverside Apartment",
+				PropertyAddress: "45 Rue de la Paix, 75002 Paris, France", FloorArea: 68.5, TenantNames: "Jean Dupont"})
 		},
-		{
-			`INSERT INTO property_management_rent_receipt
-			 (id, tenant_id, property_management_id, parent_id, is_parent, period, generated_at, property_name, property_address, floor_area, tenant_names, receipt_file, created_at, updated_at)
-			 VALUES ($1, $2, $3, NULL, true, $4, $5, 'Riverside Apartment', '45 Rue de la Paix, 75002 Paris, France', 68.5, 'Jean Dupont', false, NOW(), NOW())
-			 ON CONFLICT (id) DO NOTHING`,
-			[]any{demoRentParentID, auth.DevTenantID, demoProperty1ID, lastPeriod, generatedAt},
-		},
-		{
-			`INSERT INTO property_management_rent_receipt
-			 (id, tenant_id, property_management_id, parent_id, is_parent, period, generated_at, property_name, property_address, floor_area, tenant_names, receipt_file, created_at, updated_at)
-			 VALUES ($1, $2, NULL, $3, false, $4, $5, 'Riverside Apartment', '45 Rue de la Paix, 75002 Paris, France', 68.5, 'Jean Dupont', false, NOW(), NOW())
-			 ON CONFLICT (id) DO NOTHING`,
-			[]any{demoRentChildID, auth.DevTenantID, demoRentParentID, lastPeriod, generatedAt},
+		func() error {
+			return seedRow(ctx, db, PropertyManagementRentReceipt{BaseModel: at(demoRentChildID), ParentID: &parent,
+				Period: lastPeriod, GeneratedAt: &generatedAt, PropertyName: "Riverside Apartment",
+				PropertyAddress: "45 Rue de la Paix, 75002 Paris, France", FloorArea: 68.5, TenantNames: "Jean Dupont"})
 		},
 	}
-
-	for _, s := range statements {
-		if _, err := db.Exec(ctx, s.sql, s.args...); err != nil {
+	for _, step := range steps {
+		if err := step(); err != nil {
 			return fmt.Errorf("seed property management demo data: %w", err)
 		}
 	}
 	return nil
+}
+
+// seedRow inserts row unless its fixed id already exists.
+func seedRow[T any](ctx context.Context, db *orm.DB, row T) error {
+	_, err := orm.MustRepo[T](db).Upsert(ctx, row, []string{"id"}, "")
+	if errors.Is(err, orm.ErrNotFound) {
+		return nil // the row exists but was deleted: leave it so (the re-read skips deleted rows)
+	}
+	return err
 }

@@ -1,7 +1,9 @@
 'use client'
+import { TextPastelWidget } from './pastel-widget'
 import { forwardRef, useId, useState, type ComponentType } from 'react'
 import Box from '@mui/material/Box'
 import FormControlLabel from '@mui/material/FormControlLabel'
+import { RelationDependenciesWidget } from './dependencies-widget'
 import type { InputBaseComponentProps } from '@mui/material/InputBase'
 import IconButton from '@mui/material/IconButton'
 import InputAdornment from '@mui/material/InputAdornment'
@@ -17,12 +19,14 @@ import TableHead from '@mui/material/TableHead'
 import TableContainer from '@mui/material/TableContainer'
 import TableRow from '@mui/material/TableRow'
 import TextField from '@mui/material/TextField'
+import Tooltip from '@mui/material/Tooltip'
 import Typography from '@mui/material/Typography'
 import { HtmlEditor } from './lazy-widgets'
 import { useT } from '../i18n/translate'
 import { fieldLabel, resolveWidget, type FieldDescriptor, type JsonValue } from './descriptor'
 import { AddressWidget } from './address-widget'
 import { MindmapWidget } from './mindmap-widget'
+import { CodeWidget, ScheduleWidget } from './code-widget'
 import { DistanceWidget } from './distance-widget'
 import { GeoPointWidget, GeoShapeWidget } from './geo-widgets'
 import { RelationCarouselWidget } from './carousel-widget'
@@ -31,6 +35,7 @@ import { useAccountsStore } from './accounts-store'
 import { useCompanyStore } from './company-store'
 import { byPrefixAndName, FontAwesomeIcon } from './icons'
 import { isHexColor } from './palette'
+import { PasswordRules, usePasswordPolicy, usePasswordPolicyOps } from './password-policy'
 import { BooleanFileWidget } from './file-widgets'
 import { BooleanPictureWidget, BooleanSignatureWidget } from './picture-widgets'
 import {
@@ -40,7 +45,7 @@ import {
   RelationTagsWidget,
   TaxTotalsWidget,
 } from './relation-widgets'
-import { useNumberFormat } from './format-store'
+import { exactIfRounded, useNumberFormat } from './format-store'
 import { tabularNums } from './tokens'
 
 // The widget layer: one component per (type, widget) pair of the FIELD_WIDGETS
@@ -156,40 +161,51 @@ function TextColorWidget({ field, value, onChange, disabled }: WidgetProps) {
  * A masked TextField for a write-only credential (e.g. Users.password) — an
  * eye/eye-slash IconButton toggles plain-text visibility, same "still
  * round-trips through onChange as typed" lightness as text/color and
- * text/url, no strength meter or format validation here (the backend's own
- * length check is the real gate). Local `visible` state only, never
+ * text/url. Under it, the workspace password rules tick live while typing when
+ * the host provides the policy (PasswordPolicyOpsProvider); the server's 422
+ * stays the real gate. Local `visible` state only, never
  * persisted — reopening the form always starts masked.
  */
 function TextPasswordWidget({ field, value, onChange, disabled }: WidgetProps) {
   const t = useT()
   const [visible, setVisible] = useState(false)
+  // The workspace's rules, live, once the host provides the policy (#114).
+  const policyOps = usePasswordPolicyOps()
+  const policy = usePasswordPolicy(policyOps?.get)
+  const typed = (value as string) ?? ''
   return (
-    <TextField
-      label={field.hideLabel ? undefined : t(fieldLabel(field))}
-      required={field.required}
-      disabled={disabled}
-      fullWidth
-      type={visible ? 'text' : 'password'}
-      autoComplete="new-password"
-      value={(value as string) ?? ''}
-      onChange={(e) => onChange(e.target.value)}
-      slotProps={{
-        input: {
-          endAdornment: (
-            <InputAdornment position="end">
-              <IconButton
-                aria-label={visible ? t('Hide password') : t('Show password')}
-                onClick={() => setVisible((v) => !v)}
-                edge="end"
-                size="small"
-              >
-                <FontAwesomeIcon icon={byPrefixAndName.fas[visible ? 'eye-slash' : 'eye']} size="sm" />
-              </IconButton>
-            </InputAdornment>
-          ),
-        },
-      }}
-    />
+    <Box>
+      <TextField
+        label={field.hideLabel ? undefined : t(fieldLabel(field))}
+        required={field.required}
+        disabled={disabled}
+        fullWidth
+        type={visible ? 'text' : 'password'}
+        autoComplete="new-password"
+        value={(value as string) ?? ''}
+        onChange={(e) => onChange(e.target.value)}
+        slotProps={{
+          input: {
+            endAdornment: (
+              <InputAdornment position="end">
+                <IconButton
+                  aria-label={visible ? t('Hide password') : t('Show password')}
+                  onClick={() => setVisible((v) => !v)}
+                  edge="end"
+                  size="small"
+                >
+                  <FontAwesomeIcon
+                    icon={byPrefixAndName.fas[visible ? 'eye-slash' : 'eye']}
+                    size="sm"
+                  />
+                </IconButton>
+              </InputAdornment>
+            ),
+          },
+        }}
+      />
+      {policyOps && typed !== '' && <PasswordRules policy={policy} password={typed} />}
+    </Box>
   )
 }
 
@@ -223,7 +239,10 @@ function TextUrlWidget({ field, value, onChange, disabled }: WidgetProps) {
                 size="small"
                 onClick={() => window.open(href, '_blank', 'noopener,noreferrer')}
               >
-                <FontAwesomeIcon icon={byPrefixAndName.fas['arrow-up-right-from-square']} size="xs" />
+                <FontAwesomeIcon
+                  icon={byPrefixAndName.fas['arrow-up-right-from-square']}
+                  size="xs"
+                />
               </IconButton>
             </InputAdornment>
           ),
@@ -479,7 +498,7 @@ function SelectionRadioWidget({ field, value, onChange, disabled }: WidgetProps)
           inputProps: {
             name: field.name,
             options,
-            labels: options.map((o) => t(o)),
+            labels: options.map((o) => t(field.selection?.labels?.[o] ?? o)),
             onPick: onChange,
             'aria-labelledby': field.hideLabel ? undefined : `${id}-label`,
           },
@@ -506,7 +525,8 @@ type LinkedSelectionPresets = Record<string, Record<string, JsonValue>>
 function SelectionLinkedWidget({ field, value, onChange, onChangeField, disabled }: WidgetProps) {
   const t = useT()
   const options = field.selection?.options ?? []
-  const presets = (field.widgetOptions?.presets as unknown as LinkedSelectionPresets | undefined) ?? {}
+  const presets =
+    (field.widgetOptions?.presets as unknown as LinkedSelectionPresets | undefined) ?? {}
 
   function handleChange(option: string) {
     onChange(option)
@@ -611,14 +631,17 @@ function useNumericInput({
   decimals,
   scale = 1,
   integer = false,
+  maxDecimals,
 }: {
   value: unknown
   onChange: (value: unknown) => void
   decimals?: number
   scale?: number
   integer?: boolean
+  /** Typing more fraction digits than this is refused (money: the currency's digits). */
+  maxDecimals?: number
 }) {
-  const { format, parse, decimalSeparator } = useNumberFormat()
+  const { format, parse, decimalSeparator, thousandsSeparator } = useNumberFormat()
   const [editing, setEditing] = useState<string | null>(null)
 
   const stored = typeof value === 'number' && Number.isFinite(value) ? value : null
@@ -630,7 +653,12 @@ function useNumericInput({
     onFocus: () =>
       setEditing(displayed != null ? String(displayed).replace('.', decimalSeparator) : ''),
     onBlur: () => setEditing(null),
+    exact:
+      editing == null && displayed != null && decimals != null
+        ? exactIfRounded(displayed, { decimalSeparator, thousandsSeparator }, decimals)
+        : null,
     onInput: (raw: string) => {
+      if (maxDecimals != null && (raw.split(decimalSeparator)[1] ?? '').replace(/\D/g, '').length > maxDecimals) return
       setEditing(raw)
       if (raw.trim() === '') {
         onChange(null)
@@ -657,30 +685,39 @@ function NumberInput({
 }) {
   const t = useT()
   return (
-    <TextField
-      label={field.hideLabel ? undefined : t(fieldLabel(field))}
-      required={field.required}
-      disabled={disabled}
-      fullWidth
-      value={input.text}
-      onFocus={input.onFocus}
-      onBlur={input.onBlur}
-      onChange={(e) => input.onInput(e.target.value)}
-      slotProps={{
-        input: {
-          endAdornment: endAdornment ? (
-            <InputAdornment position="end">{endAdornment}</InputAdornment>
-          ) : undefined,
-        },
-        htmlInput: { inputMode: 'decimal' },
-      }}
-      sx={{ '& input': { fontVariantNumeric: tabularNums } }}
-    />
+    // The hover shows the stored value's every digit when the display rounds it.
+    <Tooltip
+      title={input.exact ?? ''}
+      disableHoverListener={!input.exact}
+      disableFocusListener
+      disableTouchListener
+    >
+      <TextField
+        label={field.hideLabel ? undefined : t(fieldLabel(field))}
+        required={field.required}
+        disabled={disabled}
+        fullWidth
+        value={input.text}
+        onFocus={input.onFocus}
+        onBlur={input.onBlur}
+        onChange={(e) => input.onInput(e.target.value)}
+        slotProps={{
+          input: {
+            endAdornment: endAdornment ? (
+              <InputAdornment position="end">{endAdornment}</InputAdornment>
+            ) : undefined,
+          },
+          htmlInput: { inputMode: 'decimal' },
+        }}
+        sx={{ '& input': { fontVariantNumeric: tabularNums } }}
+      />
+    </Tooltip>
   )
 }
 
 function NumberFloatWidget({ field, value, onChange, disabled }: WidgetProps) {
-  const decimals = typeof field.widgetOptions?.decimals === 'number' ? field.widgetOptions.decimals : 2
+  const decimals =
+    typeof field.widgetOptions?.decimals === 'number' ? field.widgetOptions.decimals : 2
   const input = useNumericInput({ value, onChange, decimals })
   return <NumberInput field={field} input={input} disabled={disabled} />
 }
@@ -696,10 +733,20 @@ function NumberFloatWidget({ field, value, onChange, disabled }: WidgetProps) {
  * field is still fully usable, just undecorated until the mirror catches up.
  */
 function NumberMonetaryWidget({ field, value, onChange, disabled }: WidgetProps) {
-  const decimals = typeof field.widgetOptions?.decimals === 'number' ? field.widgetOptions.decimals : 2
   const currency = useCompanyStore((s) => s.currency)
-  const input = useNumericInput({ value, onChange, decimals })
-  return <NumberInput field={field} input={input} endAdornment={currency || undefined} disabled={disabled} />
+  const currencyDecimals = useCompanyStore((s) => s.currencyDecimals)
+  // The currency's digits (Settings → Formats) unless the field names its own.
+  const decimals =
+    typeof field.widgetOptions?.decimals === 'number' ? field.widgetOptions.decimals : currencyDecimals
+  const input = useNumericInput({ value, onChange, decimals, maxDecimals: decimals })
+  return (
+    <NumberInput
+      field={field}
+      input={input}
+      endAdornment={currency || undefined}
+      disabled={disabled}
+    />
+  )
 }
 
 function NumberIntWidget({ field, value, onChange, disabled }: WidgetProps) {
@@ -710,7 +757,8 @@ function NumberIntWidget({ field, value, onChange, disabled }: WidgetProps) {
 function NumberPercentWidget({ field, value, onChange, disabled }: WidgetProps) {
   // base 'ratio' (default): 0.25 stored, "25 %" shown. base 'percent': stored as-is.
   const scale = field.widgetOptions?.base === 'percent' ? 1 : 100
-  const decimals = typeof field.widgetOptions?.decimals === 'number' ? field.widgetOptions.decimals : 2
+  const decimals =
+    typeof field.widgetOptions?.decimals === 'number' ? field.widgetOptions.decimals : 2
   const input = useNumericInput({ value, onChange, decimals, scale })
   return <NumberInput field={field} input={input} endAdornment="%" disabled={disabled} />
 }
@@ -722,7 +770,8 @@ function NumberPercentWidget({ field, value, onChange, disabled }: WidgetProps) 
  */
 function NumberDurationWidget({ field, value, onChange, disabled }: WidgetProps) {
   const t = useT()
-  const total = typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.trunc(value)) : null
+  const total =
+    typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.trunc(value)) : null
   const hours = total === null ? '' : String(Math.floor(total / 60))
   const minutes = total === null ? '' : String(total % 60)
   const label = t(fieldLabel(field))
@@ -737,7 +786,9 @@ function NumberDurationWidget({ field, value, onChange, disabled }: WidgetProps)
             {label}
           </Typography>
         )}
-        <Typography variant="body1">{total === null ? '' : `${hours} ${hUnit} ${minutes} ${mUnit}`}</Typography>
+        <Typography variant="body1">
+          {total === null ? '' : `${hours} ${hUnit} ${minutes} ${mUnit}`}
+        </Typography>
       </Box>
     )
   }
@@ -811,7 +862,12 @@ function BooleanStarsWidget({ field, value, onChange, disabled }: WidgetProps) {
           {t(fieldLabel(field))}
         </Typography>
       )}
-      <Rating max={1} readOnly={disabled} value={value === true ? 1 : 0} onChange={(_e, next) => onChange(next === 1)} />
+      <Rating
+        max={1}
+        readOnly={disabled}
+        value={value === true ? 1 : 0}
+        onChange={(_e, next) => onChange(next === 1)}
+      />
     </Box>
   )
 }
@@ -849,7 +905,10 @@ const PHONE_COUNTRIES: readonly { code: string; dial: string; flag: string }[] =
 ]
 
 /** Split a stored phone value into the matched country + national digits. */
-function splitPhone(value: unknown): { country: (typeof PHONE_COUNTRIES)[number] | null; national: string } {
+function splitPhone(value: unknown): {
+  country: (typeof PHONE_COUNTRIES)[number] | null
+  national: string
+} {
   const digits = String(value ?? '')
     .replace(/^\+/, '')
     .replace(/\D/g, '')
@@ -865,7 +924,9 @@ function splitPhone(value: unknown): { country: (typeof PHONE_COUNTRIES)[number]
 function PhoneWidget({ field, value, onChange, disabled }: WidgetProps) {
   const t = useT()
   const defaultCode =
-    typeof field.widgetOptions?.defaultCountry === 'string' ? field.widgetOptions.defaultCountry : 'FR'
+    typeof field.widgetOptions?.defaultCountry === 'string'
+      ? field.widgetOptions.defaultCountry
+      : 'FR'
   const parsed = splitPhone(value)
   // The picked country only needs local state while the number is still empty;
   // once digits exist the stored E.164 value is the single source of truth.
@@ -927,6 +988,7 @@ const WIDGET_COMPONENTS: Record<string, ComponentType<WidgetProps>> = {
   'text/phone': PhoneWidget,
   'text/table': TableWidget,
   'text/color': TextColorWidget,
+  'text/pastel': TextPastelWidget,
   'text/url': TextUrlWidget,
   'text/password': TextPasswordWidget,
   'text/username': TextUsernameWidget,
@@ -952,9 +1014,12 @@ const WIDGET_COMPONENTS: Record<string, ComponentType<WidgetProps>> = {
   'relation/list': RelationListWidget,
   'relation/carousel': RelationCarouselWidget,
   'relation/colortags': RelationColorTagsWidget,
+  'relation/dependencies': RelationDependenciesWidget,
   'relation/summary': RelationSummaryWidget,
   'totals/recap': TaxTotalsWidget,
   'text/mindmap': MindmapWidget,
+  'text/code': CodeWidget,
+  'text/schedule': ScheduleWidget,
   'address/form': AddressWidget,
   'distance/meters': DistanceWidget,
   'geo/point': GeoPointWidget,

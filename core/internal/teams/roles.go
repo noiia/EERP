@@ -21,8 +21,12 @@ func CanEditItem(role string, createdBy, caller uuid.UUID) bool {
 	return role == RoleOwner || (role == RoleMember && createdBy == caller)
 }
 
-// DirectKey identifies a two-person conversation regardless of argument order.
+// DirectKey identifies a two-person conversation regardless of argument order;
+// a conversation with yourself (notes to self) is keyed on your id alone.
 func DirectKey(a, b uuid.UUID) string {
+	if a == b {
+		return a.String()
+	}
 	k := []string{a.String(), b.String()}
 	sort.Strings(k)
 	return k[0] + ":" + k[1]

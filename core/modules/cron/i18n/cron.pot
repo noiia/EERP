@@ -1,0 +1,83 @@
+# Cron module — translation template. Copy to <locale>.po per language.
+msgid ""
+msgstr ""
+"Project-Id-Version: cron 0.0.1\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "Name"
+msgstr ""
+
+msgid "Kind"
+msgstr ""
+
+msgid "Built-in action"
+msgstr ""
+
+msgid "Code"
+msgstr ""
+
+msgid "Action"
+msgstr ""
+
+msgid "Execution date"
+msgstr ""
+
+msgid "Status"
+msgstr ""
+
+msgid "deactivated"
+msgstr ""
+
+msgid "active"
+msgstr ""
+
+msgid "stopped"
+msgstr ""
+
+msgid "archived"
+msgstr ""
+
+msgid "Schedule"
+msgstr ""
+
+msgid "Timezone"
+msgstr ""
+
+msgid "Run as"
+msgstr ""
+
+msgid "History retention (years)"
+msgstr ""
+
+msgid "Build"
+msgstr ""
+
+msgid "Not built"
+msgstr ""
+
+msgid "Built"
+msgstr ""
+
+msgid "Build failed"
+msgstr ""
+
+msgid "Code changed since the build"
+msgstr ""
+
+msgid "Built at"
+msgstr ""
+
+msgid "Lint and build output"
+msgstr ""
+
+msgid "Action code"
+msgstr ""
+
+msgid "History"
+msgstr ""
+
+msgid "Lint"
+msgstr ""
+
+msgid "Execute now"
+msgstr ""

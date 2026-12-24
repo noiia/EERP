@@ -1,6 +1,6 @@
-# shortcut: Go 1.27.4+ rejects the LTO bitcode in wasmtime-go's libwasmtime.a (cmd/go cgo
-# security check); stay on 1.27.3 until a wasmtime-go release ships a non-LTO archive.
-FROM golang:1.27.3 AS builder
+# shortcut: pinned exactly — Go 1.27.4 rejected the LTO bitcode in wasmtime-go's libwasmtime.a
+# (cmd/go cgo security check), 1.27.5 builds it; build this image before any Go bump.
+FROM golang:1.27.5 AS builder
 
 WORKDIR /app
 

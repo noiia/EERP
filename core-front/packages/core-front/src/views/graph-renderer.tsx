@@ -1,5 +1,6 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { matchesTileFilters, tileFilters, tileListOptions } from './graph-tile-filter'
+import { useEffect, useRef, useState } from 'react'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import Card from '@mui/material/Card'
@@ -14,8 +15,10 @@ import type { SerializedError } from '../api/errors'
 import { usePermission } from '../auth/Can'
 import { useT } from '../i18n/translate'
 import { fieldLabel, type ViewDescriptor } from './descriptor'
-import type { EntityListOptions } from '../api/list-options'
+import { mergeListOptions, type EntityListOptions } from '../api/list-options'
 import { planTile, useServerTileData } from './graph-server'
+import { tileSource, useIndicatorTileData } from './graph-indicators'
+import { byPrefixAndName, FontAwesomeIcon } from './icons'
 import { ErrorAlert } from './error-alert'
 import { calcKeysIn, expandByChildren, withCalculatedFields } from './graph-aggregate'
 import { useRelationOps, type RelationRecord } from './relation-ops'
@@ -116,10 +119,32 @@ function GraphTileCard<T extends HasId>({
       return f ? fieldLabel(f) : name
     },
   )
-  const server = useServerTileData(descriptor.entity, plan, graphOps, listOptions)
+  // The tile's own filters ride along with the search bar's (graph-tile-filter.ts).
+  const filters = tileFilters(tile.config)
+  const tileOptions = filters.length > 0 ? mergeListOptions(listOptions, tileListOptions(filters)) : listOptions
+  const tileRecords = filters.length > 0 ? records.filter((r) => matchesTileFilters(r as Record<string, unknown>, filters)) : records
+  const server = useServerTileData(descriptor.entity, plan, graphOps, tileOptions)
+  // A tile reading a module's indicator for the record the list is filtered on.
+  const indicator = useIndicatorTileData(tile, listOptions)
+  const source = tileSource(tile)
+  // In edit mode a click on the tile opens its wizard; a press that moved is a drag, not a click.
+  const pressAt = useRef<{ x: number; y: number } | null>(null)
+  const configurable = editing && onConfigure
   return (
     <Card
       variant="outlined"
+      data-testid={`graph-card-${tile.id}`}
+      onPointerDown={configurable ? (e) => (pressAt.current = { x: e.clientX, y: e.clientY }) : undefined}
+      onClick={
+        configurable
+          ? (e) => {
+              const at = pressAt.current
+              pressAt.current = null
+              if (at && Math.hypot(e.clientX - at.x, e.clientY - at.y) > 4) return
+              onConfigure()
+            }
+          : undefined
+      }
       sx={{
         position: 'absolute',
         inset: '5px',
@@ -143,11 +168,13 @@ function GraphTileCard<T extends HasId>({
           pointerEvents: 'none',
         }}
       >
-        {tile.title || t(tile.type)}
+        {t(tile.title || tile.type)}
       </Typography>
       {editing ? (
         <Box
           className="graph-tile-no-drag"
+          // Its buttons are not a click on the tile.
+          onClick={(e) => e.stopPropagation()}
           sx={{ position: 'absolute', top: 2, right: 2, zIndex: 2, display: 'flex' }}
         >
           <IconButton size="small" aria-label={t('Configure widget')} onClick={onConfigure}>
@@ -173,13 +200,21 @@ function GraphTileCard<T extends HasId>({
           '&:last-child': { pb: 1 },
         }}
       >
-        <GraphWidgetBody
-          tile={tile}
-          descriptor={descriptor}
-          records={records}
-          recordTotal={recordTotal}
-          server={server}
-        />
+        {indicator === 'unpinned' ? (
+          <Box sx={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', textAlign: 'center' }}>
+            <Typography variant="body2" color="text.secondary">
+              {t('Filter the list on one {name} to see this.').replace('{name}', t(source?.scopeLabel ?? source?.scopeEntity ?? '').toLowerCase())}
+            </Typography>
+          </Box>
+        ) : (
+          <GraphWidgetBody
+            tile={tile}
+            descriptor={descriptor}
+            records={tileRecords}
+            recordTotal={recordTotal}
+            server={indicator ?? server}
+          />
+        )}
       </CardContent>
     </Card>
   )
@@ -209,6 +244,7 @@ export function GraphRenderer<T extends HasId>({ descriptor, records, recordTota
 
   // null = still loading; [] once the read resolves (even to an empty canvas).
   const [saved, setSaved] = useState<Tile[] | null>(null)
+  const [defaults, setDefaults] = useState<Tile[]>([])
   // null = view mode; a non-null array is the in-progress edit draft.
   const [draft, setDraft] = useState<Tile[] | null>(null)
   const [error, setError] = useState<SerializedError | null>(null)
@@ -252,7 +288,9 @@ export function GraphRenderer<T extends HasId>({ descriptor, records, recordTota
     }
     graphOps.get(descriptor.entity).then(
       (layout) => {
-        if (!cancelled) setSaved(layout.tiles)
+        if (cancelled) return
+        setSaved(layout.tiles)
+        setDefaults(layout.defaults ?? [])
       },
       () => {
         if (!cancelled) setSaved([])
@@ -290,6 +328,8 @@ export function GraphRenderer<T extends HasId>({ descriptor, records, recordTota
     return withCalculatedFields(expanded, calcFields, calcKeysIn([cfg]))
   }
   const hiddenTiles = editing ? (draft ?? []).filter((tl) => tl.hidden) : []
+  // Default tiles not on the canvas right now (absent, or hidden): what "Add default graphs" brings in.
+  const missingDefaults = editing ? defaults.filter((d) => !draft?.some((tl) => tl.id === d.id && !tl.hidden)) : []
   // The route's fixed refinement always applies, like loadView's merge.
   const aggregateOptions: EntityListOptions | undefined =
     descriptor.listFilter || listOptions
@@ -361,6 +401,20 @@ export function GraphRenderer<T extends HasId>({ descriptor, records, recordTota
     const res = await graphOps?.deleteField?.(field.id)
     if (res?.ok) setCalcFields((prev) => prev.filter((f) => f.id !== field.id))
     else setError({ code: 'VALIDATION_ERROR', message: res?.message ?? 'Could not delete the field.' })
+  }
+
+  /** Brings the module's missing default tiles onto the draft: a hidden one is shown again where it
+   * was, an absent one is added below the current tiles, keeping the preset's own arrangement. */
+  function addDefaults() {
+    setDraft((prev) => {
+      if (!prev) return prev
+      const bottom = Math.max(0, ...prev.filter((tl) => !tl.hidden).map((tl) => tl.y + tl.h))
+      const ids = new Set(prev.map((tl) => tl.id))
+      return [
+        ...prev.map((tl) => (tl.hidden && defaults.some((d) => d.id === tl.id) ? { ...tl, hidden: false } : tl)),
+        ...defaults.filter((d) => !ids.has(d.id)).map((d) => ({ ...d, y: bottom + d.y, hidden: undefined })),
+      ]
+    })
   }
 
   function hideTile(id: string) {
@@ -435,6 +489,11 @@ export function GraphRenderer<T extends HasId>({ descriptor, records, recordTota
             <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 1, mb: 1 }}>
               {editing ? (
                 <>
+                  {missingDefaults.length ? (
+                    <Button size="small" startIcon={<FontAwesomeIcon icon={byPrefixAndName.fas['plus']} />} onClick={addDefaults} disabled={saving}>
+                      {t('Add default graphs')}
+                    </Button>
+                  ) : null}
                   <Button size="small" onClick={cancelEdit} disabled={saving}>
                     {t('Cancel')}
                   </Button>

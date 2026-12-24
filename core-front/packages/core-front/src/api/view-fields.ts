@@ -104,6 +104,12 @@ export interface ViewModeDefaults {
   ganttBaseline?: GanttBaselineConfig
   /** Gantt mode: the pinned scope's milestones, drawn as diamonds on their date. Module-declared only. */
   ganttMilestones?: GanttMilestonesConfig
+  /** Gantt (timeline, roadmap) and PERT modes: the pinned scope's zones — named date ranges drawn as
+   * pastel bands behind the bars and as regions around the PERT boxes they overlap (ADR-050). Module-declared only. */
+  zones?: ZonesConfig
+  /** Gantt mode: the pinned scope's plan import/export (ADR-042) — the Export and
+   * Import entries beside Critical path and Baseline. Module-declared only. */
+  ganttExchange?: GanttExchangeConfig
   /** Kanban mode: one lane per related record of a many2many junction, plus an
    * Unassigned lane (ADR-041). Module-declared only. */
   kanbanSwimlanes?: KanbanSwimlanesConfig
@@ -141,6 +147,26 @@ export interface GanttBaselineConfig {
   endField: string
 }
 
+/** The zones (named date ranges) of the pinned scope, drawn behind the Gantt and around PERT boxes (ADR-050). */
+export interface ZonesConfig {
+  /** The zone entity (its generic list route prefix). */
+  entity: string
+  /** The zone's scope column, e.g. 'project_id'. */
+  scopeField: string
+  /** The first day of the range. */
+  startField: string
+  /** The last day of the range, included. */
+  endField: string
+  /** The column naming the zone (drawn on its band; rows sharing a name are one zone). */
+  labelField: string
+  /** A palette token or a light "#rrggbb" (views/zone-palette.ts). */
+  colorField: string
+  /** 'info' | 'phase' | 'unavailability' (hatched). */
+  kindField?: string
+  /** The zone form (':id'). */
+  formPath?: string
+}
+
 /** The milestones a Gantt draws as diamonds on a row of their own, for the pinned scope. */
 export interface GanttMilestonesConfig {
   /** The milestone entity (its generic list route prefix). */
@@ -155,6 +181,33 @@ export interface GanttMilestonesConfig {
   reachedField?: string
   /** The milestone form (':id'), opened on click. */
   formPath?: string
+}
+
+/** One plan file family the Gantt's Export and Import menus offer (ADR-042). */
+export interface ExchangeFormat {
+  /** The route's `:format` segment, e.g. 'gan'. */
+  key: string
+  /** The menu entry's label, e.g. 'GanttProject (.gan)'. */
+  label: string
+  /** The file input's `accept`, e.g. '.gan'. */
+  accept: string
+}
+
+/**
+ * The pinned scope's plan exchange (ADR-042): the file families EERP reads and
+ * writes, and who may import. The browser calls
+ * `/api/exchange/<scopeEntity>/<id>/<format>/<action>`, which the shell's BFF
+ * relays to Go's `/api/v1/<scopeEntity>/<id>/exchange/<format>/<action>`.
+ */
+export interface GanttExchangeConfig {
+  /** The scope column on the task entity, e.g. 'project_id' — the pin the toolbar waits for. */
+  scopeField: string
+  /** The scope entity, i.e. the route's first segment, e.g. 'project'. */
+  scopeEntity: string
+  /** The formats both menus list, in menu order. */
+  formats: ExchangeFormat[]
+  /** Name registered with registerKanbanColumnsGuard: may the caller import into this scope? */
+  canImport?: string
 }
 
 /** One Kanban swimlane per record of a many2many junction (plus Unassigned). */
@@ -207,6 +260,9 @@ export interface MatrixConfig {
   taskEntity: string
   /** The task form route the matrices open (e.g. '/project/tasks/:id'). */
   taskFormPath: string
+  /** The task's parent many2one (e.g. 'parent_id'): RACI then shows the task tree — a parent
+   * filter, collapsible rows, and parent cells computed from their subtasks unless set by hand. */
+  parentField?: string
 }
 
 /** Rows of `entity` link record `fromField` (the blocker: the arrow leaves
@@ -216,6 +272,17 @@ export interface GanttDependenciesConfig {
   entity: string
   fromField: string
   toField: string
+  /** The link's relation type (fs/ss/ff/sf, fs when unset): arrows join the matching ends and
+   * its label (Gantt) or a double-click (PERT) edits it. Omitted: every link is finish-to-start. */
+  typeField?: string
+  /** The link's lag in days (negative = lead), drawn on the arrow. */
+  lagField?: string
+  /** A boolean on the link: true once a person chose its type. The Gantt retypes a link the
+   * bars suggest another type for at once when false, and only proposes it when true. */
+  manualField?: string
+  /** A task field both ends of a link must share (e.g. 'project_id'): the dependency wizard
+   * offers only tasks with the anchor's value. Omitted: every task shown. */
+  scopeField?: string
 }
 
 /** The WBS deliverables footer (ADR-039 § PBS): under each level-2 column, one box lists
@@ -274,6 +341,8 @@ export interface EffectiveViewFields {
   ganttSchedule: GanttScheduleConfig | null
   ganttBaseline: GanttBaselineConfig | null
   ganttMilestones: GanttMilestonesConfig | null
+  zones: ZonesConfig | null
+  ganttExchange: GanttExchangeConfig | null
   kanbanSwimlanes: KanbanSwimlanesConfig | null
   insights: InsightsConfig | null
   matrix: MatrixConfig | null
@@ -312,6 +381,9 @@ export function effectiveViewFields(
     ganttSchedule: defaults?.ganttSchedule ?? null,
     ganttBaseline: defaults?.ganttBaseline ?? null,
     ganttMilestones: defaults?.ganttMilestones ?? null,
+    zones: defaults?.zones ?? null,
+    // ADR-042: the import/export menus, module-declared only, like the schedule and baseline.
+    ganttExchange: defaults?.ganttExchange ?? null,
     kanbanSwimlanes: defaults?.kanbanSwimlanes ?? null,
     insights: defaults?.insights ?? null,
     matrix: defaults?.matrix ?? null,

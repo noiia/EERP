@@ -19,6 +19,7 @@ import '@/generated/generated-modules'
 import { requireAuth } from '@/lib/session'
 import { createRecord, removeRecord, updateRecord } from '../../[...module]/actions'
 import { ActivateButton } from './ActivateButton'
+import { DeleteDataButton } from './DeleteDataButton'
 import { LogsButton } from './LogsButton'
 import { moduleViewRows } from './module-views'
 import { ReloadButton } from './ReloadButton'
@@ -38,6 +39,12 @@ type ModuleRecord = {
   active: boolean
   type?: string
   module_dir?: string
+  purgeable?: boolean
+  data_purged_at?: string | null
+  purge?: { id: string; purge_at: string } | null
+  tables?: string[]
+  active_dependents?: { name: string; display_name?: string }[]
+  inactive_dependencies?: { name: string; display_name?: string }[]
 } & Record<string, unknown>
 
 export default async function AppStoreFormPage({ params }: { params: Promise<{ id: string }> }) {
@@ -91,7 +98,23 @@ export default async function AppStoreFormPage({ params }: { params: Promise<{ i
             <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start' }}>
               <LogsButton name={id} />
               <ReloadButton name={id} type={record.type} />
-              <ActivateButton name={id} active={record.active} />
+              <DeleteDataButton
+                name={id}
+                displayName={record.display_name}
+                active={record.active}
+                purgeable={record.purgeable}
+                purge={record.purge}
+                dataPurgedAt={record.data_purged_at}
+                tables={record.tables}
+              />
+              <ActivateButton
+                name={id}
+                displayName={record.display_name}
+                active={record.active}
+                purgePending={!!record.purge}
+                activeDependents={record.active_dependents}
+                inactiveDependencies={record.inactive_dependencies}
+              />
             </Stack>
           ) : null}
         </Box>

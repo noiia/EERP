@@ -28,6 +28,8 @@ const projectRoot = repoRoot ?? workspaceRoot
 const apiVersion = process.env.API_VERSION || (config ? backendApiVersion(config) : undefined) || '1'
 const serverEnv = {
   API_VERSION: apiVersion,
+  // Inlined for client code too (the till prints it on every ticket); CI sets it at build.
+  EERP_VERSION: process.env.EERP_VERSION || 'dev',
 }
 
 // API_BASE is deliberately NOT put through the inlined `env` below: that key bakes a
@@ -49,6 +51,15 @@ if (!process.env.API_BASE && config) {
 const nextConfig = {
   // Standalone output so the service ships as a self-contained `node server.js`.
   output: 'standalone',
+  // Skew protection: a tab still running an older build sends this id with its
+  // navigations and Server Action calls, so Next reloads it instead of failing with
+  // "Failed to find Server Action". A local build is versioned `dev`, so it gets its build
+  // time instead: otherwise a tab opened before a local rebuild never reloads.
+  // Next allows only [A-Za-z0-9_-]: `0.224.0` becomes `0-224-0`.
+  deploymentId:
+    serverEnv.EERP_VERSION === 'dev'
+      ? `dev-${Date.now()}`
+      : serverEnv.EERP_VERSION.replace(/[^A-Za-z0-9_-]/g, '-'),
   // API_VERSION is inlined into BOTH the server and client bundles (Next's `env` config
   // behavior) -- needed so client components can build a versioned BFF URL from
   // `process.env.API_VERSION` without a NEXT_PUBLIC_ prefix (src/lib/auth-url.ts).
@@ -62,6 +73,13 @@ const nextConfig = {
   // server-side Go client already uses.
   async rewrites() {
     return [{ source: `/api/v${apiVersion}/auth/:path*`, destination: '/api/auth/:path*' }]
+  },
+  // The till's service worker lives at the root but controls only /app/pos/.
+  async headers() {
+    return [{ source: '/pos-sw.js', headers: [
+      { key: 'Service-Worker-Allowed', value: '/app/pos/' },
+      { key: 'Cache-Control', value: 'no-cache' },
+    ] }]
   },
   // Bundler + standalone trace rooted at the monorepo (see projectRoot above).
   outputFileTracingRoot: projectRoot,

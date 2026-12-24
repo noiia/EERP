@@ -1,0 +1,84 @@
+# Cron module — French. Locale = this file's basename ('fr').
+msgid ""
+msgstr ""
+"Project-Id-Version: cron 0.0.1\n"
+"Language: fr\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "Name"
+msgstr "Nom"
+
+msgid "Kind"
+msgstr "Type"
+
+msgid "Built-in action"
+msgstr "Action intégrée"
+
+msgid "Code"
+msgstr "Code"
+
+msgid "Action"
+msgstr "Action"
+
+msgid "Execution date"
+msgstr "Date d'exécution"
+
+msgid "Status"
+msgstr "Statut"
+
+msgid "deactivated"
+msgstr "Désactivé"
+
+msgid "active"
+msgstr "Actif"
+
+msgid "stopped"
+msgstr "Arrêté"
+
+msgid "archived"
+msgstr "Archivé"
+
+msgid "Schedule"
+msgstr "Planification"
+
+msgid "Timezone"
+msgstr "Fuseau horaire"
+
+msgid "Run as"
+msgstr "Exécuter en tant que"
+
+msgid "History retention (years)"
+msgstr "Conservation de l'historique (années)"
+
+msgid "Build"
+msgstr "Compiler"
+
+msgid "Not built"
+msgstr "Non compilé"
+
+msgid "Built"
+msgstr "Compilé"
+
+msgid "Build failed"
+msgstr "Échec de la compilation"
+
+msgid "Code changed since the build"
+msgstr "Code modifié depuis la compilation"
+
+msgid "Built at"
+msgstr "Compilé le"
+
+msgid "Lint and build output"
+msgstr "Sortie de l'analyse et de la compilation"
+
+msgid "Action code"
+msgstr "Code de l'action"
+
+msgid "History"
+msgstr "Historique"
+
+msgid "Lint"
+msgstr "Analyser"
+
+msgid "Execute now"
+msgstr "Exécuter maintenant"

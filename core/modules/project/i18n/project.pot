@@ -160,22 +160,22 @@ msgstr ""
 msgid "Risk categories"
 msgstr ""
 
-msgid "Risk type"
-msgstr ""
-
 msgid "Project phase"
 msgstr ""
 
 msgid "Impact on"
 msgstr ""
 
-msgid "delay"
+msgid "Risks by impact"
 msgstr ""
 
-msgid "cost"
+msgid "Delay"
 msgstr ""
 
-msgid "quality"
+msgid "Cost"
+msgstr ""
+
+msgid "Quality"
 msgstr ""
 
 msgid "Likelihood (1 unlikely, 2 likely, 3 very likely)"
@@ -412,6 +412,21 @@ msgstr ""
 msgid "Bulk edit"
 msgstr ""
 
+msgid "All tasks"
+msgstr ""
+
+msgid "Expand all"
+msgstr ""
+
+msgid "Collapse all"
+msgstr ""
+
+msgid "Computed from subtasks"
+msgstr ""
+
+msgid "Use computed values"
+msgstr ""
+
 msgid "Select all"
 msgstr ""
 
@@ -485,4 +500,99 @@ msgid "Amber"
 msgstr ""
 
 msgid "Red"
+msgstr ""
+
+# ── Plan exchange (docs/adr/ADR-042-project-plan-exchange.md): the format
+# label the Gantt toolbar's Export/Import menus show ────────────────────────
+
+msgid "GanttProject (.gan)"
+msgstr ""
+
+msgid "Tasks done (%)"
+msgstr ""
+
+msgid "Project time elapsed (%)"
+msgstr ""
+
+msgid "Hours spent on planned (%)"
+msgstr ""
+
+msgid "Critical path (days)"
+msgstr ""
+
+msgid "Planned hours, all tasks"
+msgstr ""
+
+msgid "Tasks by stage"
+msgstr ""
+
+msgid "Tasks by color group"
+msgstr ""
+
+msgid "Tasks by top-level WBS task"
+msgstr ""
+
+msgid "OBS contacts per level 1"
+msgstr ""
+
+msgid "OBS contacts per level 2"
+msgstr ""
+
+msgid "No stage"
+msgstr ""
+
+msgid "No color group"
+msgstr ""
+
+msgid "Unnamed"
+msgstr ""
+
+msgid "d"
+msgstr ""
+
+msgid "Resize column"
+msgstr ""
+
+msgid "Drag to resize, double-click to reset"
+msgstr ""
+
+msgid "Microsoft Project (.xml)"
+msgstr ""
+
+# Zones (ADR-050)
+msgid "Zones"
+msgstr ""
+
+msgid "Start"
+msgstr ""
+
+msgid "End (included)"
+msgstr ""
+
+msgid "Kind"
+msgstr ""
+
+msgid "Information"
+msgstr ""
+
+msgid "Phase"
+msgstr ""
+
+msgid "Unavailability"
+msgstr ""
+
+
+msgid "Critical path mode"
+msgstr ""
+
+msgid "Constrained mode"
+msgstr ""
+
+msgid "Logical mode"
+msgstr ""
+
+msgid "Near-critical within (days)"
+msgstr ""
+
+msgid "Duration (days)"
 msgstr ""

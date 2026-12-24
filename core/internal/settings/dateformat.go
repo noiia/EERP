@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"core/internal/httperr"
 	"fmt"
 	"net/http"
 
@@ -35,12 +36,12 @@ func (h *Handler) PutDateFormatSettings(c *echo.Context) error {
 		DateFormat *string `json:"date_format"`
 	}
 	if err := c.Bind(&req); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	value := ""
 	if req.DateFormat != nil {
 		if !DateFormats[*req.DateFormat] {
-			return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR",
+			return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR",
 				"date_format must be null or a pattern like dd/MM/yyyy, MM-dd-yyyy or yyyy-MM-dd.")
 		}
 		value = *req.DateFormat

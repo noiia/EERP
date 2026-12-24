@@ -1,6 +1,6 @@
 # ADR-009: Live module lifecycle — activate/deactivate/reload with no restart
 
-**Status:** Accepted
+**Status:** Accepted; superseded in part by [ADR-047](ADR-047-module-state-in-database.md) (the persisted state now lives in the database, `module.json` is only its default)
 **Supersedes:** ADR-008 Decision 1 ("File-write + restart, not hot reload")
 
 ## Context

@@ -185,6 +185,8 @@ func TestRestoreProject(t *testing.T) {
 	f.exec(`UPDATE project_milestone SET deleted_at = now() - interval '1 day' WHERE id = $1`, old)
 	f.milestone(p)
 	box := f.obsBox(p, nil)
+	f.exec(`INSERT INTO project_zone (tenant_id, project_id, name, date_start, date_end, color, kind, sequence)
+		VALUES ($1, $2, 'School', '2027-02-08', '2027-03-08', 'sky', 'info', 10)`, f.tenant, p)
 	member := f.caller(uuid.New())
 	f.member(p, member.UserID)
 	if code, body := f.do(m, http.MethodDelete, "project/"+p.String(), nil); code != http.StatusNoContent {
@@ -192,6 +194,9 @@ func TestRestoreProject(t *testing.T) {
 	}
 	if n := f.float(`SELECT count(*) FROM project_obs_box WHERE id = $1 AND deleted_at IS NULL`, box); n != 0 {
 		t.Errorf("the OBS box outlived its project")
+	}
+	if n := f.float(`SELECT count(*) FROM project_zone WHERE project_id = $1 AND deleted_at IS NULL`, p); n != 0 {
+		t.Errorf("the zone outlived its project")
 	}
 
 	f.run(t, []writeCase{
@@ -205,7 +210,7 @@ func TestRestoreProject(t *testing.T) {
 	if n := f.float(`SELECT count(*) FROM project_obs_box WHERE id = $1 AND deleted_at IS NULL`, box); n != 1 {
 		t.Errorf("the OBS box did not come back with its project")
 	}
-	for table, want := range map[string]float64{"project_stage": 3, "project_milestone": 1, "project_member": 1} {
+	for table, want := range map[string]float64{"project_stage": 3, "project_milestone": 1, "project_member": 1, "project_zone": 1} {
 		if n := f.float(`SELECT count(*) FROM `+table+` WHERE project_id = $1 AND deleted_at IS NULL`, p); n != want {
 			t.Errorf("%s: %v live rows, want %v", table, n, want)
 		}

@@ -135,6 +135,25 @@ describe('useRecordColors', () => {
     expect(r.result.current.colors.size).toBe(0)
   })
 
+  it('is ready only once the colors of the current ids are read, refused, or there is nothing to read', async () => {
+    const { ops } = stubOps()
+    const { result, rerender } = renderHook(({ shown }) => useRecordColors('task', field, shown), {
+      wrapper: wrapperFor(ops),
+      initialProps: { shown: ['task-1'] },
+    })
+    expect(result.current.ready).toBe(false)
+    await waitFor(() => expect(result.current.ready).toBe(true))
+    rerender({ shown: ['task-1', 'task-2'] })
+    expect(result.current.ready).toBe(false) // a new id set is not read yet
+    await waitFor(() => expect(result.current.ready).toBe(true))
+
+    const none = renderHook(() => useRecordColors('task', null, ['task-1']), { wrapper: wrapperFor(ops) })
+    await waitFor(() => expect(none.result.current.ready).toBe(true))
+    const refused: RelationOps = { ...ops, list: vi.fn(async () => Promise.reject(new Error('403'))) }
+    const r = renderHook(() => useRecordColors('task', field, ['task-9']), { wrapper: wrapperFor(refused) })
+    await waitFor(() => expect(r.result.current.ready).toBe(true))
+  })
+
   it('ignores invalid colors and dangling junction rows', async () => {
     const ops: RelationOps = {
       list: vi.fn(async (entity: string) =>

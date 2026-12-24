@@ -53,6 +53,7 @@ import {
   faFont,
   faPalette,
   faPanorama,
+  faMinus,
   faPen,
   faPlus,
   faRectangleList,
@@ -66,6 +67,16 @@ import {
   faUpload,
   faUser,
   faXmark,
+  faBoxOpen,
+  faFileCsv,
+  faFileExcel,
+  faFileExport,
+  faFileImage,
+  faFilePdf,
+  faMaximize,
+  faNoteSticky,
+  faRoute,
+  faWandMagicSparkles,
 } from '@fortawesome/free-solid-svg-icons'
 import type { IconDefinition } from '@fortawesome/fontawesome-svg-core'
 
@@ -135,6 +146,7 @@ const BUILT_IN: IconDefinition[] = [
   faFont,
   faPalette,
   faPanorama,
+  faMinus,
   faPen,
   faPlus,
   faRectangleList,
@@ -148,6 +160,16 @@ const BUILT_IN: IconDefinition[] = [
   faUpload,
   faUser,
   faXmark,
+  faBoxOpen,
+  faFileCsv,
+  faFileExcel,
+  faFileExport,
+  faFileImage,
+  faFilePdf,
+  faMaximize,
+  faNoteSticky,
+  faRoute,
+  faWandMagicSparkles,
 ]
 
 export const byPrefixAndName = {

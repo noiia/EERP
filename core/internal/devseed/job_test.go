@@ -98,8 +98,11 @@ func TestHandler_SeedRunsInBackground(t *testing.T) {
 	if !strings.Contains(data, `"entity":"contact"`) {
 		t.Errorf("results data = %s", data)
 	}
+	// RunJob writes the personal notification just after finishing the activity.
 	var personal int
-	_ = app.DB.QueryRow(ctx, `SELECT count(*) FROM notification WHERE user_id = $1 AND link = '/settings/developer'`, user).Scan(&personal)
+	for deadline := time.Now().Add(10 * time.Second); personal == 0 && time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		_ = app.DB.QueryRow(ctx, `SELECT count(*) FROM notification WHERE user_id = $1 AND link = '/settings/developer'`, user).Scan(&personal)
+	}
 	if personal != 1 {
 		t.Errorf("initiator personal notifications = %d, want 1", personal)
 	}

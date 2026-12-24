@@ -58,13 +58,14 @@ describe('project views', () => {
       risk: { entity: 'project_risk', linkEntity: 'project_risk_task', categoryEntity: 'project_risk_category', projectField: 'project_id', formPath: '/project/risks/:id' },
       ganttSchedule: { scopeField: 'project_id', scopeEntity: 'project', path: 'schedule' },
       ganttBaseline: { entity: 'project_baseline', taskEntity: 'project_baseline_task', scopeField: 'project_id', linkField: 'task_id', startField: 'date_start', endField: 'deadline' },
+      ganttExchange: { scopeField: 'project_id', scopeEntity: 'project', formats: [{ key: 'gan', label: 'GanttProject (.gan)', accept: '.gan' }, { key: 'mspdi', label: 'Microsoft Project (.xml)', accept: '.xml' }], canImport: 'project.canEditStages' },
       ganttMilestones: { entity: 'project_milestone', scopeField: 'project_id', dateField: 'deadline', labelField: 'name', reachedField: 'reached', formPath: '/project/milestones/:id' },
       kanbanSwimlanes: { label: 'Assignee', via: 'project_task_user', ownField: 'task_id', relatedField: 'user_id', entity: 'users', labelField: 'email' },
       insights: { projectField: 'project_id', projectEntity: 'project', metricsPath: 'metrics', milestoneEntity: 'project_milestone' },
       matrix: {
         projectField: 'project_id',
         raciEntity: 'project_task_raci',
-        userLabelField: 'email',
+        userLabelField: 'display_name',
         dependencies: { entity: 'project_task_dependency', fromField: 'depends_on_id', toField: 'task_id' },
         priorityField: 'priority',
         deadlineField: 'deadline',
@@ -72,6 +73,7 @@ describe('project views', () => {
         urgentDays: 7,
         taskEntity: 'project_task',
         taskFormPath: '/project/tasks/:id',
+        parentField: 'parent_id',
       },
       pbs: { entity: 'project_pbs_item', projectField: 'project_id', projectEntity: 'project', taskField: 'pbs_item_id', canEdit: 'project.canEditStages' },
     }
@@ -100,8 +102,11 @@ describe('project views', () => {
     const timesheets = field('/project/tasks/:id', 'timesheets')
     expect(timesheets.relation).toMatchObject({ kind: 'one2many', inverseField: 'task_id', labelField: 'date' })
     expect((timesheets.widgetOptions!.columns as { key: string }[]).map((c) => c.key)).toEqual(['user_id', 'hours', 'description'])
-    expect(field('/project/tasks/:id', 'blocked_by').relation).toMatchObject({ via: 'project_task_dependency', viaFields: { own: 'task_id', related: 'depends_on_id' } })
-    expect(field('/project/tasks/:id', 'blocking')).toMatchObject({ readOnly: true, relation: { viaFields: { own: 'depends_on_id', related: 'task_id' } } })
+    expect(field('/project/tasks/:id', 'dependencies')).toMatchObject({
+      widget: 'dependencies',
+      widgetOptions: { typeField: 'relation_type', lagField: 'lag_days', manualField: 'relation_manual', scopeField: 'project_id' },
+      relation: { via: 'project_task_dependency', viaFields: { own: 'task_id', related: 'depends_on_id' } },
+    })
   })
 
   it('scopes stage, milestone and parent to the task\'s project', () => {
@@ -214,7 +219,7 @@ describe('project views', () => {
       center: 'name',
       satellites: [
         { field: 'category_id', label: 'Risk category', entity: 'project_risk_category' },
-        { field: 'description', label: 'Risk type' },
+        { field: 'description', label: 'Description' },
         { field: 'phase_task_id', label: 'Project phase', entity: 'project_task' },
       ],
     })

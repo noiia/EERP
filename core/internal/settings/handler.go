@@ -2,6 +2,7 @@ package settings
 
 import (
 	"context"
+	"core/internal/httperr"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -62,6 +63,7 @@ type userPreferenceStore interface {
 	FindByID(ctx context.Context, id uuid.UUID) (auth.Users, error)
 	SetPreferredLocale(ctx context.Context, userID uuid.UUID, locale *string) error
 	SetActiveCompany(ctx context.Context, userID uuid.UUID, companyID *uuid.UUID) error
+	SetMenuOrder(ctx context.Context, userID uuid.UUID, order *string) error
 }
 
 type settingStore interface {
@@ -136,6 +138,36 @@ type preferencesResponse struct {
 	UnitSystem string `json:"unit_system"`
 	// HasAvatar: the caller has a profile picture (users.avatar).
 	HasAvatar bool `json:"has_avatar"`
+	// MenuOrder: the caller's home menu tile order (module names, "settings"
+	// for the Settings tile); empty = module order.
+	MenuOrder []string `json:"menu_order"`
+}
+
+// menuOrderMax caps a stored menu order; a deployment has far fewer apps.
+const menuOrderMax = 100
+
+var menuNamePattern = regexp.MustCompile(`^[a-z0-9_-]{1,64}$`)
+
+// parseMenuOrder validates a PUT's menu_order: null or [] reset it (nil),
+// else at most menuOrderMax distinct module-name-shaped entries.
+func parseMenuOrder(raw json.RawMessage) (*string, bool) {
+	var names []string
+	if err := json.Unmarshal(raw, &names); err != nil || len(names) > menuOrderMax {
+		return nil, false
+	}
+	if len(names) == 0 {
+		return nil, true
+	}
+	seen := make(map[string]bool, len(names))
+	for _, n := range names {
+		if seen[n] || !menuNamePattern.MatchString(n) {
+			return nil, false
+		}
+		seen[n] = true
+	}
+	b, _ := json.Marshal(names)
+	stored := string(b)
+	return &stored, true
 }
 
 // activeCompanyRef is the minimal company shape callers need to render a
@@ -147,6 +179,9 @@ type activeCompanyRef struct {
 	ID       uuid.UUID `json:"id"`
 	Name     string    `json:"name"`
 	Currency string    `json:"currency"`
+	// CurrencyDecimals: the digits Currency shows (Settings → Formats, else
+	// its ISO 4217 minor units) — money displays and inputs round to it.
+	CurrencyDecimals int `json:"currency_decimals"`
 }
 
 // numberFormat is both the stored value of NumberFormatKey and the request
@@ -176,7 +211,7 @@ func (h *Handler) GetMyPreferences(c *echo.Context) error {
 	if err != nil {
 		if errors.Is(err, orm.ErrNotFound) {
 			// Token valid but the account is gone — read as unauthenticated.
-			return errorJSON(c, http.StatusUnauthorized, "UNAUTHENTICATED", "Authentication required.")
+			return httperr.Write(c, http.StatusUnauthorized, "UNAUTHENTICATED", "Authentication required.")
 		}
 		return fmt.Errorf("preferences: find user: %w", err)
 	}
@@ -197,6 +232,14 @@ func (h *Handler) GetMyPreferences(c *echo.Context) error {
 		ActiveCompany:   &activeCompanyRef{ID: active.ID, Name: active.Name, Currency: active.Currency},
 		Environment:     h.environment,
 		HasAvatar:       user.Avatar != nil && *user.Avatar,
+		MenuOrder:       []string{},
+	}
+	if user.MenuOrder != nil {
+		// A corrupt stored value degrades to module order, like NumberFormat below.
+		var order []string
+		if json.Unmarshal([]byte(*user.MenuOrder), &order) == nil && order != nil {
+			resp.MenuOrder = order
+		}
 	}
 	if ok && defaultLocale != "" {
 		resp.DefaultLocale = &defaultLocale
@@ -223,18 +266,17 @@ func (h *Handler) GetMyPreferences(c *echo.Context) error {
 		resp.DateFormat = &dateFormat
 	}
 
-	rawAccounts, ok, err := h.store.Get(c.Request().Context(), identity.TenantID, active.ID, AccountsUsernameAtFormatKey)
+	decimals, err := currencyDecimalsDef.Load(c.Request().Context(), h.source(), identity.TenantID, identity.UserID)
+	if err != nil {
+		return fmt.Errorf("preferences: read currency decimals: %w", err)
+	}
+	resp.ActiveCompany.CurrencyDecimals = decimals.For(active.Currency)
+
+	accounts, err := accountsDef.Load(c.Request().Context(), h.source(), identity.TenantID, identity.UserID)
 	if err != nil {
 		return fmt.Errorf("preferences: read accounts settings: %w", err)
 	}
-	if ok {
-		var accounts accountsSettings
-		// Same posture as NumberFormat above: an unparsable value degrades to
-		// false rather than failing the whole preferences load.
-		if err := json.Unmarshal([]byte(rawAccounts), &accounts); err == nil {
-			resp.UsernameAtFormat = accounts.UsernameAtFormat
-		}
-	}
+	resp.UsernameAtFormat = accounts.UsernameAtFormat
 
 	unitSystem, err := resolveUnitSystem(c.Request().Context(), h.store, h.companies, identity.TenantID, identity.UserID)
 	if err != nil {
@@ -249,43 +291,70 @@ func (h *Handler) GetMyPreferences(c *echo.Context) error {
 func (h *Handler) PutMyPreferences(c *echo.Context) error {
 	identity := auth.MustIdentity(c.Request().Context())
 
-	var req struct {
-		PreferredLocale *string    `json:"preferred_locale"`
-		ActiveCompanyID *uuid.UUID `json:"active_company_id"`
+	// Keys absent from the body leave their preference unchanged: the company
+	// switcher sends only active_company_id, the menu only menu_order.
+	var body map[string]json.RawMessage
+	if err := json.NewDecoder(c.Request().Body).Decode(&body); err != nil {
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
-	if err := c.Bind(&req); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+	var locale *string
+	rawLocale, setLocale := body["preferred_locale"]
+	if setLocale {
+		if err := json.Unmarshal(rawLocale, &locale); err != nil {
+			return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		}
+		if locale != nil && *locale != SourceLocale && !localeTagPattern.MatchString(*locale) {
+			return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR",
+				"preferred_locale must be null, \"source\", or a locale tag like \"fr\" or \"pt-BR\".")
+		}
 	}
-	if req.PreferredLocale != nil && *req.PreferredLocale != SourceLocale && !localeTagPattern.MatchString(*req.PreferredLocale) {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR",
-			"preferred_locale must be null, \"source\", or a locale tag like \"fr\" or \"pt-BR\".")
+	var activeCompanyID *uuid.UUID
+	if raw, ok := body["active_company_id"]; ok {
+		if err := json.Unmarshal(raw, &activeCompanyID); err != nil {
+			return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		}
+	}
+	var menuOrder *string
+	rawMenu, setMenu := body["menu_order"]
+	if setMenu {
+		var ok bool
+		if menuOrder, ok = parseMenuOrder(rawMenu); !ok {
+			return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR",
+				"menu_order must be null or a list of at most 100 distinct module names.")
+		}
 	}
 
-	if req.ActiveCompanyID != nil {
+	if activeCompanyID != nil {
 		// The real cross-tenant-switch defense: FindByID 404s (via
 		// orm.ErrNotFound) for a company belonging to another tenant, the
 		// same shape as one that doesn't exist at all — a malicious caller
 		// learns nothing either way.
-		if _, err := h.companies.FindByID(c.Request().Context(), identity.TenantID, *req.ActiveCompanyID); err != nil {
+		if _, err := h.companies.FindByID(c.Request().Context(), identity.TenantID, *activeCompanyID); err != nil {
 			if errors.Is(err, orm.ErrNotFound) {
-				return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "active_company_id is not a company you belong to.")
+				return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "active_company_id is not a company you belong to.")
 			}
 			return fmt.Errorf("preferences: validate active company: %w", err)
 		}
 	}
 
-	if err := h.users.SetPreferredLocale(c.Request().Context(), identity.UserID, req.PreferredLocale); err != nil {
-		if errors.Is(err, orm.ErrNotFound) {
-			return errorJSON(c, http.StatusUnauthorized, "UNAUTHENTICATED", "Authentication required.")
-		}
-		return fmt.Errorf("preferences: set preferred locale: %w", err)
+	writes := []struct {
+		do   bool
+		what string
+		fn   func() error
+	}{
+		{setLocale, "preferred locale", func() error { return h.users.SetPreferredLocale(c.Request().Context(), identity.UserID, locale) }},
+		{activeCompanyID != nil, "active company", func() error { return h.users.SetActiveCompany(c.Request().Context(), identity.UserID, activeCompanyID) }},
+		{setMenu, "menu order", func() error { return h.users.SetMenuOrder(c.Request().Context(), identity.UserID, menuOrder) }},
 	}
-	if req.ActiveCompanyID != nil {
-		if err := h.users.SetActiveCompany(c.Request().Context(), identity.UserID, req.ActiveCompanyID); err != nil {
+	for _, w := range writes {
+		if !w.do {
+			continue
+		}
+		if err := w.fn(); err != nil {
 			if errors.Is(err, orm.ErrNotFound) {
-				return errorJSON(c, http.StatusUnauthorized, "UNAUTHENTICATED", "Authentication required.")
+				return httperr.Write(c, http.StatusUnauthorized, "UNAUTHENTICATED", "Authentication required.")
 			}
-			return fmt.Errorf("preferences: set active company: %w", err)
+			return fmt.Errorf("preferences: set %s: %w", w.what, err)
 		}
 	}
 	return c.NoContent(http.StatusNoContent)
@@ -301,10 +370,10 @@ func (h *Handler) PutI18nSettings(c *echo.Context) error {
 		DefaultLocale *string `json:"default_locale"`
 	}
 	if err := c.Bind(&req); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	if req.DefaultLocale != nil && !localeTagPattern.MatchString(*req.DefaultLocale) {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR",
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR",
 			"default_locale must be null or a locale tag like \"fr\" or \"pt-BR\".")
 	}
 
@@ -333,18 +402,18 @@ func (h *Handler) PutFormatSettings(c *echo.Context) error {
 
 	var req numberFormat
 	if err := c.Bind(&req); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	if !decimalSeparators[req.DecimalSeparator] {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR",
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR",
 			`decimal_separator must be "." or ",".`)
 	}
 	if !thousandsSeparators[req.ThousandsSeparator] {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR",
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR",
 			`thousands_separator must be "", " ", ".", ",", "'" or a narrow space.`)
 	}
 	if req.DecimalSeparator == req.ThousandsSeparator {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR",
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR",
 			"decimal_separator and thousands_separator must differ.")
 	}
 
@@ -395,7 +464,7 @@ func (h *Handler) GetViewFieldsSettings(c *echo.Context) error {
 
 	entity := c.Param("entity")
 	if !entitySlugPattern.MatchString(entity) {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "entity must be a lowercase snake_case identifier.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "entity must be a lowercase snake_case identifier.")
 	}
 
 	active, err := h.companies.ResolveActive(c.Request().Context(), identity.TenantID, identity.UserID)
@@ -425,15 +494,15 @@ func (h *Handler) PutViewFieldsSettings(c *echo.Context) error {
 
 	entity := c.Param("entity")
 	if !entitySlugPattern.MatchString(entity) {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "entity must be a lowercase snake_case identifier.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "entity must be a lowercase snake_case identifier.")
 	}
 
 	var req viewFieldsConfig
 	if err := c.Bind(&req); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	if req.KanbanStatusField != nil && !fieldNamePattern.MatchString(*req.KanbanStatusField) {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR",
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR",
 			"kanban_status_field must be a lowercase snake_case field name.")
 	}
 	for name, field := range map[string]*string{
@@ -442,7 +511,7 @@ func (h *Handler) PutViewFieldsSettings(c *echo.Context) error {
 		"gantt_end_field":     req.GanttEndField,
 	} {
 		if field != nil && !fieldNamePattern.MatchString(*field) {
-			return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR",
+			return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR",
 				name+" must be a lowercase snake_case field name.")
 		}
 	}
@@ -483,7 +552,7 @@ func (h *Handler) GetChatterSettings(c *echo.Context) error {
 
 	entity := c.Param("entity")
 	if !entitySlugPattern.MatchString(entity) {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "entity must be a lowercase snake_case identifier.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "entity must be a lowercase snake_case identifier.")
 	}
 
 	active, err := h.companies.ResolveActive(c.Request().Context(), identity.TenantID, identity.UserID)
@@ -513,12 +582,12 @@ func (h *Handler) PutChatterSettings(c *echo.Context) error {
 
 	entity := c.Param("entity")
 	if !entitySlugPattern.MatchString(entity) {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "entity must be a lowercase snake_case identifier.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "entity must be a lowercase snake_case identifier.")
 	}
 
 	var req chatterVisibility
 	if err := c.Bind(&req); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 
 	active, err := h.companies.ResolveActive(c.Request().Context(), identity.TenantID, identity.UserID)
@@ -590,7 +659,7 @@ func (h *Handler) GetStatusBarSettings(c *echo.Context) error {
 
 	entity := c.Param("entity")
 	if !entitySlugPattern.MatchString(entity) {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "entity must be a lowercase snake_case identifier.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "entity must be a lowercase snake_case identifier.")
 	}
 
 	active, err := h.companies.ResolveActive(c.Request().Context(), identity.TenantID, identity.UserID)
@@ -622,15 +691,15 @@ func (h *Handler) PutStatusBarSettings(c *echo.Context) error {
 
 	entity := c.Param("entity")
 	if !entitySlugPattern.MatchString(entity) {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "entity must be a lowercase snake_case identifier.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "entity must be a lowercase snake_case identifier.")
 	}
 
 	var req statusBarConfig
 	if err := c.Bind(&req); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	if err := req.validate(); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 	}
 
 	active, err := h.companies.ResolveActive(c.Request().Context(), identity.TenantID, identity.UserID)
@@ -674,6 +743,14 @@ type graphLayout struct {
 	Tiles []graphTile `json:"tiles"`
 }
 
+// graphLayoutResponse is the GET body: the saved layout plus the entity's
+// module preset (RegisterGraphPreset), if any, for "Add default graphs". Never
+// stored: a PUT binds graphLayout, so a client echoing `defaults` back saves none.
+type graphLayoutResponse struct {
+	graphLayout
+	Defaults []graphTile `json:"defaults,omitempty"`
+}
+
 // validateGraphLayout applies the shape-level checks the contracts table
 // requires (id, non-negative/non-zero geometry, closed type set, duplicate
 // ids) — never the tile's `config` contents, which stay opaque JSON.
@@ -713,7 +790,7 @@ func (h *Handler) GetGraphLayoutSettings(c *echo.Context) error {
 
 	entity := c.Param("entity")
 	if !entitySlugPattern.MatchString(entity) {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "entity must be a lowercase snake_case identifier.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "entity must be a lowercase snake_case identifier.")
 	}
 
 	active, err := h.companies.ResolveActive(c.Request().Context(), identity.TenantID, identity.UserID)
@@ -726,13 +803,13 @@ func (h *Handler) GetGraphLayoutSettings(c *echo.Context) error {
 		return fmt.Errorf("settings: get graph layout for %s: %w", entity, err)
 	}
 
-	resp := graphLayout{Tiles: []graphTile{}}
+	resp := graphLayoutResponse{graphLayout: graphLayout{Tiles: []graphTile{}}, Defaults: graphPreset(entity)}
 	if ok && raw != "" {
 		// An unparsable stored value degrades to an empty canvas rather than
 		// failing the read — same posture as the view-fields/preferences reads.
 		var parsed graphLayout
 		if err := json.Unmarshal([]byte(raw), &parsed); err == nil {
-			resp = parsed
+			resp.graphLayout = parsed
 			if resp.Tiles == nil {
 				resp.Tiles = []graphTile{}
 			}
@@ -749,15 +826,15 @@ func (h *Handler) PutGraphLayoutSettings(c *echo.Context) error {
 
 	entity := c.Param("entity")
 	if !entitySlugPattern.MatchString(entity) {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "entity must be a lowercase snake_case identifier.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "entity must be a lowercase snake_case identifier.")
 	}
 
 	var req graphLayout
 	if err := c.Bind(&req); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	if err := validateGraphLayout(req); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 	}
 	// A tile with no config in the request body unmarshals its RawMessage as
 	// nil; normalize to an empty object so every stored tile round-trips a
@@ -826,7 +903,7 @@ func (h *Handler) GetPictureSizeSettings(c *echo.Context) error {
 
 	module := c.Param("module")
 	if !entitySlugPattern.MatchString(module) {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "module must be a lowercase snake_case identifier.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "module must be a lowercase snake_case identifier.")
 	}
 
 	active, err := h.companies.ResolveActive(c.Request().Context(), identity.TenantID, identity.UserID)
@@ -865,20 +942,20 @@ func (h *Handler) PutPictureSizeSettings(c *echo.Context) error {
 
 	module := c.Param("module")
 	if !entitySlugPattern.MatchString(module) {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "module must be a lowercase snake_case identifier.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "module must be a lowercase snake_case identifier.")
 	}
 
 	var req struct {
 		Size *pictureSize `json:"size"`
 	}
 	if err := c.Bind(&req); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 
 	value := ""
 	if req.Size != nil {
 		if err := validatePictureSize(*req.Size); err != nil {
-			return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+			return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 		}
 		marshaled, err := json.Marshal(req.Size)
 		if err != nil {
@@ -909,65 +986,33 @@ type reportsLayout struct {
 	Address string `json:"address"`
 }
 
-// GetReportsLayoutSettings handles GET /api/v1/settings/reports/layout — the
-// workspace-wide footer/address text stamped on every generated PDF report.
-// Absent returns empty strings, not a 404: no letterhead configured yet is a
-// normal state. Mounted behind the permission middleware, which derives
-// settings:reports:read from the route.
-func (h *Handler) GetReportsLayoutSettings(c *echo.Context) error {
-	identity := auth.MustIdentity(c.Request().Context())
-
-	active, err := h.companies.ResolveActive(c.Request().Context(), identity.TenantID, identity.UserID)
-	if err != nil {
-		return fmt.Errorf("settings: resolve active company: %w", err)
-	}
-
-	raw, ok, err := h.store.Get(c.Request().Context(), identity.TenantID, active.ID, ReportsLayoutKey)
-	if err != nil {
-		return fmt.Errorf("settings: get reports layout: %w", err)
-	}
-
-	var resp reportsLayout
-	if ok && raw != "" {
-		// An unparsable stored value degrades to the empty layout rather than
-		// failing the read — same posture as every other settings GET here.
-		_ = json.Unmarshal([]byte(raw), &resp)
-	}
-	return c.JSON(http.StatusOK, resp)
+// reportsLayoutDef: the active company's footer/address text stamped on every
+// generated PDF report. Absent reads as empty strings: no letterhead yet is normal.
+var reportsLayoutDef = Def[reportsLayout]{
+	Key:     ReportsLayoutKey,
+	Scope:   ActiveCompany,
+	Default: func() reportsLayout { return reportsLayout{} },
+	Validate: func(v *reportsLayout) error {
+		if len(v.Footer) > reportsLayoutMaxLen {
+			return fmt.Errorf("footer exceeds %d characters", reportsLayoutMaxLen)
+		}
+		if len(v.Address) > reportsLayoutMaxLen {
+			return fmt.Errorf("address exceeds %d characters", reportsLayoutMaxLen)
+		}
+		return nil
+	},
 }
 
-// PutReportsLayoutSettings handles PUT /api/v1/settings/reports/layout.
-// Mounted behind the permission middleware, which derives
-// settings:reports:write from the route.
+// GetReportsLayoutSettings handles GET /api/v1/settings/reports/layout
+// (settings:reports:read, route-derived).
+func (h *Handler) GetReportsLayoutSettings(c *echo.Context) error {
+	return reportsLayoutDef.Get(h.source())(c)
+}
+
+// PutReportsLayoutSettings handles PUT /api/v1/settings/reports/layout
+// (settings:reports:write); answers 200 with the stored layout.
 func (h *Handler) PutReportsLayoutSettings(c *echo.Context) error {
-	identity := auth.MustIdentity(c.Request().Context())
-
-	var req reportsLayout
-	if err := c.Bind(&req); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
-	}
-	if len(req.Footer) > reportsLayoutMaxLen {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR",
-			fmt.Sprintf("footer exceeds %d characters", reportsLayoutMaxLen))
-	}
-	if len(req.Address) > reportsLayoutMaxLen {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR",
-			fmt.Sprintf("address exceeds %d characters", reportsLayoutMaxLen))
-	}
-
-	active, err := h.companies.ResolveActive(c.Request().Context(), identity.TenantID, identity.UserID)
-	if err != nil {
-		return fmt.Errorf("settings: resolve active company: %w", err)
-	}
-
-	value, err := json.Marshal(req)
-	if err != nil {
-		return fmt.Errorf("settings: marshal reports layout: %w", err)
-	}
-	if err := h.store.Set(c.Request().Context(), identity.TenantID, active.ID, ReportsLayoutKey, string(value)); err != nil {
-		return fmt.Errorf("settings: set reports layout: %w", err)
-	}
-	return c.NoContent(http.StatusNoContent)
+	return reportsLayoutDef.Put(h.source())(c)
 }
 
 // accountsSettings is both the stored value of AccountsUsernameAtFormatKey
@@ -976,55 +1021,23 @@ type accountsSettings struct {
 	UsernameAtFormat bool `json:"username_at_format"`
 }
 
-// GetAccountsSettings handles GET /api/v1/settings/accounts — the
-// workspace's username display format (see AccountsUsernameAtFormatKey's
-// doc comment). Absent returns false, not a 404: an unconfigured workspace
-// keeps rendering usernames the original way. Mounted behind the permission
-// middleware, which derives settings:accounts:read from the route.
-func (h *Handler) GetAccountsSettings(c *echo.Context) error {
-	identity := auth.MustIdentity(c.Request().Context())
-
-	active, err := h.companies.ResolveActive(c.Request().Context(), identity.TenantID, identity.UserID)
-	if err != nil {
-		return fmt.Errorf("settings: resolve active company: %w", err)
-	}
-	raw, ok, err := h.store.Get(c.Request().Context(), identity.TenantID, active.ID, AccountsUsernameAtFormatKey)
-	if err != nil {
-		return fmt.Errorf("settings: get accounts settings: %w", err)
-	}
-
-	resp := accountsSettings{}
-	if ok {
-		// An unparsable stored value degrades to false rather than failing the
-		// read — same posture every other settings GET here takes.
-		_ = json.Unmarshal([]byte(raw), &resp)
-	}
-	return c.JSON(http.StatusOK, resp)
+// accountsDef: the active company's username display format (see
+// AccountsUsernameAtFormatKey). Absent reads as false, the original rendering.
+var accountsDef = Def[accountsSettings]{
+	Key:     AccountsUsernameAtFormatKey,
+	Scope:   ActiveCompany,
+	Default: func() accountsSettings { return accountsSettings{} },
 }
 
-// PutAccountsSettings handles PUT /api/v1/settings/accounts. Mounted behind
-// the permission middleware, which derives settings:accounts:write from the
-// route.
+// GetAccountsSettings handles GET /api/v1/settings/accounts (settings:accounts:read).
+func (h *Handler) GetAccountsSettings(c *echo.Context) error {
+	return accountsDef.Get(h.source())(c)
+}
+
+// PutAccountsSettings handles PUT /api/v1/settings/accounts (settings:accounts:write);
+// answers 200 with the stored value.
 func (h *Handler) PutAccountsSettings(c *echo.Context) error {
-	identity := auth.MustIdentity(c.Request().Context())
-
-	var req accountsSettings
-	if err := c.Bind(&req); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
-	}
-
-	active, err := h.companies.ResolveActive(c.Request().Context(), identity.TenantID, identity.UserID)
-	if err != nil {
-		return fmt.Errorf("settings: resolve active company: %w", err)
-	}
-	value, err := json.Marshal(req)
-	if err != nil {
-		return fmt.Errorf("settings: marshal accounts settings: %w", err)
-	}
-	if err := h.store.Set(c.Request().Context(), identity.TenantID, active.ID, AccountsUsernameAtFormatKey, string(value)); err != nil {
-		return fmt.Errorf("settings: set accounts settings: %w", err)
-	}
-	return c.NoContent(http.StatusNoContent)
+	return accountsDef.Put(h.source())(c)
 }
 
 // viewCatalogEntry is one row of GET /api/v1/views. id and name are both the
@@ -1087,66 +1100,33 @@ type taxSettings struct {
 	PriceMode string `json:"price_mode"`
 }
 
-// GetTaxSettings handles GET /api/v1/settings/tax — the workspace's tax
-// pricing mode (see TaxPriceModeKey's doc comment). Absent returns
-// TaxPriceModeExcluded, not a 404: an unconfigured workspace keeps computing
-// totals the original way. Mounted behind the permission middleware, which
-// derives settings:tax:read from the route.
-func (h *Handler) GetTaxSettings(c *echo.Context) error {
-	identity := auth.MustIdentity(c.Request().Context())
-
-	included, err := resolveTaxIncluded(c.Request().Context(), h.store, h.companies, identity.TenantID, identity.UserID)
-	if err != nil {
-		return fmt.Errorf("settings: get tax price mode: %w", err)
-	}
-	mode := TaxPriceModeExcluded
-	if included {
-		mode = TaxPriceModeIncluded
-	}
-	return c.JSON(http.StatusOK, taxSettings{PriceMode: mode})
+// taxDef: the active company's tax pricing mode, stored as the bare mode string.
+// Absent or unknown reads as tax_excluded, the original behavior.
+var taxDef = Def[taxSettings]{
+	Key:     TaxPriceModeKey,
+	Scope:   ActiveCompany,
+	Default: func() taxSettings { return taxSettings{PriceMode: TaxPriceModeExcluded} },
+	Validate: func(v *taxSettings) error {
+		if v.PriceMode != TaxPriceModeExcluded && v.PriceMode != TaxPriceModeIncluded {
+			return fmt.Errorf("price_mode must be %q or %q", TaxPriceModeExcluded, TaxPriceModeIncluded)
+		}
+		return nil
+	},
+	Encode: func(v taxSettings) string { return v.PriceMode },
+	Decode: func(raw string) (taxSettings, error) { return taxSettings{PriceMode: raw}, nil },
 }
 
-// PutTaxSettings handles PUT /api/v1/settings/tax. Mounted behind the
-// permission middleware, which derives settings:tax:write from the route.
-func (h *Handler) PutTaxSettings(c *echo.Context) error {
-	identity := auth.MustIdentity(c.Request().Context())
+// GetTaxSettings handles GET /api/v1/settings/tax (settings:tax:read, route-derived).
+func (h *Handler) GetTaxSettings(c *echo.Context) error { return taxDef.Get(h.source())(c) }
 
-	var req taxSettings
-	if err := c.Bind(&req); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
-	}
-	if req.PriceMode != TaxPriceModeExcluded && req.PriceMode != TaxPriceModeIncluded {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR",
-			fmt.Sprintf("price_mode must be %q or %q", TaxPriceModeExcluded, TaxPriceModeIncluded))
-	}
+// PutTaxSettings handles PUT /api/v1/settings/tax (settings:tax:write); answers 200
+// with the stored mode.
+func (h *Handler) PutTaxSettings(c *echo.Context) error { return taxDef.Put(h.source())(c) }
 
-	active, err := h.companies.ResolveActive(c.Request().Context(), identity.TenantID, identity.UserID)
-	if err != nil {
-		return fmt.Errorf("settings: resolve active company: %w", err)
-	}
-	if err := h.store.Set(c.Request().Context(), identity.TenantID, active.ID, TaxPriceModeKey, req.PriceMode); err != nil {
-		return fmt.Errorf("settings: set tax price mode: %w", err)
-	}
-	return c.NoContent(http.StatusNoContent)
-}
-
-// resolveTaxIncluded reports whether the workspace's active company has
-// opted into tax-inclusive pricing (Settings -> Global settings -> Tax) —
-// false (tax-exclusive, the original behavior) when unset. Takes interfaces
-// (not *Handler) so ResolveTaxIncluded below can reuse it for callers
-// outside this package (sale/propertymanagement's own tax computation,
-// which needs the exact same effective value this package's own GET handler
-// resolves) without either module depending on auth's *echo.Context plumbing.
+// resolveTaxIncluded reports whether the caller's active company prices tax-inclusive.
 func resolveTaxIncluded(ctx context.Context, store settingStore, companies companyResolver, tenantID, userID uuid.UUID) (bool, error) {
-	active, err := companies.ResolveActive(ctx, tenantID, userID)
-	if err != nil {
-		return false, err
-	}
-	raw, ok, err := store.Get(ctx, tenantID, active.ID, TaxPriceModeKey)
-	if err != nil {
-		return false, err
-	}
-	return ok && raw == TaxPriceModeIncluded, nil
+	v, err := taxDef.Load(ctx, Source{Store: store, Companies: companies}, tenantID, userID)
+	return v.PriceMode == TaxPriceModeIncluded, err
 }
 
 // ResolveTaxIncluded is resolveTaxIncluded's exported twin, taking concrete
@@ -1162,64 +1142,36 @@ type unitSettings struct {
 	System string `json:"system"`
 }
 
-// GetUnitSettings handles GET /api/v1/settings/units — the workspace's
-// default unit system (see UnitSystemKey's doc comment). Absent returns
-// UnitSystemMetric, not a 404: an unconfigured workspace defaults to metric.
-// Mounted behind the permission middleware, which derives settings:units:read
-// from the route.
-func (h *Handler) GetUnitSettings(c *echo.Context) error {
-	identity := auth.MustIdentity(c.Request().Context())
-
-	system, err := resolveUnitSystem(c.Request().Context(), h.store, h.companies, identity.TenantID, identity.UserID)
-	if err != nil {
-		return fmt.Errorf("settings: get unit system: %w", err)
-	}
-	return c.JSON(http.StatusOK, unitSettings{System: system})
+// unitDef: the active company's default unit system, stored as the bare system
+// string. Absent or unknown reads as metric.
+var unitDef = Def[unitSettings]{
+	Key:     UnitSystemKey,
+	Scope:   ActiveCompany,
+	Default: func() unitSettings { return unitSettings{System: UnitSystemMetric} },
+	Validate: func(v *unitSettings) error {
+		if v.System != UnitSystemMetric && v.System != UnitSystemImperial {
+			return fmt.Errorf("system must be %q or %q", UnitSystemMetric, UnitSystemImperial)
+		}
+		return nil
+	},
+	Encode: func(v unitSettings) string { return v.System },
+	Decode: func(raw string) (unitSettings, error) { return unitSettings{System: raw}, nil },
 }
 
-// PutUnitSettings handles PUT /api/v1/settings/units. Mounted behind the
-// permission middleware, which derives settings:units:write from the route.
-func (h *Handler) PutUnitSettings(c *echo.Context) error {
-	identity := auth.MustIdentity(c.Request().Context())
+// GetUnitSettings handles GET /api/v1/settings/units (settings:units:read).
+func (h *Handler) GetUnitSettings(c *echo.Context) error { return unitDef.Get(h.source())(c) }
 
-	var req unitSettings
-	if err := c.Bind(&req); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
-	}
-	if req.System != UnitSystemMetric && req.System != UnitSystemImperial {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR",
-			fmt.Sprintf("system must be %q or %q", UnitSystemMetric, UnitSystemImperial))
-	}
+// PutUnitSettings handles PUT /api/v1/settings/units (settings:units:write); answers
+// 200 with the stored system.
+func (h *Handler) PutUnitSettings(c *echo.Context) error { return unitDef.Put(h.source())(c) }
 
-	active, err := h.companies.ResolveActive(c.Request().Context(), identity.TenantID, identity.UserID)
-	if err != nil {
-		return fmt.Errorf("settings: resolve active company: %w", err)
-	}
-	if err := h.store.Set(c.Request().Context(), identity.TenantID, active.ID, UnitSystemKey, req.System); err != nil {
-		return fmt.Errorf("settings: set unit system: %w", err)
-	}
-	return c.NoContent(http.StatusNoContent)
-}
-
-// resolveUnitSystem reports the workspace's active company's default unit
-// system (Settings -> Global settings -> Units) — UnitSystemMetric when
-// unset. Takes interfaces (not *Handler) so ResolveUnitSystem below can
-// reuse it for callers outside this package (propertymanagement's own
-// default-UOM pick), same split resolveTaxIncluded/ResolveTaxIncluded
-// already establish.
+// resolveUnitSystem reports the caller's active company's default unit system.
 func resolveUnitSystem(ctx context.Context, store settingStore, companies companyResolver, tenantID, userID uuid.UUID) (string, error) {
-	active, err := companies.ResolveActive(ctx, tenantID, userID)
+	v, err := unitDef.Load(ctx, Source{Store: store, Companies: companies}, tenantID, userID)
 	if err != nil {
 		return "", err
 	}
-	raw, ok, err := store.Get(ctx, tenantID, active.ID, UnitSystemKey)
-	if err != nil {
-		return "", err
-	}
-	if ok && raw == UnitSystemImperial {
-		return UnitSystemImperial, nil
-	}
-	return UnitSystemMetric, nil
+	return v.System, nil
 }
 
 // ResolveUnitSystem is resolveUnitSystem's exported twin, taking concrete
@@ -1242,69 +1194,35 @@ type osmConnector struct {
 // footer/address get.
 const osmConnectorMaxLen = 500
 
-// GetOSMSettings handles GET /api/v1/settings/integrations/osm — the
-// workspace's OpenStreetMap/Nominatim connector config. Absent returns the
-// zero value (enabled: false), not a 404: no connector configured yet is a
-// normal state. Mounted behind the permission middleware, which derives
-// settings:integrations:read from the route.
-func (h *Handler) GetOSMSettings(c *echo.Context) error {
-	identity := auth.MustIdentity(c.Request().Context())
-
-	active, err := h.companies.ResolveActive(c.Request().Context(), identity.TenantID, identity.UserID)
-	if err != nil {
-		return fmt.Errorf("settings: resolve active company: %w", err)
-	}
-
-	raw, ok, err := h.store.Get(c.Request().Context(), identity.TenantID, active.ID, OSMConnectorKey)
-	if err != nil {
-		return fmt.Errorf("settings: get osm connector: %w", err)
-	}
-
-	var resp osmConnector
-	if ok && raw != "" {
-		// An unparsable stored value degrades to the disabled connector rather
-		// than failing the read — same posture as every other settings GET here.
-		_ = json.Unmarshal([]byte(raw), &resp)
-	}
-	return c.JSON(http.StatusOK, resp)
+// osmDef: the active company's OpenStreetMap/Nominatim connector config. Absent
+// reads as the zero value (enabled: false), not a 404: no connector yet is normal.
+var osmDef = Def[osmConnector]{
+	Key:     OSMConnectorKey,
+	Scope:   ActiveCompany,
+	Default: func() osmConnector { return osmConnector{} },
+	Validate: func(o *osmConnector) error {
+		if len(o.BaseURL) > osmConnectorMaxLen {
+			return fmt.Errorf("base_url exceeds %d characters", osmConnectorMaxLen)
+		}
+		if len(o.UserAgent) > osmConnectorMaxLen {
+			return fmt.Errorf("user_agent exceeds %d characters", osmConnectorMaxLen)
+		}
+		if o.Enabled && o.BaseURL == "" {
+			return errors.New("base_url is required to enable the connector")
+		}
+		return nil
+	},
 }
 
-// PutOSMSettings handles PUT /api/v1/settings/integrations/osm. Mounted
-// behind the permission middleware, which derives settings:integrations:write
-// from the route.
-func (h *Handler) PutOSMSettings(c *echo.Context) error {
-	identity := auth.MustIdentity(c.Request().Context())
+func (h *Handler) source() Source { return Source{Store: h.store, Companies: h.companies} }
 
-	var req osmConnector
-	if err := c.Bind(&req); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
-	}
-	if len(req.BaseURL) > osmConnectorMaxLen {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR",
-			fmt.Sprintf("base_url exceeds %d characters", osmConnectorMaxLen))
-	}
-	if len(req.UserAgent) > osmConnectorMaxLen {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR",
-			fmt.Sprintf("user_agent exceeds %d characters", osmConnectorMaxLen))
-	}
-	if req.Enabled && req.BaseURL == "" {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "base_url is required to enable the connector.")
-	}
+// GetOSMSettings handles GET /api/v1/settings/integrations/osm
+// (settings:integrations:read, route-derived).
+func (h *Handler) GetOSMSettings(c *echo.Context) error { return osmDef.Get(h.source())(c) }
 
-	active, err := h.companies.ResolveActive(c.Request().Context(), identity.TenantID, identity.UserID)
-	if err != nil {
-		return fmt.Errorf("settings: resolve active company: %w", err)
-	}
-
-	value, err := json.Marshal(req)
-	if err != nil {
-		return fmt.Errorf("settings: marshal osm connector: %w", err)
-	}
-	if err := h.store.Set(c.Request().Context(), identity.TenantID, active.ID, OSMConnectorKey, string(value)); err != nil {
-		return fmt.Errorf("settings: set osm connector: %w", err)
-	}
-	return c.NoContent(http.StatusNoContent)
-}
+// PutOSMSettings handles PUT /api/v1/settings/integrations/osm
+// (settings:integrations:write, route-derived).
+func (h *Handler) PutOSMSettings(c *echo.Context) error { return osmDef.Put(h.source())(c) }
 
 // CloneCompanySettings handles POST /api/v1/company/:id/clone-settings —
 // copies every setting from the company named by :id (the source, normally
@@ -1319,24 +1237,24 @@ func (h *Handler) CloneCompanySettings(c *echo.Context) error {
 
 	sourceID, err := echo.PathParam[uuid.UUID](c, "id")
 	if err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "id must be a UUID.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "id must be a UUID.")
 	}
 	var req struct {
 		TargetCompanyID uuid.UUID `json:"target_company_id"`
 	}
 	if err := c.Bind(&req); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 
 	if _, err := h.companies.FindByID(c.Request().Context(), identity.TenantID, sourceID); err != nil {
 		if errors.Is(err, orm.ErrNotFound) {
-			return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "id is not a company you belong to.")
+			return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "id is not a company you belong to.")
 		}
 		return fmt.Errorf("settings: validate clone source company: %w", err)
 	}
 	if _, err := h.companies.FindByID(c.Request().Context(), identity.TenantID, req.TargetCompanyID); err != nil {
 		if errors.Is(err, orm.ErrNotFound) {
-			return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "target_company_id is not a company you belong to.")
+			return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "target_company_id is not a company you belong to.")
 		}
 		return fmt.Errorf("settings: validate clone target company: %w", err)
 	}
@@ -1348,13 +1266,3 @@ func (h *Handler) CloneCompanySettings(c *echo.Context) error {
 }
 
 // ── helpers ───────────────────────────────────────────────────────────────────
-
-func errorJSON(c *echo.Context, status int, code, msg string) error {
-	return c.JSON(status, map[string]any{
-		"error": map[string]any{
-			"code":       code,
-			"message":    msg,
-			"request_id": c.Response().Header().Get(echo.HeaderXRequestID),
-		},
-	})
-}

@@ -1,14 +1,9 @@
 'use server'
-import { ApiError, apiRequest, createServerApiClient } from '@eerp/core-front/server'
+import { apiRequest, createServerApiClient } from '@eerp/core-front/server'
 import type { LocalePreferences } from './locale'
+import { attempt, type SaveResult } from './save-result'
 
 // Server Actions for multi-company. The browser never calls Go directly.
-
-export type SaveResult = { ok: true } | { ok: false; message: string }
-
-function failure(e: unknown, fallback: string): SaveResult {
-  return { ok: false, message: e instanceof ApiError ? e.message : fallback }
-}
 
 export interface CompanyRecord {
   id: string
@@ -37,12 +32,10 @@ export async function listCompanies(): Promise<CompanyRecord[]> {
  * the caller's own tenant is rejected (VALIDATION_ERROR), surfaced as a
  * message rather than thrown. */
 export async function setActiveCompany(companyId: string): Promise<SaveResult> {
-  try {
-    await apiRequest('PUT', '/me/preferences', { active_company_id: companyId })
-    return { ok: true }
-  } catch (e) {
-    return failure(e, 'Could not switch company.')
-  }
+  return attempt(
+    () => apiRequest('PUT', '/me/preferences', { active_company_id: companyId }),
+    'Could not switch company.',
+  )
 }
 
 /**
@@ -59,7 +52,9 @@ export async function setActiveCompany(companyId: string): Promise<SaveResult> {
  * made from the new company's context see the cloned values, not the
  * (not-yet-existing) defaults.
  */
-export async function createCompanyAndActivate(body: Partial<CompanyRecord>): Promise<CompanyRecord> {
+export async function createCompanyAndActivate(
+  body: Partial<CompanyRecord>,
+): Promise<CompanyRecord> {
   const prefs = await apiRequest<LocalePreferences>('GET', '/me/preferences')
   const sourceCompanyId = prefs.active_company?.id
 

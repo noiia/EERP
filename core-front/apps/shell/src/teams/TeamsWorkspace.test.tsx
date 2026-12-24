@@ -5,17 +5,38 @@ vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), prefetch:
 const listDirect = vi.fn()
 const listMessages = vi.fn()
 vi.mock('./client', () => ({
-  getTeam: () => Promise.resolve({ id: 't1', name: 'Sales', description: '', role: 'guest', member_count: 1, unread: 0 }),
-  listMembers: () => Promise.resolve([{ user_id: 'u1', display_name: 'Alice', email: 'a@x', role: 'owner' }]),
-  listChannels: () => Promise.resolve([
-    { id: 'c1', team_id: 't1', kind: 'channel', name: 'general', unread: 0 },
-    { id: 'c2', team_id: 't1', kind: 'channel', name: 'random', unread: 1 },
-  ]),
+  getTeam: () =>
+    Promise.resolve({
+      id: 't1',
+      name: 'Sales',
+      description: '',
+      role: 'guest',
+      member_count: 1,
+      unread: 0,
+    }),
+  listMembers: () =>
+    Promise.resolve([{ user_id: 'u1', display_name: 'Alice', email: 'a@x', role: 'owner' }]),
+  listChannels: () =>
+    Promise.resolve([
+      { id: 'c1', team_id: 't1', kind: 'channel', name: 'general', unread: 0 },
+      { id: 'c2', team_id: 't1', kind: 'channel', name: 'random', unread: 1 },
+    ]),
   listDirect: () => listDirect(),
+  listTeamTodoLists: () =>
+    Promise.resolve([{ id: 'l1', team_id: 't1', owner_id: 'u1', name: 'Sprint', position: 0 }]),
+  listPersonalTodoLists: () =>
+    Promise.resolve([{ id: 'l2', team_id: null, owner_id: 'u1', name: 'Groceries', position: 0 }]),
+  listTodoItems: () => Promise.resolve([]),
   listShared: () => Promise.reject(Object.assign(new Error(''), { status: 404 })),
-  listFiles: (_t: string, folder?: string) => folder
-    ? Promise.resolve({ folder: { id: folder, name: 'Contracts', parent_id: null }, path: [], folders: [], files: [] })
-    : Promise.reject(Object.assign(new Error(''), { status: 404 })),
+  listFiles: (_t: string, folder?: string) =>
+    folder
+      ? Promise.resolve({
+          folder: { id: folder, name: 'Contracts', parent_id: null },
+          path: [],
+          folders: [],
+          files: [],
+        })
+      : Promise.reject(Object.assign(new Error(''), { status: 404 })),
   listMessages: (...a: unknown[]) => listMessages(...a),
   markRead: () => Promise.resolve(),
   directory: () => Promise.resolve([]),
@@ -26,7 +47,14 @@ import { TeamsWorkspace } from './TeamsWorkspace'
 import { useChatStore } from './chat-store'
 
 const message = (id: string, channel_id: string) => ({
-  id, channel_id, author_id: 'u1', author_name: 'Alice', body: 'hey', created_at: '2026-01-01T00:00:00Z', attachments: [], reactions: [],
+  id,
+  channel_id,
+  author_id: 'u1',
+  author_name: 'Alice',
+  body: 'hey',
+  created_at: '2026-01-01T00:00:00Z',
+  attachments: [],
+  reactions: [],
 })
 
 describe('TeamsWorkspace', () => {
@@ -51,25 +79,64 @@ describe('TeamsWorkspace', () => {
 
   it('names the breadcrumb after the team and channel, not their ids', async () => {
     const { unmount } = render(<TeamsWorkspace teamId="t1" view={{ kind: 'channel', id: 'c1' }} />)
-    await waitFor(() => expect(useRecordLabelStore.getState()).toMatchObject({ id: 'c1', label: 'Sales / # general' }))
+    await waitFor(() =>
+      expect(useRecordLabelStore.getState()).toMatchObject({
+        id: 'c1',
+        label: 'Sales / # general',
+      }),
+    )
     unmount()
     expect(useRecordLabelStore.getState().label).toBeNull()
   })
 
   it('names a direct conversation after the other person', async () => {
-    listDirect.mockResolvedValue([{ id: 'd1', other_user: { id: 'u2', display_name: 'Bob', email: 'b@x' }, unread: 0, last_message_at: null }])
+    listDirect.mockResolvedValue([
+      {
+        id: 'd1',
+        other_user: { id: 'u2', display_name: 'Bob', email: 'b@x' },
+        unread: 0,
+        last_message_at: null,
+      },
+    ])
     render(<TeamsWorkspace view={{ kind: 'direct', id: 'd1' }} />)
-    await waitFor(() => expect(useRecordLabelStore.getState()).toMatchObject({ id: 'd1', label: 'Bob' }))
+    await waitFor(() =>
+      expect(useRecordLabelStore.getState()).toMatchObject({ id: 'd1', label: 'Bob' }),
+    )
+  })
+
+  it('opens a team to-do list, named after the team and the list', async () => {
+    render(<TeamsWorkspace teamId="t1" view={{ kind: 'todo', id: 'l1' }} />)
+    expect(await screen.findByRole('heading', { name: 'Sprint' })).toBeInTheDocument()
+    await waitFor(() =>
+      expect(useRecordLabelStore.getState()).toMatchObject({ id: 'l1', label: 'Sales / Sprint' }),
+    )
+  })
+
+  it('says so when the to-do list no longer exists, instead of loading forever', async () => {
+    render(<TeamsWorkspace view={{ kind: 'todo', id: 'gone' }} />)
+    expect(await screen.findByText(/this list no longer exists/i)).toBeInTheDocument()
+  })
+
+  it('opens a personal to-do list', async () => {
+    render(<TeamsWorkspace view={{ kind: 'todo', id: 'l2' }} />)
+    expect(await screen.findByRole('heading', { name: 'Groceries' })).toBeInTheDocument()
   })
 
   it('names the files page after the team', async () => {
     render(<TeamsWorkspace teamId="t1" view={{ kind: 'files' }} />)
-    await waitFor(() => expect(useRecordLabelStore.getState()).toMatchObject({ id: 'files', label: 'Sales / Files' }))
+    await waitFor(() =>
+      expect(useRecordLabelStore.getState()).toMatchObject({ id: 'files', label: 'Sales / Files' }),
+    )
   })
 
   it('adds the open folder to the files crumb', async () => {
     render(<TeamsWorkspace teamId="t1" view={{ kind: 'files', id: 'f1' }} />)
-    await waitFor(() => expect(useRecordLabelStore.getState()).toMatchObject({ id: 'files', label: 'Sales / Files / Contracts' }))
+    await waitFor(() =>
+      expect(useRecordLabelStore.getState()).toMatchObject({
+        id: 'files',
+        label: 'Sales / Files / Contracts',
+      }),
+    )
   })
 
   it('opens the channel read-only for a guest, without attachments', async () => {
@@ -82,12 +149,22 @@ describe('TeamsWorkspace', () => {
     render(<TeamsWorkspace teamId="t1" view={{ kind: 'channel', id: 'c1' }} />)
     await screen.findByRole('link', { name: /random/ })
     act(() => {
-      handleChatFrame({ type: 'chat_message', channel_id: 'c2', team_id: 't1', message: message('m1', 'c2') } as never)
+      handleChatFrame({
+        type: 'chat_message',
+        channel_id: 'c2',
+        team_id: 't1',
+        message: message('m1', 'c2'),
+      } as never)
     })
     await waitFor(() => expect(screen.getByRole('link', { name: /random/ })).toHaveTextContent('2'))
     expect(listDirect).toHaveBeenCalledTimes(1)
     act(() => {
-      handleChatFrame({ type: 'chat_message', channel_id: 'd9', team_id: null, message: message('m2', 'd9') } as never)
+      handleChatFrame({
+        type: 'chat_message',
+        channel_id: 'd9',
+        team_id: null,
+        message: message('m2', 'd9'),
+      } as never)
     })
     await waitFor(() => expect(listDirect).toHaveBeenCalledTimes(2))
   })
@@ -107,12 +184,20 @@ describe('TeamsWorkspace', () => {
   })
 
   it('cancels a file drop the pane does not accept, so the browser never opens the file', async () => {
-    const { container } = render(<TeamsWorkspace teamId="t1" view={{ kind: 'channel', id: 'c1' }} />)
+    const { container } = render(
+      <TeamsWorkspace teamId="t1" view={{ kind: 'channel', id: 'c1' }} />,
+    )
     await screen.findByRole('heading', { name: '# general' })
     const dataTransfer = { types: ['Files'], files: [] }
     // guest: the chat pane is not droppable; the sidebar is outside it altogether
     expect(fireEvent.dragOver(screen.getByTestId('teams-chat-pane'), { dataTransfer })).toBe(false)
-    expect(fireEvent.drop(container.querySelector('nav') as HTMLElement, { dataTransfer })).toBe(false)
-    expect(fireEvent.dragOver(container.querySelector('nav') as HTMLElement, { dataTransfer: { types: ['text/plain'], files: [] } })).toBe(true)
+    expect(fireEvent.drop(container.querySelector('nav') as HTMLElement, { dataTransfer })).toBe(
+      false,
+    )
+    expect(
+      fireEvent.dragOver(container.querySelector('nav') as HTMLElement, {
+        dataTransfer: { types: ['text/plain'], files: [] },
+      }),
+    ).toBe(true)
   })
 })

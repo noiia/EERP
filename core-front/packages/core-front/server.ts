@@ -19,6 +19,10 @@ export * from './src/views/loader'
 // 1d — server-side permission guard.
 export * from './src/auth/guards'
 
+// Pure permission matcher (isomorphic; also on the client barrel) — server code
+// (the home search index) needs it without importing the client barrel.
+export * from './src/auth/permissions'
+
 // 1e — module registry (isomorphic; also on the client barrel). Re-exported here so
 // the catch-all route can resolve routes server-side without pulling the client
 // stores (and their localStorage access) in through the client barrel.

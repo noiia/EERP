@@ -7,6 +7,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
+	"slices"
 	"time"
 
 	"core/internal/auth"
@@ -63,6 +65,7 @@ func (h *Handler) Mount(e *echo.Echo, generic func(table string) Generic, mw ...
 		"project_task_raci":       h.ValidateRaciBody,
 		"project_capacity":        h.ValidateCapacityBody,
 		"project_pbs_item":        h.ValidatePbsBody,
+		"project_zone":            h.ValidateZoneBody,
 	}
 	for table, guard := range guards {
 		g := generic(table)
@@ -102,7 +105,29 @@ func (h *Handler) Mount(e *echo.Echo, generic func(table string) Generic, mw ...
 	e.GET("/api/v1/project/:id/can_manage", h.CanManage, mw...)
 	e.GET("/api/v1/project/:id/metrics", h.Metrics, mw...)
 	e.GET("/api/v1/project/:id/schedule", h.Schedule, mw...)
+	e.GET("/api/v1/project/:id/indicators", h.Indicators, mw...)
 	e.POST("/api/v1/project/:id/baseline", h.CreateBaseline, mw...)
+}
+
+// MountExchange registers the GanttProject exchange routes (spec "API"): the
+// download, the review list and the import. It is a separate Mount so the
+// existing callers of Mount do not change, and because the two uploads need a
+// middleware the rest of the module has no use for: upload is the larger body cap
+// the file routes get (app.go's uploadLimit), which they must carry themselves
+// because app.go's BodyLimitExempt keeps the server's small JSON cap off
+// /api/v1/project/<id>/exchange. It is required: both POSTs read a plan file.
+//
+// The permission is the one the pattern already names, project:project:read for
+// the download and project:project:write for the two imports; who may READ a
+// project and who may CHANGE it is the handlers' own gate, because the exchange
+// reads the schedule through the tenant, not through the row scope.
+func (h *Handler) MountExchange(e *echo.Echo, upload echo.MiddlewareFunc, mw ...echo.MiddlewareFunc) {
+	e.GET("/api/v1/project/:id/exchange/:format/export", h.ExportExchange, mw...)
+	// Cloned, so the caller's mw is never written through. Echo only reads the
+	// slice it is handed, so the two POSTs may share this one.
+	post := append(slices.Clone(mw), upload)
+	e.POST("/api/v1/project/:id/exchange/:format/preview", h.PreviewExchange, post...)
+	e.POST("/api/v1/project/:id/exchange/:format/apply", h.ApplyExchange, post...)
 }
 
 // AssignedToMe serves the task list's filter[assignee]=me (the My tasks
@@ -112,9 +137,8 @@ func (h *Handler) Mount(e *echo.Echo, generic func(table string) Generic, mw ...
 func AssignedToMe(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c *echo.Context) error {
 		if q := c.QueryParams(); q.Get(assigneeParam) == "me" {
-			q.Del(assigneeParam) // QueryParams is the context's cached map
-			r := c.Request()
-			c.SetRequest(r.WithContext(context.WithValue(r.Context(), assignedOnlyKey{}, true)))
+			q.Del(assigneeParam)
+			withoutParams(c, q, assignedOnlyKey{}, true)
 		}
 		return next(c)
 	}
@@ -125,7 +149,7 @@ func AssignedToMe(next echo.HandlerFunc) echo.HandlerFunc {
 // TaskScope applies it. A value that isn't an id is a 400.
 func TaskFilters(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c *echo.Context) error {
-		q := c.QueryParams() // the context's cached map
+		q := c.QueryParams()
 		var links []linkFilter
 		for _, f := range taskLinkFilters {
 			v := q.Get(f.param)
@@ -140,11 +164,22 @@ func TaskFilters(next echo.HandlerFunc) echo.HandlerFunc {
 			links = append(links, linkFilter{f.table, f.column, id})
 		}
 		if len(links) > 0 {
-			r := c.Request()
-			c.SetRequest(r.WithContext(context.WithValue(r.Context(), linkFiltersKey{}, links)))
+			withoutParams(c, q, linkFiltersKey{}, links)
 		}
 		return next(c)
 	}
+}
+
+// withoutParams hands the next handler a request whose query is q (the params a
+// middleware took off) and whose context carries key=val. The query goes into the
+// request URL itself: SetRequest drops the context's cached query map.
+func withoutParams(c *echo.Context, q url.Values, key, val any) {
+	r := c.Request()
+	u := *r.URL
+	u.RawQuery = q.Encode()
+	r = r.WithContext(context.WithValue(r.Context(), key, val))
+	r.URL = &u
+	c.SetRequest(r)
 }
 
 // conflict is a refused delete.
@@ -173,7 +208,7 @@ func (h *Handler) DeleteProject(c *echo.Context) error {
 		if tag.RowsAffected() == 0 {
 			return conflict("the project still has tasks: delete them first, or archive the project")
 		}
-		for _, table := range []string{"project_stage", "project_milestone", "project_member", "project_obs_box", "project_pbs_item"} {
+		for _, table := range []string{"project_stage", "project_milestone", "project_member", "project_obs_box", "project_pbs_item", "project_zone"} {
 			if _, err := tx.Exec(ctx, `UPDATE `+table+` SET deleted_at = now(), updated_at = now()
 				WHERE project_id = $1 AND tenant_id = $2 AND deleted_at IS NULL`, id, tenant); err != nil {
 				return err
@@ -210,7 +245,7 @@ func (h *Handler) RestoreProject(get echo.HandlerFunc) echo.HandlerFunc {
 				}
 				return err
 			}
-			for _, table := range []string{"project_stage", "project_milestone", "project_member", "project_obs_box", "project_pbs_item"} {
+			for _, table := range []string{"project_stage", "project_milestone", "project_member", "project_obs_box", "project_pbs_item", "project_zone"} {
 				if _, err := tx.Exec(ctx, `UPDATE `+table+` SET deleted_at = NULL, updated_at = now()
 					WHERE project_id = $1 AND tenant_id = $2 AND deleted_at = $3`, id, tenant, at); err != nil {
 					return err

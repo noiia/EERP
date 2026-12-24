@@ -52,4 +52,3 @@ func TestUniqueNames_RenamesClashesThenIndexes(t *testing.T) {
 		t.Fatalf("index missing: %v", err)
 	}
 }
-

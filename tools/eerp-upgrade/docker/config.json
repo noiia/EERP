@@ -1,0 +1,12 @@
+{
+    "module_root": ["/app/modules"],
+    "environment": "production",
+    "db_host": "db",
+    "db_port": 5432,
+    "db_user": "postgres",
+    "db_password": "eerp-upgrade-scratch",
+    "db_name": "postgres",
+    "max_connection": 4,
+    "min_connection": 1,
+    "connect_timeout": 10
+}

@@ -32,6 +32,9 @@ type Config struct {
 	// one segment, e.g. "/api/v1/teams/*/files"). Such routes must apply
 	// their own cap with BodyLimit(size) — e.g. file uploads.
 	BodyLimitExempt []string
+	// LogRedact lists path prefixes whose remainder is a secret (a download link
+	// token): the request log writes "<prefix>[redacted]" instead of the URI.
+	LogRedact []string
 }
 
 // Server wraps an Echo instance and the App.
@@ -85,7 +88,7 @@ func newEcho(app *orm.App, cfg Config) *echo.Echo {
 	e.Use(middleware.RequestID())
 
 	if app != nil && app.Logger != nil {
-		e.Use(zapMiddleware(app.Logger))
+		e.Use(zapMiddleware(app.Logger, cfg.LogRedact))
 	}
 
 	e.Use(middleware.Recover())
@@ -162,6 +165,23 @@ func AuthRateLimiter(perMinute int) echo.MiddlewareFunc {
 	return middleware.RateLimiter(store)
 }
 
+// RateLimiterBy is AuthRateLimiter keyed by key(c) instead of the client IP —
+// e.g. the signed-in user, so colleagues behind one office NAT don't share a bucket.
+func RateLimiterBy(perMinute int, key func(c *echo.Context) string) echo.MiddlewareFunc {
+	if perMinute <= 0 {
+		perMinute = 20
+	}
+	store := middleware.NewRateLimiterMemoryStoreWithConfig(middleware.RateLimiterMemoryStoreConfig{
+		Rate:      float64(perMinute) / 60.0,
+		Burst:     perMinute,
+		ExpiresIn: 3 * time.Minute,
+	})
+	return middleware.RateLimiterWithConfig(middleware.RateLimiterConfig{
+		Store:               store,
+		IdentifierExtractor: func(c *echo.Context) (string, error) { return key(c), nil },
+	})
+}
+
 // RegisterRoutes mounts each handler's routes under /api/v1 with optional
 // JWT and permission middleware on the protected group.
 // authGroup receives public auth routes (no middleware).
@@ -233,7 +253,14 @@ func (s *Server) Start(ctx context.Context) error {
 
 // ── Middleware ────────────────────────────────────────────────────────────────
 
-func zapMiddleware(logger *zap.Logger) echo.MiddlewareFunc {
+// SlowRequest is the latency from which a successful request is still logged at Info.
+const SlowRequest = time.Second
+
+// zapMiddleware logs one line per request. Only what needs a look reaches Info — a 4xx/5xx
+// or a request slower than SlowRequest; a fast success (the bulk: page reads, polling,
+// health checks) is Debug, visible with -debug. nginx already keeps the access log of
+// every failed request, so logging each success here too only doubled the volume.
+func zapMiddleware(logger *zap.Logger, redact []string) echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c *echo.Context) error {
 			req := c.Request()
@@ -243,12 +270,17 @@ func zapMiddleware(logger *zap.Logger) echo.MiddlewareFunc {
 			// The error handler writes an uncommitted error after we return, so
 			// resolve the status it will send rather than the still-default 200.
 			_, status := echo.ResolveResponseStatus(c.Response(), err)
+			latency := time.Since(start)
+			log := logger.Debug
+			if status >= http.StatusBadRequest || latency >= SlowRequest {
+				log = logger.Info
+			}
 
-			logger.Info("request",
+			log("request",
 				zap.String("method", req.Method),
-				zap.String("uri", req.RequestURI),
+				zap.String("uri", redactURI(req.RequestURI, redact)),
 				zap.Int("status", status),
-				zap.Duration("latency", time.Since(start)),
+				zap.Duration("latency", latency),
 				zap.String("request_id", c.Response().Header().Get(echo.HeaderXRequestID)),
 			)
 			return err
@@ -352,4 +384,14 @@ func parseByteSize(v string) int64 {
 		return def
 	}
 	return n * mult
+}
+
+// redactURI hides what follows a secret path prefix.
+func redactURI(uri string, prefixes []string) string {
+	for _, p := range prefixes {
+		if strings.HasPrefix(uri, p) {
+			return p + "[redacted]"
+		}
+	}
+	return uri
 }

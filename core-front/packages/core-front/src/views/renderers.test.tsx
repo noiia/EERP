@@ -475,6 +475,68 @@ describe('EntityView', () => {
     expect(screen.getByText('Ada')).toBeInTheDocument()
   })
 
+  describe('inline edit (inlineEditFields)', () => {
+    interface TaxRow { id: string; name: string; rank: number }
+    const taxDescriptor = (): ViewDescriptor<TaxRow> => ({
+      entity: 'sale_tax',
+      viewType: 'tree',
+      fields: [
+        { name: 'name', label: 'Name', type: 'text' },
+        { name: 'rank', label: 'Rank', type: 'number', widget: 'int' },
+      ],
+      inlineEditFields: ['rank'],
+    })
+    const taxActions = (update: ReturnType<typeof vi.fn>) =>
+      ({ create: vi.fn(), update }) as unknown as EntityActions<TaxRow>
+    const rankCell = () => document.querySelector('.MuiDataGrid-row [data-field="rank"]') as HTMLElement
+
+    it('edits a number cell and calls update with the new value', async () => {
+      useSessionStore.setState({ identity: identityWith(['sale_tax:sale_tax:write']) })
+      const update = vi.fn(async (id: string, b: Partial<TaxRow>) => ({ id, name: 'VAT', ...b }) as TaxRow)
+      render(<EntityView descriptor={taxDescriptor()} initialData={[{ id: 't1', name: 'VAT', rank: 0 }]} actions={taxActions(update)} />)
+      fireEvent.doubleClick(rankCell())
+      const input = await waitFor(() => { const el = rankCell().querySelector('input'); if (!el) throw new Error('no grid input'); return el as HTMLInputElement })
+      fireEvent.change(input, { target: { value: '2' } })
+      fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' })
+      await waitFor(() => expect(update).toHaveBeenCalledWith('t1', { rank: 2 }))
+      expect(screen.getByText('2')).toBeInTheDocument()
+    })
+
+    it('is not editable without the write permission', async () => {
+      useSessionStore.setState({ identity: identityWith(['sale_tax:sale_tax:read']) })
+      const update = vi.fn()
+      render(<EntityView descriptor={taxDescriptor()} initialData={[{ id: 't1', name: 'VAT', rank: 0 }]} actions={taxActions(update)} />)
+      fireEvent.doubleClick(rankCell())
+      expect(rankCell().querySelector('input')).toBeNull()
+      expect(update).not.toHaveBeenCalled()
+    })
+
+    it('ignores an empty edit', async () => {
+      useSessionStore.setState({ identity: identityWith(['sale_tax:sale_tax:write']) })
+      const update = vi.fn(async (id: string, b: Partial<TaxRow>) => ({ id, name: 'VAT', ...b }) as TaxRow)
+      render(<EntityView descriptor={taxDescriptor()} initialData={[{ id: 't1', name: 'VAT', rank: 1 }]} actions={taxActions(update)} />)
+      fireEvent.doubleClick(rankCell())
+      const input = await waitFor(() => { const el = rankCell().querySelector('input'); if (!el) throw new Error('no grid input'); return el as HTMLInputElement })
+      fireEvent.change(input, { target: { value: '' } })
+      fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' })
+      expect(update).not.toHaveBeenCalled()
+    })
+
+    it('a rejected update shows the error and restores the old value', async () => {
+      useSessionStore.setState({ identity: identityWith(['sale_tax:sale_tax:write']) })
+      const update = vi.fn(async () => { throw new Error('read only') })
+      render(<EntityView descriptor={taxDescriptor()} initialData={[{ id: 't1', name: 'VAT', rank: 1 }]} actions={taxActions(update)} />)
+      fireEvent.doubleClick(rankCell())
+      const input = await waitFor(() => { const el = rankCell().querySelector('input'); if (!el) throw new Error('no grid input'); return el as HTMLInputElement })
+      fireEvent.change(input, { target: { value: '3' } })
+      fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' })
+      await waitFor(() => expect(update).toHaveBeenCalledWith('t1', { rank: 3 }))
+      expect(await screen.findByText('read only')).toBeInTheDocument()
+      fireEvent.keyDown(rankCell().querySelector('input')!, { key: 'Escape', code: 'Escape' })
+      await waitFor(() => expect(rankCell().textContent).toBe('1'))
+    })
+  })
+
   it('the order column shows "<order> - <name>"', () => {
     type Row = { id: string; name: string; wbs_number: string }
     const tasks: ViewDescriptor<Row> = {
@@ -515,6 +577,27 @@ describe('EntityView', () => {
     expect(screen.getByText('not-a-color').parentElement!.querySelector('[data-testid="color-dot"]')).toBeNull()
   })
 
+  it("rounds a money column to the currency's digits, the exact value on hover", () => {
+    type Line = { id: string; name: string; total: number }
+    const lines: ViewDescriptor<Line> = {
+      entity: 'sale_line',
+      viewType: 'tree',
+      fields: [
+        { name: 'name', label: 'Name', type: 'text' },
+        { name: 'total', label: 'Total', type: 'number', widget: 'monetary' },
+      ],
+    }
+    render(
+      <EntityView
+        descriptor={lines}
+        initialData={[{ id: '1', name: 'A', total: 12.345 }, { id: '2', name: 'B', total: 3 }]}
+        actions={noopActions as unknown as EntityActions<Line>}
+      />,
+    )
+    expect(screen.getByText('12.35')).toHaveAttribute('title', '12.345')
+    expect(screen.getByText('3.00')).not.toHaveAttribute('title')
+  })
+
   it('server-pages a list: footer counts every row and a page change fetches that page', async () => {
     const treeDescriptor: ViewDescriptor<Contact> = { ...formDescriptor, viewType: 'tree' }
     const firstPage = Array.from({ length: 20 }, (_, i) => ({ id: String(i), name: `Row ${i}` }))
@@ -532,6 +615,22 @@ describe('EntityView', () => {
     fireEvent.click(screen.getByRole('button', { name: /next page/i }))
     await waitFor(() => expect(screen.getByText('Second page row')).toBeInTheDocument())
     expect(listPage).toHaveBeenCalledWith('crm', expect.objectContaining({ page: 2, pageSize: 20 }))
+  })
+
+  it('sorts a server-paged list over every row and keeps the sort in the URL', async () => {
+    const treeDescriptor: ViewDescriptor<Contact> = { ...formDescriptor, viewType: 'tree' }
+    const listPage = vi.fn(async () => ({ records: [{ id: 'z', name: 'Aardvark' }], total: 98_000 }))
+    const ops: RelationOps = { list: vi.fn(), get: vi.fn(), create: vi.fn(), remove: vi.fn(), listPage }
+    render(
+      <RelationOpsProvider ops={ops}>
+        <EntityView descriptor={treeDescriptor} initialData={[{ id: '1', name: 'Row 1' }]} recordTotal={98_000} actions={noopActions} />
+      </RelationOpsProvider>,
+    )
+    fireEvent.click(screen.getByRole('columnheader', { name: /name/i }).querySelector('.MuiDataGrid-columnHeaderTitleContainer')!)
+    await waitFor(() => expect(screen.getByText('Aardvark')).toBeInTheDocument())
+    expect(listPage).toHaveBeenCalledWith('crm', expect.objectContaining({ order: 'name', page: 1 }))
+    expect(window.location.search).toContain('order=name')
+    window.history.replaceState(null, '', window.location.pathname)
   })
 
   it('navigates to the record form on row click when the descriptor sets formPath', () => {
@@ -643,6 +742,34 @@ describe('EntityView', () => {
         const remove = vi.fn(async () => {})
         render(
           <EntityView descriptor={treeDescriptor} initialData={rows} actions={{ ...noopActions, remove }} />,
+        )
+        fireEvent.click(screen.getByRole('button', { name: 'Select all' }))
+        fireEvent.click(screen.getByRole('button', { name: 'Actions' }))
+        expect(screen.queryByRole('menuitem', { name: /Delete/ })).not.toBeInTheDocument()
+      })
+
+      it('a readOnly descriptor offers no Save, Reset or Delete even with every grant', () => {
+        useSessionStore.setState({ identity: identityWith(['crm:crm:delete', 'crm:crm:write']) })
+        render(
+          <EntityView
+            descriptor={{ ...formDescriptor, readOnly: true }}
+            initialData={[{ id: 'c1', name: 'Ada' }]}
+            actions={{ ...noopActions, remove: vi.fn(async () => {}) }}
+          />,
+        )
+        expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
+        expect(screen.queryByRole('button', { name: 'Reset' })).toBeNull()
+        expect(screen.getByRole('button', { name: 'Options' })).toBeDisabled()
+      })
+
+      it('a readOnly list offers no bulk Delete even with the grant and a bound remove', () => {
+        useSessionStore.setState({ identity: identityWith(['crm:crm:delete']) })
+        render(
+          <EntityView
+            descriptor={{ ...treeDescriptor, readOnly: true }}
+            initialData={rows}
+            actions={{ ...noopActions, remove: vi.fn(async () => {}) }}
+          />,
         )
         fireEvent.click(screen.getByRole('button', { name: 'Select all' }))
         fireEvent.click(screen.getByRole('button', { name: 'Actions' }))
@@ -867,7 +994,7 @@ describe('EntityView', () => {
       expect(screen.getByRole('button', { name: 'Options' })).toBeDisabled()
     })
 
-    it('hidden with permission but no bound remove Server Action', () => {
+      it('hidden with permission but no bound remove Server Action', () => {
       useSessionStore.setState({ identity: identityWith(['crm:crm:delete']) })
       render(
         <EntityView descriptor={formDescriptor} initialData={[{ id: 'c1', name: 'Ada' }]} actions={noopActions} />,

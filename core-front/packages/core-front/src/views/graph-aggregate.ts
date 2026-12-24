@@ -165,6 +165,8 @@ export interface PieSlice {
    * configured, otherwise the same as `count` (nothing else to show). Purely
    * a display annotation — never affects slice size. */
   displayValue: number
+  /** The slice's own `#rrggbb` (a color group), over the categorical palette. */
+  color?: string
 }
 
 /** Sentinel label for the folded "everything past the palette's slot count"
@@ -221,6 +223,28 @@ function foldPieSlices(input: PieSlice[]): PieSlice[] {
   const foldedCount = folded.reduce((total, s) => total + s.count, 0)
   const foldedDisplay = folded.reduce((total, s) => total + s.displayValue, 0)
   return [...kept, { label: OTHER_LABEL, count: foldedCount, displayValue: foldedDisplay }]
+}
+
+/** A pie grouped by a selection field: slices in the field's option order,
+ * each colored by its option's index (so a value keeps its hue whatever the
+ * counts) and labeled with its selection label; unknown values and the folded
+ * slice go last, keeping the palette's index order. */
+export function selectionSlices(
+  slices: PieSlice[],
+  options: readonly string[],
+  labelOf: (option: string) => string,
+  palette: readonly string[],
+): PieSlice[] {
+  const rank = (s: PieSlice) => {
+    const i = options.indexOf(s.label)
+    return i < 0 ? options.length : i
+  }
+  return [...slices]
+    .sort((a, b) => rank(a) - rank(b))
+    .map((s) => {
+      const i = options.indexOf(s.label)
+      return i < 0 ? s : { ...s, label: labelOf(s.label), color: palette[i % palette.length] }
+    })
 }
 
 /** stat widget config: one aggregate over `field` (or record count, for

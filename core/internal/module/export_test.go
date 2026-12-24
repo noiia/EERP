@@ -36,3 +36,27 @@ func RegisterSchemaOnly() []error {
 func LoadGoModule(ctx context.Context, db *orm.DB, m GoModule, ensured map[string]int) ([]string, error) {
 	return loadGoModule(ctx, db, m, ensured)
 }
+
+// OrderGoModules exposes orderGoModules for the boot-order test.
+var OrderGoModules = orderGoModules
+
+// BootstrapStateTable exposes bootstrapStateTable to the external tests.
+var BootstrapStateTable = bootstrapStateTable
+
+// BootstrapPurgeTables exposes bootstrapPurgeTables to the external tests.
+var BootstrapPurgeTables = bootstrapPurgeTables
+
+// WithModuleLock exposes withModuleLock to the external tests.
+var WithModuleLock = withModuleLock
+
+// RunOne exposes one purge's execution, to drive a row that vanished after selection.
+var RunOne = (*PurgeService).runOne
+
+// SetGate sets name's in-memory gate only, the state a boot from module.json
+// files can leave (a module active over an inactive dependency), which
+// SetActive never produces.
+func SetGate(r *Registry, name string, active bool) {
+	r.mu.Lock()
+	r.active[name] = active
+	r.mu.Unlock()
+}

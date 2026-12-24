@@ -4,8 +4,9 @@ import type { ComponentType, ReactNode } from 'react'
 
 // React Flow stubbed as in pert-renderer.test.tsx: each node drawn through its nodeTypes component.
 type RfNode = { id: string; type: string; data: unknown; position: { x: number; y: number }; width?: number; height?: number }
-type RfEdge = { id: string; source: string; target: string; type?: string; markerEnd?: unknown; deletable?: boolean }
+type RfEdge = { id: string; source: string; target: string; type?: string; markerEnd?: unknown; deletable?: boolean; data?: { trunk?: number } }
 type RfProps = {
+  onNodeDoubleClick?: (e: unknown, n: RfNode) => void
   nodes: RfNode[]
   edges: RfEdge[]
   nodeTypes: Record<string, ComponentType<{ id: string; data: unknown }>>
@@ -22,24 +23,28 @@ vi.mock('@xyflow/react', () => ({
     rf.props = props
     return (
       <div data-testid="react-flow">
+        <div className="react-flow__viewport" />
         {props.nodes.map((n) => {
           const C = props.nodeTypes[n.type]
-          return <div key={n.id} data-testid={`node-${n.id}`}><C id={n.id} data={n.data} /></div>
+          return <div key={n.id} data-testid={`node-${n.id}`} onDoubleClick={(e) => props.onNodeDoubleClick?.(e, n)}><C id={n.id} data={n.data} /></div>
         })}
       </div>
     )
   },
   Background: () => null,
   Controls: () => null,
+  ViewportPortal: ({ children }: { children?: React.ReactNode }) => children,
   Handle: () => null,
   useStore: (select: (s: { transform: [number, number, number] }) => unknown) => select({ transform: [0, 0, rf.zoom] }),
   Position: { Left: 'left', Right: 'right', Top: 'top', Bottom: 'bottom' },
   getNodesBounds: () => ({ x: 0, y: 0, width: 100, height: 50 }),
 }))
-vi.mock('./export', () => ({ exportPng: vi.fn(), exportPdf: vi.fn() }))
+const exportPdf = vi.fn()
+vi.mock('./export', () => ({ exportPng: vi.fn(), exportPdf: (...a: unknown[]) => exportPdf(...a), revealClippedText: () => () => {} }))
 
 import { ObsRenderer, OBS_BOX_SIZE } from './obs-renderer'
-import { layoutWbs } from './auto-layout'
+import { FarTitle } from './obs-box'
+import { layoutTreeGrid } from './auto-layout'
 import { buildWbs } from './wbs'
 import { registerKanbanColumnsGuard } from '../kanban-columns'
 import { RelationOpsProvider, type RelationOps } from '../relation-ops'
@@ -121,6 +126,19 @@ describe('ObsRenderer', () => {
     cleanup()
     setup({ ops: { listPage: vi.fn(async () => { throw err(403, 'no read') }) } })
     expect(await screen.findByText('no read')).toBeInTheDocument()
+  })
+
+  it('collapses and expands a branch', async () => {
+    setup({ edit: false })
+    await ready()
+    expect(within(screen.getByTestId('node-b2')).queryByRole('button', { name: 'Collapse' })).toBeNull() // leaf
+    fireEvent.click(within(screen.getByTestId('node-b1')).getByRole('button', { name: 'Collapse' }))
+    expect(screen.queryByTestId('node-b2')).toBeNull()
+    expect(screen.queryByTestId('node-b3')).toBeNull()
+    expect(rf.props.edges.some((e) => e.source === 'b1')).toBe(false)
+    expect(within(screen.getByTestId('node-b1')).getByText('+2')).toBeInTheDocument()
+    fireEvent.click(within(screen.getByTestId('node-b1')).getByRole('button', { name: 'Expand' }))
+    expect(screen.getByTestId('node-b2')).toBeInTheDocument()
   })
 
   it('inserts a lone box dropped on a line, and undoes it', async () => {
@@ -208,6 +226,64 @@ describe('ObsRenderer', () => {
     expect(await within(screen.getByTestId('node-b6')).findByText('Alice')).toBeInTheDocument()
     // b1 and b6 share contact c1: one read.
     expect(ops.get.mock.calls.filter(([e, id]) => e === 'contact' && id === 'c1')).toHaveLength(1)
+  })
+
+  it('a simple export prints every box as its color and title only', async () => {
+    setup()
+    await within(await screen.findByTestId('node-b1')).findByText('Alice')
+    let far = -1
+    let details = -1
+    exportPdf.mockImplementationOnce(async () => {
+      far = screen.queryAllByTestId('obs-box-far').length
+      details = screen.queryAllByText('alice@x.io').length
+    })
+    act(() => { fireEvent.click(screen.getByRole('button', { name: 'Export' })) })
+    expect(screen.getByRole('menuitem', { name: 'Export PNG (simple)' })).toBeInTheDocument()
+    await act(async () => fireEvent.click(screen.getByRole('menuitem', { name: 'Export PDF (simple)' })))
+    await waitFor(() => expect(far).toBe(screen.getAllByTestId('obs-box').length))
+    expect(details).toBe(0)
+    await waitFor(() => expect(screen.queryAllByTestId('obs-box-far')).toHaveLength(0))
+  })
+
+  it('the simple title wraps on words and shrinks its font until it fits the box', () => {
+    // jsdom has no layout: content height grows with the font (3 lines), the box holds 94px.
+    const h = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      return parseFloat(this.style.fontSize || '0') * 1.2 * 3
+    })
+    const c = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(94)
+    try {
+      render(<FarTitle text="Head of the regional operations department" />)
+      const el = screen.getByTestId('obs-box-far')
+      expect(el).toHaveStyle({ whiteSpace: 'normal', overflowWrap: 'normal' })
+      // 26px * 3.6 = 93.6 fits, 27px does not.
+      expect(el.style.fontSize).toBe('26px')
+    } finally {
+      h.mockRestore()
+      c.mockRestore()
+    }
+  })
+
+  it('a box among more than 3 siblings below level 2 is entered from the left by a bus line', async () => {
+    setup({ rows: [
+      box('b0', { x: 100, y: -200 }),
+      box('b1', { parent_id: 'b0', x: 100, y: 0 }),
+      box('b2', { parent_id: 'b1', x: 0, y: 200 }),
+      box('b3', { parent_id: 'b1', x: 300, y: 200 }),
+      box('b4', { parent_id: 'b1', x: 0, y: 400 }),
+      box('b5', { parent_id: 'b1', x: 300, y: 400 }),
+      box('b6', { parent_id: 'b5', x: 250, y: 600 }), // b5's subtree reaches 50px left of it
+    ] })
+    await screen.findByTestId('node-b2')
+    expect(rf.props.edges.map((e) => [e.target, e.type, e.data?.trunk])).toEqual([
+      ['b1', 'smoothstep', undefined],
+      ['b2', 'bus', 20],
+      ['b3', 'bus', 20],
+      ['b4', 'bus', 20],
+      ['b5', 'bus', 70],
+      ['b6', 'smoothstep', undefined],
+    ])
+    const target = (id: string) => (rf.props.nodes.find((n) => n.id === id) as { targetPosition?: string }).targetPosition
+    expect([target('b2'), target('b6')]).toEqual(['left', 'top'])
   })
 
   it('zoomed out, an untitled box shows its first content line', async () => {
@@ -385,7 +461,7 @@ describe('ObsRenderer', () => {
     const { ops } = setup({ rows })
     await editable()
     const { nodes, roots, visible } = buildWbs(rows.map((r) => ({ id: r.id, parentId: r.parent_id })), new Set())
-    const want = layoutWbs(nodes, roots, visible, OBS_BOX_SIZE)
+    const want = layoutTreeGrid(nodes, roots, visible, OBS_BOX_SIZE)
     for (const r of rows) expect(node(r.id).position).toEqual(want[r.id])
     fireEvent.click(screen.getByRole('button', { name: 'Re-arrange' }))
     await waitFor(() => expect(ops.update).toHaveBeenCalledTimes(4))

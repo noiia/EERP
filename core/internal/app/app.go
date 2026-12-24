@@ -7,16 +7,19 @@ package app
 
 import (
 	"context"
+	"core/internal/jobs"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"sync/atomic"
 	"time"
 
 	"core/internal/attachments"
 	"core/internal/auth"
 	"core/internal/auth/providers"
+	"core/internal/backup"
 	"core/internal/chatter"
 	"core/internal/common"
 	"core/internal/company"
@@ -27,16 +30,18 @@ import (
 	"core/internal/graphfield"
 	"core/internal/mail"
 	"core/internal/mcpbridge"
+	"core/internal/mcpoauth"
 	authmw "core/internal/middleware"
 	"core/internal/module"
 	"core/internal/notebook"
 	"core/internal/notify"
+	"core/internal/ocr"
+	"core/internal/office"
 	"core/internal/payment"
 	"core/internal/pictures"
 	"core/internal/presence"
 	"core/internal/reports"
 	"core/internal/savedfilter"
-	"core/internal/searchindex"
 	"core/internal/settings"
 	"core/internal/teams"
 	"core/internal/types"
@@ -49,6 +54,8 @@ import (
 	cronmodule "core/modules/cron"
 	eventmodule "core/modules/event"
 	paymentstripe "core/modules/payment_stripe"
+	paymentsumup "core/modules/payment_sumup"
+	"core/modules/pos"
 	projectmodule "core/modules/project"
 	"core/modules/propertymanagement"
 	"core/modules/sale"
@@ -58,29 +65,39 @@ import (
 	"core/orm/access"
 	ormserver "core/orm/server"
 
-	"github.com/bytecodealliance/wasmtime-go/v50"
+	"github.com/bytecodealliance/wasmtime-go/v51"
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
 	"github.com/nats-io/nats.go"
 	"go.uber.org/zap"
 )
 
+// Module data purges (internal/module/purge_run.go) notify their requester.
+func init() { notify.RegisterCategory(notify.Category{Key: "modules", Label: "Modules"}) }
+
 // App is the fully wired backend.
 type App struct {
-	cfg         *types.Config
-	configPath  string // dbmanage persists database switches back into it
-	db          *orm.App
-	engine      *wasmtime.Engine
-	linker      *wasmtime.Linker
-	server      *ormserver.Server
-	userRepo    *auth.UserRepository
-	permRepo    *auth.PermissionRepository
-	presenceHub *presence.Hub
-	notify      *notify.Service
-	startedAt   time.Time       // when Build began: activities created before it are from a previous process
-	cache       *orm.QueryCache // nil when redis_url is unset/unreachable
-	extAuth     *providers.Handler
-	rates       *website.LiveRates // the site's live exchange rates, refreshed by Run
+	cfg            *types.Config
+	configPath     string // dbmanage persists database switches back into it
+	db             *orm.App
+	engine         *wasmtime.Engine
+	linker         *wasmtime.Linker
+	server         *ormserver.Server
+	userRepo       *auth.UserRepository
+	permRepo       *auth.PermissionRepository
+	presenceHub    *presence.Hub
+	modules        *module.Registry
+	notify         *notify.Service
+	startedAt      time.Time       // when Build began: activities created before it are from a previous process
+	cache          *orm.QueryCache // nil when redis_url is unset/unreachable
+	extAuth        *providers.Handler
+	passwordPolicy *auth.PasswordPolicyStore // #114
+	rates          *website.LiveRates        // the site's live exchange rates, refreshed by Run
+	backups        *backup.Service           // nil when backup_dir is unset
+	purges         *module.PurgeService      // data purges of inactive modules
+	cronRunner     *cron.Runner              // runs code crons' WASM (ADR-046)
+	cronScheduler  *cron.Scheduler
+	teams          *teams.Handler // to-do reminders (Run)
 }
 
 // Build validates cfg (relative paths already resolved — types.Config.ResolvePaths),
@@ -115,10 +132,23 @@ func Build(ctx context.Context, cfg *types.Config, configPath string, debug bool
 		return nil, errors.New("db_password is set to a value previously committed to this repo's history — it must be treated as compromised; generate a new secret")
 	}
 
+	if configContent.RedisURL != "" {
+		ttl := time.Duration(configContent.RedisTTLSeconds) * time.Second
+		if ttl <= 0 {
+			ttl = orm.CacheDefaultTTL
+		}
+		// Checked here too: New only validates once Redis answers its ping.
+		if err := configContent.RedisRules.WithDefaults(ttl).Validate(ttl); err != nil {
+			return nil, err
+		}
+	}
 	if err := mail.ValidateConfig(configContent); err != nil {
 		return nil, err
 	}
 	if err := mcpbridge.ValidateConfig(configContent); err != nil {
+		return nil, err
+	}
+	if err := mcpoauth.ValidateConfig(configContent); err != nil {
 		return nil, err
 	}
 	for _, w := range mail.ConfigWarnings(configContent) {
@@ -228,6 +258,7 @@ func Build(ctx context.Context, cfg *types.Config, configPath string, debug bool
 	app.DB.SetQueryCache(qc)
 
 	a := &App{cfg: configContent, configPath: configPath, db: app, engine: engine, linker: linker, cache: qc, startedAt: buildStart, rates: website.NewLiveRates(website.ECBDailyURL)}
+	a.modules = moduleRuntime
 	if err := a.mountRoutes(moduleRuntime); err != nil {
 		_ = app.Close()
 		return nil, err
@@ -251,7 +282,7 @@ func openQueryCache(ctx context.Context, cfg *types.Config) *orm.QueryCache {
 	if cfg.RedisURL == "" {
 		return nil
 	}
-	qc, err := orm.NewQueryCache(ctx, cfg.RedisURL, time.Duration(cfg.RedisTTLSeconds)*time.Second)
+	qc, err := orm.NewQueryCache(ctx, cfg.RedisURL, time.Duration(cfg.RedisTTLSeconds)*time.Second, cfg.RedisRules)
 	if err != nil {
 		common.Logger.Warn("⚠️  redis_url set but Redis is unreachable — running without the read cache", zap.Error(err))
 		return nil
@@ -276,7 +307,8 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	ctx := context.Background()
 
 	// ── Auth layer ────────────────────────────────────────────────────────────
-	tokenSvc := auth.NewTokenService(configContent)
+	sessionRevocations := auth.NewSessionRevocations(app.DB)
+	tokenSvc := auth.NewTokenService(configContent).WithRevocations(sessionRevocations)
 	refreshStore := auth.NewRefreshStore(app.DB)
 	userRepo := auth.NewUserRepository(app.DB)
 	// A website signup also creates its contact (contact.website = true), in the
@@ -290,6 +322,11 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	// The Project app's row scopes need it to tell project admins (ADR-038).
 	projectmodule.SetPermissions(permRepo)
 	authHandler := auth.NewHandler(userRepo, tokenSvc, refreshStore, permRepo)
+	a.passwordPolicy = auth.NewPasswordPolicyStore(settings.NewRepository(app.DB))
+	authHandler.WithPasswordPolicy(a.passwordPolicy) // copied into the website flavour (ForWebsite)
+	// The seeded admin is exempt: its well-known password is forced to change by
+	// the seed itself in production, and a new password must pass the policy.
+	authHandler.WithWeakPasswordCheck(userRepo.MarkMustChangePassword, auth.IsDevAdmin)
 
 	jwtMw := authmw.JWTMiddleware(tokenSvc)
 	permMw := authmw.PermissionMiddleware(permRepo)
@@ -312,7 +349,12 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 		// raising request_body_limit for every JSON route.
 		// /api/v1/teams/channels holds only the chat message routes and /api/v1/teams/<id>/files
 		// the team file routes; their body-reading routes get uploadLimit.
-		BodyLimitExempt: []string{"/api/v1/pictures", "/api/v1/attachments", "/api/v1/teams/channels", "/api/v1/teams/*/files", dbRestorePath},
+		// /api/v1/project/<id>/exchange holds the GanttProject import: a plan of a
+		// few thousand tasks is far past the JSON cap, and its two POSTs get
+		// uploadLimit from MountExchange.
+		BodyLimitExempt: []string{"/api/v1/pictures", "/api/v1/attachments", "/api/v1/teams/channels", "/api/v1/teams/*/files", "/api/v1/project/*/exchange", dbRestorePath},
+		// A Teams download link's token is a bearer secret: never in the request log.
+		LogRedact: []string{"/api/v1/teams/links/", "/api/v1/file-links/"},
 	}
 	uploadLimit := ormserver.BodyLimit(configContent.UploadBodyLimitOrDefault())
 	if len(configContent.AllowedOrigins) == 0 {
@@ -361,6 +403,8 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	settingsGroup.PUT("/i18n", settingsHandler.PutI18nSettings)
 	settingsGroup.PUT("/format", settingsHandler.PutFormatSettings)
 	settingsGroup.PUT("/format/date", settingsHandler.PutDateFormatSettings)
+	settingsGroup.GET("/format/currencies", settingsHandler.GetCurrencyDecimals)
+	settingsGroup.PUT("/format/currencies", settingsHandler.PutCurrencyDecimals)
 	settingsGroup.GET("/views/:entity/fields", settingsHandler.GetViewFieldsSettings)
 	settingsGroup.PUT("/views/:entity/fields", settingsHandler.PutViewFieldsSettings)
 	settingsGroup.GET("/views/:entity/graph", settingsHandler.GetGraphLayoutSettings)
@@ -386,6 +430,9 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	stripe := paymentstripe.Use(settings.NewRepository(app.DB))
 	settingsGroup.GET("/integrations/stripe", stripe.GetSettings(moduleRuntime.IsActive))
 	settingsGroup.PUT("/integrations/stripe", stripe.PutSettings)
+	sumup := paymentsumup.Use(settings.NewRepository(app.DB))
+	settingsGroup.GET("/integrations/sumup", sumup.GetSettings(moduleRuntime.IsActive))
+	settingsGroup.PUT("/integrations/sumup", sumup.PutSettings)
 	// Email templates (internal/mail, ADR-027): settings:mail_templates:*, route-derived.
 	mailTemplates := mail.NewTemplateHandler(app.DB)
 	settingsGroup.GET("/mail_templates", mailTemplates.List)
@@ -442,6 +489,14 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	authGroup.POST("/oidc/providers/:id/exchange", a.extAuth.OIDCExchange)
 	settingsGroup.GET("/auth", a.extAuth.GetSettings)
 	settingsGroup.PUT("/auth", a.extAuth.PutSettings)
+	// Password policy (#114): admin settings + the anonymous read the live
+	// rule checklists use (the site tenant's policy, nothing secret).
+	settingsGroup.GET("/auth/password_policy", a.passwordPolicy.GetSettings)
+	settingsGroup.PUT("/auth/password_policy", a.passwordPolicy.PutSettings)
+	// Its own (public) limiter: every password form reads it, and the auth
+	// group's bucket is the one login and refresh spend.
+	srv.Echo().GET("/api/v1/auth/password_policy", a.passwordPolicy.Public(siteTenant),
+		ormserver.AuthRateLimiter(publicRateLimit(configContent)))
 	settingsGroup.POST("/auth/test", a.extAuth.TestSettings)
 	siteStore := settings.NewRepository(app.DB)
 	publisher := website.NewPublisher(siteStore, siteTenant)
@@ -535,12 +590,13 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	// store layer is provider-agnostic, reused verbatim rather than duplicated).
 	// The permission middleware derives attachments:attachments:read|write|delete
 	// from the routes.
+	var attachmentsHandler *attachments.Handler // nil without s3_*; OCR authorizes through it
 	if pictures.S3Configured(configContent) {
 		attachmentObjects, err := pictures.NewS3Store(configContent)
 		if err != nil {
 			return fmt.Errorf("Error building S3 object store for attachments: %w", err)
 		}
-		attachmentsHandler := attachments.NewHandler(attachments.NewRepository(app.DB), attachmentObjects).WithRowScope(app.DB)
+		attachmentsHandler = attachments.NewHandler(attachments.NewRepository(app.DB), attachmentObjects).WithRowScope(app.DB)
 		attachmentsGroup := srv.Echo().Group("/api/v1/attachments", uploadLimit, jwtMw, permMw)
 		attachmentsGroup.POST("", attachmentsHandler.Upload)
 		attachmentsGroup.GET("", attachmentsHandler.Find)
@@ -588,7 +644,27 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 			Probe: version.HTTPProbe(&http.Client{}, configContent.PDFServiceURL),
 		})
 	}
+	if nc != nil {
+		versions.Register(version.Service{Name: "ocr-service", Label: "OCR worker", Probe: version.NATSProbe(nc, "ocr-service")})
+	} else if configContent.OCRServiceURL != "" {
+		versions.Register(version.Service{
+			Name: "ocr-service", Label: "OCR worker",
+			Probe: version.HTTPProbe(&http.Client{}, configContent.OCRServiceURL),
+		})
+	}
+	if configContent.CronBuilderURL != "" {
+		versions.Register(version.Service{
+			Name: "cron-builder", Label: "Cron builder",
+			Probe: version.HTTPProbe(&http.Client{}, configContent.CronBuilderURL),
+		})
+	}
 	srv.Echo().GET("/api/v1/versions", versions.Handler, jwtMw)
+	// Read cache rules and counters (ADR-022); cache:stats:read from the route.
+	srv.Echo().GET("/api/v1/cache/stats", cacheStatsHandler(a.cache, app.DB.Name), jwtMw, permMw)
+
+	// The presence socket's hub: every live frame (notifications, chat, the
+	// chatter refresh to the tabs watching a record) goes through it, so it exists before any producer.
+	presenceHub := presence.NewHub()
 
 	// Set when report generation is configured; sale's quote/invoice Send
 	// attaches the rendered PDF through it.
@@ -616,12 +692,33 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 			tokenSvc,
 			permRepo,
 			configContent.FrontendBaseURL,
-		)
+		).WithArchive(app.DB).WithLive(presenceHub)
 		reportsGroup := srv.Echo().Group("/api/v1/reports", jwtMw)
 		reportsGroup.POST("/:name/:id/pdf", reportsHandler.GeneratePDF)
 		reportsGroup.GET("/pdf", reportsHandler.DownloadPDF, permMw)
+		// A recorded PDF (a chatter "report" entry); report:<name>:read checked inside.
+		reportsGroup.GET("/outputs/:id", reportsHandler.Output)
 	} else {
 		common.Logger.Warn("⚠️  s3_* / pdf_service_url|nats_url / frontend_base_url not configured — report generation disabled")
+	}
+
+	// ── OCR ───────────────────────────────────────────────────────────────────
+	// POST /api/v1/ocr/extract triggers text extraction from an attachment the
+	// caller may read, via ocr-service — mounted only with s3_* (attachments) and
+	// a way to reach the service (nats_url or ocr_service_url); NATS wins when both are set, same as
+	// report rendering. The route derives ocr:extract:write.
+	if attachmentsHandler != nil && (nc != nil || configContent.OCRServiceURL != "") {
+		var ocrClient ocr.Client
+		if nc != nil {
+			ocrClient = ocr.NewNATSClient(nc, 60*time.Second)
+			common.Logger.Info("ocr: extraction via NATS", zap.String("nats_url", configContent.NatsURL))
+		} else {
+			ocrClient = ocr.NewHTTPClient(configContent.OCRServiceURL, &http.Client{})
+		}
+		ocrGroup := srv.Echo().Group("/api/v1/ocr", jwtMw, permMw)
+		ocrGroup.POST("/extract", ocr.NewHandler(ocrClient, attachmentsHandler.OfficeSource(permRepo.Has).Resolve).Extract)
+	} else {
+		common.Logger.Warn("⚠️  s3_* / nats_url|ocr_service_url not configured — OCR trigger disabled")
 	}
 
 	// ── Notebook pages ────────────────────────────────────────────────────────
@@ -678,7 +775,6 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	// any producer) to exactly the users allowed to see each one: notify
 	// computes the audience, the hub only routes. JWT only — both routes act
 	// on the caller's own feed, never another user's.
-	presenceHub := presence.NewHub()
 	notifySvc := notify.NewService(notify.NewRepository(app.DB), presenceHub)
 	a.notify = notifySvc
 	notifyHandler := notify.NewHandler(notifySvc)
@@ -717,7 +813,27 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 		}
 	}
 	teamsHandler := teams.NewHandler(teams.NewRepository(app.DB), userRepo, presenceHub, notifySvc, teamsObjects)
-	teams.Mount(srv.Echo().Group("/api/v1/teams", jwtMw, teams.ActiveGate(moduleRuntime.IsActive)), teamsHandler, uploadLimit)
+	a.teams = teamsHandler
+	teamsGroup := srv.Echo().Group("/api/v1/teams", jwtMw, teams.ActiveGate(moduleRuntime.IsActive))
+	teams.Mount(teamsGroup, teamsHandler, uploadLimit)
+	// Keyed by user: colleagues behind one office NAT don't share a bucket.
+	teams.MountLinks(teamsGroup, teamsHandler, ormserver.RateLimiterBy(publicRateLimit(configContent), func(c *echo.Context) string {
+		return auth.MustIdentity(c.Request().Context()).UserID.String()
+	}))
+	// Public download links: no JWT, the token is the only key (ADR-037).
+	teams.MountPublicLinks(srv.Echo().Group("/api/v1/file-links",
+		ormserver.AuthRateLimiter(publicRateLimit(configContent)), teams.PublicGate(moduleRuntime.IsActive)), teamsHandler)
+	officeService, err := office.New(configContent, teamsObjects, userRepo)
+	if err != nil {
+		return fmt.Errorf("configure Euro-Office: %w", err)
+	}
+	officeService.Register("team-file", teamsHandler.OfficeFiles(moduleRuntime.IsActive))
+	officeService.Register("team-attachment", teamsHandler.OfficeAttachments(moduleRuntime.IsActive))
+	if teamsObjects != nil {
+		attachmentOffice := attachments.NewHandler(attachments.NewRepository(app.DB), teamsObjects).WithRowScope(app.DB)
+		officeService.Register("attachment", attachmentOffice.OfficeSource(permRepo.Has))
+	}
+	officeService.Mount(srv.Echo().Group("/api/v1/office"), jwtMw)
 
 	// ── Presence ──────────────────────────────────────────────────────────────
 	// Live user status (online/absent/offline/busy/do_not_disturb) over a
@@ -738,7 +854,7 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	// here the way modules' PUT/reload are. A role with zero role_permissions
 	// grants (any freshly created custom role, admin_handler.go's CreateRole)
 	// must still get this like every other identity.
-	presenceHandler := presence.NewHandler(presence.NewRepository(app.DB), presenceHub)
+	presenceHandler := presence.NewHandler(presence.NewRepository(app.DB), presenceHub).WithRowScope(app.DB)
 	presenceAuthMw := authmw.JWTOrCookieMiddleware(tokenSvc, "eerp_access")
 	presenceGroup := srv.Echo().Group("/api/v1/presence", presenceAuthMw)
 	presenceGroup.GET("", presenceHandler.Get)
@@ -784,6 +900,21 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	// (BodyLimitExempt above), capped like nginx's 2g on this location.
 	dbManageGroup.POST("/databases/restore", dbManageHandler.Restore, ormserver.BodyLimit(dbRestoreBodyLimit))
 
+	// ── Automated backups ─────────────────────────────────────────────────────
+	// Scheduled bundles of the selected databases (dbmanage's extract zip,
+	// written to files) into backup_dir, which Backrest snapshots
+	// (docs/adr/ADR-044-automated-backups.md). Off without backup_dir. The
+	// routes act on every database of the server: backups:backups:* derive
+	// from them and only *:*:* holds them by default.
+	if configContent.BackupDir != "" {
+		if err := os.MkdirAll(configContent.BackupDir, 0o755); err != nil {
+			return fmt.Errorf("backup_dir: %w", err)
+		}
+		a.backups = backup.NewService(configContent.BackupDir, dbManageManager,
+			backup.PGLocker(dbManageManager.MaintenanceConn), a.notify, version.Version, app.Logger)
+		backup.Mount(srv.Echo().Group("/api/v1/backups", jwtMw, permMw), backup.NewHandler(a.backups))
+	}
+
 	// ── Cron ──────────────────────────────────────────────────────────────────
 	// Background scheduled actions (docs/adr/ADR-016-cron-scheduler.md). Unlike
 	// chatter/notebook/savedfilter, cron/cron_history ride the GENERIC CRUD
@@ -796,7 +927,7 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	// suffix after :id, so it derives the SAME cron_history:cron_history:read
 	// permission the row's own GET already needs, no new wiring required).
 	cron.SetEnv(app.DB, configContent.CronLogDir)
-	cronOverride := cronmodule.NewHandler(orm.MustRepo[cron.Cron](app.DB))
+	cronOverride := cronmodule.NewHandler(app.DB, permRepo)
 	cronHistoryHandler := cron.NewHandler(cron.NewRepository(app.DB))
 	cronHistoryGroup := srv.Echo().Group("/api/v1/cron_history", jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
 	cronHistoryGroup.GET("/:id/log", cronHistoryHandler.DownloadLog)
@@ -813,13 +944,34 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	// user's app shell calls it unconditionally to build the top-bar module
 	// menu (core-front's module-state.ts), so it needs to work for any
 	// identity, including a custom role with zero role_permissions grants.
-	modulesHandler := module.NewHandler(module.NewManager(configContent.ModuleRoot), moduleRuntime)
+	modulesHandler := module.NewHandler(moduleRuntime.Manager(), moduleRuntime)
 	modulesGroup := srv.Echo().Group("/api/v1/modules", jwtMw)
 	modulesGroup.GET("", modulesHandler.List)
 	modulesGroup.GET("/:id", modulesHandler.Get, permMw)
 	modulesGroup.PUT("/:id", modulesHandler.Update, permMw)
 	modulesGroup.POST("/:id/reload", modulesHandler.Reload, permMw)
 	modulesGroup.GET("/:id/logs", modulesHandler.Logs, permMw)
+
+	// Data purge of an inactive module (docs/superpowers/specs/2026-12-06-module-state-in-database-design.md).
+	// Purges span every tenant: module_purges:module_purges:* is held by *:*:* only.
+	// The route-derived permission of /settings is module_purges:settings:*.
+	var purgeObjects pictures.ObjectStore
+	if pictures.S3Configured(configContent) {
+		if purgeObjects, err = pictures.NewS3Store(configContent); err != nil {
+			return fmt.Errorf("Error building S3 object store for module purges: %w", err)
+		}
+	}
+	a.purges = module.NewPurgeService(app.DB, moduleRuntime, purgeObjects,
+		func(ctx context.Context, tenant, user uuid.UUID, title, body string) {
+			if _, err := notifySvc.Personal(ctx, tenant, user, notify.Message{Category: "modules", Title: title, Body: body}); err != nil {
+				common.Logger.Warn("module purge: notify", zap.Error(err))
+			}
+		})
+	module.NewPurgeHandler(a.purges, func(ctx context.Context) (uuid.UUID, uuid.UUID) {
+		id := auth.MustIdentity(ctx)
+		return id.TenantID, id.UserID
+	}).
+		Mount(srv.Echo().Group("/api/v1/module_purges", jwtMw, permMw))
 
 	// The catalog of "views" (entities) a role's rights table can point at
 	// (RoleViewPermission.Entity, a many2one in the frontend descriptor) —
@@ -833,7 +985,17 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	// The auth tables are excluded from the generic CRUD surface; these dedicated,
 	// field-whitelisting endpoints are the only HTTP path to them. The permission
 	// middleware derives users:users:* and roles:roles:* from the routes.
-	adminHandler := auth.NewAdminHandler(userRepo, auth.NewRoleRepository(app.DB))
+	adminHandler := auth.NewAdminHandler(userRepo, auth.NewRoleRepository(app.DB)).WithPasswordPolicy(a.passwordPolicy).
+		WithSessionRevoker(func(ctx context.Context, tenant, user uuid.UUID) error {
+			if err := sessionRevocations.Revoke(ctx, user); err != nil {
+				return err
+			}
+			if err := refreshStore.RevokeAll(ctx, user); err != nil {
+				return err
+			}
+			presenceHub.CloseUser(tenant, user)
+			return nil
+		})
 	usersGroup := srv.Echo().Group("/api/v1/users", jwtMw, permMw)
 	usersGroup.GET("", adminHandler.ListUsers)
 	usersGroup.POST("", adminHandler.CreateUser)
@@ -870,8 +1032,7 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	}
 	eventH := eventmodule.NewHandler(app.DB, eventmodule.NewService(app.DB, chatter.NewRepository(app.DB), configContent.SiteURL))
 	// Event app settings (reminders): settings:events:read|write, route-derived.
-	settingsGroup.GET("/events", eventH.GetSettings)
-	settingsGroup.PUT("/events", eventH.PutSettings)
+	eventH.MountSettings(settingsGroup)
 	// event_booking writes go through the booking service (seat accounting);
 	// a booking is cancelled, never deleted; a session with confirmed
 	// bookings can't be deleted nor move to another event. seats_taken is
@@ -886,11 +1047,38 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	srv.Echo().PUT("/api/v1/event_session/:id", sessionH.Update, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware(), eventmodule.ValidateSessionBody, eventH.GuardSessionUpdate)
 	srv.Echo().DELETE("/api/v1/event_session/:id", eventH.DeleteSession, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
 
+	// Point of sale: device-only routes (sync, cards), plus read-only generic
+	// surface for the fiscal tables (a stored ticket is never rewritten).
+	posBase := configContent.SiteURL
+	if posBase == "" {
+		posBase = configContent.FrontendBaseURL
+	}
+	posH := pos.NewHandler(app.DB, configContent.MasterPassword, posBase)
+	posH.SetNotifier(posNotifier{notifySvc})
+	posH.Mount(srv.Echo(), jwtMw, permMw, posGate(moduleRuntime.IsActive, http.StatusForbidden, "MODULE_INACTIVE", "This module is currently deactivated."))
+	// An administrator closes a session its till can't (POST /pos_session/:id/close, pos_session:pos_session:write).
+	posH.MountAdmin(srv.Echo(), jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
+	for _, t := range append([]string{"pos_device", "pos_session"}, pos.ImmutableTables...) {
+		srv.Echo().POST("/api/v1/"+t, posH.RefuseWrite, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
+		srv.Echo().PUT("/api/v1/"+t+"/:id", posH.RefuseWrite, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
+		srv.Echo().DELETE("/api/v1/"+t+"/:id", posH.RefuseWrite, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
+		srv.Echo().POST("/api/v1/"+t+"/:id/restore", posH.RefuseWrite, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
+	}
+	// The card provider's callback: no JWT, the tenant comes from the payment row.
+	posH.MountPublic(srv.Echo().Group("/api/v1/public", ormserver.AuthRateLimiter(publicRateLimit(configContent)),
+		posGate(moduleRuntime.IsActive, http.StatusNotFound, "NOT_FOUND", "Not found.")))
+
 	// project tables: visible same-project references, manager-only project/
 	// member/stage writes, timesheet authorship, delete guards, task move,
 	// and GET /project/:id/can_manage (project:project:read).
-	projectmodule.NewHandler(app.DB, permRepo).Mount(srv.Echo(),
+	projectHandler := projectmodule.NewHandler(app.DB, permRepo)
+	projectHandler.Mount(srv.Echo(),
 		func(t string) projectmodule.Generic { return handlers[t] }, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
+	// The GanttProject exchange (GET /project/:id/exchange/:format/export and the
+	// two imports): the same gates, plus the upload cap the two POSTs need
+	// (BodyLimitExempt above keeps the server-wide JSON cap off this route family).
+	projectHandler.MountExchange(srv.Echo(), uploadLimit,
+		jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
 
 	// Public website reads (ADR-024) — no JWT, no permission middleware: the
 	// published scope is the only gate. The active gate lives in the resolver
@@ -1029,12 +1217,24 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	srv.Echo().POST("/api/v1/crm", crmInheritCreate.Create, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
 
 	// ── cron: Create/Update overrides ────────────────────────────────────────
-	// Only these two verbs are overridden (GET/DELETE stay generic) — see the
+	// POST/PUT/DELETE are overridden (GET stays generic) — see the
 	// "── Cron ──" section above for why. Mounted here, after the generic
 	// block, for the same Echo route-registration-order reason crminheritdemo
 	// is.
 	srv.Echo().POST("/api/v1/cron", cronOverride.Create, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
 	srv.Echo().PUT("/api/v1/cron/:id", cronOverride.Update, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
+	// Code crons (ADR-046): lint/build through tools/cron-builder over HTTP
+	// (cron_builder_url; unset = 503, code crons stay stopped). Route-derived
+	// cron:cron:write, plus cron:code:write checked by the handler.
+	if configContent.CronBuilderURL != "" {
+		cronOverride.UseBuilder(cron.NewHTTPBuilder(configContent.CronBuilderURL))
+	}
+	srv.Echo().POST("/api/v1/cron/:id/lint", cronOverride.Lint, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
+	srv.Echo().POST("/api/v1/cron/:id/build", cronOverride.Build, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
+	// Execute now (202, run by the scheduler wired below) and Delete (soft
+	// delete + hard delete of the cron's build).
+	srv.Echo().POST("/api/v1/cron/:id/execute", cronOverride.Execute, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
+	srv.Echo().DELETE("/api/v1/cron/:id", cronOverride.Delete, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
 
 	// ── warehouse: product_variant Create override ───────────────────────────
 	// Same reasoning as crminheritdemo above: only POST /api/v1/product_variant
@@ -1054,8 +1254,38 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	srv.Echo().POST("/api/v1/product", handlers["product"].Create, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware(), productRefs.OnCreate)
 	srv.Echo().PUT("/api/v1/product/:id", handlers["product"].Update, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware(), productRefs.OnUpdate)
 	// Warehouse app settings: settings:warehouse:read|write, route-derived.
-	settingsGroup.GET("/warehouse", productRefs.GetSettings)
-	settingsGroup.PUT("/warehouse", productRefs.PutSettings)
+	productRefs.MountSettings(settingsGroup)
+	stockGuard := warehouse.NewGuard(app.DB, companyRepo, permRepo)
+	srv.Echo().POST("/api/v1/stock_location", handlers["stock_location"].Create, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware(), stockGuard.OnLocationWrite)
+	srv.Echo().PUT("/api/v1/stock_location/:id", handlers["stock_location"].Update, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware(), stockGuard.OnLocationWrite)
+	// Only the owning company (or warehouse:locations:admin) edits, deletes or shares a location.
+	srv.Echo().DELETE("/api/v1/stock_location/:id", handlers["stock_location"].Delete, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware(), stockGuard.OnLocationDelete)
+	srv.Echo().POST("/api/v1/stock_location/:id/restore", handlers["stock_location"].Restore, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware(), stockGuard.OnLocationRestore)
+	srv.Echo().POST("/api/v1/stock_location_company", handlers["stock_location_company"].Create, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware(), stockGuard.OnShareWrite)
+	srv.Echo().PUT("/api/v1/stock_location_company/:id", handlers["stock_location_company"].Update, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware(), stockGuard.OnShareWrite)
+	srv.Echo().DELETE("/api/v1/stock_location_company/:id", handlers["stock_location_company"].Delete, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware(), stockGuard.OnShareWrite)
+	srv.Echo().POST("/api/v1/stock_location_company/:id/restore", handlers["stock_location_company"].Restore, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware(), stockGuard.OnShareRestore)
+	// Movements: numbered + planned on create, location rules, done moves and their lines frozen.
+	srv.Echo().POST("/api/v1/stock_move", handlers["stock_move"].Create, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware(), stockGuard.OnMoveCreate)
+	srv.Echo().PUT("/api/v1/stock_move/:id", handlers["stock_move"].Update, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware(), stockGuard.OnMoveUpdate)
+	srv.Echo().DELETE("/api/v1/stock_move/:id", handlers["stock_move"].Delete, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware(), stockGuard.OnMoveDelete)
+	srv.Echo().POST("/api/v1/stock_move_line", handlers["stock_move_line"].Create, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware(), stockGuard.OnLineWrite)
+	srv.Echo().PUT("/api/v1/stock_move_line/:id", handlers["stock_move_line"].Update, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware(), stockGuard.OnLineWrite)
+	srv.Echo().DELETE("/api/v1/stock_move_line/:id", handlers["stock_move_line"].Delete, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware(), stockGuard.OnLineWrite)
+	srv.Echo().POST("/api/v1/stock_move_line/:id/restore", handlers["stock_move_line"].Restore, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware(), stockGuard.OnLineRestore)
+	// Validate (weighted average cost, quants) and cancel a planned movement: stock_move:stock_move:write.
+	stockMoves := warehouse.NewMoveHandler(app.DB)
+	srv.Echo().POST("/api/v1/stock_move/:id/validate", stockMoves.Validate, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
+	srv.Echo().POST("/api/v1/stock_move/:id/cancel", stockMoves.Cancel, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
+	// Quants and costs change only through validated movements.
+	for _, t := range []string{"stock_quant", "stock_cost"} {
+		srv.Echo().POST("/api/v1/"+t, warehouse.RefuseWrite, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
+		srv.Echo().PUT("/api/v1/"+t+"/:id", warehouse.RefuseWrite, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
+		srv.Echo().DELETE("/api/v1/"+t+"/:id", warehouse.RefuseWrite, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
+		srv.Echo().POST("/api/v1/"+t+"/:id/restore", warehouse.RefuseWrite, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
+	}
+	// Code cron run limits (ADR-046): settings:cron:read|write, route-derived.
+	cron.MountLimits(settingsGroup, settings.NewRepository(app.DB))
 
 	// ── sale: sale_line Create/Update/Delete overrides ───────────────────────
 	// Unlike crminheritdemo/warehouse above, THREE verbs are overridden here
@@ -1063,6 +1293,7 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	// into a product-price/tax/unit snapshot and roll the invoice's totals back
 	// up. See modules/sale/handler.go.
 	saleLineHandler := sale.NewHandler(
+		app.DB,
 		orm.MustRepo[sale.SaleLine](app.DB),
 		orm.MustRepo[sale.Invoice](app.DB),
 		orm.MustRepo[warehouse.ProductVariant](app.DB),
@@ -1073,11 +1304,13 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 		orm.MustRepo[warehouse.ProductUoms](app.DB),
 		settings.NewRepository(app.DB),
 		companyRepo,
-	)
+	).WithPriceLists(app.DB)
 	saleLineGroup := srv.Echo().Group("/api/v1/sale_line", jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
 	saleLineGroup.POST("", saleLineHandler.Create)
 	saleLineGroup.PUT("/:id", saleLineHandler.Update)
 	saleLineGroup.DELETE("/:id", saleLineHandler.Delete)
+	// The line form's on_change preview (onchange.go): writes nothing.
+	saleLineGroup.POST("/:id/onchange", saleLineHandler.OnChange)
 
 	// ── sale: sale_line_tax Create/Delete overrides ──────────────────────────
 	// Tagging/untagging a tax onto a sale_line recomputes that line's own
@@ -1127,8 +1360,21 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	srv.Echo().POST("/api/v1/quote/:id/accept", saleWorkflow.AcceptQuote, jwtMw, permMw, gate)
 	srv.Echo().POST("/api/v1/invoice/:id/confirm", saleWorkflow.ConfirmInvoice, jwtMw, permMw, gate)
 	srv.Echo().POST("/api/v1/invoice/:id/send", saleWorkflow.SendInvoice, jwtMw, permMw, gate)
+	srv.Echo().POST("/api/v1/quote/:id/reprice", saleWorkflow.RepriceQuote, jwtMw, permMw, gate)
+	srv.Echo().POST("/api/v1/quote/:id/recalculate", saleWorkflow.RecalculateQuote, jwtMw, permMw, gate)
+	srv.Echo().POST("/api/v1/quote/:id/tax_check", saleWorkflow.TaxCheckQuote, jwtMw, permMw, gate)
+	srv.Echo().GET("/api/v1/quote/:id/taxes", saleWorkflow.TaxesQuote, jwtMw, permMw, gate)
+	srv.Echo().GET("/api/v1/invoice/:id/taxes", saleWorkflow.TaxesInvoice, jwtMw, permMw, gate)
+	srv.Echo().POST("/api/v1/invoice/:id/reprice", saleWorkflow.RepriceInvoice, jwtMw, permMw, gate)
+	// Price lists (#112): item consistency, and a list's first client moves it
+	// from the general default priority (10) to the client default (20).
+	priceLists := sale.NewPriceListHandler(app.DB)
+	srv.Echo().POST("/api/v1/price_list_item", handlers["price_list_item"].Create, jwtMw, permMw, gate, priceLists.ValidateItem)
+	srv.Echo().PUT("/api/v1/price_list_item/:id", handlers["price_list_item"].Update, jwtMw, permMw, gate, priceLists.ValidateItem)
+	srv.Echo().POST("/api/v1/price_list_client", handlers["price_list_client"].Create, jwtMw, permMw, gate, priceLists.BumpPriority)
 
 	quoteLineHandler := sale.NewQuoteHandler(
+		app.DB,
 		orm.MustRepo[sale.QuoteLine](app.DB),
 		orm.MustRepo[sale.Quote](app.DB),
 		orm.MustRepo[warehouse.ProductVariant](app.DB),
@@ -1136,11 +1382,17 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 		orm.MustRepo[sale.ProductTax](app.DB),
 		orm.MustRepo[sale.SaleTax](app.DB),
 		orm.MustRepo[warehouse.ProductUoms](app.DB),
-	)
+	).WithPriceLists(app.DB)
 	quoteLineGroup := srv.Echo().Group("/api/v1/quote_line", jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
 	quoteLineGroup.POST("", quoteLineHandler.Create)
 	quoteLineGroup.PUT("/:id", quoteLineHandler.Update)
 	quoteLineGroup.DELETE("/:id", quoteLineHandler.Delete)
+	// The line form's on_change preview (onchange.go): writes nothing.
+	quoteLineGroup.POST("/:id/onchange", quoteLineHandler.OnChange)
+	// quote_line_tax: same recompute cascade as sale_line_tax above.
+	quoteLineTaxGroup := srv.Echo().Group("/api/v1/quote_line_tax", jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
+	quoteLineTaxGroup.POST("", quoteLineHandler.CreateLineTax)
+	quoteLineTaxGroup.DELETE("/:id", quoteLineHandler.DeleteLineTax)
 
 	// ── propertymanagement: property_management GET + equipment-status
 	// Create + rent-receipt Delete override ──────────────────────────────────
@@ -1179,8 +1431,7 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	srv.Echo().GET("/api/v1/property_management_rent_receipt/:id", propertyManagementHandler.GetRentReceipt, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
 	srv.Echo().DELETE("/api/v1/property_management_rent_receipt/:id", propertyManagementHandler.RejectReceiptDelete, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
 	// Property management app settings: settings:propertymanagement:read|write, route-derived.
-	settingsGroup.GET("/propertymanagement", propertyManagementHandler.GetSettings)
-	settingsGroup.PUT("/propertymanagement", propertyManagementHandler.PutSettings)
+	propertyManagementHandler.MountSettings(settingsGroup)
 	srv.Echo().POST("/api/v1/property_management_rent_receipt_line", propertyManagementHandler.CreateRentReceiptLine, jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
 
 	// ── propertymanagement: billing_line Create/Update + billing_line_tax
@@ -1195,10 +1446,28 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	billingLineTaxGroup.POST("", propertyManagementHandler.CreateBillingLineTax)
 	billingLineTaxGroup.DELETE("/:id", propertyManagementHandler.DeleteBillingLineTax)
 
+	// Code crons call the API through their own bridge (ADR-046), always on:
+	// same admitted operations as MCP, whatever MCP's own settings.
+	a.cronRunner = cron.NewRunner(newCronAPI(
+		mcpbridge.New(srv.Echo(), permRepo, moduleRuntime.IsTableActive, false, nil), tokenSvc, userRepo, permRepo))
+	// The scheduler runs due crons (started by Run) and Execute now.
+	a.cronScheduler = cron.NewScheduler(app.DB, userRepo, permRepo, chatter.NewRepository(app.DB), configContent.CronLogDir)
+	a.cronScheduler.UseCode(a.cronRunner, settings.NewRepository(app.DB))
+	a.cronScheduler.SetMaxConcurrent(configContent.CronMaxConcurrent)
+	cronOverride.UseScheduler(a.cronScheduler)
+
 	// Snapshot the final business routes, after all generic-handler overrides.
 	if configContent.MCPEnabled {
-		mcpbridge.New(srv.Echo(), permRepo, moduleRuntime.IsTableActive, configContent.MCPAllowWrites, app.Logger).
-			Mount(srv.Echo(), configContent, jwtMw)
+		bridge := mcpbridge.New(srv.Echo(), permRepo, moduleRuntime.IsTableActive, configContent.MCPAllowWrites, app.Logger)
+		// OAuth for MCP clients (ADR-043): mounted after the snapshot above, and
+		// never admitted to MCP's own operation catalog anyway.
+		if oauth, on := mcpoauth.FromConfig(configContent); on {
+			oauthHandler := mcpoauth.NewHandler(oauth, mcpoauth.NewStore(app.DB), tokenSvc, userRepo, permRepo,
+				tokenSvc.AccessTTL(), tokenSvc.RefreshTTL())
+			oauthHandler.Mount(srv.Echo(), jwtMw, mcpRateLimit(configContent), configContent.AuthRateLimitPerMinute)
+			bridge.UseOAuth(oauth.ResourceMetadataURL(), oauthHandler.GrantLive)
+		}
+		bridge.Mount(srv.Echo(), configContent, jwtMw)
 	}
 	a.server, a.userRepo, a.permRepo, a.presenceHub = srv, userRepo, permRepo, presenceHub
 	for _, r := range srv.Routes() {
@@ -1210,115 +1479,32 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 // Run starts the background jobs and serves HTTP until ctx is canceled, then
 // drains gracefully.
 func (a *App) Run(ctx context.Context) error {
-	app := a.db
-
 	// The cron scheduler polls for due crons every minute until ctx is
 	// canceled (see internal/cron/scheduler.go) — started here, alongside
 	// the server, so it stops on the same SIGINT/SIGTERM.
-	cronScheduler := cron.NewScheduler(app.DB, a.userRepo, a.permRepo, chatter.NewRepository(app.DB), a.cfg.CronLogDir)
-	cronScheduler.SetNotifier(a.notify)
-	go cronScheduler.Run(ctx)
+	a.cronScheduler.SetNotifier(a.notify)
+	go a.cronScheduler.Run(ctx)
 
-	// Quote expiry sweep (modules/sale/expiry.go): "if the valid until date
-	// is reached, the quote's status goes to expired" is unconditional
-	// business logic, not a user-configured scheduled action — a separate,
-	// simpler ticker from the cron scheduler above, hourly since expiry
-	// doesn't need minute-level precision. Runs once immediately so a quote
-	// already overdue at boot doesn't wait a full hour for its first check.
-	go func() {
-		if err := sale.ExpireOverdueQuotes(ctx, app.DB); err != nil {
-			common.Logger.Warn("sale: expire overdue quotes", zap.Error(err))
-		}
-		ticker := time.NewTicker(time.Hour)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				if err := sale.ExpireOverdueQuotes(ctx, app.DB); err != nil {
-					common.Logger.Warn("sale: expire overdue quotes", zap.Error(err))
-				}
-			}
-		}
-	}()
+	// Automated backups: a one-minute schedule check (internal/backup).
+	if a.backups != nil {
+		go a.backups.Run(ctx)
+	}
 
-	// Presence absent -> offline sweep (internal/presence/sweeper.go): every
-	// minute, push the status of any user who's been disconnected past
-	// absentAfter — nothing else triggers that transition, since no request
-	// happens at the exact moment the 30 minutes elapse. Same inline-ticker
-	// shape as the quote-expiry sweep above, since it's a single fixed job
-	// too (unlike the cron scheduler, which manages many user-defined rows).
 	// Activities a previous process left running can't finish any more: fail
 	// them. Only here, at a real server start — a test's Build may share the
 	// database with a live server whose runs are in flight.
 	if err := a.notify.FailInterrupted(ctx, a.startedAt); err != nil {
 		common.Logger.Warn("notify: fail interrupted activities", zap.Error(err))
 	}
-	// Notification retention (7 days for finished activities, 30 for personal).
-	go notify.RunSweeper(ctx, a.notify.Repo())
-
-	presenceRepo := presence.NewRepository(app.DB)
-	go func() {
-		ticker := time.NewTicker(time.Minute)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				if err := presence.SweepAbsentToOffline(ctx, presenceRepo, a.presenceHub); err != nil {
-					common.Logger.Warn("presence: sweep absent to offline", zap.Error(err))
-				}
-			}
-		}
-	}()
-
-	// Search index maintainer (internal/searchindex, ADR-032): the last step
-	// of the schema workflow — trigram indexes for every searchable text
-	// column the statistics say is worth one, built CONCURRENTLY right after
-	// boot and re-checked hourly (tables grow, modules activate, dbmanage
-	// switches databases). Off the boot path on purpose: a first build on a
-	// large table can take minutes, and the server must not wait for it.
-	go searchindex.Run(ctx, app.DB, time.Hour)
 
 	// Live exchange rates for the website's currency switcher (ECB daily feed),
 	// refreshed in the background — never fetched on a request path.
 	go a.rates.Run(ctx)
 
-	// Event sweep (modules/event): every 5 minutes, queue the reminder of
-	// bookings entering their tenant's reminder window (events.settings
-	// reminder_hours), expire unclaimed waiting-list offers (their seats pass to
-	// the next in line) and release unpaid payment holds. Same inline-ticker
-	// shape as above.
-	eventSvc := eventmodule.NewService(app.DB, chatter.NewRepository(app.DB), a.cfg.SiteURL)
-	go func() {
-		ticker := time.NewTicker(5 * time.Minute)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-				if _, err := eventSvc.SendReminders(ctx); err != nil {
-					common.Logger.Warn("event: send reminders", zap.Error(err))
-				}
-				if err := eventSvc.ExpireOffers(ctx); err != nil {
-					common.Logger.Warn("event: expire waiting-list offers", zap.Error(err))
-				}
-				if err := eventSvc.ExpireHolds(ctx); err != nil {
-					common.Logger.Warn("event: release unpaid holds", zap.Error(err))
-				}
-			}
-		}
-	}()
-
-	// Mail outbox sender (internal/mail): delivers queued email every 30 s.
-	// Without smtp_host, mail stays pending until SMTP is configured.
-	if mail.Configured(a.cfg) {
-		go mail.NewSender(app.DB, mail.NewSMTPTransport(a.cfg)).Run(ctx)
-	} else {
-		common.Logger.Warn("smtp_host not configured — queued mail will not be sent")
+	// Every fixed periodic loop (quote expiry, purges, presence, search index,
+	// POS closures, event sweep, mail…): internal/app/jobs.go.
+	for _, j := range a.backgroundJobs() {
+		jobs.Start(ctx, j)
 	}
 
 	common.Logger.Info("server starting")
@@ -1360,4 +1546,13 @@ func mountWebsiteAuth(g *echo.Group, signup, login, refresh, logout echo.Handler
 	g.POST("/login", login)
 	g.POST("/refresh", refresh)
 	g.POST("/logout", logout)
+}
+
+// mcpRateLimit is the per-IP limit of calls an MCP client's servers make
+// (mcp_rate_limit_per_minute, default 120), shared with the OAuth client routes.
+func mcpRateLimit(c *types.Config) int {
+	if c.MCPRateLimitPerMinute > 0 {
+		return c.MCPRateLimitPerMinute
+	}
+	return 120
 }

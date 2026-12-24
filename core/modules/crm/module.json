@@ -8,11 +8,11 @@
     "description": "CRM core module",
     "app_mode": true,
     "menu_icon": "handshake",
+    "menu_color": "#e0603a",
     "static_files": {
         "views": [
             "crm_views.ts"
         ]
     },
-    "is_service": true,
     "auto_install": true
 }

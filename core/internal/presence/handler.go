@@ -2,12 +2,15 @@ package presence
 
 import (
 	"context"
+	"core/internal/httperr"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"regexp"
 	"time"
 
 	"core/internal/auth"
+	"core/orm"
 
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
@@ -24,8 +27,16 @@ import (
 // dispatched on the Upgrade header, precisely so they resolve to the SAME
 // permission instead of needing separate grants.
 type Handler struct {
-	repo *Repository
-	hub  *Hub
+	repo  *Repository
+	hub   *Hub
+	scope orm.Executor // set by WithRowScope: a watch on a hidden record is ignored
+}
+
+// WithRowScope checks a "watch" frame's record against the caller's row scope
+// (ADR-038), like the chatter's own reads. Unset (unit tests), any is accepted.
+func (h *Handler) WithRowScope(db orm.Executor) *Handler {
+	h.scope = db
+	return h
 }
 
 // NewHandler wires the presence Handler.
@@ -83,10 +94,10 @@ func (h *Handler) SetStatus(c *echo.Context) error {
 		Status string `json:"status"`
 	}
 	if err := c.Bind(&req); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	if !ValidManualStatus(req.Status) {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", `status must be "busy", "do_not_disturb", or "".`)
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", `status must be "busy", "do_not_disturb", or "".`)
 	}
 
 	row, err := h.repo.SetManualStatus(c.Request().Context(), identity.TenantID, identity.UserID, req.Status)
@@ -140,7 +151,7 @@ func (h *Handler) serveWS(c *echo.Context) error {
 
 	done := make(chan struct{})
 	go writePump(cl, done)
-	readPump(cl) // blocks until the connection closes
+	h.readPump(ctx, cl) // blocks until the connection closes
 	close(done)
 
 	if lastConnection := h.hub.unregister(cl); lastConnection {
@@ -157,19 +168,43 @@ func (h *Handler) broadcastUpdate(tenantID, userID uuid.UUID, status string) {
 	}
 }
 
-// readPump discards any client-sent frames (the protocol is server->client
-// only) and returns when the connection closes — its sole job is detecting
-// disconnect and keeping the read deadline serviced by pong frames.
-func readPump(cl *client) {
+// anchorTable is the chatter's own anchor rule: a lowercase identifier.
+var anchorTable = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+
+// readPump reads the one client frame there is — {"type":"watch","table",
+// "record"}, the record the tab's chatter panel shows (empty table = none) —
+// and returns when the connection closes, keeping the read deadline serviced
+// by pong frames. Anything else is ignored.
+func (h *Handler) readPump(ctx context.Context, cl *client) {
 	const pongWait = pingInterval*2 + 5*time.Second
 	_ = cl.conn.SetReadDeadline(time.Now().Add(pongWait))
 	cl.conn.SetPongHandler(func(string) error {
 		return cl.conn.SetReadDeadline(time.Now().Add(pongWait))
 	})
 	for {
-		if _, _, err := cl.conn.ReadMessage(); err != nil {
+		_, data, err := cl.conn.ReadMessage()
+		if err != nil {
 			return
 		}
+		var f struct {
+			Type   string `json:"type"`
+			Table  string `json:"table"`
+			Record string `json:"record"`
+		}
+		if json.Unmarshal(data, &f) != nil || f.Type != "watch" {
+			continue
+		}
+		h.hub.watch(cl, "", uuid.Nil) // cleared first: a refused watch never keeps the previous one
+		id, err := uuid.Parse(f.Record)
+		if f.Table == "" || err != nil || !anchorTable.MatchString(f.Table) {
+			continue
+		}
+		if h.scope != nil {
+			if ok, err := orm.CanSeeRecord(ctx, h.scope, f.Table, id); err != nil || !ok {
+				continue
+			}
+		}
+		h.hub.watch(cl, f.Table, id)
 	}
 }
 
@@ -195,14 +230,4 @@ func writePump(cl *client, done <-chan struct{}) {
 			}
 		}
 	}
-}
-
-func errorJSON(c *echo.Context, status int, code, msg string) error {
-	return c.JSON(status, map[string]any{
-		"error": map[string]any{
-			"code":       code,
-			"message":    msg,
-			"request_id": c.Response().Header().Get(echo.HeaderXRequestID),
-		},
-	})
 }

@@ -1,17 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { PERT } from '../legend/legend'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { useState, type ReactNode } from 'react'
 import type { Node, NodeProps } from '@xyflow/react'
 
 // React Flow needs real layout (ResizeObserver, sizes) jsdom lacks: like the shell's
 // WorkflowMap tests, the stub keeps its props so the tests call the canvas's handlers
 // the way React Flow would.
-type RfNode = { id: string; type?: string; data?: Record<string, unknown>; position: { x: number; y: number }; measured?: { width: number; height: number }; selected?: boolean }
+type RfNode = { id: string; type?: string; className?: string; data?: Record<string, unknown>; position: { x: number; y: number }; measured?: { width: number; height: number }; selected?: boolean }
 type RfEdge = {
   id: string
   source: string
   target: string
   selected?: boolean
+  className?: string
   data?: unknown
   style?: Record<string, string | number>
   markerEnd?: { type: string; color?: string }
@@ -25,6 +27,9 @@ type RfProps = {
   nodesConnectable?: boolean
   onNodesChange?: (c: unknown[]) => void
   onNodeDragStop?: (e: unknown, n: RfNode, nodes?: RfNode[]) => void
+  onNodeDoubleClick?: (e: { target: EventTarget }, n: RfNode) => void
+  onNodeMouseEnter?: (e: unknown, n: RfNode) => void
+  onNodeMouseLeave?: (e: unknown, n: RfNode) => void
   selectionKeyCode?: string
   multiSelectionKeyCode?: string
   onInit?: (i: { fitView: () => void; getNodes?: () => unknown[] }) => void
@@ -90,6 +95,7 @@ vi.mock('@xyflow/react', () => ({
   },
   Background: () => null,
   Controls: () => null,
+  ViewportPortal: ({ children }: { children?: React.ReactNode }) => children,
   Handle: () => null,
   useStore: (select: (s: { transform: [number, number, number] }) => unknown) => select({ transform: [0, 0, rf.zoom] }),
   Position: { Left: 'left', Right: 'right', Top: 'top', Bottom: 'bottom' },
@@ -97,14 +103,15 @@ vi.mock('@xyflow/react', () => ({
 }))
 const exportPng = vi.hoisted(() => vi.fn(async () => {}))
 const exportPdf = vi.hoisted(() => vi.fn(async () => {}))
+const exportSvg = vi.hoisted(() => vi.fn(async () => {}))
 // Counts module loads: the export code must load on the first click, not with the canvas.
 const exportLoads = vi.hoisted(() => ({ n: 0 }))
 vi.mock('./export', () => {
   exportLoads.n++
-  return { exportPng, exportPdf }
+  return { exportPng, exportPdf, exportSvg, revealClippedText: () => () => {} }
 })
 
-import { DIAGRAM_RECORD_CAP, DiagramCanvas, DiagramCapNotice, handleSize, trimPositions, useDiagramRecords, type DiagramCanvasProps } from './diagram-canvas'
+import { DIAGRAM_RECORD_CAP, DiagramCanvas, regionRects, DiagramCapNotice, handleSize, trimPositions, useDiagramRecords, type DiagramCanvasProps } from './diagram-canvas'
 import { useUndoHistory } from './history'
 import { LabelBox, NoteBox, TaskBox, type NoteBoxData, type TaskBoxData } from './task-box'
 import { RelationOpsProvider, type RelationOps, type ViewLayout } from '../relation-ops'
@@ -119,7 +126,8 @@ const node = (id: string): Node => ({ id, position: at(0, 0), data: {} })
 const pos = (id: string) => rf.props.nodes.find((n) => n.id === id)!.position
 const flush = () => act(() => vi.advanceTimersByTimeAsync(0))
 // An export waits two animation frames for the grown boxes to be measured.
-const exportFrames = () => act(() => vi.advanceTimersByTimeAsync(50))
+// Two more frames when a legend is drawn under the diagram before the capture.
+const exportFrames = () => act(() => vi.advanceTimersByTimeAsync(100))
 
 function setup(over: Partial<DiagramCanvasProps> = {}, layout: ViewLayout = { positions: {}, folded: [] }) {
   const saveViewLayout = vi.fn(async () => {})
@@ -132,7 +140,7 @@ function setup(over: Partial<DiagramCanvasProps> = {}, layout: ViewLayout = { po
     nodes: [node('a'), node('b')],
     edges: [],
     autoLayout: () => ({ a: at(0, 0), b: at(500, 500) }),
-    legend: [{ color: '#ff0000', label: 'Critical' }],
+    legend: { defs: PERT, present: ['pert.crit.link.critical'] },
     ...over,
   }
   render(
@@ -151,6 +159,27 @@ afterEach(() => {
 })
 
 describe('DiagramCanvas', () => {
+  it('fades every box and link outside the hovered box\'s ancestors and descendants', async () => {
+    // a → b → c, d → b, b → e; x is unrelated, and d/e are not siblings of each other's path.
+    const ids = ['a', 'b', 'c', 'd', 'e', 'x', 's']
+    const edge = (s: string, t: string) => ({ id: `${s}-${t}`, source: s, target: t })
+    setup({
+      nodes: ids.map(node),
+      edges: [edge('a', 'b'), edge('b', 'c'), edge('d', 'b'), edge('a', 's'), edge('x', 'x2')],
+      autoLayout: () => Object.fromEntries(ids.map((id, i) => [id, at(i * 300, 0)])),
+    })
+    await flush()
+    const dim = (id: string) => !!rf.props.nodes.find((n) => n.id === id)!.className?.includes('diagram-dim')
+    const dimEdge = (id: string) => !!rf.props.edges.find((e) => e.id === id)!.className?.includes('diagram-dim')
+    expect(ids.some(dim)).toBe(false)
+    act(() => rf.props.onNodeMouseEnter!({}, rf.props.nodes.find((n) => n.id === 'b')!))
+    expect(ids.filter(dim)).toEqual(['e', 'x', 's']) // s is a's other child: a sibling branch, not b's network
+    expect(['a-b', 'b-c', 'd-b'].some(dimEdge)).toBe(false)
+    expect(dimEdge('a-s')).toBe(true)
+    act(() => rf.props.onNodeMouseLeave!({}, rf.props.nodes.find((n) => n.id === 'b')!))
+    expect(ids.some(dim)).toBe(false)
+  })
+
   it('grows connector dots as the view zooms out', async () => {
     expect(handleSize(1)).toBe(12)
     expect(handleSize(4)).toBe(8)
@@ -162,6 +191,23 @@ describe('DiagramCanvas', () => {
     rf.zoom = 1
   })
 
+  it('opens a task box on a double-click at any zoom, never from one of its inputs or buttons', async () => {
+    const onOpen = vi.fn()
+    setup({ nodes: [{ ...node('a'), data: { ...node('a').data, onOpen } }, { id: 'n', type: 'note', position: at(0, 0), data: { onOpen } }] })
+    await flush()
+    const dbl = (id: string, target: Element) => act(() => rf.props.onNodeDoubleClick!({ target }, rf.props.nodes.find((n) => n.id === id)!))
+    const plain = document.createElement('div')
+    const input = document.createElement('input')
+    const button = document.createElement('button')
+    button.appendChild(document.createElement('span'))
+    dbl('a', input)
+    dbl('a', button.firstElementChild!)
+    dbl('n', plain)
+    expect(onOpen).not.toHaveBeenCalled()
+    dbl('a', plain)
+    expect(onOpen).toHaveBeenCalledTimes(1)
+  })
+
   it('undoes and redoes box moves (Ctrl+Z, Ctrl+Y, toolbar)', async () => {
     const saveViewLayout = vi.fn(async () => {})
     const ops = { list: vi.fn(), get: vi.fn(), create: vi.fn(), remove: vi.fn(), getViewLayout: async () => ({ positions: {}, folded: [] }), saveViewLayout }
@@ -169,7 +215,7 @@ describe('DiagramCanvas', () => {
       const history = useUndoHistory()
       return (
         <DiagramCanvas entity="project_task" mode="pert" title="Plan" nodes={[node('a'), node('b')]} edges={[]}
-          autoLayout={() => ({ a: at(0, 0), b: at(500, 500) })} legend={[]} history={history} />
+          autoLayout={() => ({ a: at(0, 0), b: at(500, 500) })} legend={{ defs: {} }} history={history} />
       )
     }
     render(<RelationOpsProvider ops={ops}><WithHistory /></RelationOpsProvider>)
@@ -193,9 +239,20 @@ describe('DiagramCanvas', () => {
     setup()
     await flush()
     expect(exportLoads.n).toBe(0)
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Export PNG' })))
+    act(() => { fireEvent.click(screen.getByRole('button', { name: 'Export' })) })
+    await act(async () => fireEvent.click(screen.getByRole('menuitem', { name: 'Export PNG' })))
     await exportFrames()
     expect(exportLoads.n).toBe(1)
+  })
+
+  it('exports the diagram as SVG', async () => {
+    setup()
+    await flush()
+    act(() => { fireEvent.click(screen.getByRole('button', { name: 'Export' })) })
+    await act(async () => fireEvent.click(screen.getByRole('menuitem', { name: 'Export SVG' })))
+    await exportFrames()
+    expect(exportSvg).toHaveBeenCalledTimes(1)
+    expect(exportPng).not.toHaveBeenCalled()
   })
 
   it('places a box by its own declared height (a short WBS group root)', async () => {
@@ -257,7 +314,7 @@ describe('DiagramCanvas', () => {
     const ops = { list: vi.fn(), get: vi.fn(), create: vi.fn(), remove: vi.fn(), getViewLayout: async () => ({ positions: {}, folded: [] }), saveViewLayout }
     const ui = (ids: string[]) => (
       <RelationOpsProvider ops={ops}>
-        <DiagramCanvas entity="e" mode="wbs" title="T" nodes={ids.map(node)} edges={[]} autoLayout={() => ({ a: at(0, 0), b: at(500, 0), c: at(1000, 0) })} legend={[]} />
+        <DiagramCanvas entity="e" mode="wbs" title="T" nodes={ids.map(node)} edges={[]} autoLayout={() => ({ a: at(0, 0), b: at(500, 0), c: at(1000, 0) })} legend={{ defs: {} }} />
       </RelationOpsProvider>
     )
     const { rerender } = render(ui(['a', 'b', 'c']))
@@ -286,7 +343,8 @@ describe('DiagramCanvas', () => {
     exportPdf.mockRejectedValueOnce(new Error('canvas too big'))
     setup()
     await flush()
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Export PDF' })))
+    act(() => { fireEvent.click(screen.getByRole('button', { name: 'Export' })) })
+    await act(async () => fireEvent.click(screen.getByRole('menuitem', { name: 'Export PDF' })))
     await exportFrames()
     expect(screen.getByText('canvas too big')).toBeInTheDocument()
   })
@@ -325,7 +383,7 @@ describe('DiagramCanvas', () => {
       const [positions, setPositions] = useState({ a: at(10, 10), b: at(500, 500) })
       return (
         <DiagramCanvas
-          entity="obs" mode="obs" title="Plan" nodes={[node('a'), node('b')]} edges={[]} legend={[]}
+          entity="obs" mode="obs" title="Plan" nodes={[node('a'), node('b')]} edges={[]} legend={{ defs: {} }}
           autoLayout={() => positions} positions={positions}
           onMove={async (m) => {
             const ok = await onMove(m)
@@ -472,7 +530,7 @@ describe('DiagramCanvas', () => {
     const ops = { list: vi.fn(), get: vi.fn(), create: vi.fn(), remove: vi.fn(), getViewLayout, saveViewLayout }
     const ui = (entity: string) => (
       <RelationOpsProvider ops={ops}>
-        <DiagramCanvas entity={entity} mode="pert" title="T" nodes={[node('a')]} edges={[]} autoLayout={() => ({ a: at(0, 0) })} legend={[]} />
+        <DiagramCanvas entity={entity} mode="pert" title="T" nodes={[node('a')]} edges={[]} autoLayout={() => ({ a: at(0, 0) })} legend={{ defs: {} }} />
       </RelationOpsProvider>
     )
     const { rerender, unmount } = render(ui('one'))
@@ -505,7 +563,7 @@ describe('DiagramCanvas', () => {
         <RelationOpsProvider ops={ops}>
           <span data-testid="folded">{folded.join(',')}</span>
           <button onClick={() => setFolded([])}>unfold</button>
-          <DiagramCanvas entity="e" mode="wbs" title="T" nodes={[node('a')]} edges={[]} autoLayout={() => ({ a: at(0, 0) })} legend={[]} folded={folded} onFoldedChange={setFolded} />
+          <DiagramCanvas entity="e" mode="wbs" title="T" nodes={[node('a')]} edges={[]} autoLayout={() => ({ a: at(0, 0) })} legend={{ defs: {} }} folded={folded} onFoldedChange={setFolded} />
         </RelationOpsProvider>
       )
     }
@@ -526,7 +584,7 @@ describe('DiagramCanvas', () => {
     const ops = { list: vi.fn(), get: vi.fn(), create: vi.fn(), remove: vi.fn(), saveViewLayout }
     render(
       <RelationOpsProvider ops={ops}>
-        <DiagramCanvas entity="e" mode="pert" title="T" nodes={[node('a')]} edges={[]} autoLayout={() => ({ a: at(0, 0) })} legend={[]} />
+        <DiagramCanvas entity="e" mode="pert" title="T" nodes={[node('a')]} edges={[]} autoLayout={() => ({ a: at(0, 0) })} legend={{ defs: {} }} />
       </RelationOpsProvider>,
     )
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Re-arrange' })))
@@ -534,7 +592,7 @@ describe('DiagramCanvas', () => {
   })
 
   it('works without layout ops', () => {
-    render(<DiagramCanvas entity="e" mode="pert" title="T" nodes={[node('a')]} edges={[]} autoLayout={() => ({ a: at(5, 5) })} legend={[]} toolbarExtra={<span>extra</span>} />)
+    render(<DiagramCanvas entity="e" mode="pert" title="T" nodes={[node('a')]} edges={[]} autoLayout={() => ({ a: at(5, 5) })} legend={{ defs: {} }} toolbarExtra={<span>extra</span>} />)
     expect(pos('a')).toEqual(at(5, 5))
     expect(screen.getByText('extra')).toBeInTheDocument()
     act(() => rf.props.onNodeDragStop!(null, { id: 'a', position: at(7, 7) }))
@@ -544,17 +602,21 @@ describe('DiagramCanvas', () => {
   it('exports, fits the view and shows the legend', async () => {
     setup()
     await flush()
-    expect(screen.getByText('Critical')).toBeInTheDocument()
+    expect(screen.getByText('Critical link')).toBeInTheDocument()
     const fitView = vi.fn()
     act(() => rf.props.onInit!({ fitView, getNodes: () => [] }))
     fireEvent.click(screen.getByRole('button', { name: 'Fit view' }))
     expect(fitView).toHaveBeenCalled()
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Export PNG' })))
+    act(() => { fireEvent.click(screen.getByRole('button', { name: 'Export' })) })
+    await act(async () => fireEvent.click(screen.getByRole('menuitem', { name: 'Export PNG' })))
     await exportFrames()
-    expect(exportPng).toHaveBeenCalledWith(expect.any(HTMLElement), { x: 0, y: 0, width: 100, height: 50 }, 'Plan', '#fff')
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Export PDF' })))
+    // The legend block sits under the diagram, inside the capture: at least LEGEND_MIN_W wide, LEGEND_GAP below.
+    expect(exportPng).toHaveBeenCalledWith(expect.any(HTMLElement), { x: 0, y: 0, width: 480, height: 74 }, 'Plan', '#fff')
+    expect(screen.queryByTestId('legend-block')).toBeNull()
+    act(() => { fireEvent.click(screen.getByRole('button', { name: 'Export' })) })
+    await act(async () => fireEvent.click(screen.getByRole('menuitem', { name: 'Export PDF' })))
     await exportFrames()
-    expect(exportPdf).toHaveBeenCalledWith(expect.any(HTMLElement), { x: 0, y: 0, width: 100, height: 50 }, { title: 'Plan', date: expect.any(Date), legend: [{ color: '#ff0000', label: 'Critical' }], background: '#fff' }, 'Plan')
+    expect(exportPdf).toHaveBeenCalledWith(expect.any(HTMLElement), { x: 0, y: 0, width: 480, height: 74 }, { title: 'Plan', date: expect.any(Date), background: '#fff' }, 'Plan')
   })
 
   it('hands the exporter every visible edge with its dash and color, hidden ones stay hidden', async () => {
@@ -572,7 +634,8 @@ describe('DiagramCanvas', () => {
       { positions: {}, folded: [], notes: [{ id: 'n1', text: '', links: ['a', 'gone'] }] },
     )
     await flush()
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Export PNG' })))
+    act(() => { fireEvent.click(screen.getByRole('button', { name: 'Export' })) })
+    await act(async () => fireEvent.click(screen.getByRole('menuitem', { name: 'Export PNG' })))
     await exportFrames()
     const el = (vi.mocked(exportPng).mock.calls.at(-1) as unknown as [HTMLElement])[0]
     const paths = Array.from(el.querySelectorAll<SVGElement>('.react-flow__edge path'))
@@ -631,7 +694,7 @@ describe('useDiagramRecords', () => {
         <span data-testid="loading">{String(r.loading)}</span>
         {r.error ? <span>{r.error}</span> : null}
         <button onClick={r.reload}>reload</button>
-        <DiagramCanvas entity="task" mode="pert" title="T" nodes={[]} edges={[]} autoLayout={() => ({})} legend={[]} />
+        <DiagramCanvas entity="task" mode="pert" title="T" nodes={[]} edges={[]} autoLayout={() => ({})} legend={{ defs: {} }} />
       </div>
     )
   }
@@ -740,14 +803,11 @@ describe('TaskBox', () => {
     expect(screen.getByLabelText('Name')).toHaveValue('Saved')
   })
 
-  it('double-click opens', () => {
+  it('shows its badges, footer and folding chevron', () => {
     const onToggle = vi.fn()
-    const data = box({ editable: false, badges: <span>badge</span>, footer: <span>foot</span>, chevron: { folded: true, onToggle } })
+    box({ editable: false, badges: <span>badge</span>, footer: <span>foot</span>, chevron: { folded: true, onToggle } })
     expect(screen.getByLabelText('Name')).toBeDisabled()
-    fireEvent.doubleClick(screen.getByLabelText('Name'))
-    expect(data.onOpen).not.toHaveBeenCalled()
-    fireEvent.doubleClick(screen.getByText('badge'))
-    expect(data.onOpen).toHaveBeenCalled()
+    expect(screen.getByText('badge')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Expand' }))
     expect(onToggle).toHaveBeenCalled()
     expect(screen.getByText('foot')).toBeInTheDocument()
@@ -830,29 +890,31 @@ describe('DiagramCanvas full screen and phone toolbar', () => {
     expect(screen.getByTestId('react-flow').parentElement!).toHaveStyle({ height: `${window.innerHeight - 8}px` })
   })
 
-  it('shows Fit, Undo, Redo, Full screen and a More menu on phone', async () => {
+  it('shows every tool as an icon button on phone, the legend in the canvas', async () => {
     setViewportWidth(390)
     const ops = { list: vi.fn(), get: vi.fn(), create: vi.fn(), remove: vi.fn(), getViewLayout: async () => ({ positions: {}, folded: [] }), saveViewLayout: vi.fn(async () => {}) }
     function WithHistory() {
       const history = useUndoHistory()
       return (
         <DiagramCanvas entity="project_task" mode="pert" title="Plan" nodes={[node('a')]} edges={[]} notes
-          autoLayout={() => ({ a: at(0, 0) })} legend={[{ color: '#ff0000', label: 'Critical' }]} history={history} />
+          autoLayout={() => ({ a: at(0, 0) })} legend={{ defs: PERT, present: ['pert.crit.link.critical'] }} history={history} />
       )
     }
     render(<RelationOpsProvider ops={ops}><WithHistory /></RelationOpsProvider>)
     await flush()
-    for (const name of ['Fit view', 'Undo', 'Redo', 'Full screen', 'More']) expect(screen.getByRole('button', { name })).toBeInTheDocument()
-    for (const name of ['Re-arrange', 'Export PNG', 'Export PDF', 'Add note', 'How to use this diagram']) expect(screen.queryByRole('button', { name })).toBeNull()
-    expect(screen.queryByText('Critical')).toBeNull()
-    expect(screen.getByRole('button', { name: 'More' })).toHaveStyle({ minWidth: '40px', minHeight: '40px' })
-    act(() => fireEvent.click(screen.getByRole('button', { name: 'More' })))
-    for (const name of ['Re-arrange', 'Export PNG', 'Export PDF', 'Add note']) expect(screen.getByRole('menuitem', { name })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'How to use this diagram' })).toBeInTheDocument()
-    expect(screen.getByText('Critical')).toBeInTheDocument()
-    act(() => fireEvent.click(screen.getByRole('menuitem', { name: 'Add note' })))
+    for (const name of ['How to use this diagram', 'Re-arrange', 'Export', 'Fit view', 'Undo', 'Redo', 'Full screen', 'Add note']) {
+      const button = screen.getByRole('button', { name })
+      // Icon only: the label is the accessible name, not visible text.
+      expect(button).not.toHaveTextContent(name)
+      expect(button).toHaveStyle({ minWidth: '40px', minHeight: '40px' })
+    }
+    expect(screen.queryByRole('button', { name: 'More' })).toBeNull()
+    expect(within(screen.getByTestId('diagram-legend')).getByText('Critical link')).toBeInTheDocument()
+    act(() => fireEvent.click(screen.getByRole('button', { name: 'Export' })))
+    for (const name of ['Export PNG', 'Export SVG', 'Export PDF']) expect(screen.getByRole('menuitem', { name })).toBeInTheDocument()
+    act(() => fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' }))
+    act(() => fireEvent.click(screen.getByRole('button', { name: 'Add note' })))
     expect(rf.props.nodes.some((n) => n.type === 'note')).toBe(true)
-    expect(screen.queryByRole('menu')).toBeNull()
   })
 
   it('keeps notes and positions when toggling full screen', async () => {
@@ -872,11 +934,26 @@ describe('DiagramCanvas full screen and phone toolbar', () => {
     setViewportWidth(390)
     setup({ mode: 'pert', notes: true })
     await flush()
-    act(() => fireEvent.click(screen.getByRole('button', { name: 'More' })))
-    act(() => fireEvent.click(screen.getByRole('menuitem', { name: 'Add note' })))
+    act(() => fireEvent.click(screen.getByRole('button', { name: 'Add note' })))
     const flow = screen.getByTestId('react-flow')
     act(() => setViewportWidth(1280))
     expect(screen.getByTestId('react-flow')).toBe(flow)
     expect(rf.props.nodes.some((n) => n.type === 'note')).toBe(true)
+  })
+})
+
+describe('regionRects', () => {
+  const region = (id: string, nodeIds: string[]) => ({ id, label: id, nodeIds, hex: '#c4ead2', titleColor: '#1f1f1f', fill: { backgroundColor: 'rgba(0,0,0,0.1)' } })
+  const at = new Map([
+    ['a', { x: 0, y: 0, w: 100, h: 50 }],
+    ['b', { x: 200, y: 100, w: 100, h: 50 }],
+  ])
+  it('surrounds its boxes with a margin and room for the title, nested regions one step wider', () => {
+    const [outer, inner, none] = [region('r1', ['a', 'b']), region('r2', ['b', 'gone']), region('r3', ['gone'])]
+    const rects = regionRects([outer, inner, none], at)
+    expect(rects.map((r) => [r.id, r.x, r.y, r.w, r.h])).toEqual([
+      ['r1', -16, -34, 332, 200],
+      ['r2', 176, 58, 148, 116],
+    ])
   })
 })

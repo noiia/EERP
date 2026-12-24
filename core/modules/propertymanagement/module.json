@@ -8,12 +8,12 @@
     "description": "Property management — list and follow real estate assets, their equipment, and rent receipts",
     "app_mode": true,
     "menu_icon": "building",
+    "menu_color": "#3a9a9a",
     "depends": ["sale"],
     "static_files": {
         "views": [
             "propertymanagement_views.ts"
         ]
     },
-    "is_service": true,
     "auto_install": true
 }

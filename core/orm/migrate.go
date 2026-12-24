@@ -118,6 +118,9 @@ func reflectTypeToSQL(t reflect.Type) string {
 	case reflect.TypeFor[geo.Shape]():
 		return fmt.Sprintf("geography(Geometry,%d)", geo.SRID)
 	}
+	if t.Kind() == reflect.Slice && t.Elem().Kind() == reflect.Uint8 {
+		return "BYTEA" // raw bytes (a compiled .wasm), not a JSON array
+	}
 	switch t.Kind() {
 	case reflect.String:
 		return "TEXT"

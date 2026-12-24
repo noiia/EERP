@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"core/internal/httperr"
 	"errors"
 	"fmt"
 	"net/http"
@@ -76,13 +77,13 @@ func (h *RightsHandler) CreateViewPermission(c *echo.Context) error {
 
 	var body auth.RoleViewPermission
 	if err := c.Bind(&body); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	body.TenantID = identity.TenantID
 
 	created, err := h.viewPerms.Create(ctx, body)
 	if err != nil {
-		return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not create the role view.")
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not create the role view.")
 	}
 
 	// A brand-new tenant, or one that predates RightsHandler entirely, may
@@ -146,16 +147,16 @@ func (h *RightsHandler) UpdateViewPermission(c *echo.Context) error {
 
 	id, err := echo.PathParam[uuid.UUID](c, "id")
 	if err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "invalid id format")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "invalid id format")
 	}
 	existing, err := h.viewPerms.FindByID(ctx, id)
 	if err != nil || existing.TenantID != identity.TenantID {
-		return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "Role view not found.")
+		return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "Role view not found.")
 	}
 
 	var body auth.RoleViewPermission
 	if err := c.Bind(&body); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 
 	merged := existing
@@ -169,7 +170,7 @@ func (h *RightsHandler) UpdateViewPermission(c *echo.Context) error {
 
 	updated, err := h.viewPerms.Update(ctx, merged, id)
 	if err != nil {
-		return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not update the role view.")
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not update the role view.")
 	}
 
 	if err := h.reconcile(ctx, existing.RoleID, existing.Entity); err != nil {
@@ -195,15 +196,15 @@ func (h *RightsHandler) DeleteViewPermission(c *echo.Context) error {
 
 	id, err := echo.PathParam[uuid.UUID](c, "id")
 	if err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "invalid id format")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "invalid id format")
 	}
 	existing, err := h.viewPerms.FindByID(ctx, id)
 	if err != nil || existing.TenantID != identity.TenantID {
-		return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "Role view not found.")
+		return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "Role view not found.")
 	}
 
 	if _, err := h.viewPerms.Delete(ctx, id); err != nil {
-		return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not delete the role view.")
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not delete the role view.")
 	}
 	if err := h.reconcile(ctx, existing.RoleID, existing.Entity); err != nil {
 		return fmt.Errorf("auth: reconcile after view delete: %w", err)
@@ -221,18 +222,18 @@ func (h *RightsHandler) CreateRight(c *echo.Context) error {
 
 	var body auth.RoleViewPermissionRight
 	if err := c.Bind(&body); err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	body.TenantID = identity.TenantID
 
 	parent, err := h.viewPerms.FindByID(ctx, body.RoleViewPermissionID)
 	if err != nil || parent.TenantID != identity.TenantID {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "Unknown role view.")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Unknown role view.")
 	}
 
 	created, err := h.rights.Create(ctx, body)
 	if err != nil {
-		return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not create the right.")
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not create the right.")
 	}
 	if err := h.reconcile(ctx, parent.RoleID, parent.Entity); err != nil {
 		return fmt.Errorf("auth: reconcile after right create: %w", err)
@@ -251,19 +252,19 @@ func (h *RightsHandler) DeleteRight(c *echo.Context) error {
 
 	id, err := echo.PathParam[uuid.UUID](c, "id")
 	if err != nil {
-		return errorJSON(c, http.StatusBadRequest, "VALIDATION_ERROR", "invalid id format")
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "invalid id format")
 	}
 	existing, err := h.rights.FindByID(ctx, id)
 	if err != nil || existing.TenantID != identity.TenantID {
-		return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "Right not found.")
+		return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "Right not found.")
 	}
 	parent, err := h.viewPerms.FindByID(ctx, existing.RoleViewPermissionID)
 	if err != nil || parent.TenantID != identity.TenantID {
-		return errorJSON(c, http.StatusNotFound, "NOT_FOUND", "Role view not found.")
+		return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "Role view not found.")
 	}
 
 	if _, err := h.rights.Delete(ctx, id); err != nil {
-		return errorJSON(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not delete the right.")
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not delete the right.")
 	}
 	if err := h.reconcile(ctx, parent.RoleID, parent.Entity); err != nil {
 		return fmt.Errorf("auth: reconcile after right delete: %w", err)
@@ -375,7 +376,7 @@ func (h *RightsHandler) reconcile(ctx context.Context, roleID uuid.UUID, entity 
 
 		switch {
 		case want && !granted:
-			if _, err := h.db.Exec(ctx, `INSERT INTO role_permissions (role_id, permission_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`, roleID, permID); err != nil {
+			if err := auth.GrantPermission(ctx, h.db, roleID, permID); err != nil {
 				return fmt.Errorf("reconcile: grant %s:%s:%s: %w", entity, entity, action, err)
 			}
 		case !want && granted:
@@ -402,14 +403,4 @@ func toColumnMap[T model.Entity](repo *orm.Repository[T], entity T) map[string]a
 		out[f.Column] = f.FieldValue(v).Interface()
 	}
 	return out
-}
-
-func errorJSON(c *echo.Context, status int, code, msg string) error {
-	return c.JSON(status, map[string]any{
-		"error": map[string]any{
-			"code":       code,
-			"message":    msg,
-			"request_id": c.Response().Header().Get(echo.HeaderXRequestID),
-		},
-	})
 }

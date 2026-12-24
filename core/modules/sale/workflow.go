@@ -3,6 +3,7 @@ package sale
 import (
 	"bytes"
 	"context"
+	"core/internal/httperr"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -76,11 +77,15 @@ func init() {
 	})
 }
 
-// PDFSource renders a record's report to PDF as a user —
-// *reports.Handler satisfies it. Nil when report generation isn't
-// configured: Send then emails without the attachment.
+// PDFSource renders a record's report to PDF as a user, and records a sent
+// PDF (stored, archived, shown in the record's chatter with its recipients)
+// in the caller's transaction — *reports.Handler satisfies it. Nil when
+// report generation isn't configured: Send then emails without the attachment.
 type PDFSource interface {
 	Render(ctx context.Context, identity auth.Identity, name, recordID string) ([]byte, error)
+	Record(ctx context.Context, ex orm.Executor, identity auth.Identity, name, recordID string, pdf []byte, sentTo []string) (string, error)
+	// Announce: after the commit, every tab showing the record's chatter re-reads it (websocket).
+	Announce(ctx context.Context, identity auth.Identity, name, recordID string)
 }
 
 // docKind describes one document type for the shared workflow code.
@@ -145,7 +150,7 @@ func refuse(status int, code, msg string) error { return &workflowError{status, 
 // reply turns a workflow error into its envelope; any other error propagates.
 func reply(c *echo.Context, err error) error {
 	if we, ok := errors.AsType[*workflowError](err); ok {
-		return errorJSON(c, we.status, we.code, we.msg)
+		return httperr.Write(c, we.status, we.code, we.msg)
 	}
 	return err
 }
@@ -252,6 +257,16 @@ func (h *WorkflowHandler) confirm(c *echo.Context, k docKind) error {
 		if n == 0 {
 			return noLines(k)
 		}
+		// Resolved only once the document is known to be the caller's.
+		included, err := h.taxIncluded(ctx, identity)
+		if err != nil {
+			return err
+		}
+		// "Now" pricing means the confirmation day: the draft's prices were
+		// provisional until here.
+		if err := repriceDocument(ctx, tx, k, identity.TenantID, id, time.Now(), included); err != nil {
+			return err
+		}
 		return move(ctx, tx, k, identity.TenantID, id, "draft", "confirmed")
 	})
 	if err != nil {
@@ -348,18 +363,28 @@ func (h *WorkflowHandler) send(c *echo.Context, k docKind) error {
 		return fmt.Errorf("sale: resolve active company: %w", err)
 	}
 
+	emails := make([]string, len(to))
+	for i, r := range to {
+		emails[i] = r.email
+	}
+
 	// Rendered before the transaction: it takes seconds and reads the
 	// document back through the API.
 	var attachments []eerpmail.Attachment
+	var pdf []byte
 	if h.pdfs != nil {
-		pdf, err := h.pdfs.Render(ctx, identity, k.report, id.String())
+		pdf, err = h.pdfs.Render(ctx, identity, k.report, id.String())
 		if err != nil {
 			return reply(c, refuse(http.StatusBadGateway, "RENDER_FAILED", "Could not generate the "+k.label+" PDF; nothing was sent."))
 		}
 		attachments = []eerpmail.Attachment{{Filename: number + ".pdf", ContentType: "application/pdf", Data: pdf}}
 	}
 
-	vars := map[string]string{"number": number, "subject": subject, "company": co.Name, "total": formatTotal(total, co.Currency)}
+	decimals, err := settings.ResolveCurrencyDecimals(ctx, settings.Source{Store: settings.NewRepository(h.db)}, identity.TenantID, co.Currency)
+	if err != nil {
+		return reply(c, err)
+	}
+	vars := map[string]string{"number": number, "subject": subject, "company": co.Name, "total": formatTotal(total, co.Currency, decimals)}
 	err = orm.Transact(ctx, h.db, func(tx *orm.Tx) error {
 		if err := move(ctx, tx, k, identity.TenantID, id, "confirmed", "sent"); err != nil {
 			return err
@@ -379,24 +404,30 @@ func (h *WorkflowHandler) send(c *echo.Context, k docKind) error {
 				return err
 			}
 		}
+		if pdf != nil { // the sent PDF: kept and shown in the chatter with its recipients
+			if _, err := h.pdfs.Record(ctx, tx, identity, k.report, id.String(), pdf, emails); err != nil {
+				return err
+			}
+		}
 		return nil
 	})
 	if err != nil {
 		return reply(c, err)
 	}
-	emails := make([]string, len(to))
-	for i, r := range to {
-		emails[i] = r.email
+	if pdf != nil {
+		h.pdfs.Announce(ctx, identity, k.report, id.String())
 	}
 	return h.answer(c, k, identity.TenantID, id, map[string]any{"sent_to": emails})
 }
 
-func formatTotal(total *float64, currency string) string {
+// formatTotal is the document total as the email shows it: rounded to the
+// currency's digits.
+func formatTotal(total *float64, currency string, decimals int) string {
 	v := 0.0
 	if total != nil {
 		v = *total
 	}
-	return strings.TrimSpace(fmt.Sprintf("%.2f %s", v, currency))
+	return strings.TrimSpace(fmt.Sprintf("%.*f %s", decimals, settings.RoundMoney(v, decimals), currency))
 }
 
 // SendQuote handles POST /api/v1/quote/:id/send.
@@ -447,7 +478,7 @@ func (h *WorkflowHandler) AcceptQuote(c *echo.Context) error {
 		if len(lines) == 0 {
 			return noLines(quoteKind)
 		}
-		invoiceID, err = convertQuote(ctx, tx, quote, lines, co.ID, included)
+		invoiceID, err = convertQuote(ctx, tx, quote, lines, co.ID, included, identity.UserID)
 		if err != nil {
 			return err
 		}
@@ -461,8 +492,10 @@ func (h *WorkflowHandler) AcceptQuote(c *echo.Context) error {
 
 // convertQuote inserts the quote's draft invoice: the invoice sequence's next
 // number, today's issue date, the quote's parties and terms, its lines at the
-// prices the customer accepted (not today's catalog prices), its recipients.
-func convertQuote(ctx context.Context, tx *orm.Tx, q Quote, lines []QuoteLine, companyID uuid.UUID, taxIncluded bool) (uuid.UUID, error) {
+// prices and taxes the customer accepted (not today's catalog ones), its
+// recipients. Lines whose product taxes changed since are named in a chatter
+// log on the invoice, written as `author`.
+func convertQuote(ctx context.Context, tx *orm.Tx, q Quote, lines []QuoteLine, companyID uuid.UUID, taxIncluded bool, author uuid.UUID) (uuid.UUID, error) {
 	now := time.Now()
 	number, err := nextNumber(ctx, tx, q.TenantID, companyID, sequenceInvoice, now)
 	if err != nil {
@@ -482,18 +515,36 @@ func convertQuote(ctx context.Context, tx *orm.Tx, q Quote, lines []QuoteLine, c
 		CustomerAddressCity: q.CustomerAddressCity, CustomerAddressState: q.CustomerAddressState,
 		CustomerAddressCountry: q.CustomerAddressCountry,
 		Status:                 "draft", QuoteID: &quoteID,
+		DeliveryDate: q.DeliveryDate, PricingDate: q.PricingDate,
 		PaymentMethod: q.PaymentMethod, PaymentTerms: q.PaymentTerms, LegalNotice: q.LegalNotice,
 
 		TenantID: q.TenantID}
 
+	locked := true
 	saleLines := make([]SaleLine, len(lines))
+	lineTaxes := make([][]SaleTax, len(lines))
+	var changed []string
 	for i, l := range lines {
 		sl := SaleLine{
 			VariantID: l.VariantID, VariantName: l.VariantName, Quantity: l.Quantity,
-			Unit: l.Unit, UomID: l.UomID, TaxRate: l.TaxRate, UnitPrice: l.UnitPrice,
+			Unit: l.Unit, UomID: l.UomID, UnitPrice: l.UnitPrice,
+			// The customer accepted these prices: never re-priced.
+			PriceListID: l.PriceListID, PriceLocked: &locked,
 
 			TenantID: q.TenantID}
-		sl.Subtotal, sl.Total = computeLineTotal(l.Quantity*l.UnitPrice, l.TaxRate, nil, taxIncluded)
+		taxes, err := quoteLineTaxes(ctx, tx, q.TenantID, l.ID)
+		if err != nil {
+			return uuid.Nil, err
+		}
+		differs, err := taxesChanged(ctx, tx, q.TenantID, l.VariantID, taxes)
+		if err != nil {
+			return uuid.Nil, err
+		}
+		if differs {
+			changed = append(changed, l.VariantName)
+		}
+		lineTaxes[i] = taxes
+		sl.Subtotal, sl.Total = ComputeLineTotal(l.Quantity*l.UnitPrice, taxes, taxIncluded)
 		saleLines[i] = sl
 	}
 	subtotal, taxAmount, total := sumLines(saleLines)
@@ -504,10 +555,19 @@ func convertQuote(ctx context.Context, tx *orm.Tx, q Quote, lines []QuoteLine, c
 		return uuid.Nil, fmt.Errorf("sale: create invoice from quote: %w", err)
 	}
 	lineRepo := orm.MustRepo[SaleLine](tx)
-	for _, sl := range saleLines {
+	for i, sl := range saleLines {
 		sl.InvoiceID = created.ID
-		if _, err := lineRepo.Create(ctx, sl); err != nil {
+		line, err := lineRepo.Create(ctx, sl)
+		if err != nil {
 			return uuid.Nil, fmt.Errorf("sale: create invoice line from quote: %w", err)
+		}
+		if err := linkLineTaxes(ctx, orm.MustRepo[SaleLineTax](tx), q.TenantID, line.ID, lineTaxes[i]); err != nil {
+			return uuid.Nil, err
+		}
+	}
+	if len(changed) > 0 {
+		if err := logTaxChange(ctx, tx, q.TenantID, created.ID, author, changed); err != nil {
+			return uuid.Nil, err
 		}
 	}
 	if _, err := tx.Exec(ctx, `
@@ -563,6 +623,9 @@ func (h *WorkflowHandler) numberOnCreate(k docKind, next echo.HandlerFunc) echo.
 		if err != nil {
 			return reply(c, err)
 		}
+		if err := badPricingDate(body); err != nil {
+			return reply(c, err)
+		}
 		co, err := h.companies.ResolveActive(ctx, identity.TenantID, identity.UserID)
 		if err != nil {
 			return fmt.Errorf("sale: resolve active company: %w", err)
@@ -612,6 +675,9 @@ func (h *WorkflowHandler) guardOnUpdate(k docKind, next echo.HandlerFunc) echo.H
 		if err != nil {
 			return reply(c, err)
 		}
+		if err := badPricingDate(body); err != nil {
+			return reply(c, err)
+		}
 		var number string
 		// #nosec G201 — table names come from docKind constants.
 		err = h.db.QueryRow(ctx, fmt.Sprintf(`SELECT number FROM %s WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`, k.table),
@@ -643,9 +709,38 @@ func (h *WorkflowHandler) guardOnUpdate(k docKind, next echo.HandlerFunc) echo.H
 				return reply(c, noLines(k))
 			}
 		}
+		before, err := pricingSnapshot(ctx, h.db, k, identity.TenantID, id)
+		if err != nil {
+			return err
+		}
 		if err := writeBody(c, body); err != nil {
 			return err
 		}
-		return next(c)
+		if err := next(c); err != nil {
+			return err
+		}
+		return h.repriceAfterUpdate(c, k, identity, id, before)
 	}
+}
+
+// repriceAfterUpdate re-prices a draft whose customer, delivery date or
+// pricing date the update actually changed (the form sends them on every
+// save, so their presence means nothing). The update's own answer was
+// already written (its totals may predate this); the form reloads.
+func (h *WorkflowHandler) repriceAfterUpdate(c *echo.Context, k docKind, identity auth.Identity, id uuid.UUID, before string) error {
+	if resp, _ := echo.UnwrapResponse(c.Response()); resp == nil || resp.Status >= http.StatusMultipleChoices {
+		return nil
+	}
+	ctx := c.Request().Context()
+	after, err := pricingSnapshot(ctx, h.db, k, identity.TenantID, id)
+	if err != nil || after == before {
+		return err
+	}
+	included, err := h.taxIncluded(ctx, identity)
+	if err != nil {
+		return err
+	}
+	return orm.Transact(ctx, h.db, func(tx *orm.Tx) error {
+		return repriceDocument(ctx, tx, k, identity.TenantID, id, time.Now(), included)
+	})
 }

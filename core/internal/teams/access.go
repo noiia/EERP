@@ -153,6 +153,7 @@ func (r *Repository) SaveGroup(ctx context.Context, tenant, team uuid.UUID, id *
 		if _, err := tx.Exec(ctx, `DELETE FROM team_group_member WHERE tenant_id = $1 AND group_id = $2`, tenant, gid); err != nil {
 			return err
 		}
+		// raw upsert: set-based insert over a list of user ids (unnest).
 		_, err = tx.Exec(ctx, `INSERT INTO team_group_member (tenant_id, group_id, user_id)
 			SELECT $1, $2, u FROM unnest($3::uuid[]) AS u ON CONFLICT DO NOTHING`, tenant, gid, users)
 		return err
@@ -255,6 +256,7 @@ func (r *Repository) SetAccessList(ctx context.Context, tenant, team, channel uu
 			return err
 		}
 		for col, ids := range map[string][]uuid.UUID{"user_id": users, "group_id": groups} {
+			// raw upsert: set-based insert over a list of ids (unnest).
 			if _, err := tx.Exec(ctx, `INSERT INTO chat_channel_access (tenant_id, channel_id, `+col+`)
 				SELECT $1, $2, x FROM unnest($3::uuid[]) AS x ON CONFLICT DO NOTHING`, tenant, channel, ids); err != nil {
 				return err

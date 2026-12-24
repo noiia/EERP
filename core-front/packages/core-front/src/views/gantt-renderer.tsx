@@ -1,7 +1,11 @@
 'use client'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useUiStore } from './ui-store'
+import { useZones, zoneBand, zoneLanes, zoneLegendItems, zoneTitleColors } from './zones'
+import { useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { useRouter } from 'next/navigation'
 import Box from '@mui/material/Box'
+import ButtonBase from '@mui/material/ButtonBase'
 import Button from '@mui/material/Button'
 import Card from '@mui/material/Card'
 import CardContent from '@mui/material/CardContent'
@@ -16,27 +20,40 @@ import Stack from '@mui/material/Stack'
 import ToggleButton from '@mui/material/ToggleButton'
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup'
 import Typography from '@mui/material/Typography'
-import { useTheme } from '@mui/material/styles'
+import { useTheme, type SxProps, type Theme } from '@mui/material/styles'
 import { erpPath } from '../navigation'
 import { usePermission } from '../auth/Can'
 import { serializeError, toApiError, type SerializedError } from '../api/errors'
 import { mergeListOptions, type EntityListOptions } from '../api/list-options'
-import { pinnedId, type GanttBaselineConfig, type GanttDependenciesConfig, type GanttMilestonesConfig, type GanttScheduleConfig } from '../api/view-fields'
+import { pinnedId, type GanttBaselineConfig, type GanttDependenciesConfig, type GanttExchangeConfig, type GanttMilestonesConfig, type GanttScheduleConfig, type ZonesConfig } from '../api/view-fields'
 import { useT } from '../i18n/translate'
+import { ganttTree } from './gantt-tree'
+import { DIM_OPACITY, relatedIds } from './highlight'
+import { GanttRoadmap } from './gantt-roadmap'
 import { useUndoToastStore } from './undo-toast'
 import type { ViewDescriptor } from './descriptor'
 import { BannerScope, BannerSlot } from './banner'
 import { colorStripes } from './color-tags'
 import { ErrorAlert } from './error-alert'
+import { ExchangeMenu, exchangeExportUrl } from './exchange/exchange-menu'
 import { byPrefixAndName, FontAwesomeIcon } from './icons'
+import { ExportMenu, ToolButton } from './diagram/toolbar'
 import { orderedFields, orderLabel } from './layout-fields'
 import { useRelationOps } from './relation-ops'
+import { criticalityPresent, criticalityVars, linkClassMark, scheduleDate, scheduleSummary, slackPattern, taskClassMark } from './criticality'
+import { useSchedule } from './use-schedule'
+import { CriticalPathSettings, CriticalPathSummary } from './critical-path-controls'
+import { DependencyWizard, linkLabel, RELATION_LABELS, suggestType, typeFromEdges, type RelationType, type WizardRole, type WizardValue } from './dependency-wizard'
+import { RelationProposal } from './relation-proposal'
+import { historyKey, useUndoHistory } from './diagram/history'
 import { RelationColorTagsWidget } from './relation-widgets'
 import type { EntityActions, HasId } from './stores'
 import { isEmptyZoneClick, useQuickCreate } from './quick-create'
 import { useOptimisticFieldMove } from './use-optimistic-field-move'
 import { usePhone } from './use-phone'
 import { colorTagsFieldOf, useRecordColors } from './use-record-colors'
+import { colorGroupItems, GANTT, markOf } from './legend/legend'
+import { LegendBlock, LegendFrame, useLegend } from './legend/legend-view'
 
 // Gantt display mode: one row per record, a bar from its start date field to
 // its end date field on a Day / Week / Month timeline. With `serverOptions`
@@ -52,7 +69,7 @@ import { colorTagsFieldOf, useRecordColors } from './use-record-colors'
 // (equal horizontal stripes for several) and a button beside its name edits
 // them. Bars carry no text, so no color can make a label unreadable.
 
-type Zoom = 'day' | 'week' | 'month'
+export type Zoom = 'day' | 'week' | 'month'
 
 // The zoom is kept per entity for the browser tab's session, so going to a record and
 // back to the Gantt keeps the scale the user picked. Storage can throw (private mode).
@@ -74,20 +91,38 @@ function writeZoom(entity: string, zoom: Zoom) {
   }
 }
 
-// The Critical-path toggle is kept per entity for the browser tab's session, the
-// zoom's pattern: leaving the Gantt and coming back keeps the overlay the user asked for.
-const criticalKey = (entity: string) => `eerp.gantt.critical.${entity}`
-function readCritical(entity: string): boolean {
+
+// Timeline or Roadmap (the pinned scope's milestones on one line), kept per entity like the zoom.
+const roadmapKey = (entity: string) => `eerp.gantt.roadmap.${entity}`
+function readRoadmap(entity: string): boolean {
   try {
-    return sessionStorage.getItem(criticalKey(entity)) === '1'
+    return sessionStorage.getItem(roadmapKey(entity)) === '1'
   } catch {
-    // no storage: default below
+    return false
   }
-  return false
 }
-function writeCritical(entity: string, on: boolean) {
+function writeRoadmap(entity: string, on: boolean) {
   try {
-    sessionStorage.setItem(criticalKey(entity), on ? '1' : '0')
+    sessionStorage.setItem(roadmapKey(entity), on ? '1' : '0')
+  } catch {
+    // not persisted, still applied
+  }
+}
+
+// The rows the user folded (their subtasks hidden), kept per entity for the tab's
+// session like the zoom. The plan export folds the same rows in its file.
+const collapsedKey = (entity: string) => `eerp.gantt.collapsed.${entity}`
+function readCollapsed(entity: string): string[] {
+  try {
+    const v: unknown = JSON.parse(sessionStorage.getItem(collapsedKey(entity)) ?? '[]')
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
+  } catch {
+    return []
+  }
+}
+function writeCollapsed(entity: string, ids: string[]) {
+  try {
+    sessionStorage.setItem(collapsedKey(entity), JSON.stringify(ids))
   } catch {
     // not persisted, still applied
   }
@@ -108,6 +143,21 @@ const BASELINE_CHUNK = 100
 const HEADER_H = 24
 const ROW_H = 32
 const ROW_GAP = 4
+/** Dependency arrows (px): line thickness and arrowhead length, drawn as HTML boxes (see the overlay). */
+const ARROW_STROKE = 1.5
+const ARROW_HEAD = 6
+const arrowHead = (side: 'borderLeft' | 'borderRight') =>
+  ({
+    position: 'absolute',
+    width: 0,
+    height: 0,
+    borderTop: `${ARROW_HEAD / 2}px solid transparent`,
+    borderBottom: `${ARROW_HEAD / 2}px solid transparent`,
+    [side]: `${ARROW_HEAD}px solid`,
+    [`${side}Color`]: 'text.secondary',
+  }) as const
+const ARROW_HEAD_RIGHT_SX = arrowHead('borderLeft')
+const ARROW_HEAD_LEFT_SX = arrowHead('borderRight')
 
 function addDays(d: Date, n: number): Date {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n)
@@ -140,6 +190,11 @@ function viewRange(zoom: Zoom, anchor: Date, phone = false) {
     zoom === 'month'
       ? new Date(start.getFullYear(), start.getMonth() + (phone ? 3 : 6), start.getDate())
       : addDays(start, zoom === 'day' ? (phone ? 7 : 14) : phone ? 42 : 84)
+  return { start, end, columns: columnsOf(zoom, start, end) }
+}
+
+/** Header columns inside [start, end): every day, every Monday, or every 1st of the month. */
+function columnsOf(zoom: Zoom, start: Date, end: Date): Date[] {
   let c =
     zoom === 'day' ? start
     : zoom === 'week' ? monday(addDays(start, 6))
@@ -148,8 +203,26 @@ function viewRange(zoom: Zoom, anchor: Date, phone = false) {
   for (; c < end; c = zoom === 'month' ? new Date(c.getFullYear(), c.getMonth() + 1, 1) : addDays(c, zoom === 'day' ? 1 : 7)) {
     columns.push(c)
   }
-  return { start, end, columns }
+  return columns
 }
+
+/** The export's range: every day from `first` to `last`, widened to whole columns of the zoom. */
+export function spanRange(zoom: Zoom, first: Date, last: Date) {
+  const start = alignAnchor(zoom, first)
+  const end =
+    zoom === 'month' ? new Date(last.getFullYear(), last.getMonth() + 1, 1)
+    : zoom === 'week' ? addDays(monday(last), 7)
+    : addDays(last, 1)
+  return { start, end, columns: columnsOf(zoom, start, end) }
+}
+
+/** Export width of one day (px) per zoom: a column label always fits its column. */
+export const EXPORT_PX_PER_DAY: Record<Zoom, number> = { day: 48, week: 16, month: 5 }
+/** A date write the server refused while undoing or redoing (its error is already shown). */
+class RefusedMove extends Error {}
+
+/** How long an export waits for the whole span's tasks and links. */
+const EXPORT_LOAD_TIMEOUT_MS = 60_000
 
 function shiftAnchor(zoom: Zoom, anchor: Date, dir: number, phone = false): Date {
   if (zoom === 'month') return new Date(anchor.getFullYear(), anchor.getMonth() + (phone ? 3 : 6) * dir, 1)
@@ -215,6 +288,8 @@ function shiftValue(raw: string, days: number, datetime: boolean): string {
 /** The tighter of a search-bar bound and the range's own bound. */
 const minBound = (user: string | undefined, ours: string) => (user && user < ours ? user : ours)
 const maxBound = (user: string | undefined, ours: string) => (user && user > ours ? user : ours)
+/** A lower bound every real date passes: as a range filter it only leaves NULLs out. */
+const EARLIEST_DAY = '1900-01-01'
 
 /** 'place' drags an Unscheduled card onto the timeline. */
 type DragMode = 'move' | 'start' | 'end' | 'place'
@@ -261,6 +336,10 @@ export interface GanttRendererProps<T extends HasId> {
   baseline?: GanttBaselineConfig
   /** Set ⇒ the pinned scope's milestones, as diamonds on a row under the header. */
   milestones?: GanttMilestonesConfig
+  /** Set ⇒ the pinned scope's plan exchange (the `Export` / `Import` menus, ADR-042). */
+  exchange?: GanttExchangeConfig
+  /** Set ⇒ the pinned scope's zones, as pastel bands behind the bars (ADR-050). */
+  zones?: ZonesConfig
 }
 
 export function GanttRenderer<T extends HasId>({
@@ -276,9 +355,19 @@ export function GanttRenderer<T extends HasId>({
   schedule,
   baseline,
   milestones,
+  exchange,
+  zones: zonesConfig,
 }: GanttRendererProps<T>) {
   const t = useT()
   const theme = useTheme()
+  // Every mark the timeline draws, from the encodings its legend lists.
+  const taskMark = markOf(GANTT, 'gantt.task', theme)
+  const slackMark = markOf(GANTT, 'gantt.slack', theme)
+  const criticalDim = useUiStore((st) => st.criticalPath.dim)
+  const baselineMark = markOf(GANTT, 'gantt.baseline', theme)
+  const todayMark = markOf(GANTT, 'gantt.today', theme)
+  const plainLink = markOf(GANTT, 'gantt.link', theme)
+  const brokenLink = markOf(GANTT, 'gantt.violated', theme)
   const router = useRouter()
   const relationOps = useRelationOps()
   const canWrite = usePermission(`${descriptor.entity}:${descriptor.entity}:write`)
@@ -286,12 +375,14 @@ export function GanttRenderer<T extends HasId>({
   const [zoom, setZoom] = useState<Zoom>(() => readZoom(descriptor.entity))
   const [anchor, setAnchor] = useState(() => alignAnchor(readZoom(descriptor.entity), new Date()))
   const phone = usePhone()
-  const range = viewRange(zoom, anchor, phone)
+  // Set while an image export runs: the whole project's span, every row unfolded, at a fixed width per day.
+  const [exportSpan, setExportSpan] = useState<{ first: Date; last: Date } | null>(null)
+  const range = exportSpan ? spanRange(zoom, exportSpan.first, exportSpan.last) : viewRange(zoom, anchor, phone)
   const totalDays = dayDiff(range.end, range.start)
   // The slider spans one view either side of its base; moving out of that (Today, Previous…) recenters it.
   const [sliderBase, setSliderBase] = useState(range.start)
   let sliderValue = dayDiff(range.start, sliderBase)
-  if (Math.abs(sliderValue) > totalDays) {
+  if (!exportSpan && Math.abs(sliderValue) > totalDays) {
     setSliderBase(range.start)
     sliderValue = 0
   }
@@ -302,7 +393,7 @@ export function GanttRenderer<T extends HasId>({
   const startDatetime = isDatetime(startField)
   const endDatetime = isDatetime(endField)
 
-  const [server, setServer] = useState<{ records: T[]; capped: boolean } | null>(null)
+  const [server, setServer] = useState<{ records: T[]; capped: boolean; range: string } | null>(null)
   const [loadError, setLoadError] = useState<SerializedError | null>(null)
   const serverKey = serverOptions && relationOps?.listPage ? JSON.stringify(serverOptions) : null
   // Bumped after a quick create: the visible range is read again.
@@ -345,7 +436,7 @@ export function GanttRenderer<T extends HasId>({
         const byId = new Map<string, T>()
         for (const r of [...inRange.rows, ...noStart.records, ...noEnd.records] as T[]) byId.set(r.id, r)
         setLoadError(null)
-        setServer({ records: [...byId.values()], capped: inRange.capped })
+        setServer({ records: [...byId.values()], capped: inRange.capped, range: `${fromIso}|${untilIso}` })
       })
       .catch((e: unknown) => {
         if (!cancelled) setLoadError(serializeError(toApiError(e)))
@@ -396,7 +487,7 @@ export function GanttRenderer<T extends HasId>({
   }
 
   // Each record's [start, end] as day indexes from the range start.
-  const rows: { record: T; s: number; e: number }[] = []
+  const allRows: { record: T; s: number; e: number }[] = []
   const unscheduled: T[] = []
   for (const record of records) {
     const values = record as Record<string, unknown>
@@ -408,16 +499,108 @@ export function GanttRenderer<T extends HasId>({
     }
     const si = dayDiff(s, range.start)
     const ei = Math.max(si, dayDiff(e, range.start))
-    if (si < totalDays && ei >= 0) rows.push({ record, s: si, e: ei })
+    if (si < totalDays && ei >= 0) allRows.push({ record, s: si, e: ei })
   }
-  rows.sort((a, b) => a.s - b.s || a.e - b.e)
+  allRows.sort((a, b) => a.s - b.s || a.e - b.e)
+  // With a parent field (the WBS one), subtasks sit under their parent and fold with its chevron.
+  const parentField = descriptor.viewModeDefaults?.wbsParentField
+  const [collapsed, setCollapsedState] = useState<string[]>(() => readCollapsed(descriptor.entity))
+  const setCollapsed = (ids: string[]) => {
+    setCollapsedState(ids)
+    writeCollapsed(descriptor.entity, ids)
+  }
+  const parentOf = (r: { record: T }) => {
+    const p = parentField ? (r.record as Record<string, unknown>)[parentField] : null
+    return typeof p === 'string' && p !== '' ? p : null
+  }
+  const tree = ganttTree(allRows, (r) => r.record.id, parentOf, new Set(exportSpan ? [] : collapsed))
+  const rows = tree.map((n) => n.row)
+  const allIds = new Set(allRows.map((r) => r.record.id))
+  const parentIds = [...new Set(allRows.map(parentOf).filter((p): p is string => !!p && allIds.has(p)))]
+  const toggleRow = (id: string) => setCollapsed(collapsed.includes(id) ? collapsed.filter((x) => x !== id) : [...collapsed, id])
+  // Anything folded: unfold everything; else fold every parent on screen.
+  const toggleAll = () => setCollapsed(collapsed.length ? [] : parentIds)
 
   const colorsField = colorTagsFieldOf(descriptor as ViewDescriptor, colorTagsField)
-  const { colors, reload: reloadColors } = useRecordColors(descriptor.entity, colorsField, rows.map((r) => r.record.id))
+  const { colors, groups: colorGroups, reload: reloadColors, ready: colorsReady } = useRecordColors(descriptor.entity, colorsField, allRows.map((r) => r.record.id))
   const [colorPicker, setColorPicker] = useState<{ record: T; anchor: HTMLElement } | null>(null)
   // The phone toolbar's More menu: the pinned-scope controls (Critical path, Baseline)
   // don't fit the 390px row, so they sit in it (the diagram canvas' pattern).
   const [moreAnchor, setMoreAnchor] = useState<HTMLElement | null>(null)
+  // PNG/SVG/PDF of the whole timeline: every task of the list (every row unfolded) from the
+  // first day one covers to the last, at the zoom's column size, with every dependency arrow.
+  const [exportError, setExportError] = useState<SerializedError | null>(null)
+  // While an image is captured: the legend drawn inside the captured element, under the diagram.
+  const [exportLegend, setExportLegend] = useState(false)
+  const roadmapRef = useRef<HTMLDivElement>(null)
+  // Settled by the effect below the link reads, once the export's span has its tasks and links.
+  const exportLoaded = useRef<{ resolve: () => void; reject: (e: unknown) => void } | null>(null)
+
+  /** The first and last day the list's scheduled tasks cover: three one-row server probes
+   * (earliest start, latest start, latest end), else the loaded records. Null when none. */
+  const projectSpan = async (): Promise<{ first: Date; last: Date } | null> => {
+    const listPage = relationOps?.listPage
+    const days: Date[] = []
+    if (serverKey != null && listPage) {
+      const opts = JSON.parse(serverKey) as EntityListOptions
+      // Both dates set (a range filter leaves NULLs out): an unscheduled task has no bar.
+      const scheduled = mergeListOptions(opts, {
+        gte: { [startField]: maxBound(opts.gte?.[startField], EARLIEST_DAY), [endField]: maxBound(opts.gte?.[endField], EARLIEST_DAY) },
+      })
+      const probe = async (field: string, desc: boolean, datetime: boolean) => {
+        const res = await listPage(descriptor.entity, { ...scheduled, order: desc ? `-${field}` : field, page: 1, pageSize: 1 })
+        const day = dayOf((res.records[0] as Record<string, unknown> | undefined)?.[field], datetime)
+        if (day) days.push(day)
+      }
+      await Promise.all([probe(startField, false, startDatetime), probe(startField, true, startDatetime), probe(endField, true, endDatetime)])
+    } else {
+      for (const r of records as Record<string, unknown>[]) {
+        const s = dayOf(r[startField], startDatetime)
+        const e = dayOf(r[endField], endDatetime)
+        if (s && e) days.push(s, e)
+      }
+    }
+    if (!days.length) return null
+    const times = days.map((d) => d.getTime())
+    return { first: new Date(Math.min(...times)), last: new Date(Math.max(...times)) }
+  }
+
+  const exportImage = async (kind: 'png' | 'svg' | 'pdf', roadmapView = false) => {
+    const el = roadmapView ? roadmapRef.current : gridRef.current
+    if (!el) return
+    setExportError(null)
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      // html-to-image and jspdf load on the first export, not with the Gantt.
+      const m = await import('./diagram/export')
+      let title = roadmapView ? `${t('Roadmap')} ${isoDate(new Date())}` : `${t('Gantt')} ${fromIso} – ${isoDate(addDays(range.end, -1))}`
+      const span = roadmapView ? null : await projectSpan()
+      if (span) {
+        const loaded = new Promise<void>((resolve, reject) => {
+          exportLoaded.current = { resolve, reject }
+          timer = setTimeout(() => reject(new Error(t('The export timed out while loading the tasks.'))), EXPORT_LOAD_TIMEOUT_MS)
+        })
+        setExportSpan(span)
+        await loaded
+        // Let the widened, unfolded timeline paint before the capture.
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+        const full = spanRange(zoom, span.first, span.last)
+        title = `${t('Gantt')} ${isoDate(full.start)} – ${isoDate(addDays(full.end, -1))}`
+      }
+      const background = theme.palette.background.paper
+      flushSync(() => setExportLegend(true))
+      if (kind === 'png') await m.exportElementPng(el, title, background)
+      else if (kind === 'svg') await m.exportElementSvg(el, title, background)
+      else await m.exportElementPdf(el, { title, date: new Date(), background }, title)
+    } catch (e: unknown) {
+      setExportError(serializeError(toApiError(e)))
+    } finally {
+      clearTimeout(timer)
+      exportLoaded.current = null
+      setExportSpan(null)
+      setExportLegend(false)
+    }
+  }
 
   const trackRef = useRef<HTMLDivElement>(null)
   const gridRef = useRef<HTMLDivElement>(null)
@@ -471,8 +654,20 @@ export function GanttRenderer<T extends HasId>({
   // Records with a write in flight: no new move until it settles, so a late
   // failure can't revert over a newer move.
   const pendingRef = useRef(new Set<string>())
+  // Undo/redo of this view's own writes: bar dates and dependency links.
+  const [historyError, setHistoryError] = useState<SerializedError | null>(null)
+  const history = useUndoHistory((e) => {
+    // A refused date write already shows the move's own error.
+    if (!(e instanceof RefusedMove)) setHistoryError(serializeError(toApiError(e)))
+  })
+  const mustMove = async (id: string, patch: Record<string, unknown>) => {
+    if (!(await moveFieldsRef.current(id, patch))) throw new RefusedMove()
+  }
+  const [recheck, setRecheck] = useState<{ id: string; patch: Record<string, unknown> } | null>(null)
 
   function startDrag(event: React.PointerEvent, id: string, mode: DragMode) {
+    // Only the main button drags (or, unmoved, opens the form): a right click keeps the bar's context menu.
+    if (event.button !== 0) return
     event.preventDefault()
     event.stopPropagation()
     if (pendingRef.current.has(id)) return
@@ -495,7 +690,14 @@ export function GanttRenderer<T extends HasId>({
       }
     }
     pendingRef.current.add(id)
-    void moveFields(id, patch).finally(() => pendingRef.current.delete(id))
+    const previous = Object.fromEntries(Object.keys(patch).map((k) => [k, values[k] ?? null]))
+    void moveFields(id, patch).then((ok) => {
+      if (ok) history.push({ undo: () => mustMove(id, previous), redo: () => mustMove(id, patch) })
+    }).finally(() => {
+      pendingRef.current.delete(id)
+      // The links this bar touches may no longer fit their type (checked once rows are current).
+      setRecheck({ id, patch })
+    })
   }
 
   /** Moves a bar (or one of its ends) by whole days, through the optimistic hook. */
@@ -574,8 +776,10 @@ export function GanttRenderer<T extends HasId>({
   // Dependency links touching the visible rows, read in id chunks. Keyed on the
   // id set (not the date order): a move never changes the links, arrows follow `rows`.
   const [links, setLinks] = useState<Record<string, unknown>[]>([])
+  // The row ids `links` were last read for (the export waits until they match the rows).
+  const [linksFor, setLinksFor] = useState<string | null>(null)
   const depKey = dependencies && relationOps?.listPage ? JSON.stringify(dependencies) : null
-  const rowIdsKey = rows
+  const rowIdsKey = allRows
     .map((r) => r.record.id)
     .sort()
     .join(',')
@@ -583,6 +787,7 @@ export function GanttRenderer<T extends HasId>({
     const listPage = relationOps?.listPage
     if (depKey == null || !listPage || rowIdsKey === '') {
       setLinks([])
+      setLinksFor(rowIdsKey)
       return
     }
     const dep = JSON.parse(depKey) as GanttDependenciesConfig
@@ -607,11 +812,15 @@ export function GanttRenderer<T extends HasId>({
     }
     void load()
       .then((rs) => {
-        if (!cancelled) setLinks(rs)
+        if (cancelled) return
+        setLinks(rs)
+        setLinksFor(rowIdsKey)
       })
       // Arrows are decoration: a refused read (no right on the link entity) just draws none.
       .catch(() => {
-        if (!cancelled) setLinks([])
+        if (cancelled) return
+        setLinks([])
+        setLinksFor(rowIdsKey)
       })
     return () => {
       cancelled = true
@@ -623,43 +832,22 @@ export function GanttRenderer<T extends HasId>({
   const schedulePin = schedule && relationOps?.get ? pinnedId(serverOptions, schedule.scopeField) : null
   const baselinePin = baseline && relationOps?.listPage ? pinnedId(serverOptions, baseline.scopeField) : null
 
-  // The Critical-path toggle, kept per entity for the tab session (the zoom's pattern).
-  const [criticalOn, setCriticalOn] = useState(() => readCritical(descriptor.entity))
-  const onCriticalToggle = () => {
-    const next = !criticalOn
-    setCriticalOn(next)
-    writeCritical(descriptor.entity, next)
-  }
-
-  // The pinned project's schedule (WP3), read once per pinned id and toggle state,
-  // so a bar move never refetches it.
-  const [scheduleData, setScheduleData] = useState<{ cycle: boolean; tasks: Map<string, { slack: number; critical: boolean }> } | null>(null)
-  const scheduleKey = schedulePin && schedule ? JSON.stringify(schedule) : null
+  // The critical path overlay, shown or not per user (useUiStore.criticalPath).
+  const criticalOn = useUiStore((st) => st.criticalPath.show)
+  const setCriticalPath = useUiStore((st) => st.setCriticalPath)
+  const onCriticalToggle = () => setCriticalPath({ show: !criticalOn })
+  // The critical path's end point: '' = the project finish, else a milestone whose tasks' longest path is traced.
+  const [endPoint, setEndPoint] = useState('')
   useEffect(() => {
-    if (scheduleKey == null || !schedulePin || !criticalOn || !relationOps?.get) {
-      setScheduleData(null)
-      return
-    }
-    const cfg = JSON.parse(scheduleKey) as GanttScheduleConfig
-    let cancelled = false
-    relationOps
-      .get(cfg.scopeEntity, `${schedulePin}/${cfg.path}`)
-      .then((res) => {
-        if (cancelled) return
-        // The relation op returns a record; a host (or a test double) may hand the payload back bare.
-        const body = (res as { body?: unknown }).body ?? res
-        const payload = body as { cycle?: boolean; tasks?: { id: string | number; slack: number; critical: boolean }[] } | null
-        const tasks = new Map<string, { slack: number; critical: boolean }>()
-        for (const task of payload?.tasks ?? []) tasks.set(String(task.id), { slack: Number(task.slack), critical: Boolean(task.critical) })
-        setScheduleData({ cycle: Boolean(payload?.cycle), tasks })
-      })
-      .catch(() => {
-        if (!cancelled) setScheduleData(null)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [scheduleKey, schedulePin, criticalOn])
+    setEndPoint('')
+  }, [schedulePin])
+
+  // Bumped by a link edit or a settings save: the schedule is read again.
+  const [linkVersion, setLinkVersion] = useState(0)
+  // The pinned project's schedule (criticality.ts), read once per pin, toggle, end point
+  // and version, so a bar move never refetches it.
+  const scheduleData = useSchedule(schedule, schedulePin, { enabled: criticalOn, milestone: endPoint, version: linkVersion })
+  const [settingsError, setSettingsError] = useState<string | null>(null)
 
   // The pinned project's baselines, newest first (the server caps them: one page).
   const [baselines, setBaselines] = useState<{ id: string; name: string }[]>([])
@@ -693,9 +881,13 @@ export function GanttRenderer<T extends HasId>({
   // The picked baseline's task rows for the visible rows, read in id chunks (the
   // dependency-links pattern): a ghost bar under every task the snapshot holds.
   const [baselineBars, setBaselineBars] = useState<Map<string, { start: Date; end: Date }>>(new Map())
+  // The baseline and row ids `baselineBars` were last settled for (the export waits for them).
+  const baselineReadKey = `${pickedBaseline}|${rowIdsKey}`
+  const [baselineFor, setBaselineFor] = useState<string | null>(null)
   useEffect(() => {
     if (baselineKey == null || !baselinePin || !pickedBaseline || !relationOps?.listPage || rowIdsKey === '') {
       setBaselineBars(new Map())
+      setBaselineFor(baselineReadKey)
       return
     }
     const cfg = JSON.parse(baselineKey) as GanttBaselineConfig
@@ -731,14 +923,33 @@ export function GanttRenderer<T extends HasId>({
           m.set(String(r[cfg.linkField]), { start, end })
         }
         setBaselineBars(m)
+        setBaselineFor(baselineReadKey)
       })
       .catch(() => {
-        if (!cancelled) setBaselineBars(new Map())
+        if (cancelled) return
+        setBaselineBars(new Map())
+        setBaselineFor(baselineReadKey)
       })
     return () => {
       cancelled = true
     }
   }, [baselineKey, baselinePin, pickedBaseline, rowIdsKey])
+  // An export waits for its span's tasks (the range read), for the rows to show them (the
+  // optimistic copy takes them one render later: until then the ids are still the screen's),
+  // and for those rows' links and colors before the capture.
+  const exportReady =
+    !!exportSpan &&
+    (serverKey == null || (server?.range === `${fromIso}|${untilIso}` && records === server.records)) &&
+    (depKey == null || linksFor === rowIdsKey) &&
+    colorsReady &&
+    baselineFor === baselineReadKey
+  useEffect(() => {
+    const waiter = exportLoaded.current
+    if (!exportSpan || !waiter) return
+    if (loadError) waiter.reject(new Error(loadError.message))
+    else if (exportReady) waiter.resolve()
+  }, [exportSpan, exportReady, loadError])
+
   // The pinned scope's milestones, read once per pinned id (a few per project: one page).
   const milestonePin = milestones && relationOps?.listPage ? pinnedId(serverOptions, milestones.scopeField) : null
   const milestoneKey = milestonePin && milestones ? JSON.stringify(milestones) : null
@@ -770,6 +981,17 @@ export function GanttRenderer<T extends HasId>({
       cancelled = true
     }
   }, [milestoneKey, milestonePin])
+  // The pinned scope's zones (ADR-050), drawn as bands behind the bars and on the roadmap.
+  const zonePin = zonesConfig ? pinnedId(serverOptions, zonesConfig.scopeField) : null
+  const { zones: zoneRows, hidden: zonesHidden } = useZones(zonesConfig, zonePin)
+  const setZonesHidden = useUiStore((s) => s.setZonesHidden)
+
+  // Plan exchange (ADR-042): the Export/Import menus belong to one project, so they
+  // appear only while the list is pinned to one. Import is the manager's privilege:
+  // the module names a guard, resolved exactly like the OBS renderer's `canEdit`
+  // (same registry, same scope id and ops arguments) — and Go re-checks it anyway.
+  const exchangePin = exchange ? pinnedId(serverOptions, exchange.scopeField) : null
+
 
   const finishRef = useRef(finishDrag)
   finishRef.current = finishDrag
@@ -830,7 +1052,24 @@ export function GanttRenderer<T extends HasId>({
       <Box
         data-testid={`gantt-baseline-${row.record.id}`}
         aria-hidden
-        sx={{ position: 'absolute', bottom: 0, height: 6, bgcolor: 'action.disabled', borderRadius: 0.5, pointerEvents: 'none' }}
+        sx={{ position: 'absolute', bottom: 0, height: baselineMark.width, bgcolor: baselineMark.color, borderRadius: 0.5, pointerEvents: 'none' }}
+        style={{ left: pct(left), width: pct(right - left) }}
+      />
+    )
+  }
+
+  // The slack after a scheduled bar: a hatched tail as long as its total slack (days).
+  function slackTail(row: { record: T; e: number }) {
+    const sched = criticalOn && scheduleData && !scheduleData.cycle ? scheduleData.tasks.get(row.record.id) : undefined
+    if (!sched || sched.summary || sched.slack < 0.05) return null
+    const left = Math.max(row.e + 1, 0)
+    const right = Math.min(row.e + 1 + sched.slack, totalDays)
+    if (right <= left) return null
+    return (
+      <Box
+        data-testid={`gantt-slack-${row.record.id}`}
+        aria-hidden
+        sx={{ position: 'absolute', top: 8, bottom: 8, borderRadius: 0.5, pointerEvents: 'none', backgroundImage: slackPattern(slackMark.color), border: 1, borderColor: slackMark.color }}
         style={{ left: pct(left), width: pct(right - left) }}
       />
     )
@@ -847,33 +1086,55 @@ export function GanttRenderer<T extends HasId>({
     const left = Math.max(bs, 0)
     const right = Math.min(be + 1, totalDays)
     if (right <= left) return null
-    // The schedule overlay (toggle on): critical bars get the error outline, and every
-    // scheduled bar its slack in the label — a non-color cue as well as the color one.
-    const sched = criticalOn ? scheduleData?.tasks.get(record.id) : undefined
+    // The schedule overlay (toggle on): the bar takes its class's outline (criticality.ts:
+    // thick solid red, dashed amber), and its figures and reason ride the label and tooltip —
+    // a non-color cue as well as the color one.
+    const sched = criticalOn && scheduleData && !scheduleData.cycle ? scheduleData.tasks.get(record.id) : undefined
+    const classMark = sched && !sched.summary ? taskClassMark(sched.criticality, theme, 'bar', taskMark.color) : null
+    const summary = sched && !sched.summary && scheduleData ? scheduleSummary(sched, scheduleData, t, (d) => scheduleDate(scheduleData, d).toLocaleDateString()) : ''
+    const dimmed = criticalDim && sched && sched.criticality === 'normal' 
     return (
       <Box
         data-testid={`gantt-bar-${record.id}`}
-        title={label(record)}
+        title={summary ? `${label(record)}\n${summary}` : label(record)}
         role="button"
         tabIndex={0}
-        aria-label={`${label(record)}: ${addDays(range.start, s).toLocaleDateString()} – ${addDays(range.start, e).toLocaleDateString()}${sched ? `, slack ${sched.slack} d` : ''}`}
+        data-criticality={sched?.criticality}
+        aria-label={`${label(record)}: ${addDays(range.start, s).toLocaleDateString()} – ${addDays(range.start, e).toLocaleDateString()}${summary ? `, ${summary}` : ''}`}
+        data-gantt-bar={record.id}
+        onPointerEnter={() => setHovered(record.id)}
+        onPointerLeave={() => setHovered(null)}
         onKeyDown={(ev) => onBarKey(ev, row)}
         onPointerDown={canWrite ? (ev) => startDrag(ev, record.id, 'move') : undefined}
         onClick={canWrite ? undefined : () => openForm(record)}
+        onContextMenu={
+          canCreateLinks
+            ? (ev) => {
+                ev.preventDefault()
+                // A keyboard context menu (Shift+F10) reports 0,0: open by the bar instead.
+                const r = ev.currentTarget.getBoundingClientRect()
+                setBarMenu({ task: record, x: ev.clientX || r.left, y: ev.clientY || r.bottom })
+              }
+            : undefined
+        }
         sx={{
           position: 'absolute',
           top: 4,
           bottom: 4,
-          bgcolor: 'primary.main',
+          bgcolor: taskMark.color,
+          '&:hover [data-gantt-dot], &:focus-visible [data-gantt-dot]': { opacity: 1 },
           borderRadius: 1,
           cursor: canWrite ? 'grab' : formPath ? 'pointer' : 'default',
           touchAction: 'none',
-          opacity: drag?.id === record.id ? 0.8 : 1,
+          opacity: drag?.id === record.id ? 0.8 : (lit && !lit.has(record.id)) || dimmed ? DIM_OPACITY : 1,
+          transition: 'opacity 120ms',
         }}
         style={{
           left: pct(left),
           width: pct(right - left),
-          ...(sched?.critical ? { outlineWidth: '2px', outlineStyle: 'solid', outlineColor: theme.palette.error.main } : {}),
+          ...(classMark && sched?.criticality !== 'normal'
+            ? { outlineWidth: `${classMark.width}px`, outlineStyle: classMark.dash ? 'dashed' : 'solid', outlineColor: classMark.outline }
+            : {}),
           ...(colors.get(record.id) ? { background: colorStripes(colors.get(record.id)!, 'to bottom') } : {}),
         }}
       >
@@ -891,40 +1152,337 @@ export function GanttRenderer<T extends HasId>({
             />
           </>
         ) : null}
+        {canCreateLinks
+          ? (['start', 'end'] as const).map((edge) => (
+              // Link dots sit just outside the bar ends, apart from the resize handles.
+              <Box
+                key={edge}
+                data-testid={`gantt-dot-${edge}-${record.id}`}
+                data-gantt-dot={`${record.id}:${edge}`}
+                aria-hidden
+                onPointerDown={(ev) => startLinkDrag(ev, record, edge)}
+                sx={{
+                  position: 'absolute',
+                  top: '50%',
+                  [edge === 'start' ? 'left' : 'right']: phone ? -16 : -12,
+                  width: phone ? 14 : 10,
+                  height: phone ? 14 : 10,
+                  mt: phone ? '-7px' : '-5px',
+                  borderRadius: '50%',
+                  bgcolor: 'background.paper',
+                  border: 2,
+                  borderColor: 'primary.main',
+                  cursor: 'crosshair',
+                  touchAction: 'none',
+                  opacity: linkDrag ? 1 : 0,
+                  zIndex: 1,
+                }}
+              />
+            ))
+          : null}
       </Box>
     )
   }
 
   const now = new Date()
   const todayIdx = dayDiff(new Date(now.getFullYear(), now.getMonth(), now.getDate()), range.start)
-  const markerId = useId()
   const visibleMilestones = milestoneRows.filter((m) => {
     const d = dayDiff(m.day, range.start)
     return d >= 0 && d < totalDays
   })
-  // The milestone row sits right under the header and pushes the task rows down by one.
-  const msRow = milestoneRows.length > 0 ? 1 : 0
+  const [roadmapPicked, setRoadmapPicked] = useState(() => readRoadmap(descriptor.entity))
+  // Roadmap needs the pinned scope's milestones; unpinned, the Gantt shows its timeline.
+  const roadmapOn = roadmapPicked && milestonePin != null
+  const viewToggle = milestonePin ? (
+    <ToggleButtonGroup
+      size="small"
+      exclusive
+      value={roadmapOn ? 'roadmap' : 'timeline'}
+      onChange={(_e, next: string | null) => {
+        if (!next) return
+        setRoadmapPicked(next === 'roadmap')
+        writeRoadmap(descriptor.entity, next === 'roadmap')
+      }}
+      aria-label={t('Gantt view')}
+    >
+      <ToggleButton value="timeline">{t('Timeline')}</ToggleButton>
+      <ToggleButton value="roadmap">{t('Roadmap')}</ToggleButton>
+    </ToggleButtonGroup>
+  ) : null
+  // Zones overlapping the range, clipped to it; their titles get a row of their own under the header.
+  const shownZones = (zonesHidden ? [] : zoneRows)
+    .map((z) => ({ ...z, from: Math.max(dayDiff(z.start, range.start), 0), to: Math.min(dayDiff(z.end, range.start) + 1, totalDays) }))
+    .filter((z) => z.to > z.from)
+  const lanes = zoneLanes(shownZones)
+  const zoneRow = shownZones.length > 0 ? 1 : 0
+  // The zone and milestone rows sit right under the header and push the task rows down.
+  const msOnly = milestoneRows.length > 0 ? 1 : 0
+  const msRow = zoneRow + msOnly
   const rowY = (i: number) => HEADER_H + ROW_GAP + (i + msRow) * (ROW_H + ROW_GAP) + ROW_H / 2
   const rowIndex = new Map(rows.map((r, i) => [r.record.id, i]))
-  const clampX = (days: number) => pct(Math.min(Math.max(days, 0), totalDays))
-  const arrows: { id: string; x1: number; y1: number; x2: number; y2: number }[] = []
+  const clampDays = (days: number) => Math.min(Math.max(days, 0), totalDays)
+  type Arrow = { id: string; x1: number; y1: number; x2: number; y2: number; type: string; lag: number; manual: boolean; violated: boolean; from: T; to: T }
+  const arrows: Arrow[] = []
   if (dependencies) {
     for (const link of links) {
       const from = rowIndex.get(String(link[dependencies.fromField]))
       const to = rowIndex.get(String(link[dependencies.toField]))
       if (from == null || to == null) continue
-      arrows.push({ id: String(link.id), x1: rows[from].e + 1, y1: rowY(from), x2: rows[to].s, y2: rowY(to) })
+      const type = (dependencies.typeField && String(link[dependencies.typeField] ?? '')) || 'fs'
+      const lag = dependencies.lagField ? Number(link[dependencies.lagField]) || 0 : 0
+      // fs: end to start, ss: start to start, ff: end to end, sf: start to end.
+      const x1 = type === 'ss' || type === 'sf' ? rows[from].s : rows[from].e + 1
+      const x2 = type === 'ff' || type === 'sf' ? rows[to].e + 1 : rows[to].s
+      arrows.push({
+        id: String(link.id),
+        x1,
+        y1: rowY(from),
+        x2,
+        y2: rowY(to),
+        type,
+        lag,
+        manual: dependencies.manualField ? link[dependencies.manualField] === true : true,
+        // The planned dates break the link: the schedule pushes the early date, never the planned one.
+        violated: x2 < x1 + lag,
+        from: rows[from].record,
+        to: rows[to].record,
+      })
     }
   }
+  // Links are edited where the relation type is stored and the link entity may be written.
+  const canEditLinks = usePermission(dependencies ? `${dependencies.entity}:${dependencies.entity}:write` : '') && !!dependencies?.typeField && !!relationOps?.update
+  const canCreateLinks = canEditLinks && !!relationOps?.create
+  // The wizard: editing an arrow, or creating a link from a task (drag between two bars'
+  // dots — type and tasks prefilled — or the bar's context menu).
+  const [wizard, setWizard] = useState<
+    | { mode: 'edit'; arrow: Arrow }
+    | { mode: 'create'; task: T; initial?: { type: string; role: WizardRole; other: string } }
+    | null
+  >(null)
+  const [barMenu, setBarMenu] = useState<{ task: T; x: number; y: number } | null>(null)
+  // A link being drawn from a bar's dot: the source and where the pointer is (client px).
+  const [linkDrag, setLinkDrag] = useState<{ task: T; edge: 'start' | 'end'; x0: number; y0: number; x: number; y: number } | null>(null)
+  const linkDragRef = useRef(linkDrag)
+  // The hovered bar's whole network (parents/subtasks and predecessors/successors, at any
+  // depth) keeps its look, the rest fades. Never while dragging or exporting.
+  const [hovered, setHovered] = useState<string | null>(null)
+  const lit =
+    hovered && !drag && !linkDrag && !exportSpan
+      ? relatedIds(hovered, [
+          // Every row and link read, not only the drawn ones: a folded task doesn't cut the chain.
+          ...allRows.flatMap((r) => (parentOf(r) ? [[parentOf(r)!, r.record.id] as const] : [])),
+          ...(dependencies ? links.map((l) => [String(l[dependencies.fromField]), String(l[dependencies.toField])] as const) : []),
+        ])
+      : null
+  linkDragRef.current = linkDrag
+  const recordById = new Map([...allRows.map((r) => [r.record.id, r.record] as const), ...unscheduled.map((r) => [r.id, r] as const)])
+  useEffect(() => {
+    if (!linkDrag) return
+    const onMove = (ev: PointerEvent) => setLinkDrag((d) => (d ? { ...d, x: ev.clientX, y: ev.clientY } : d))
+    const onUp = (ev: PointerEvent) => {
+      const d = linkDragRef.current
+      setLinkDrag(null)
+      if (!d) return
+      // A dot names its edge; a bar body takes the edge nearer the pointer.
+      const el = document.elementFromPoint(ev.clientX, ev.clientY)
+      const dot = el?.closest<HTMLElement>('[data-gantt-dot]')
+      const barEl = dot ?? el?.closest<HTMLElement>('[data-gantt-bar]')
+      const id = barEl?.dataset.ganttDot?.split(':')[0] ?? barEl?.dataset.ganttBar
+      if (!barEl || !id || id === d.task.id) return
+      let edge = barEl.dataset.ganttDot?.split(':')[1] as 'start' | 'end' | undefined
+      if (!edge) {
+        const r = barEl.getBoundingClientRect()
+        edge = ev.clientX < r.left + r.width / 2 ? 'start' : 'end'
+      }
+      const type = typeFromEdges(d.edge, edge)
+      // Drawn again between two linked bars: the new edge pair retypes that link.
+      const existing = arrowsRef.current.find((a) => (a.from.id === d.task.id && a.to.id === id) || (a.from.id === id && a.to.id === d.task.id))
+      if (existing) {
+        if (existing.from.id === d.task.id && existing.type !== type) retype(existing, type)
+        return
+      }
+      setWizard({ mode: 'create', task: d.task, initial: { type, role: 'predecessor', other: id } })
+    }
+    const onCancel = () => setLinkDrag(null)
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onCancel)
+    return () => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onCancel)
+    }
+  }, [linkDrag != null])
+  const startLinkDrag = (ev: React.PointerEvent, task: T, edge: 'start' | 'end') => {
+    ev.stopPropagation()
+    ev.preventDefault()
+    setLinkDrag({ task, edge, x0: ev.clientX, y0: ev.clientY, x: ev.clientX, y: ev.clientY })
+  }
+  // The wizard's task step: the tasks sharing the anchor's scope (its project), and the links read.
+  const wizardTasks = (anchor: T) => {
+    const scope = dependencies?.scopeField
+    return [...recordById.values()]
+      .filter((r) => !scope || (r as Record<string, unknown>)[scope] === (anchor as Record<string, unknown>)[scope])
+      .map((r) => ({ id: r.id, name: label(r) }))
+  }
+  const wizardLinks = dependencies ? links.map((l) => ({ from: String(l[dependencies.fromField]), to: String(l[dependencies.toField]) })) : []
+  const insertLink = async (body: Record<string, unknown>) => {
+    if (!dependencies || !relationOps) return
+    const created = await relationOps.create(dependencies.entity, body)
+    setLinks((ls) => [...ls, { ...body, ...created }])
+    setLinkVersion((n) => n + 1)
+  }
+  const createLink = async (v: WizardValue, manual: boolean) => {
+    if (!dependencies) return
+    const body: Record<string, unknown> = { [dependencies.fromField]: v.from, [dependencies.toField]: v.to }
+    if (dependencies.typeField) body[dependencies.typeField] = v.type
+    if (dependencies.lagField) body[dependencies.lagField] = v.lag
+    if (dependencies.manualField) body[dependencies.manualField] = manual
+    await insertLink(body)
+    history.push({ undo: () => saveLink(pairId(v.from, v.to), null), redo: () => insertLink(body) })
+  }
+  const arrowsRef = useRef(arrows)
+  arrowsRef.current = arrows
+  const linksRef = useRef(links)
+  linksRef.current = links
+  // History entries find a link by its two tasks: an undone delete re-creates it under a new id.
+  const pairId = (from: string, to: string) => {
+    const l = dependencies && linksRef.current.find((x) => String(x[dependencies.fromField]) === from && String(x[dependencies.toField]) === to)
+    if (!l) throw new Error(t('This dependency no longer exists.'))
+    return String(l.id)
+  }
+  const linkFields = (a: Arrow) => ({
+    ...typePatch(a.type, a.manual),
+    ...(dependencies?.lagField ? { [dependencies.lagField]: a.lag } : {}),
+  })
+  /** Changes a link and records it: undo puts back what `a` held. */
+  const changeLink = async (a: Arrow, patch: Record<string, unknown>) => {
+    const before = linkFields(a)
+    const [from, to] = [a.from.id, a.to.id]
+    await saveLink(a.id, patch)
+    history.push({ undo: () => saveLink(pairId(from, to), before), redo: () => saveLink(pairId(from, to), patch) })
+  }
+  const deleteLink = async (a: Arrow) => {
+    const body = { [dependencies!.fromField]: a.from.id, [dependencies!.toField]: a.to.id, ...linkFields(a) }
+    await saveLink(a.id, null)
+    history.push({ undo: () => insertLink(body), redo: () => saveLink(pairId(a.from.id, a.to.id), null) })
+  }
+  const [linkError, setLinkError] = useState<SerializedError | null>(null)
+  // shortcut: one proposal at a time (a newer one replaces it), a queue if several manual links break at once often.
+  const [proposal, setProposal] = useState<{ key: number; arrow: Arrow; type: RelationType } | null>(null)
+  const typePatch = (type: string, manual: boolean) => ({
+    [dependencies!.typeField!]: type,
+    ...(dependencies?.manualField ? { [dependencies.manualField]: manual } : {}),
+  })
+  /** The bars suggest `type` for `a`: applied when nobody chose its type, else proposed. */
+  const retype = (a: Arrow, type: RelationType) => {
+    if (!dependencies?.typeField || !canEditLinks) return
+    if (a.manual) setProposal((p) => ({ key: (p?.key ?? 0) + 1, arrow: a, type }))
+    else changeLink(a, typePatch(type, false)).catch((e: unknown) => setLinkError(serializeError(toApiError(e))))
+  }
+  useEffect(() => {
+    if (!recheck) return
+    setRecheck(null)
+    const rec = recordById.get(recheck.id) as Record<string, unknown> | undefined
+    // A refused write put the old dates back: nothing moved.
+    if (!rec || Object.entries(recheck.patch).some(([k, v]) => (rec[k] ?? null) !== (v ?? null))) return
+    const byId = new Map(rows.map((r) => [r.record.id, r]))
+    for (const a of arrows) {
+      if (a.from.id !== recheck.id && a.to.id !== recheck.id) continue
+      const p = byId.get(a.from.id)
+      const q = byId.get(a.to.id)
+      const next = p && q ? suggestType(a.type, a.lag, p, q) : null
+      if (next) retype(a, next)
+    }
+  }, [recheck]) // the rows and arrows of this render are the ones the check needs
+  // Ctrl/Cmd+Z undoes, Ctrl/Cmd+Y or Ctrl/Cmd+Shift+Z redoes — not inside a dialog or a field.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const k = historyKey(e)
+      if (!k || (e.target as HTMLElement | null)?.closest?.('[role="dialog"]')) return
+      e.preventDefault()
+      void (k === 'undo' ? history.undo() : history.redo())
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [history])
+  const saveLink = async (id: string, patch: Record<string, unknown> | null) => {
+    if (!dependencies || !relationOps) return
+    if (patch && relationOps.update) {
+      const updated = await relationOps.update(dependencies.entity, id, patch)
+      setLinks((ls) => ls.map((l) => (String(l.id) === id ? { ...l, ...patch, ...updated } : l)))
+    } else {
+      await relationOps.remove(dependencies.entity, id)
+      setLinks((ls) => ls.filter((l) => String(l.id) !== id))
+    }
+    setLinkVersion((v) => v + 1)
+  }
+
+  // The legend lists what this view draws.
+  const present = new Set<string>()
+  if (rows.length) present.add('gantt.task')
+  if (todayIdx >= 0 && todayIdx < totalDays) present.add('gantt.today')
+  for (const r of rows) {
+    if (baselineBars.has(r.record.id)) present.add('gantt.baseline')
+  }
+  if (criticalOn && scheduleData && !scheduleData.cycle) {
+    const leafIds = rows.map((r) => r.record.id).filter((id) => scheduleData.tasks.get(id)?.summary === false)
+    for (const k of criticalityPresent('gantt', scheduleData, leafIds, arrows.map((a) => `${a.from.id}->${a.to.id}`))) present.add(k)
+    if (leafIds.some((id) => (scheduleData.tasks.get(id)?.slack ?? 0) >= 0.05)) present.add('gantt.slack')
+  }
+  for (const a of arrows) {
+    present.add(a.violated ? 'gantt.violated' : 'gantt.link')
+    if (a.type !== 'fs') present.add(`gantt.link.${a.type}`)
+    if (a.lag) present.add('gantt.lag')
+  }
+  for (const m of roadmapOn ? milestoneRows : visibleMilestones) {
+    const late = !m.reached && dayDiff(m.day, new Date(now.getFullYear(), now.getMonth(), now.getDate())) < 0
+    present.add(m.reached ? 'gantt.milestone.reached' : late ? 'gantt.milestone.late' : 'gantt.milestone.upcoming')
+  }
+  if (roadmapOn) for (const k of [...present]) if (!k.startsWith('gantt.milestone.') && k !== 'gantt.today') present.delete(k)
+  const usedColors = new Set(roadmapOn ? [] : rows.flatMap((r) => colors.get(r.record.id) ?? []))
+  const zoneItems = zoneLegendItems(zonesHidden ? [] : roadmapOn ? zoneRows : shownZones, t, theme.palette.mode === 'dark')
+  const legend = useLegend(GANTT, { present, vars: criticalityVars(scheduleData), extra: [...zoneItems, ...colorGroupItems(new Map([...colorGroups].filter(([c]) => usedColors.has(c))), t)] })
+  const zoneToggle = zoneRows.length ? (
+    <ToolButton icon="layer-group" label={t('Zones')} aria-pressed={!zonesHidden} onClick={() => setZonesHidden(!zonesHidden)} />
+  ) : null
+
+  if (roadmapOn)
+    return (
+      <Box>
+        <ErrorAlert error={exportError} />
+        <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: phone ? 0.5 : 1, mb: 1 }}>
+          {viewToggle}
+          {zoneToggle}
+          <ExportMenu
+            options={[
+              { key: 'png', label: t('Export PNG'), icon: 'file-image', onClick: () => void exportImage('png', true) },
+              { key: 'svg', label: t('Export SVG'), icon: 'file-image', onClick: () => void exportImage('svg', true) },
+              { key: 'pdf', label: t('Export PDF'), icon: 'file-pdf', onClick: () => void exportImage('pdf', true) },
+            ]}
+          />
+        </Box>
+        <GanttRoadmap
+          ref={roadmapRef}
+          footer={exportLegend ? <LegendBlock items={legend} /> : <LegendFrame items={legend}>{null}</LegendFrame>}
+          milestones={milestoneRows}
+          zones={zonesHidden ? [] : zoneRows}
+          onOpen={milestones?.formPath ? (id) => router.push(erpPath(milestones.formPath!.replace(':id', id))) : undefined}
+        />
+      </Box>
+    )
 
   return (
     <Box>
       <ErrorAlert error={error} />
       <ErrorAlert error={loadError} />
+      <ErrorAlert error={exportError} />
+      <ErrorAlert error={historyError} />
       {quick.dialog}
       <Stack direction={phone ? 'column' : 'row'} spacing={2} sx={{ alignItems: phone ? 'stretch' : 'flex-start' }}>
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: phone ? 0.5 : 1, mb: 1 }}>
+            {viewToggle}
             <ToggleButtonGroup
               size="small"
               exclusive
@@ -946,26 +1504,49 @@ export function GanttRenderer<T extends HasId>({
                 <FontAwesomeIcon icon={byPrefixAndName.fas['chevron-left']} />
               </IconButton>
             ) : (
-              <Button size="small" aria-label={t('Previous period')} onClick={() => setAnchor((a) => shiftAnchor(zoom, a, -1))}>
+              <Button size="small" aria-label={t('Previous period')} startIcon={<FontAwesomeIcon icon={byPrefixAndName.fas['chevron-left']} />} onClick={() => setAnchor((a) => shiftAnchor(zoom, a, -1))}>
                 {t('Previous')}
               </Button>
             )}
-            <Button size="small" sx={{ minHeight: phone ? 40 : undefined }} onClick={() => setAnchor(alignAnchor(zoom, new Date()))}>
-              {t('Today')}
-            </Button>
+            <ToolButton icon="calendar-check" label={t('Today')} onClick={() => setAnchor(alignAnchor(zoom, new Date()))} />
             {phone ? (
               <IconButton aria-label={t('Next period')} sx={{ width: 40, height: 40, p: 0 }} onClick={() => setAnchor((a) => shiftAnchor(zoom, a, 1, phone))}>
                 <FontAwesomeIcon icon={byPrefixAndName.fas['chevron-right']} />
               </IconButton>
             ) : (
-              <Button size="small" aria-label={t('Next period')} onClick={() => setAnchor((a) => shiftAnchor(zoom, a, 1))}>
+              <Button size="small" aria-label={t('Next period')} endIcon={<FontAwesomeIcon icon={byPrefixAndName.fas['chevron-right']} />} onClick={() => setAnchor((a) => shiftAnchor(zoom, a, 1))}>
                 {t('Next')}
               </Button>
             )}
+            {canWrite || canEditLinks ? (
+              <>
+                <IconButton size="small" aria-label={t('Undo')} title={t('Undo') + ' (Ctrl+Z)'} disabled={!history.canUndo} onClick={() => void history.undo()} sx={phone ? { width: 40, height: 40 } : undefined}>
+                  <FontAwesomeIcon icon={byPrefixAndName.fas['arrow-rotate-left']} />
+                </IconButton>
+                <IconButton size="small" aria-label={t('Redo')} title={t('Redo') + ' (Ctrl+Y)'} disabled={!history.canRedo} onClick={() => void history.redo()} sx={phone ? { width: 40, height: 40 } : undefined}>
+                  <FontAwesomeIcon icon={byPrefixAndName.fas['arrow-rotate-right']} />
+                </IconButton>
+              </>
+            ) : null}
             {!phone && schedulePin ? (
-              <Button size="small" aria-pressed={criticalOn} onClick={onCriticalToggle}>
-                {t('Critical path')}
-              </Button>
+              <ToolButton icon="route" label={t('Critical path')} aria-pressed={criticalOn} onClick={onCriticalToggle} />
+            ) : null}
+            {zoneToggle}
+            {!phone && schedulePin && criticalOn ? (
+              <>
+                <ToolButton icon="eye-slash" label={t('Dim tasks off the path')} aria-pressed={criticalDim} onClick={() => setCriticalPath({ dim: !criticalDim })} />
+                <CriticalPathSettings pin={schedulePin} schedule={scheduleData} onSaved={() => { setSettingsError(null); setLinkVersion((v) => v + 1) }} onError={setSettingsError} />
+              </>
+            ) : null}
+            {!phone && schedulePin && criticalOn && milestoneRows.length ? (
+              <Select size="small" aria-label={t('Critical path to')} value={endPoint} displayEmpty onChange={(e) => setEndPoint(e.target.value)}>
+                <MenuItem value="">{t('Project end')}</MenuItem>
+                {milestoneRows.map((m) => (
+                  <MenuItem key={m.id} value={m.id}>
+                    {m.name}
+                  </MenuItem>
+                ))}
+              </Select>
             ) : null}
             {!phone && baselinePin ? (
               <Select size="small" aria-label={t('Baseline')} value={pickedBaseline} displayEmpty onChange={(e) => setPickedBaseline(e.target.value)}>
@@ -976,6 +1557,29 @@ export function GanttRenderer<T extends HasId>({
                   </MenuItem>
                 ))}
               </Select>
+            ) : null}
+            {parentIds.length || collapsed.length ? (
+              <ToolButton icon={collapsed.length ? 'chevron-down' : 'chevron-up'} label={collapsed.length ? t('Expand all') : t('Collapse all')} onClick={toggleAll} />
+            ) : null}
+            {/* The plan files are plain downloads: the BFF relays Go's Content-Disposition, so the
+                browser names the file after the project. */}
+            <ExportMenu
+              options={[
+                { key: 'png', label: t('Export PNG'), icon: 'file-image', onClick: () => void exportImage('png') },
+                { key: 'svg', label: t('Export SVG'), icon: 'file-image', onClick: () => void exportImage('svg') },
+                { key: 'pdf', label: t('Export PDF'), icon: 'file-pdf', onClick: () => void exportImage('pdf') },
+                ...(exchange && exchangePin
+                  ? exchange.formats.map((f) => ({
+                      key: `plan-${f.key}`,
+                      label: t(f.label),
+                      icon: 'file-export',
+                      href: exchangeExportUrl(exchange, exchangePin, f.key) + (collapsed.length ? `?collapsed=${encodeURIComponent(collapsed.join(','))}` : ''),
+                    }))
+                  : []),
+              ]}
+            />
+            {exchange && exchangePin ? (
+              <ExchangeMenu config={exchange} scopeId={exchangePin} variant="toolbar" onImported={() => setReloads((n) => n + 1)} />
             ) : null}
             {phone && (schedulePin || baselinePin) ? (
               <IconButton aria-label={t('More')} sx={{ minWidth: 40, minHeight: 40 }} onClick={(e) => setMoreAnchor(e.currentTarget)}>
@@ -990,12 +1594,19 @@ export function GanttRenderer<T extends HasId>({
                 {GANTT_RECORD_CAP} {t('records shown — narrow the range or the filters to see the rest')}
               </Typography>
             ) : null}
+            {criticalOn && scheduleData ? <CriticalPathSummary schedule={scheduleData} /> : null}
+            {settingsError ? (
+              <Typography variant="caption" color="error" role="alert">
+                {settingsError}
+              </Typography>
+            ) : null}
             {criticalOn && scheduleData?.cycle ? (
               <Typography variant="caption" color="text.secondary">
                 {t('Dependency cycle: no critical path')}
               </Typography>
             ) : null}
           </Box>
+          <LegendFrame items={legend}>
           <Box
             ref={gridRef}
             onPointerDown={startPan}
@@ -1005,7 +1616,11 @@ export function GanttRenderer<T extends HasId>({
               touchAction: 'pan-y',
               userSelect: 'none',
               display: 'grid',
-              gridTemplateColumns: phone ? '88px minmax(0, 1fr)' : 'minmax(96px, 200px) minmax(0, 1fr)',
+              // An export: every title on one line, the timeline at a fixed width per day.
+              gridTemplateColumns: exportSpan
+                ? `max-content ${totalDays * EXPORT_PX_PER_DAY[zoom]}px`
+                : phone ? '88px minmax(0, 1fr)' : 'minmax(96px, 200px) minmax(0, 1fr)',
+              ...(exportSpan ? { width: 'max-content' } : {}),
               gridAutoRows: 'min-content',
               rowGap: `${ROW_GAP}px`,
               minHeight: 240,
@@ -1027,12 +1642,45 @@ export function GanttRenderer<T extends HasId>({
                 </Typography>
               ))}
             </Box>
-            {msRow ? (
+            {zoneRow ? (
               <>
                 <Typography variant="body2" color="text.secondary" sx={{ gridColumn: 1, gridRow: 2, alignSelf: 'center', px: 1 }}>
+                  {t('Zones')}
+                </Typography>
+                {/* Behind everything: one full-height band per zone, its title on the zones row. */}
+                <Box
+                  data-testid="gantt-zones"
+                  sx={{ gridColumn: 2, gridRow: `1 / span ${rows.length + 1 + msRow}`, position: 'relative', pointerEvents: 'none', overflow: 'hidden' }}
+                >
+                  {shownZones.map((z, i) => (
+                    <Box
+                      key={z.id}
+                      data-testid={`gantt-zone-${z.id}`}
+                      role="img"
+                      aria-label={`${t('Zone')} ${z.name}: ${z.start.toLocaleDateString()} – ${z.end.toLocaleDateString()}`}
+                      sx={{ position: 'absolute', top: 0, bottom: 0, borderLeft: 1, borderRight: 1, borderColor: z.hex, boxSizing: 'border-box' }}
+                      style={{ left: pct(z.from), width: pct(z.to - z.from), ...zoneBand(z, theme.palette.mode === 'dark') }}
+                    >
+                      <Typography
+                        variant="caption"
+                        noWrap
+                        title={z.name}
+                        sx={{ position: 'absolute', left: 2, right: 2, px: 0.5, borderRadius: 0.5, fontWeight: 600, lineHeight: '16px', width: 'fit-content', maxWidth: 'calc(100% - 4px)', ...zoneTitleColors(z.hex) }}
+                        style={{ top: HEADER_H + ROW_GAP + (lanes[i] % 2) * (ROW_H / 2) }}
+                      >
+                        {z.name}
+                      </Typography>
+                    </Box>
+                  ))}
+                </Box>
+              </>
+            ) : null}
+            {msOnly ? (
+              <>
+                <Typography variant="body2" color="text.secondary" sx={{ gridColumn: 1, gridRow: 2 + zoneRow, alignSelf: 'center', px: 1 }}>
                   {t('Milestones')}
                 </Typography>
-                <Box data-testid="gantt-milestones" sx={{ gridColumn: 2, gridRow: 2, position: 'relative', height: ROW_H, zIndex: 2 }}>
+                <Box data-testid="gantt-milestones" sx={{ gridColumn: 2, gridRow: 2 + zoneRow, position: 'relative', height: ROW_H, zIndex: 2 }}>
                   {visibleMilestones.map((m) => {
                     const late = !m.reached && dayDiff(m.day, new Date(now.getFullYear(), now.getMonth(), now.getDate())) < 0
                     const text = `${m.name}: ${m.day.toLocaleDateString()}`
@@ -1056,7 +1704,7 @@ export function GanttRenderer<T extends HasId>({
                           p: 0,
                           border: 0,
                           transform: 'translate(-50%, -50%) rotate(45deg)',
-                          bgcolor: m.reached ? 'success.main' : late ? 'error.main' : 'primary.main',
+                          bgcolor: markOf(GANTT, m.reached ? 'gantt.milestone.reached' : late ? 'gantt.milestone.late' : 'gantt.milestone.upcoming', theme).color,
                           cursor: milestones?.formPath ? 'pointer' : 'default',
                           '&:focus-visible': { outline: '2px solid', outlineColor: 'text.primary', outlineOffset: 2 },
                         }}
@@ -1080,7 +1728,22 @@ export function GanttRenderer<T extends HasId>({
             ) : null}
             {rows.map((row, i) => (
               <Box key={row.record.id} data-testid={`gantt-row-${row.record.id}`} sx={{ display: 'contents' }}>
-                <Box sx={{ gridColumn: 1, gridRow: i + 2 + msRow, display: 'flex', alignItems: 'center', minWidth: 0 }}>
+                <Box sx={{ gridColumn: 1, gridRow: i + 2 + msRow, display: 'flex', alignItems: 'center', minWidth: 0, pl: tree[i].depth * (phone ? 0.75 : 1.5) }}>
+                  {parentIds.length ? (
+                    tree[i].hasChildren ? (
+                      <IconButton
+                        size="small"
+                        aria-label={`${collapsed.includes(row.record.id) ? t('Expand') : t('Collapse')} ${label(row.record)}`}
+                        aria-expanded={!collapsed.includes(row.record.id)}
+                        onClick={() => toggleRow(row.record.id)}
+                        sx={{ width: 24, height: 24, flexShrink: 0 }}
+                      >
+                        <FontAwesomeIcon icon={byPrefixAndName.fas[collapsed.includes(row.record.id) ? 'chevron-right' : 'chevron-down']} size="xs" />
+                      </IconButton>
+                    ) : (
+                      <Box sx={{ width: 24, flexShrink: 0 }} />
+                    )
+                  ) : null}
                   <Button
                     size="small"
                     onClick={() => openForm(row.record)}
@@ -1119,6 +1782,7 @@ export function GanttRenderer<T extends HasId>({
                 >
                   {/* The baseline snapshot under the live bar, so the bar stacks on top. */}
                   {ghostBar(row)}
+                  {slackTail(row)}
                   {bar(row)}
                 </Box>
               </Box>
@@ -1146,35 +1810,87 @@ export function GanttRenderer<T extends HasId>({
                 <Box
                   role="img"
                   aria-label={t('Today')}
-                  sx={{ position: 'absolute', top: 0, bottom: 0, width: 2, ml: '-1px', bgcolor: 'error.main' }}
+                  sx={{ position: 'absolute', top: 0, bottom: 0, width: todayMark.width, ml: '-1px', bgcolor: todayMark.color }}
                   style={{ left: pct(todayIdx + 0.5) }}
                 />
               ) : null}
-              {arrows.length > 0 ? (
-                <Box
-                  component="svg"
-                  aria-hidden
-                  sx={{ position: 'absolute', inset: 0, width: '100%', height: '100%', overflow: 'visible', color: 'text.secondary' }}
-                >
-                  <defs>
-                    <marker id={markerId} viewBox="0 0 6 6" refX="6" refY="3" markerWidth="6" markerHeight="6" orient="auto">
-                      <path d="M0,0 L6,3 L0,6 z" fill="currentColor" />
-                    </marker>
-                  </defs>
-                  {arrows.map((a) => {
-                    const xm = clampX((a.x1 + a.x2) / 2)
-                    return (
-                      <g key={a.id} data-testid={`gantt-arrow-${a.id}`} stroke="currentColor" strokeWidth={1.5}>
-                        <line x1={clampX(a.x1)} y1={a.y1} x2={xm} y2={a.y1} />
-                        <line x1={xm} y1={a.y1} x2={xm} y2={a.y2} />
-                        <line x1={xm} y1={a.y2} x2={clampX(a.x2)} y2={a.y2} markerEnd={`url(#${markerId})`} />
-                      </g>
-                    )
-                  })}
-                </Box>
-              ) : null}
+              {/* Plain positioned boxes, like the bars, not an inline <svg>: an SVG export carries the
+                  page as HTML in a <foreignObject>, where a nested svg (its marker refs, % coordinates,
+                  currentColor) is what viewers drop — anything that shows the bars shows these. */}
+              {arrows.map((a) => {
+                const x1 = clampDays(a.x1)
+                const x2 = clampDays(a.x2)
+                // Start-to-start links turn left of both starts, finish-to-finish right of both ends, so
+                // the head enters the bar from outside; the others turn half-way.
+                const xm = clampDays(a.type === 'ss' ? Math.min(a.x1, a.x2) - 0.5 : a.type === 'ff' ? Math.max(a.x1, a.x2) + 0.5 : (a.x1 + a.x2) / 2)
+                const right = x2 >= xm
+                // Color and dash from the Gantt encodings (legend/legend.ts): a broken link is dashed too.
+                const linkClass = criticalOn && scheduleData && !scheduleData.cycle ? scheduleData.links.get(`${a.from.id}->${a.to.id}`)?.criticality : undefined
+                const m = a.violated ? brokenLink : linkClass && linkClass !== 'normal' ? linkClassMark(linkClass, theme) : plainLink
+                const stroke = Math.max(ARROW_STROKE, m.width ?? ARROW_STROKE)
+                const fill = (dir: string): SxProps<Theme> =>
+                  m.dash ? { position: 'absolute', bgcolor: 'transparent', backgroundImage: `repeating-linear-gradient(${dir}, ${m.color} 0 4px, transparent 4px 7px)` } : { position: 'absolute', bgcolor: m.color }
+                // The line itself opens the link too, through an invisible 10px-wide hit zone (the
+                // label button stays the keyboard way in).
+                const hit: SxProps<Theme> = canEditLinks ? { pointerEvents: 'auto', cursor: 'pointer', '&::before': { content: '""', position: 'absolute', inset: -4 } } : {}
+                const line = [fill('to right'), hit] as SxProps<Theme>
+                const vline = [fill('to bottom'), hit] as SxProps<Theme>
+                const openLink = canEditLinks ? () => setWizard({ mode: 'edit', arrow: a }) : undefined
+                const head = right ? ARROW_HEAD_RIGHT_SX : ARROW_HEAD_LEFT_SX
+                const text = linkLabel(a.type, a.lag)
+                const name = `${label(a.from)} → ${label(a.to)}`
+                return (
+                  <Box key={a.id} sx={{ position: 'absolute', inset: 0, transition: 'opacity 120ms' }} style={(lit && !(lit.has(a.from.id) && lit.has(a.to.id))) || (criticalDim && linkClass === 'normal') ? { opacity: DIM_OPACITY } : undefined}>
+                    <Box data-testid={`gantt-arrow-${a.id}`} data-violated={a.violated || undefined} data-criticality={linkClass} aria-hidden sx={{ position: 'absolute', inset: 0 }}>
+                      <Box data-testid={`gantt-arrow-line-${a.id}`} sx={line} onClick={openLink} style={{ left: pct(Math.min(x1, xm)), width: pct(Math.abs(xm - x1)), top: a.y1 - stroke / 2, height: stroke }} />
+                      <Box sx={vline} onClick={openLink} style={{ left: pct(xm), marginLeft: -stroke / 2, width: stroke, top: Math.min(a.y1, a.y2), height: Math.abs(a.y2 - a.y1) }} />
+                      <Box sx={line} onClick={openLink} style={{ left: pct(Math.min(xm, x2)), width: pct(Math.abs(x2 - xm)), top: a.y2 - stroke / 2, height: stroke }} />
+                      <Box
+                        data-testid={`gantt-arrow-head-${a.id}`}
+                        sx={{ ...head, [right ? 'borderLeftColor' : 'borderRightColor']: m.color }}
+                        style={{ left: pct(x2), marginLeft: right ? -ARROW_HEAD : 0, top: a.y2 - ARROW_HEAD / 2 }}
+                      />
+                    </Box>
+                    {text || canEditLinks ? (
+                      <ButtonBase
+                        data-testid={`gantt-arrow-label-${a.id}`}
+                        disabled={!canEditLinks}
+                        aria-label={`${t('Edit dependency')} ${name}, ${t(RELATION_LABELS[a.type] ?? RELATION_LABELS.fs)}${a.lag ? `, ${text}` : ''}${a.violated ? `, ${t('broken by the planned dates')}` : ''}${linkClass === 'critical' ? `, ${t('Critical link')}` : linkClass === 'near' ? `, ${t('Near-critical link')}` : ''}`}
+                        onClick={() => setWizard({ mode: 'edit', arrow: a })}
+                        sx={{
+                          position: 'absolute',
+                          transform: 'translate(-50%, -50%)',
+                          pointerEvents: 'auto',
+                          px: text ? 0.5 : 0,
+                          minWidth: 10,
+                          minHeight: 10,
+                          borderRadius: 1,
+                          fontSize: 10,
+                          lineHeight: '14px',
+                          color: a.violated ? 'warning.contrastText' : 'text.secondary',
+                          bgcolor: a.violated ? 'warning.main' : 'background.paper',
+                          border: 1,
+                          borderColor: a.violated ? 'warning.main' : 'divider',
+                          // A plain link's handle shows on hover or focus only.
+                          ...(text ? {} : { opacity: 0, '&:hover, &.Mui-focusVisible': { opacity: 1 } }),
+                        }}
+                        style={{ left: pct(xm), top: (a.y1 + a.y2) / 2 }}
+                      >
+                        {text}
+                      </ButtonBase>
+                    ) : null}
+                  </Box>
+                )
+              })}
             </Box>
+            {exportLegend ? (
+              // The capture's legend, under the rows (the overlay column ends one row above).
+              <Box sx={{ gridColumn: '1 / -1', gridRow: rows.length + 2 + msRow }}>
+                <LegendBlock items={legend} />
+              </Box>
+            ) : null}
           </Box>
+          </LegendFrame>
           <Box sx={{ display: 'grid', gridTemplateColumns: phone ? '88px minmax(0, 1fr)' : 'minmax(96px, 200px) minmax(0, 1fr)', px: 1 }}>
             <Slider
               size="small"
@@ -1191,6 +1907,71 @@ export function GanttRenderer<T extends HasId>({
           </Box>
         </Box>
 
+        {wizard?.mode === 'edit' ? (
+          <DependencyWizard
+            key={wizard.arrow.id}
+            open
+            editing
+            task={{ id: wizard.arrow.to.id, name: label(wizard.arrow.to) }}
+            tasks={[wizard.arrow.from, wizard.arrow.to].map((r) => ({ id: r.id, name: label(r) }))}
+            links={[]}
+            initial={{ type: wizard.arrow.type, lag: wizard.arrow.lag, role: 'successor', other: wizard.arrow.from.id }}
+            onSave={(v) =>
+              changeLink(wizard.arrow, {
+                ...typePatch(v.type, v.type !== wizard.arrow.type || wizard.arrow.manual),
+                ...(dependencies?.lagField ? { [dependencies.lagField]: v.lag } : {}),
+              })
+            }
+            onDelete={() => deleteLink(wizard.arrow)}
+            onClose={() => setWizard(null)}
+          />
+        ) : wizard?.mode === 'create' ? (
+          <DependencyWizard
+            open
+            task={{ id: wizard.task.id, name: label(wizard.task) }}
+            tasks={wizardTasks(wizard.task)}
+            links={wizardLinks}
+            initial={wizard.initial}
+            // A drag's type follows the bars unless changed here; one picked from scratch was chosen.
+            onSave={(v) => createLink(v, !wizard.initial || v.type !== wizard.initial.type)}
+            onClose={() => setWizard(null)}
+          />
+        ) : null}
+        <ErrorAlert error={linkError} />
+        {proposal ? (
+          <RelationProposal
+            key={proposal.key}
+            message={t('{link}: the dates now suit {type} instead of {current}')
+              .replace('{link}', `${label(proposal.arrow.from)} → ${label(proposal.arrow.to)}`)
+              .replace('{type}', t(RELATION_LABELS[proposal.type]))
+              .replace('{current}', t(RELATION_LABELS[proposal.arrow.type] ?? RELATION_LABELS.fs))}
+            onApply={() =>
+              changeLink(proposal.arrow, typePatch(proposal.type, false)).catch((e: unknown) => setLinkError(serializeError(toApiError(e))))
+            }
+            onClose={() => setProposal(null)}
+          />
+        ) : null}
+        <Menu
+          open={barMenu != null}
+          onClose={() => setBarMenu(null)}
+          anchorReference="anchorPosition"
+          anchorPosition={barMenu ? { top: barMenu.y, left: barMenu.x } : undefined}
+        >
+          <MenuItem
+            onClick={() => {
+              const task = barMenu?.task
+              setBarMenu(null)
+              if (task) setWizard({ mode: 'create', task })
+            }}
+          >
+            {t('Add dependency…')}
+          </MenuItem>
+        </Menu>
+        {linkDrag ? (
+          <Box component="svg" aria-hidden sx={{ position: 'fixed', inset: 0, width: '100vw', height: '100vh', pointerEvents: 'none', zIndex: 'tooltip' }}>
+            <line x1={linkDrag.x0} y1={linkDrag.y0} x2={linkDrag.x} y2={linkDrag.y} stroke={theme.palette.primary.main} strokeWidth={2} strokeDasharray="4 3" />
+          </Box>
+        ) : null}
         {colorPicker && colorsField ? (
           <Popover
             open
@@ -1264,7 +2045,7 @@ export function GanttRenderer<T extends HasId>({
         </Collapse>
       </Stack>
 
-      {phone && (schedulePin || baselinePin) ? (
+      {phone ? (
         <Menu open={!!moreAnchor} anchorEl={moreAnchor} onClose={() => setMoreAnchor(null)}>
           {schedulePin ? (
             <MenuItem selected={criticalOn} onClick={() => { setMoreAnchor(null); onCriticalToggle() }}>

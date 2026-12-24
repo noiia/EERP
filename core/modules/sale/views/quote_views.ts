@@ -1,3 +1,4 @@
+import { orderPricingFields } from './price_list_views'
 import {
   exportReportPDF,
   FORM_COLUMNS_ID,
@@ -5,6 +6,8 @@ import {
   registerFieldFunction,
   registerHeaderButtonAction,
   registerMenuAction,
+  translate,
+  useI18nStore,
   type FrontRoute,
   type HeaderButtonContext,
   type HeaderButtonDescriptor,
@@ -96,6 +99,25 @@ registerHeaderButtonAction({
   },
 })
 
+// Update prices re-prices the draft's lines from today's price lists.
+registerHeaderButtonAction({
+  entity: 'quote',
+  name: 'sale.repriceQuote',
+  handler: async (ctx) => {
+    await runAction(ctx, 'reprice', ['quote_line'])
+  },
+})
+
+// Recalculate gives an issued quote's lines their variants' current taxes,
+// prices kept (reprice.go's RecalculateQuote) — a draft follows on its own.
+registerHeaderButtonAction({
+  entity: 'quote',
+  name: 'sale.recalculateQuote',
+  handler: async (ctx) => {
+    await runAction(ctx, 'recalculate', ['quote_line', 'quote_line_tax'])
+  },
+})
+
 registerHeaderButtonAction({
   entity: 'quote',
   name: 'sale.declineQuote',
@@ -107,11 +129,19 @@ registerHeaderButtonAction({
 // Accept converts the quote into a draft invoice, server-side and atomically
 // (workflow.go's AcceptQuote): the invoice's own sequence number, the quote's
 // lines at their QUOTED prices, its recipients, invoice.quote_id pointing
-// back — then opens that invoice.
+// back — then opens that invoice. The lines whose product taxes changed since
+// the quote keep the quoted ones: asked first (tax_check), and logged on the
+// invoice's chatter by Go.
 registerHeaderButtonAction({
   entity: 'quote',
   name: 'sale.acceptQuote',
   handler: async (ctx) => {
+    const check = await runAction(ctx, 'tax_check')
+    const changed = Array.isArray(check.changed) ? (check.changed as string[]) : []
+    if (changed.length > 0 && ctx.confirm) {
+      const message = `${translate(useI18nStore.getState().locale, "These lines' product taxes changed since the quote; the invoice keeps the quoted taxes:")}\n${changed.join(', ')}`
+      if (!(await ctx.confirm(message))) return
+    }
     const res = await runAction(ctx, 'accept', ['invoice', 'sale_line', 'invoice_recipient'])
     if (typeof res.invoice_id === 'string') ctx.navigate?.(`/sale/${res.invoice_id}`)
   },
@@ -121,7 +151,7 @@ registerHeaderButtonAction({
 registerMenuAction({
   entity: 'quote',
   name: 'sale.printQuote',
-  handler: ({ recordId }) => exportReportPDF('sale.quote', recordId),
+  handler: ({ recordId, draft }) => exportReportPDF('sale.quote', recordId, draft),
 })
 
 const quoteFormActions: MenuNode[] = [
@@ -153,6 +183,18 @@ const quoteHeaderButtons: HeaderButtonDescriptor[] = [
     label: 'Decline',
     variant: 'secondary',
     states: { visible: { field: 'status', op: 'eq', value: 'sent' } },
+  },
+  {
+    name: 'sale.repriceQuote',
+    label: 'Update prices',
+    variant: 'secondary',
+    states: { visible: { field: 'status', op: 'eq', value: 'draft' } },
+  },
+  {
+    name: 'sale.recalculateQuote',
+    label: 'Recalculate',
+    variant: 'secondary',
+    states: { visible: { field: 'status', op: 'in', value: ['confirmed', 'sent', 'accepted'] } },
   },
 ]
 
@@ -206,6 +248,7 @@ const quoteFormFields: ViewDescriptor['fields'] = [
   },
   { name: 'customer_email', label: 'Customer email', type: 'text', invisible: true },
   { name: 'customer_address', label: 'Billing address', type: 'address', widget: 'form' },
+  ...orderPricingFields,
   // No currency field — same as invoice's formFields (invoice_views.ts):
   // it's the issuing company's own property now (Settings -> Company).
   // Who else Send emails the quote to, beside the Customer — contacts linked
@@ -227,16 +270,18 @@ const quoteFormFields: ViewDescriptor['fields'] = [
     label: 'Line items',
     type: 'relation',
     relation: { entity: 'quote_line', kind: 'one2many', inverseField: 'quote_id', labelField: 'variant_name' },
-    // Explicit columns, as on the invoice: the unit Go prints from the line's
-    // UoM and no raw ids. A quote line has no tax tags — its tax_rate is the
-    // product's percentage taxes folded together.
+    // Explicit columns, as on the invoice: the line's Taxes tags, the unit Go
+    // prints from the line's UoM and no raw ids.
     widgetOptions: {
       deletable: true,
+      relatedRelationField: 'taxes',
       columns: [
         { key: 'quantity', label: 'Quantity' },
         { key: 'unit', label: 'Unit' },
         { key: 'unit_price', label: 'Unit price' },
-        { key: 'tax_rate', label: 'Tax rate' },
+        { key: 'subtotal', label: 'Subtotal' },
+        { key: 'taxes', label: 'Taxes' },
+        { key: 'total', label: 'Total' },
       ],
     },
   },
@@ -248,6 +293,8 @@ const quoteFormFields: ViewDescriptor['fields'] = [
     type: 'totals',
     hideLabel: true,
     store: false,
+    // Hovering the Tax row shows each tax rank by rank (GET /quote/:id/taxes).
+    widgetOptions: { taxDetail: true },
     relation: { entity: 'quote_line', kind: 'one2many', inverseField: 'quote_id' },
   },
   { name: 'payment_method', label: 'Payment method', type: 'text' },
@@ -262,6 +309,8 @@ const quoteListView: ViewDescriptor = {
   formPath: '/sale/quote/:id',
   createPermission: 'quote:quote:write',
   permissions: ['quote:quote:read'],
+  // Newest first: numbers come from a yearly sequence, created_at breaks ties.
+  listFilter: { order: '-number,-created_at' },
 }
 
 const quoteFormView: ViewDescriptor = {

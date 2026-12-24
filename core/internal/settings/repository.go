@@ -69,6 +69,7 @@ func (r *Repository) Set(ctx context.Context, tenantID, companyID uuid.UUID, key
 // keys already cloned. A bulk INSERT...SELECT, not a single-row shape
 // Repository.Upsert addresses — stays raw SQL.
 func (r *Repository) CloneCompanySettings(ctx context.Context, tenantID, fromCompanyID, toCompanyID uuid.UUID) error {
+	// raw upsert: set-based INSERT … SELECT copying a company's settings.
 	_, err := r.db.Exec(ctx, `
 		INSERT INTO app_settings (tenant_id, company_id, key, value)
 		SELECT tenant_id, $3, key, value FROM app_settings

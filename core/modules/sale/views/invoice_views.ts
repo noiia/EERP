@@ -1,3 +1,4 @@
+import { orderPricingFields } from './price_list_views'
 import {
   exportReportPDF,
   FORM_COLUMNS_ID,
@@ -84,7 +85,7 @@ registerFieldFunction({
 registerMenuAction({
   entity: 'invoice',
   name: 'sale.printInvoice',
-  handler: ({ recordId }) => exportReportPDF('sale.invoice', recordId),
+  handler: ({ recordId, draft }) => exportReportPDF('sale.invoice', recordId, draft),
 })
 
 // Invoice workflow: draft -> confirmed -> sent -> paid. Confirm and Send are
@@ -112,9 +113,26 @@ registerHeaderButtonAction({
   },
 })
 
+// Update prices re-prices the draft's lines from today's price lists (lines
+// copied from an accepted quote keep their quoted prices).
+registerHeaderButtonAction({
+  entity: 'invoice',
+  name: 'sale.repriceInvoice',
+  handler: async (ctx) => {
+    if (!ctx.runAction) throw new Error('record actions are not available here')
+    await ctx.runAction('reprice', { revalidate: ['sale_line'] })
+  },
+})
+
 const invoiceHeaderButtons: HeaderButtonDescriptor[] = [
   { name: 'sale.confirmInvoice', label: 'Confirm', states: { visible: { field: 'status', op: 'eq', value: 'draft' } } },
   { name: 'sale.sendInvoice', label: 'Send', states: { visible: { field: 'status', op: 'eq', value: 'confirmed' } } },
+  {
+    name: 'sale.repriceInvoice',
+    label: 'Update prices',
+    variant: 'secondary',
+    states: { visible: { field: 'status', op: 'eq', value: 'draft' } },
+  },
 ]
 
 export const fields: ViewDescriptor['fields'] = [
@@ -171,6 +189,7 @@ const formFields: ViewDescriptor['fields'] = [
   // declared so it rides the draft, but not shown.
   { name: 'customer_email', label: 'Customer email', type: 'text', invisible: true },
   { name: 'customer_address', label: 'Billing address', type: 'address', widget: 'form' },
+  ...orderPricingFields,
   // No currency field: currency is now the ISSUING COMPANY's own property
   // (internal/company.Company.Currency, Settings -> Company), not duplicated
   // per document.
@@ -219,7 +238,7 @@ const formFields: ViewDescriptor['fields'] = [
     type: 'relation',
     relation: { entity: 'sale_line', kind: 'one2many', inverseField: 'invoice_id', labelField: 'variant_name' },
     // Explicit columns: the line's Taxes tags (resolved per row from the line
-    // form's own `taxes` many2many) instead of the raw tax_rate, the unit Go
+    // form's own `taxes` many2many), the unit Go
     // prints from the line's UoM, and no raw ids (variant_id, uom_id).
     widgetOptions: {
       deletable: true,
@@ -245,6 +264,8 @@ const formFields: ViewDescriptor['fields'] = [
     type: 'totals',
     hideLabel: true,
     store: false,
+    // Hovering the Tax row shows each tax rank by rank (GET /invoice/:id/taxes).
+    widgetOptions: { taxDetail: true },
     relation: { entity: 'sale_line', kind: 'one2many', inverseField: 'invoice_id' },
   },
   { name: 'payment_method', label: 'Payment method', type: 'text' },
@@ -266,6 +287,8 @@ const listView: ViewDescriptor = {
   formPath: '/sale/:id',
   createPermission: 'invoice:invoice:write',
   permissions: ['invoice:invoice:read'],
+  // Newest first: numbers come from a yearly sequence, created_at breaks ties.
+  listFilter: { order: '-number,-created_at' },
 }
 
 // The invoice form's options menu (docs/adr/ADR-011): one submenu, Print,

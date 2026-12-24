@@ -9,6 +9,5 @@
     "depends": ["auth"],
     "app_mode": false,
     "static_files": {},
-    "is_service": false,
     "auto_install": true
 }

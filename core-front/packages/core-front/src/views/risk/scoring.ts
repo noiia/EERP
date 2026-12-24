@@ -1,4 +1,6 @@
 export type Band = 'low' | 'medium' | 'high'
+export const RISK_LIKELIHOODS = [3, 2, 1] as const
+export const RISK_SEVERITIES = [1, 2, 3, 4] as const
 
 export interface RiskRow {
   id: string
@@ -52,3 +54,28 @@ export function ishikawaBones(rows: RiskRow[], categories: { id: string; name: s
   if (rest.length) bones.push({ id: null, name: 'Uncategorized', risks: rest })
   return bones
 }
+
+export type Rgb = [number, number, number]
+
+/** The register's temperature colors, relative to the listed risks: the lowest criticity of the list is
+ * green, the highest red (yellow and orange between), so the most dangerous risk listed is always red.
+ * A list with one distinct criticity is all red. No criticity, no color. */
+export function heatColors(criticities: (number | null)[]): (Rgb | null)[] {
+  const known = criticities.filter((c): c is number => c != null)
+  const min = Math.min(...known)
+  const max = Math.max(...known)
+  return criticities.map((c) => {
+    if (c == null) return null
+    const t = max === min ? 1 : (c - min) / (max - min)
+    // HSL(hue, 65%, 50%) to RGB, hue 130 (green) -> 0 (red): muted, so dark text reads on every step.
+    const h = 130 * (1 - t)
+    const f = (n: number) => {
+      const k = (n + h / 30) % 12
+      return Math.round(255 * (0.5 - 0.325 * Math.max(-1, Math.min(k - 3, 9 - k, 1))))
+    }
+    return [f(0), f(8), f(4)]
+  })
+}
+
+/** `c` blended with white (`amount` 0 = c, 1 = white): the readable row tint of the exports. */
+export const tint = ([r, g, b]: Rgb, amount = 0.65): Rgb => [r, g, b].map((v) => Math.round(v + (255 - v) * amount)) as Rgb

@@ -1,4 +1,7 @@
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const revalidateTag = vi.hoisted(() => vi.fn())
+vi.mock('next/cache', () => ({ revalidateTag }))
 
 const client = vi.hoisted(() => ({
   create: vi.fn(async () => ({ id: 'n' })),
@@ -12,7 +15,13 @@ vi.mock('@eerp/core-front/server', async (importOriginal) => {
   return { ...actual, createServerApiClient: () => client }
 })
 
+import { ApiError } from '@eerp/core-front/server'
 import { createRecord, recordAction, removeRecord, restoreRecord, updateRecord } from './actions'
+
+beforeEach(() => {
+  revalidateTag.mockReset()
+  vi.clearAllMocks()
+})
 
 describe('generic entity Server Actions', () => {
   it('forward to the server ApiClient', async () => {
@@ -26,5 +35,26 @@ describe('generic entity Server Actions', () => {
     expect(client.restore).toHaveBeenCalledWith('crm', '1')
     expect(await recordAction('quote', '1', 'accept', undefined, ['invoice'])).toEqual({ record: { id: 'q' }, invoice_id: 'i' })
     expect(client.action).toHaveBeenCalledWith('quote', '1', 'accept', undefined, ['invoice'])
+  })
+
+  it('expires the public site cache on a successful event write', async () => {
+    expect(await updateRecord('event', '1', { title: 'New' })).toEqual({ id: 'u' })
+    expect(revalidateTag.mock.calls).toEqual([
+      ['event', { expire: 0 }],
+      ['website_page', { expire: 0 }],
+    ])
+  })
+
+  it('expires the event cache on a successful event_booking action', async () => {
+    await recordAction('event_booking', '1', 'confirm')
+    expect(revalidateTag).toHaveBeenCalledTimes(1)
+    expect(revalidateTag).toHaveBeenCalledWith('event', { expire: 0 })
+  })
+
+  it('expires nothing when the write fails', async () => {
+    client.update.mockRejectedValueOnce(new ApiError({ code: 'FORBIDDEN', message: 'nope', status: 403 }))
+    const out = await updateRecord('event', '1', { title: 'New' })
+    expect(out).toHaveProperty('__eerpActionError')
+    expect(revalidateTag).not.toHaveBeenCalled()
   })
 })

@@ -47,7 +47,10 @@ export function LocaleSync({ preferences }: { preferences: LocalePreferences | n
     // read itself failed upstream) keeps the mirror's last-known value
     // instead of clobbering it with an empty currency.
     if (preferences.active_company) {
-      useCompanyStore.getState().setCurrency(preferences.active_company.currency)
+      useCompanyStore.getState().setCurrency(
+        preferences.active_company.currency,
+        preferences.active_company.currency_decimals,
+      )
     }
 
     if (preferences.unit_system) useUnitStore.getState().setSystem(preferences.unit_system)

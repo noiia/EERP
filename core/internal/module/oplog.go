@@ -118,7 +118,7 @@ type OpLogger struct {
 func NewOpLogger(repo *OpLogRepository, moduleName, operation string) *OpLogger {
 	return &OpLogger{
 		repo:        repo,
-		operationID: uuid.New(),
+		operationID: uuid.Must(uuid.NewV7()),
 		moduleName:  moduleName,
 		operation:   operation,
 		start:       time.Now(),

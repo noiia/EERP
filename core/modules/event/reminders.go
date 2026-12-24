@@ -2,13 +2,10 @@ package event
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
 	"time"
 
-	"core/internal/auth"
 	eerpmail "core/internal/mail"
 	"core/internal/settings"
 	"core/orm"
@@ -36,60 +33,33 @@ type Settings struct {
 	WaitlistClaimHours int `json:"waitlist_claim_hours"`
 }
 
+// SettingsDef is the setting's definition (tenant-wide: reminders aren't per company).
+var SettingsDef = settings.Def[Settings]{
+	Key: SettingsKey,
+	Default: func() Settings {
+		return Settings{ReminderHours: DefaultReminderHours, WaitlistClaimHours: DefaultWaitlistClaimHours}
+	},
+	Validate: func(s *Settings) error {
+		if s.ReminderHours < 0 || s.ReminderHours > 720 {
+			return errors.New("reminder_hours must be 0 to 720")
+		}
+		if s.WaitlistClaimHours == 0 { // saved before the setting existed
+			s.WaitlistClaimHours = DefaultWaitlistClaimHours
+		}
+		if s.WaitlistClaimHours < 1 || s.WaitlistClaimHours > 168 {
+			return errors.New("waitlist_claim_hours must be 1 to 168")
+		}
+		return nil
+	},
+}
+
 func loadSettings(ctx context.Context, store *settings.Repository, tenant uuid.UUID) (Settings, error) {
-	s := Settings{ReminderHours: DefaultReminderHours, WaitlistClaimHours: DefaultWaitlistClaimHours}
-	raw, ok, err := store.Get(ctx, tenant, uuid.Nil, SettingsKey)
-	if err != nil || !ok || raw == "" {
-		return s, err
-	}
-	if err := json.Unmarshal([]byte(raw), &s); err != nil {
-		return s, err
-	}
-	if s.WaitlistClaimHours <= 0 { // saved before the setting existed
-		s.WaitlistClaimHours = DefaultWaitlistClaimHours
-	}
-	return s, nil
+	return SettingsDef.Load(ctx, settings.Source{Store: store}, tenant, uuid.Nil)
 }
 
-// GetSettings handles GET /api/v1/settings/events (settings:events:read).
-func (h *Handler) GetSettings(c *echo.Context) error {
-	ctx := c.Request().Context()
-	id, ok := auth.IdentityFromContext(ctx)
-	if !ok {
-		return echo.NewHTTPError(http.StatusUnauthorized, "authentication required")
-	}
-	s, err := loadSettings(ctx, settings.NewRepository(h.db), id.TenantID)
-	if err != nil {
-		return err
-	}
-	return c.JSON(http.StatusOK, s)
-}
-
-// PutSettings handles PUT /api/v1/settings/events (settings:events:write).
-func (h *Handler) PutSettings(c *echo.Context) error {
-	ctx := c.Request().Context()
-	id, ok := auth.IdentityFromContext(ctx)
-	if !ok {
-		return echo.NewHTTPError(http.StatusUnauthorized, "authentication required")
-	}
-	var in Settings
-	if err := json.NewDecoder(c.Request().Body).Decode(&in); err != nil {
-		return echo.NewHTTPError(http.StatusBadRequest, "malformed body")
-	}
-	if in.ReminderHours < 0 || in.ReminderHours > 720 {
-		return echo.NewHTTPError(http.StatusBadRequest, "reminder_hours must be 0 to 720")
-	}
-	if in.WaitlistClaimHours == 0 {
-		in.WaitlistClaimHours = DefaultWaitlistClaimHours
-	}
-	if in.WaitlistClaimHours < 1 || in.WaitlistClaimHours > 168 {
-		return echo.NewHTTPError(http.StatusBadRequest, "waitlist_claim_hours must be 1 to 168")
-	}
-	raw, _ := json.Marshal(in)
-	if err := settings.NewRepository(h.db).Set(ctx, id.TenantID, uuid.Nil, SettingsKey, string(raw)); err != nil {
-		return err
-	}
-	return c.JSON(http.StatusOK, in)
+// MountSettings serves GET|PUT /settings/events (settings:events:*, route-derived).
+func (h *Handler) MountSettings(g *echo.Group) {
+	settings.Mount(g, "/events", SettingsDef, settings.Source{Store: settings.NewRepository(h.db)})
 }
 
 // SendReminders queues the reminder of every confirmed booking whose start

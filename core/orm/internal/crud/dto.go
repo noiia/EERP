@@ -78,7 +78,7 @@ func ValidateRequest(meta registry.TableMeta, body map[string]any, isCreate bool
 				val = converted
 			}
 			result[f.Column] = val
-		} else if isCreate && !f.Nullable && !serverGenerated[f.Column] {
+		} else if isCreate && !f.Nullable && !f.Defaulted && !serverGenerated[f.Column] {
 			missing = append(missing, f.Name)
 		}
 	}

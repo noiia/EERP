@@ -21,6 +21,9 @@ import { orderedFields } from './layout-fields'
 import { useT } from '../i18n/translate'
 import { BannerScope, BannerSlot, ViewBanner } from './banner'
 import type { HasId } from './stores'
+import type { TileSource } from './graph-indicators'
+import { tileFilters, type TileFilter } from './graph-tile-filter'
+import { TileFiltersEditor } from './graph-tile-filter-editor'
 
 // The "+ Add widget" / "configure a tile" dialog (docs/roadmaps/list-view-modes.md,
 // Phase 5) — Phase 4 shipped this as a type-picker-only placeholder; this is
@@ -89,9 +92,14 @@ export function WidgetConfigDialog<T extends HasId>({
   const [statField, setStatField] = useState('')
   const [statAggregate, setStatAggregate] = useState<FullAggregate>('count')
 
+  const [tileFilterRows, setTileFilterRows] = useState<TileFilter[]>([])
   const [filterField, setFilterField] = useState('')
   const [filterValue, setFilterValue] = useState('')
   const [displayFields, setDisplayFields] = useState<string[]>([])
+  // A module indicator tile (config.source): its figure comes from the module, so only
+  // its title and unit are editable; the rest of the source is kept as it is.
+  const [source, setSource] = useState<TileSource | null>(null)
+  const [unit, setUnit] = useState('')
 
   // (Re)seed local state whenever the dialog opens — from `initial` when
   // configuring an existing tile, or sensible defaults for a new one.
@@ -103,6 +111,10 @@ export function WidgetConfigDialog<T extends HasId>({
       : {}) as Record<string, unknown>
     setType(seedType)
     setTitle(initial?.title ?? '')
+    const src = config.source as Partial<TileSource> | undefined
+    const sourced = src && src.scopeField && src.scopeEntity && src.path && src.key ? (src as TileSource) : null
+    setSource(sourced)
+    setUnit(sourced?.unit ?? '')
     setXField(readString(config, 'xField'))
     const seededYs = Array.isArray(config.yFields)
       ? config.yFields.filter((x): x is string => typeof x === 'string')
@@ -125,6 +137,7 @@ export function WidgetConfigDialog<T extends HasId>({
         ? rawStatAgg
         : 'count',
     )
+    setTileFilterRows(tileFilters(config))
     setFilterField(readString(config, 'filterField'))
     setFilterValue(readString(config, 'filterValue'))
     const seededDisplay = readStringArray(config)
@@ -147,6 +160,12 @@ export function WidgetConfigDialog<T extends HasId>({
    * and a mismatched combination (e.g. a text field on a mean stat) surfaces
    * IN the dialog, never silently at render time. */
   function build(): { config: JsonValue } | { error: string } {
+    if (source) {
+      const next: Record<string, string> = { ...source }
+      delete next.unit
+      if (unit.trim()) next.unit = unit.trim()
+      return { config: { source: next } }
+    }
     switch (type) {
       case 'xy':
         if (!xField) return { error: t('Pick a date field for X.') }
@@ -197,7 +216,13 @@ export function WidgetConfigDialog<T extends HasId>({
         return { config: { filterField, filterValue, displayFields } }
     }
   }
-  const built = build()
+  // stat/xy/bar/pie: the tile's own filters, filled-in rows only.
+  const builtFilters = tileFilters({ filters: tileFilterRows })
+  const built = ((): { config: JsonValue } | { error: string } => {
+    const b = build()
+    if ('error' in b || source || type === 'list' || builtFilters.length === 0) return b
+    return { config: { ...(b.config as Record<string, JsonValue>), filters: builtFilters as unknown as JsonValue } }
+  })()
 
   function reset() {
     setType('stat')
@@ -221,6 +246,11 @@ export function WidgetConfigDialog<T extends HasId>({
       <DialogContent>
         <Stack spacing={2} sx={{ mt: 1 }}>
           <BannerSlot sx={{ mb: 0 }} />
+          {source ? (
+            <Typography variant="body2" color="text.secondary" data-testid="graph-widget-source">
+              {t('Module indicator')}: {source.key}
+            </Typography>
+          ) : (
           <FormControl fullWidth>
             <InputLabel id="graph-widget-type">{t('Widget type')}</InputLabel>
             <Select
@@ -236,9 +266,13 @@ export function WidgetConfigDialog<T extends HasId>({
               ))}
             </Select>
           </FormControl>
+          )}
           <TextField label={t('Title')} value={title} onChange={(e) => setTitle(e.target.value)} fullWidth />
+          {source && type === 'stat' ? (
+            <TextField label={t('Unit')} value={unit} onChange={(e) => setUnit(e.target.value)} fullWidth />
+          ) : null}
 
-          {type === 'xy' || type === 'bar' ? (
+          {!source && type === 'xy' || type === 'bar' ? (
             <>
               <FormControl fullWidth>
                 <InputLabel id="graph-xy-x">{t('X field (date)')}</InputLabel>
@@ -343,7 +377,7 @@ export function WidgetConfigDialog<T extends HasId>({
             </>
           ) : null}
 
-          {type === 'pie' ? (
+          {!source && type === 'pie' ? (
             <>
               <FormControl fullWidth>
                 <InputLabel id="graph-pie-group">{t('Group by field')}</InputLabel>
@@ -382,7 +416,7 @@ export function WidgetConfigDialog<T extends HasId>({
             </>
           ) : null}
 
-          {type === 'stat' ? (
+          {!source && type === 'stat' ? (
             <>
               <FormControl fullWidth>
                 <InputLabel id="graph-stat-field">{t('Field')}</InputLabel>
@@ -417,7 +451,7 @@ export function WidgetConfigDialog<T extends HasId>({
             </>
           ) : null}
 
-          {type === 'list' ? (
+          {!source && type === 'list' ? (
             <>
               <FormControl fullWidth>
                 <InputLabel id="graph-list-filter-field">{t('Filter field')}</InputLabel>
@@ -461,6 +495,10 @@ export function WidgetConfigDialog<T extends HasId>({
                 </Select>
               </FormControl>
             </>
+          ) : null}
+
+          {!source && type !== 'list' ? (
+            <TileFiltersEditor fields={groupableFields} filters={tileFilterRows} onChange={setTileFilterRows} />
           ) : null}
 
           <ViewBanner status="warning" open={'error' in built}>

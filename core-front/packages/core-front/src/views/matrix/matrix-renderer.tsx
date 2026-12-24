@@ -1,4 +1,6 @@
 'use client'
+import { MATRIX } from '../legend/legend'
+import { LegendFrame, useLegend } from '../legend/legend-view'
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Box from '@mui/material/Box'
@@ -15,7 +17,7 @@ import { DiagramLoading } from '../diagram/diagram-canvas'
 import { usePhone } from '../use-phone'
 import { useRelationOps } from '../relation-ops'
 import { Dsm } from './dsm'
-import { Eisenhower } from './eisenhower'
+import { Eisenhower, eisenhowerQuadrants } from './eisenhower'
 import { Raci } from './raci'
 
 /** A task row as the matrices read it: id/name plus the module-declared
@@ -94,6 +96,13 @@ export function MatrixRenderer({ config, projectId }: MatrixRendererProps) {
     }
   }, [listPage, taskEntity, projectField, projectId])
 
+  // Eisenhower lists its non-empty quadrants; the DSM its two cell kinds (RACI has its own legend).
+  const quadrants = tab === 'eisenhower' && tasks ? eisenhowerQuadrants(tasks, config, new Date()) : null
+  // shortcut: the DSM lists "Depends on" whenever it has tasks, even with no link; read Dsm's links if that misleads.
+  const present = quadrants
+    ? Object.entries(quadrants).filter(([, rows]) => rows.length).map(([id]) => `eis.${id}`)
+    : tab === 'dependencies' && tasks?.length ? ['dsm.dependency', 'dsm.diagonal'] : []
+  const legend = useLegend(MATRIX, { present, vars: { n: config.urgentDays } })
   if (!tasks) return <DiagramLoading />
   const open = (id: string) => router.push(erpPath(taskFormPath.replace(':id', id)))
 
@@ -112,11 +121,13 @@ export function MatrixRenderer({ config, projectId }: MatrixRendererProps) {
           {t('First 1000 shown')}
         </Typography>
       )}
+      <LegendFrame items={tab === 'raci' ? null : legend}>
       <Box sx={{ pt: 1 }}>
         {tab === 'eisenhower' && ops ? <Eisenhower tasks={tasks} config={config} canWrite={canWrite} /> : null}
         {tab === 'raci' && ops ? <Raci tasks={tasks} config={config} projectId={projectId} /> : null}
         {tab === 'dependencies' && ops ? <Dsm tasks={tasks} config={config} onOpen={open} /> : null}
       </Box>
+      </LegendFrame>
     </Box>
   )
 }

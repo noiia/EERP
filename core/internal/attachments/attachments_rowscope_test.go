@@ -111,6 +111,16 @@ func TestAttachments_HiddenAnchor404(t *testing.T) {
 	}
 	want(t, "Get hidden", serve(t, f.as(h.Get, false), http.MethodGet, "/x", "", nil, f.identity, id), 404)
 	want(t, "Delete hidden", serve(t, f.as(h.Delete, false), http.MethodDelete, "/x", "", nil, f.identity, id), 404)
+	// The resolver Euro-Office and OCR authorize through.
+	canRead := func(context.Context, []string, string) (bool, error) { return true, nil }
+	resolve := func(c *echo.Context) error {
+		_, ok, err := h.OfficeSource(canRead).Resolve(c, uuid.New())
+		if ok {
+			t.Error("OfficeSource resolved a hidden record's attachment")
+		}
+		return err
+	}
+	want(t, "Resolve hidden", serve(t, f.as(resolve, false), http.MethodGet, "/x", "", nil, f.identity, nil), 404)
 	if store.deletedID != uuid.Nil || len(objects.deletedKeys) != 0 {
 		t.Error("Delete hidden removed data")
 	}
