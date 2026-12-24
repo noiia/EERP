@@ -48,6 +48,8 @@ func TestDocumentLinesKeepTheirOwnFigures(t *testing.T) {
 	vat, eco, late := tax(0.2), tax(0.1), tax(0.5)
 	exec(`INSERT INTO product_tax (tenant_id, product_id, sale_tax_id) VALUES ($1, $2, $3)`, tenant, f.product.ID, vat)
 	exec(`INSERT INTO variant_tax (tenant_id, variant_id, sale_tax_id) VALUES ($1, $2, $3)`, tenant, red, eco)
+	// The desk's variant repeats its product's tax: it counts once.
+	exec(`INSERT INTO variant_tax (tenant_id, variant_id, sale_tax_id) VALUES ($1, $2, $3)`, tenant, f.variant.ID, vat)
 
 	q, first := f.quoteWithLine(t, "") // 2 desks
 	ids := []uuid.UUID{first}
@@ -124,4 +126,10 @@ func TestDocumentLinesKeepTheirOwnFigures(t *testing.T) {
 	exec(`UPDATE sale_line SET unit_price = 1, price_locked = (quantity = 3) WHERE invoice_id = $1`, answer.InvoiceID)
 	post("reprice invoice", serveAs(t, f.w.RepriceInvoice, http.MethodPost, "", f.me, answer.InvoiceID.String()))
 	check("reprice invoice", "sale_line", "invoice", answer.InvoiceID, [][3]float64{{70, 140, 168}, {60, 600, 720}, {1, 120, 192}, {1, 40, 40}})
+
+	// Nothing forbids linking a tax twice on an invoice line: it then counts twice, as when the line is saved.
+	exec(`INSERT INTO sale_line_tax (tenant_id, sale_line_id, sale_tax_id) SELECT $1, id, $3 FROM sale_line WHERE invoice_id = $2 AND quantity = 10`,
+		tenant, answer.InvoiceID, vat)
+	post("reprice twice taxed", serveAs(t, f.w.RepriceInvoice, http.MethodPost, "", f.me, answer.InvoiceID.String()))
+	check("reprice twice taxed", "sale_line", "invoice", answer.InvoiceID, [][3]float64{{70, 140, 168}, {60, 600, 840}, {1, 120, 192}, {1, 40, 40}})
 }

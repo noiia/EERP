@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"core/internal/chatter"
@@ -49,7 +50,7 @@ func variantsTaxes(ctx context.Context, ex orm.Executor, tenant uuid.UUID, produ
 	for v, p := range productOf {
 		variants, products = append(variants, v), append(products, p)
 	}
-	return taxesBy(ctx, ex, tenant, `
+	out, err := taxesBy(ctx, ex, tenant, `
 		SELECT owner, sale_tax_id FROM (
 			SELECT v.id AS owner, t.sale_tax_id, 0 AS src, t.created_at FROM unnest($1::uuid[], $2::uuid[]) AS v(id, product_id)
 			  JOIN product_tax t ON t.product_id = v.product_id AND t.tenant_id = $3 AND t.deleted_at IS NULL
@@ -57,10 +58,19 @@ func variantsTaxes(ctx context.Context, ex orm.Executor, tenant uuid.UUID, produ
 			SELECT variant_id, sale_tax_id, 1, created_at FROM variant_tax
 			 WHERE variant_id = ANY($1) AND tenant_id = $3 AND deleted_at IS NULL
 		) l ORDER BY src, created_at`, variants, products, tenant)
+	for v, taxes := range out { // the product and the variant may share a tax
+		seen := map[uuid.UUID]bool{}
+		out[v] = slices.DeleteFunc(taxes, func(t SaleTax) bool {
+			again := seen[t.ID]
+			seen[t.ID] = true
+			return again
+		})
+	}
+	return out, err
 }
 
 // taxesBy resolves the (owner, sale_tax_id) rows of query into each owner's
-// taxes, in row order, each tax once.
+// taxes, in row order; a tax linked twice counts twice, like ResolveTaxes.
 func taxesBy(ctx context.Context, ex orm.Executor, tenant uuid.UUID, query string, args ...any) (map[uuid.UUID][]SaleTax, error) {
 	rows, err := ex.Query(ctx, query, args...)
 	if err != nil {
@@ -70,18 +80,15 @@ func taxesBy(ctx context.Context, ex orm.Executor, tenant uuid.UUID, query strin
 	type link struct{ owner, tax uuid.UUID }
 	var links []link
 	var ids []uuid.UUID
-	seenLink, seenTax := map[link]bool{}, map[uuid.UUID]bool{}
+	seen := map[uuid.UUID]bool{}
 	for rows.Next() {
 		var l link
 		if err := rows.Scan(&l.owner, &l.tax); err != nil {
 			return nil, err
 		}
-		if !seenLink[l] {
-			seenLink[l] = true
-			links = append(links, l)
-		}
-		if !seenTax[l.tax] {
-			seenTax[l.tax] = true
+		links = append(links, l)
+		if !seen[l.tax] {
+			seen[l.tax] = true
 			ids = append(ids, l.tax)
 		}
 	}
