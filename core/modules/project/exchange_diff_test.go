@@ -3,6 +3,8 @@ package project
 import (
 	"context"
 	"encoding/json"
+	"math/rand"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -1958,4 +1960,26 @@ func TestDiff_CapacityRange(t *testing.T) {
 	}
 	changes, _ := diffPlans(dfxCapacity(40), dfxCapacity(168), dfxUsers(), mspdiFormat{})
 	dfxWantKeys(t, changes, "capacity:ann@x.com")
+}
+
+// The sibling right above each task, milestones left out: what a backwards scan finds.
+func TestPrecedingSiblings(t *testing.T) {
+	r := rand.New(rand.NewSource(1))
+	tasks := make([]PlanTask, 300)
+	for i := range tasks {
+		tasks[i].Milestone = r.Intn(5) == 0
+		tasks[i].Parent = strconv.Itoa(r.Intn(8))
+	}
+	got := precedingSiblings(tasks, func(i int) string { return tasks[i].Parent }, strconv.Itoa)
+	for i := range tasks {
+		want := ""
+		for j := i - 1; j >= 0 && !tasks[i].Milestone && want == ""; j-- {
+			if !tasks[j].Milestone && tasks[j].Parent == tasks[i].Parent {
+				want = strconv.Itoa(j)
+			}
+		}
+		if (got[i] == nil) != (want == "") || got[i] != nil && *got[i] != want {
+			t.Errorf("task %d: %v, want %q", i, got[i], want)
+		}
+	}
 }

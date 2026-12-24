@@ -909,21 +909,41 @@ func (d *diff) moveRows() {
 		s := note(d.cur.Tasks[c].Parent)
 		s.cur = append(s.cur, c)
 	}
+	// The sibling each side puts right before a row, new rows included: "after Y"
+	// names whoever the file says is above it, and a Y the file added is in Requires.
+	fileBefore := precedingSiblings(d.file.Tasks, d.fileParent, func(i int) string { return d.fileRows[i].key })
+	curBefore := precedingSiblings(d.cur.Tasks, func(c int) string { return d.cur.Tasks[c].Parent }, func(c int) string { return d.cur.Tasks[c].Key() })
 	for _, p := range parents {
 		s := byParent[p]
 		for _, i := range d.outsideLcs(s.cur, s.file) {
-			d.moveRow(i)
+			d.moveRow(i, curBefore[d.fileRows[i].cur], fileBefore[i])
 		}
 	}
 }
 
+// precedingSiblings is, for each task, the key of the one right before it under
+// the same parent (nil for a first child), milestones left out.
+func precedingSiblings(tasks []PlanTask, parent, key func(int) string) []*string {
+	out := make([]*string, len(tasks))
+	last := map[string]*string{}
+	for i := range tasks {
+		if tasks[i].Milestone {
+			continue
+		}
+		p, k := parent(i), key(i)
+		out[i] = last[p]
+		last[p] = &k
+	}
+	return out
+}
+
 // moveRow says "under X, after Y" in the file's terms. The absolute position is
-// computed at apply time from the rows actually ticked.
-func (d *diff) moveRow(i int) {
+// computed at apply time from the rows actually ticked. before and after are the
+// siblings right above it in the current project and in the file.
+func (d *diff) moveRow(i int, before, after *string) {
 	c := d.fileRows[i].cur
 	ct := d.cur.Tasks[c]
 	parent := d.fileParent(i)
-	after := d.precedingFile(i, parent)
 
 	var requires []string
 	if d.needsCreate(parent) {
@@ -939,7 +959,7 @@ func (d *diff) moveRow(i int) {
 		Task:            ct.Name,
 		Wbs:             d.wbs[c],
 		Field:           fieldParent,
-		Before:          d.moveValueOf(ct.Parent, d.precedingCur(c, ct.Parent)),
+		Before:          d.moveValueOf(ct.Parent, before),
 		After:           d.moveValueOf(parent, after),
 		DefaultSelected: true,
 		Requires:        requires,
@@ -1030,35 +1050,6 @@ func longestIncreasing(seq []int) []int {
 		i = prev[i]
 	}
 	return out
-}
-
-// precedingFile is the sibling the file puts right before a row, new rows included:
-// "after Y" names whoever the file says is above it, and a Y the file added is in
-// Requires.
-func (d *diff) precedingFile(i int, parent string) *string {
-	for j := i - 1; j >= 0; j-- {
-		if d.file.Tasks[j].Milestone {
-			continue
-		}
-		if d.fileParent(j) == parent {
-			key := d.fileRows[j].key
-			return &key
-		}
-	}
-	return nil
-}
-
-func (d *diff) precedingCur(c int, parent string) *string {
-	for j := c - 1; j >= 0; j-- {
-		if d.cur.Tasks[j].Milestone {
-			continue
-		}
-		if d.cur.Tasks[j].Parent == parent {
-			key := d.cur.Tasks[j].Key()
-			return &key
-		}
-	}
-	return nil
 }
 
 // fileParent is the parent a file row hangs under, in the diff's identities. A
