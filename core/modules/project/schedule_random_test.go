@@ -35,13 +35,13 @@ func randomPlan(r *rand.Rand) (tasks []calcTask, links []calcLink, origin *time.
 		blocks = append(blocks, block)
 	}
 	types := []string{"", "fs", "fs", "ss", "ff", "sf"}
-	pick := func(b []uuid.UUID) uuid.UUID { return b[r.Intn(len(b))] }
+	pick := func(b []uuid.UUID) uuid.UUID { return b[max(0, r.Intn(2*len(b))-len(b))] } // the summary half the time
 	for i := 0; i < r.Intn(2*len(blocks)); i++ {
 		a := r.Intn(len(blocks) - 1)
 		b := a + 1 + r.Intn(len(blocks)-a-1)
 		links = append(links, calcLink{From: pick(blocks[a]), To: pick(blocks[b]), Type: types[r.Intn(len(types))], Lag: float64(r.Intn(5) - 1)})
 	}
-	if r.Intn(20) == 0 { // a link inside a block, maybe to a task's own summary: often a cycle
+	if r.Intn(8) == 0 { // a link inside a block, maybe to a task's own summary: often a cycle
 		b := blocks[r.Intn(len(blocks))]
 		links = append(links, calcLink{From: pick(b), To: pick(b)})
 	}
@@ -111,5 +111,64 @@ func TestSchedule_DragMatchesDefinition(t *testing.T) {
 	}
 	if checked < 5000 {
 		t.Fatalf("only %d drags checked", checked)
+	}
+}
+
+// A link to or from a summary schedules like the links between its leaves
+// spelled out one by one, and its own figures are their least slack and worst class.
+func TestSchedule_SummaryLinkIsItsLeafLinks(t *testing.T) {
+	r := rand.New(rand.NewSource(2))
+	wide, cycles := 0, 0
+	same := func(a, b float64) bool { return math.Abs(a-b) < cpmEps }
+	for i := 0; i < 10000; i++ {
+		tasks, links, origin, end := randomPlan(r)
+		threshold := float64(r.Intn(4))
+		set := scheduleConfig{mode: modeConstrained, threshold: &threshold}
+		got := buildSchedule(tasks, links, *origin, end, set)
+		want := buildSchedule(tasks, leafPairs(tasks, links), *origin, end, set)
+		if got.Cycle != want.Cycle || !same(got.FinishDays, want.FinishDays) {
+			t.Fatalf("plan %d: cycle %v finish %v, want %v %v", i, got.Cycle, got.FinishDays, want.Cycle, want.FinishDays)
+		}
+		if got.Cycle {
+			cycles++
+			continue
+		}
+		for j, w := range want.Tasks {
+			g := got.Tasks[j]
+			drag := (g.Drag == nil) == (w.Drag == nil) && (g.Drag == nil || same(*g.Drag, *w.Drag))
+			if g.ID != w.ID || g.Criticality != w.Criticality || g.Critical != w.Critical || !drag ||
+				!same(g.EarlyStart, w.EarlyStart) || !same(g.EarlyFinish, w.EarlyFinish) || !same(g.LateStart, w.LateStart) ||
+				!same(g.LateFinish, w.LateFinish) || !same(g.Slack, w.Slack) || !same(g.FreeSlack, w.FreeSlack) {
+				t.Fatalf("plan %d task %d:\ngot  %+v drag %v\nwant %+v drag %v", i, j, g, deref(g.Drag), w, deref(w.Drag))
+			}
+		}
+		// The links: each input link against its own pairs, in order.
+		gotLinks, pairs := got.Links, want.Links
+		for _, l := range links {
+			n := len(leafPairs(tasks, []calcLink{l}))
+			if n == 0 {
+				continue
+			}
+			if n > 3 {
+				wide++
+			}
+			slack, class := math.Inf(1), classNormal
+			for _, p := range pairs[:n] {
+				slack = math.Min(slack, p.Slack)
+				if classRank[p.Criticality] > classRank[class] {
+					class = p.Criticality
+				}
+			}
+			if g := gotLinks[0]; g.From != l.From || g.To != l.To || !same(g.Slack, slack) || g.Criticality != class {
+				t.Fatalf("plan %d: link %+v, want slack %v class %s", i, g, slack, class)
+			}
+			gotLinks, pairs = gotLinks[1:], pairs[n:]
+		}
+		if len(gotLinks) != 0 {
+			t.Fatalf("plan %d: %d links too many", i, len(gotLinks))
+		}
+	}
+	if wide < 500 || cycles < 50 {
+		t.Fatalf("only %d wide links and %d cycles tried", wide, cycles)
 	}
 }

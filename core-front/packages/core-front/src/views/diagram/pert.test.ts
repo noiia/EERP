@@ -124,4 +124,26 @@ describe('computePert on random plans', () => {
     }
     expect(cycles).toBeGreaterThan(100)
   })
+
+  it('a link between summaries schedules like the links between their subtasks', () => {
+    const r = random(3)
+    let cycles = 0
+    for (let i = 0; i < 1000; i++) {
+      const groups = Array.from({ length: 4 }, (_, g) => ({ id: `S${g}`, kids: Array.from({ length: 1 + Math.floor(r() * 4) }, (_, k) => `S${g}.${k}`) }))
+      const tasks = groups.flatMap((g) => [t(g.id, 1), ...g.kids.map((k) => ({ ...t(k, 1 + Math.floor(r() * 3)), parentId: g.id }))])
+      const links = Array.from({ length: 1 + Math.floor(r() * 5) }, () => {
+        const a = Math.floor(r() * 4), b = r() < 0.05 ? a : Math.floor(r() * 4)
+        const from = groups[Math.min(a, b)], to = groups[Math.max(a, b)]
+        return { from: r() < 0.7 ? from.id : from.kids[0], to: r() < 0.7 ? to.id : to.kids[0], type: ['fs', 'ss', 'ff', 'sf'][Math.floor(r() * 4)], lag: Math.floor(r() * 4) - 1 }
+      })
+      const under = (id: string) => groups.find((g) => g.id === id)?.kids ?? [id]
+      const pairs = links.flatMap((l) => under(l.from).flatMap((from) => under(l.to).filter((to) => to !== from).map((to) => ({ ...l, from, to }))))
+      const got = computePert(tasks, links), want = computePert(tasks, pairs)
+      expect({ plan: i, finish: got.finish, nodes: got.nodes }).toEqual({ plan: i, finish: want.finish, nodes: want.nodes })
+      expect(got.cycle && [...got.cycle].sort()).toEqual(want.cycle && [...want.cycle].sort())
+      if (got.cycle) cycles++
+    }
+    expect(cycles).toBeGreaterThan(20)
+    expect(cycles).toBeLessThan(800)
+  })
 })

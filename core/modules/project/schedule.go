@@ -3,6 +3,7 @@ package project
 import (
 	"cmp"
 	"context"
+	"encoding/binary"
 	"math"
 	"net/http"
 	"slices"
@@ -69,6 +70,7 @@ type scheduleRow struct {
 	Drag        *float64
 	Critical    bool
 	Summary     bool
+	Leaves      []uuid.UUID // the leaf tasks under it, itself for a leaf
 }
 
 const cpmEps = 1e-6
@@ -78,7 +80,8 @@ const cpmEps = 1e-6
 // testdata/cpm_fixture.json:
 //
 //   - The activities are the leaf tasks; a link to or from a summary task
-//     applies to every leaf under it.
+//     applies to every leaf under it. Between two summaries, the leaves meet at
+//     a join point (joinLink), so a link costs A+B leaf links, not A*B.
 //   - A link is finish-to-start, start-to-start, finish-to-finish or
 //     start-to-finish, with a lag in days (negative = lead); linkBound and
 //     linkLateFinish define them.
@@ -115,14 +118,14 @@ func schedule(tasks []calcTask, links []calcLink, origin *time.Time, end map[uui
 			cons[t.ID] = math.Max(0, t.DateStart.Sub(*origin).Hours()/24)
 		}
 	}
-	// succ/pred are the task graph (one entry per leaf pair, for the order and
-	// drag); out/in are the leaf links carrying their type and lag.
-	succ := map[uuid.UUID][]uuid.UUID{}
-	pred := map[uuid.UUID][]uuid.UUID{}
+	// out/in are the links between activities, join points included.
 	out := map[uuid.UUID][]calcLink{}
 	in := map[uuid.UUID][]calcLink{}
-	seen := map[[2]uuid.UUID]bool{}
-	seenLink := map[calcLink]bool{}
+	add := func(l calcLink) {
+		out[l.From] = append(out[l.From], l)
+		in[l.To] = append(in[l.To], l)
+	}
+	joins := map[uuid.UUID]bool{}
 	for _, l := range links {
 		if _, a := known[l.From]; !a {
 			continue
@@ -130,24 +133,18 @@ func schedule(tasks []calcTask, links []calcLink, origin *time.Time, end map[uui
 		if _, b := known[l.To]; !b {
 			continue
 		}
-		if l.Type == "" {
-			l.Type = "fs"
+		from, to := leaves(l.From, 0), leaves(l.To, 0)
+		if len(from) > 1 && len(to) > 1 {
+			join := joinID(len(joins) + 1)
+			joins[join] = true
+			acts = append(acts, join)
+			joinLink(l, join, from, to, add)
+			continue
 		}
-		for _, a := range leaves(l.From, 0) {
-			for _, b := range leaves(l.To, 0) {
-				if a == b {
-					continue
-				}
-				leaf := calcLink{From: a, To: b, Type: l.Type, Lag: l.Lag}
-				if !seenLink[leaf] {
-					seenLink[leaf] = true
-					out[a] = append(out[a], leaf)
-					in[b] = append(in[b], leaf)
-				}
-				if !seen[[2]uuid.UUID{a, b}] {
-					seen[[2]uuid.UUID{a, b}] = true
-					succ[a] = append(succ[a], b)
-					pred[b] = append(pred[b], a)
+		for _, a := range from {
+			for _, b := range to {
+				if a != b {
+					add(calcLink{From: a, To: b, Type: l.Type, Lag: l.Lag})
 				}
 			}
 		}
@@ -157,7 +154,7 @@ func schedule(tasks []calcTask, links []calcLink, origin *time.Time, end map[uui
 	deg := map[uuid.UUID]int{}
 	var queue []uuid.UUID
 	for _, id := range acts {
-		deg[id] = len(pred[id])
+		deg[id] = len(in[id])
 		if deg[id] == 0 {
 			queue = append(queue, id)
 		}
@@ -167,9 +164,9 @@ func schedule(tasks []calcTask, links []calcLink, origin *time.Time, end map[uui
 		id := queue[0]
 		queue = queue[1:]
 		order = append(order, id)
-		for _, n := range succ[id] {
-			if deg[n]--; deg[n] == 0 {
-				queue = append(queue, n)
+		for _, l := range out[id] {
+			if deg[l.To]--; deg[l.To] == 0 {
+				queue = append(queue, l.To)
 			}
 		}
 	}
@@ -194,11 +191,20 @@ func schedule(tasks []calcTask, links []calcLink, origin *time.Time, end map[uui
 		late, room := finish, finish-ef[id]
 		for _, l := range out[id] {
 			late = math.Min(late, linkLateFinish(l.Type, l.Lag, ls[l.To], lf[l.To], dur[id]))
-			room = math.Min(room, es[l.To]-bound(l))
+			slip := es[l.To] - bound(l)
+			if joins[l.To] {
+				slip += free[l.To] // a join point is no task: what counts is the room behind it
+			}
+			room = math.Min(room, slip)
 		}
 		lf[id], ls[id], free[id] = late, late-dur[id], room
 	}
-	tf := func(id uuid.UUID) float64 { return ls[id] - es[id] }
+	tf := func(id uuid.UUID) float64 {
+		if joins[id] {
+			return math.Inf(1) // never the critical one, nor what caps a drag
+		}
+		return ls[id] - es[id]
+	}
 
 	// The longest path, traced back from the end point.
 	var from []uuid.UUID
@@ -241,11 +247,10 @@ func schedule(tasks []calcTask, links []calcLink, origin *time.Time, end map[uui
 	}
 	critical := func(id uuid.UUID) bool { return path[id] || (end == nil && tf(id) < cpmEps) }
 
-	zero := func(id uuid.UUID) bool { return tf(id) < cpmEps }
-	parallel := parallelSlack(order, succ, zero, tf)
+	parallel := parallelSlack(order, out, tf)
 	drag := map[uuid.UUID]*float64{}
 	for _, id := range order {
-		if critical(id) && zero(id) {
+		if critical(id) && tf(id) < cpmEps {
 			d := math.Min(dur[id], parallel[id])
 			drag[id] = &d
 		}
@@ -254,12 +259,12 @@ func schedule(tasks []calcTask, links []calcLink, origin *time.Time, end map[uui
 	for _, t := range tasks {
 		if len(children[t.ID]) == 0 {
 			rows = append(rows, scheduleRow{ID: t.ID, EarlyStart: es[t.ID], EarlyFinish: ef[t.ID], LateStart: ls[t.ID],
-				LateFinish: lf[t.ID], Slack: tf(t.ID), FreeSlack: free[t.ID], Drag: drag[t.ID], Critical: critical(t.ID)})
+				LateFinish: lf[t.ID], Slack: tf(t.ID), FreeSlack: free[t.ID], Drag: drag[t.ID], Critical: critical(t.ID), Leaves: leaves(t.ID, 0)})
 			continue
 		}
 		r := scheduleRow{ID: t.ID, EarlyStart: math.Inf(1), LateStart: math.Inf(1), EarlyFinish: math.Inf(-1),
-			LateFinish: math.Inf(-1), Slack: math.Inf(1), FreeSlack: math.Inf(1), Summary: true}
-		for _, l := range leaves(t.ID, 0) {
+			LateFinish: math.Inf(-1), Slack: math.Inf(1), FreeSlack: math.Inf(1), Summary: true, Leaves: leaves(t.ID, 0)}
+		for _, l := range r.Leaves {
 			r.EarlyStart, r.EarlyFinish = math.Min(r.EarlyStart, es[l]), math.Max(r.EarlyFinish, ef[l])
 			r.LateStart, r.LateFinish = math.Min(r.LateStart, ls[l]), math.Max(r.LateFinish, lf[l])
 			r.Slack, r.FreeSlack = math.Min(r.Slack, tf(l)), math.Min(r.FreeSlack, free[l])
@@ -269,21 +274,48 @@ func schedule(tasks []calcTask, links []calcLink, origin *time.Time, end map[uui
 	return rows, finish, true
 }
 
+// joinID is the id of a schedule's n-th join point: small numbers, which no task's uuid is.
+func joinID(n int) (id uuid.UUID) {
+	binary.BigEndian.PutUint64(id[8:], uint64(n))
+	return id
+}
+
+// joinLink spells a link between two summaries out through a join point, an
+// activity of no duration. It stands at the latest start (ss, sf) or finish
+// (fs, ff) of the from leaves; the to leaves' start (fs, ss) or finish (ff, sf)
+// follows it by the lag, exactly as if every pair were linked.
+func joinLink(l calcLink, join uuid.UUID, from, to []uuid.UUID, add func(calcLink)) {
+	into, onto := "fs", "fs"
+	if l.Type == "ss" || l.Type == "sf" {
+		into = "ss"
+	}
+	if l.Type == "ff" || l.Type == "sf" {
+		onto = "ff"
+	}
+	for _, a := range from {
+		add(calcLink{From: a, To: join, Type: into})
+	}
+	for _, b := range to {
+		add(calcLink{From: join, To: b, Type: onto, Lag: l.Lag})
+	}
+}
+
 // parallelSlack is, for every zero-slack task, the least slack among the tasks
 // in parallel with it (neither upstream nor downstream; +Inf when none), in
 // O(V log V + E). A zero-slack task off the longest chain of zero-slack tasks
 // is in parallel with one of that chain — it would extend it otherwise — so
 // its answer is 0. Along the chain, a task o is downstream of a first stretch
 // and upstream of a last one: it is in parallel with the positions between.
-func parallelSlack(order []uuid.UUID, succ map[uuid.UUID][]uuid.UUID, zero func(uuid.UUID) bool, slack func(uuid.UUID) float64) map[uuid.UUID]float64 {
+func parallelSlack(order []uuid.UUID, out map[uuid.UUID][]calcLink, slack func(uuid.UUID) float64) map[uuid.UUID]float64 {
+	zero := func(id uuid.UUID) bool { return slack(id) < cpmEps }
 	// The longest chain: length[id] zero-slack tasks from id on, next its continuation.
 	length, next := map[uuid.UUID]int{}, map[uuid.UUID]uuid.UUID{}
 	var head uuid.UUID
 	for i := len(order) - 1; i >= 0; i-- {
 		id := order[i]
-		for _, n := range succ[id] {
-			if length[n] > length[id] {
-				length[id], next[id] = length[n], n
+		for _, l := range out[id] {
+			if length[l.To] > length[id] {
+				length[id], next[id] = length[l.To], l.To
 			}
 		}
 		if zero(id) {
@@ -305,8 +337,8 @@ func parallelSlack(order []uuid.UUID, succ map[uuid.UUID][]uuid.UUID, zero func(
 	after, before := map[uuid.UUID]int{}, map[uuid.UUID]int{}
 	for _, id := range order {
 		after[id] = max(after[id], pos[id])
-		for _, n := range succ[id] {
-			after[n] = max(after[n], after[id])
+		for _, l := range out[id] {
+			after[l.To] = max(after[l.To], after[id])
 		}
 	}
 	for i := len(order) - 1; i >= 0; i-- {
@@ -315,8 +347,8 @@ func parallelSlack(order []uuid.UUID, succ map[uuid.UUID][]uuid.UUID, zero func(
 		if pos[id] > 0 {
 			before[id] = pos[id]
 		}
-		for _, n := range succ[id] {
-			before[id] = min(before[id], before[n])
+		for _, l := range out[id] {
+			before[id] = min(before[id], before[l.To])
 		}
 	}
 	// Least slack first, each task settles the still open positions between the two;
@@ -389,49 +421,82 @@ type linkRow struct {
 	Class    string
 }
 
-// scheduleLinks classifies every input link from the schedule's leaf rows.
-// Links to unknown tasks or between a task and itself (after expansion) are
-// left out.
-func scheduleLinks(tasks []calcTask, links []calcLink, rows []scheduleRow, threshold float64) []linkRow {
-	known, _, leaves := leafIndex(tasks)
+// scheduleLinks classifies every input link from the schedule's rows. Links to
+// unknown tasks or between a task and itself (after expansion) are left out.
+//
+// Every pair of leaves (a, b) of a link has a slack of late(b) - early(a), and
+// binds when early(a) reaches need(b), which it never exceeds: the extremes and
+// one sorted side answer for all A*B pairs.
+func scheduleLinks(links []calcLink, rows []scheduleRow, threshold float64) []linkRow {
 	byID := make(map[uuid.UUID]scheduleRow, len(rows))
 	for _, r := range rows {
 		byID[r.ID] = r
 	}
 	out := make([]linkRow, 0, len(links))
 	for _, l := range links {
-		if _, a := known[l.From]; !a {
-			continue
+		from, to := byID[l.From].Leaves, byID[l.To].Leaves
+		if len(from) == 1 { // a summary and its own subtask: no link from the subtask to itself
+			to = without(to, from[0])
+		} else if len(to) == 1 {
+			from = without(from, to[0])
 		}
-		if _, b := known[l.To]; !b {
+		if len(from) == 0 || len(to) == 0 {
 			continue
 		}
 		if l.Type == "" {
 			l.Type = "fs"
 		}
-		row, found := linkRow{From: l.From, To: l.To, Type: l.Type, Lag: l.Lag, Slack: math.Inf(1), Class: classNormal}, false
-		for _, a := range leaves(l.From, 0) {
-			for _, b := range leaves(l.To, 0) {
-				if a == b {
-					continue
-				}
-				p, q := byID[a], byID[b]
-				pd, qd := p.EarlyFinish-p.EarlyStart, q.EarlyFinish-q.EarlyStart
-				slack := math.Max(0, linkLateFinish(l.Type, l.Lag, q.LateStart, q.LateFinish, pd)-p.EarlyFinish)
-				binds := math.Abs(linkBound(l.Type, l.Lag, p.EarlyStart, p.EarlyFinish, qd)-q.EarlyStart) < cpmEps
-				class := classOf(p.Critical && q.Critical && binds, slack, threshold)
-				found = true
-				row.Slack = math.Min(row.Slack, slack)
-				if classRank[class] > classRank[row.Class] {
-					row.Class = class
+		fromStart, toFinish := l.Type == "ss" || l.Type == "sf", l.Type == "ff" || l.Type == "sf"
+		early, late := make([]float64, 0, len(from)), make([]float64, 0, len(to))
+		reached, need := math.Inf(-1), math.Inf(1) // among the critical leaves
+		for _, a := range from {
+			r := byID[a]
+			e := r.EarlyFinish
+			if fromStart {
+				e = r.EarlyStart
+			}
+			early = append(early, e)
+			if r.Critical {
+				reached = math.Max(reached, e)
+			}
+		}
+		for _, b := range to {
+			r := byID[b]
+			e, f := r.EarlyStart, r.LateStart
+			if toFinish {
+				e, f = r.EarlyFinish, r.LateFinish
+			}
+			late = append(late, f-l.Lag)
+			if r.Critical {
+				need = math.Min(need, e-l.Lag)
+			}
+		}
+		slices.Sort(late)
+		row := linkRow{From: l.From, To: l.To, Type: l.Type, Lag: l.Lag, Class: classNormal,
+			Slack: math.Max(0, late[0]-slices.Max(early))}
+		if math.Abs(reached-need) < cpmEps {
+			row.Class = classCritical
+		} else {
+			for _, e := range early { // near: some pair's slack is above 0 and within the threshold
+				i, _ := slices.BinarySearchFunc(late, e+cpmEps, func(f, at float64) int {
+					if f > at {
+						return 1
+					}
+					return -1
+				})
+				if i < len(late) && classOf(false, late[i]-e, threshold) == classNear {
+					row.Class = classNear
+					break
 				}
 			}
 		}
-		if found {
-			out = append(out, row)
-		}
+		out = append(out, row)
 	}
 	return out
+}
+
+func without(ids []uuid.UUID, id uuid.UUID) []uuid.UUID {
+	return slices.DeleteFunc(slices.Clone(ids), func(x uuid.UUID) bool { return x == id })
 }
 
 // defaultThreshold is the near-critical threshold when the project sets none:
@@ -573,7 +638,7 @@ func buildSchedule(tasks []calcTask, links []calcLink, start time.Time, end map[
 		m := set.dateEnd.Sub(start).Hours()/24 - finish
 		resp.MarginDays = &m
 	}
-	fillClasses(&resp, tasks, links, sched)
+	fillClasses(&resp, links, sched)
 	return resp
 }
 
@@ -596,8 +661,7 @@ func modeOrigin(mode string, start *time.Time) *time.Time {
 
 // fillClasses adds the tasks, their classes, the links and the path summary
 // to resp, whose ThresholdDays is set.
-func fillClasses(resp *scheduleResponse, tasks []calcTask, links []calcLink, sched []scheduleRow) {
-	_, _, leaves := leafIndex(tasks)
+func fillClasses(resp *scheduleResponse, links []calcLink, sched []scheduleRow) {
 	class := map[uuid.UUID]string{}
 	var path []scheduleRow
 	for _, r := range sched {
@@ -617,7 +681,7 @@ func fillClasses(resp *scheduleResponse, tasks []calcTask, links []calcLink, sch
 		c := class[r.ID]
 		if r.Summary { // its worst leaf
 			c = classNormal
-			for _, l := range leaves(r.ID, 0) {
+			for _, l := range r.Leaves {
 				if classRank[class[l]] > classRank[c] {
 					c = class[l]
 				}
@@ -627,7 +691,7 @@ func fillClasses(resp *scheduleResponse, tasks []calcTask, links []calcLink, sch
 			LateStart: r.LateStart, LateFinish: r.LateFinish, Slack: r.Slack, FreeSlack: r.FreeSlack, Drag: r.Drag,
 			Critical: r.Critical, Summary: r.Summary, Criticality: c})
 	}
-	for _, l := range scheduleLinks(tasks, links, sched, resp.ThresholdDays) {
+	for _, l := range scheduleLinks(links, sched, resp.ThresholdDays) {
 		resp.Links = append(resp.Links, scheduleLink{From: l.From, To: l.To, Type: l.Type, Lag: l.Lag, Slack: l.Slack, Criticality: l.Class})
 	}
 	slices.SortStableFunc(path, func(a, b scheduleRow) int {

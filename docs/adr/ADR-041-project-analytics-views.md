@@ -248,6 +248,16 @@ flowchart LR
   it (neither upstream nor downstream). Non-critical tasks have none. The
   method is the same for every relation type, so for ss/ff/sf links it is an
   upper bound, not the exact gain.
+- **Cost**: the whole schedule is O(V log V + E), for V tasks and E links, so
+  a 5,000-task plan answers in tens of milliseconds. Two choices keep it there,
+  in Go and TS alike. A link between two summaries doesn't become one link per
+  pair of leaves (A × B): the leaves meet at a *join point*, an internal
+  activity of no duration that never reaches the answer (A + B). And drag isn't
+  a graph walk per critical task: a zero-float task off the longest zero-float
+  chain has no drag, and one sweep settles that chain. Pitfall: a new
+  figure read from the links must look through the join points, as free float
+  does; the randomized tests (`schedule_random_test.go`, `pert.test.ts`)
+  compare every figure with the pairs spelled out.
 - The headline indicators' `critical_path_days` (the *Critical path (days)*
   Graph tile) is this same schedule's finish, from the same start, so the tile
   and the Gantt always agree. The risk severity (ADR-040) keeps its own
