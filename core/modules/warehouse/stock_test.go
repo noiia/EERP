@@ -272,6 +272,27 @@ func TestValidateMove_NegativeReported(t *testing.T) {
 	}
 }
 
+// A move's lines are stamped and checked together: each keeps its own done
+// quantity, and only the keys that end negative are reported.
+func TestValidateMove_SeveralLines(t *testing.T) {
+	f := stockSetup(t)
+	short := mkProduct(f.exec, f.me, ProductStocked)
+	f.receive(f.wa, 10, 1)
+	m, lines := f.move(MoveDelivery, &f.wa, nil, testLine{f.p, 4, nil}, testLine{short, 3, nil}, testLine{f.p, 5, nil})
+	f.exec(`UPDATE stock_move_line SET done_qty = 2 WHERE id = $1`, lines[2])
+	res := f.mustValidate(m)
+	if len(res.Negative) != 1 || res.Negative[0] != (QuantKey{LocationID: f.wa, ProductID: short}) {
+		t.Errorf("Negative %+v, want only the short product", res.Negative)
+	}
+	f.wantQuant(f.wa, 4, 4)
+	for i, want := range []float64{4, 3, 2} {
+		var done float64
+		if err := f.db.QueryRow(context.Background(), `SELECT done_qty FROM stock_move_line WHERE id = $1`, lines[i]).Scan(&done); err != nil || !near(done, want) {
+			t.Errorf("line %d done_qty %v %v, want %v", i, done, err, want)
+		}
+	}
+}
+
 func TestValidateMove_RevaluesOtherLocations(t *testing.T) {
 	f := stockSetup(t)
 	f.receive(f.wa, 10, 5)

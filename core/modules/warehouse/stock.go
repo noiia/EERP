@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"net/http"
 	"slices"
@@ -201,6 +202,7 @@ func ValidateMove(ctx context.Context, tx *orm.Tx, tenant, moveID uuid.UUID, at 
 	}
 	quantIDs, costs, costIDs := map[stockKey]uuid.UUID{}, map[stockKey]float64{}, map[stockKey]uuid.UUID{}
 	var stocked []moveLine
+	var stamped []uuid.UUID
 	for _, l := range lines {
 		if l.typ == ProductService {
 			continue
@@ -208,9 +210,7 @@ func ValidateMove(ctx context.Context, tx *orm.Tx, tenant, moveID uuid.UUID, at 
 		if l.done < 0 { // never trust stored data: the guard refuses it, a raw write might not
 			return res, fmt.Errorf("warehouse: line %s has a negative done quantity", l.id)
 		}
-		if _, err := tx.Exec(ctx, `UPDATE stock_move_line SET done_qty = $1, updated_at = now() WHERE id = $2`, l.done, l.id); err != nil {
-			return res, fmt.Errorf("warehouse: stamp done_qty: %w", err)
-		}
+		stamped = append(stamped, l.id)
 		if l.typ != ProductStocked {
 			continue // consumable: stamped, never quantified
 		}
@@ -221,6 +221,9 @@ func ValidateMove(ctx context.Context, tx *orm.Tx, tenant, moveID uuid.UUID, at 
 				costs[stockKey{owners[*loc], l.product, l.variant}] = 0
 			}
 		}
+	}
+	if _, err := tx.Exec(ctx, `UPDATE stock_move_line SET done_qty = COALESCE(done_qty, asked_qty), updated_at = now() WHERE id = ANY($1)`, stamped); err != nil {
+		return res, fmt.Errorf("warehouse: stamp done_qty: %w", err)
 	}
 	// Costs are locked before quants: a cost row guards every quant of its
 	// company and key, including the other locations the revaluation updates.
@@ -317,12 +320,12 @@ func ValidateMove(ctx context.Context, tx *orm.Tx, tenant, moveID uuid.UUID, at 
 			return res, fmt.Errorf("warehouse: revalue: %w", err)
 		}
 	}
+	negative, err := negativeQuants(ctx, tx, slices.Collect(maps.Values(quantIDs)))
+	if err != nil {
+		return res, err
+	}
 	for _, k := range sortedKeys(quantIDs) {
-		var negative bool
-		if err := tx.QueryRow(ctx, `SELECT negative FROM stock_quant WHERE id = $1`, quantIDs[k]).Scan(&negative); err != nil {
-			return res, fmt.Errorf("warehouse: read quant: %w", err)
-		}
-		if negative {
+		if negative[quantIDs[k]] {
 			res.Negative = append(res.Negative, QuantKey{LocationID: k.owner, ProductID: k.product, VariantID: k.variantPtr()})
 		}
 	}
@@ -331,6 +334,24 @@ func ValidateMove(ctx context.Context, tx *orm.Tx, tenant, moveID uuid.UUID, at 
 		return res, fmt.Errorf("warehouse: close move: %w", err)
 	}
 	return res, nil
+}
+
+// negativeQuants is the ids whose quant is negative.
+func negativeQuants(ctx context.Context, tx *orm.Tx, ids []uuid.UUID) (map[uuid.UUID]bool, error) {
+	rows, err := tx.Query(ctx, `SELECT id FROM stock_quant WHERE id = ANY($1) AND negative`, ids)
+	if err != nil {
+		return nil, fmt.Errorf("warehouse: read quants: %w", err)
+	}
+	defer rows.Close()
+	out := map[uuid.UUID]bool{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("warehouse: read quants: %w", err)
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
 }
 
 // CancelMove cancels a planned move; stock is untouched.
