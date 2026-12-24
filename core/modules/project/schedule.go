@@ -15,65 +15,6 @@ import (
 	"github.com/labstack/echo/v5"
 )
 
-// forwardPass is the PERT forward pass over the Kahn topological order,
-// adding extra[id] days to each task's duration. Each link constrains its
-// successor by its relation type and lag (linkBound); no start is before 0. It returns every task's
-// early start and finish, the project finish (the longest path, in days),
-// the topological order, and ok — false on a cycle. Links to unknown tasks
-// are ignored.
-func forwardPass(tasks []calcTask, links []calcLink, extra map[uuid.UUID]float64) (es, ef map[uuid.UUID]float64, finish float64, order []uuid.UUID, ok bool) {
-	dur := make(map[uuid.UUID]float64, len(tasks))
-	for _, t := range tasks {
-		dur[t.ID] = taskDays(t) + extra[t.ID]
-	}
-	deg := map[uuid.UUID]int{}
-	out := map[uuid.UUID][]calcLink{}
-	for id := range dur {
-		deg[id] = 0
-	}
-	for _, l := range links {
-		if _, a := dur[l.From]; !a {
-			continue
-		}
-		if _, b := dur[l.To]; !b {
-			continue
-		}
-		out[l.From] = append(out[l.From], l)
-		deg[l.To]++
-	}
-	var queue []uuid.UUID
-	for id, d := range deg {
-		if d == 0 {
-			queue = append(queue, id)
-		}
-	}
-	es = map[uuid.UUID]float64{}
-	ef = map[uuid.UUID]float64{}
-	order = make([]uuid.UUID, 0, len(dur))
-	finish, seen := 0.0, 0
-	for len(queue) > 0 {
-		id := queue[0]
-		queue = queue[1:]
-		order = append(order, id)
-		seen++
-		e := es[id] + dur[id]
-		ef[id] = e
-		if e > finish {
-			finish = e
-		}
-		for _, l := range out[id] {
-			n := l.To
-			if b := linkBound(l.Type, l.Lag, es[id], e, dur[n]); b > es[n] {
-				es[n] = b
-			}
-			if deg[n]--; deg[n] == 0 {
-				queue = append(queue, n)
-			}
-		}
-	}
-	return es, ef, finish, order, seen == len(dur)
-}
-
 // leafIndex indexes a task list: the tasks by id, each task's children, and
 // leaves(id, 0), the leaf tasks under id (itself when it has no children) — a
 // link to or from a summary task applies to each of them.
