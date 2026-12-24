@@ -522,8 +522,10 @@ func convertQuote(ctx context.Context, tx *orm.Tx, q Quote, lines []QuoteLine, c
 
 	locked := true
 	saleLines := make([]SaleLine, len(lines))
-	lineTaxes := make([][]SaleTax, len(lines))
-	var changed []string
+	changed, lineTaxes, err := changedLines(ctx, tx, q.TenantID, lines)
+	if err != nil {
+		return uuid.Nil, err
+	}
 	for i, l := range lines {
 		sl := SaleLine{
 			VariantID: l.VariantID, VariantName: l.VariantName, Quantity: l.Quantity,
@@ -532,19 +534,7 @@ func convertQuote(ctx context.Context, tx *orm.Tx, q Quote, lines []QuoteLine, c
 			PriceListID: l.PriceListID, PriceLocked: &locked,
 
 			TenantID: q.TenantID}
-		taxes, err := quoteLineTaxes(ctx, tx, q.TenantID, l.ID)
-		if err != nil {
-			return uuid.Nil, err
-		}
-		differs, err := taxesChanged(ctx, tx, q.TenantID, l.VariantID, taxes)
-		if err != nil {
-			return uuid.Nil, err
-		}
-		if differs {
-			changed = append(changed, l.VariantName)
-		}
-		lineTaxes[i] = taxes
-		sl.Subtotal, sl.Total = ComputeLineTotal(l.Quantity*l.UnitPrice, taxes, taxIncluded)
+		sl.Subtotal, sl.Total = ComputeLineTotal(l.Quantity*l.UnitPrice, lineTaxes[l.ID], taxIncluded)
 		saleLines[i] = sl
 	}
 	subtotal, taxAmount, total := sumLines(saleLines)
@@ -561,7 +551,7 @@ func convertQuote(ctx context.Context, tx *orm.Tx, q Quote, lines []QuoteLine, c
 		if err != nil {
 			return uuid.Nil, fmt.Errorf("sale: create invoice line from quote: %w", err)
 		}
-		if err := linkLineTaxes(ctx, orm.MustRepo[SaleLineTax](tx), q.TenantID, line.ID, lineTaxes[i]); err != nil {
+		if err := linkLineTaxes(ctx, orm.MustRepo[SaleLineTax](tx), q.TenantID, line.ID, lineTaxes[lines[i].ID]); err != nil {
 			return uuid.Nil, err
 		}
 	}

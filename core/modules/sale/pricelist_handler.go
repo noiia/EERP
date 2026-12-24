@@ -21,15 +21,15 @@ type docPricing struct {
 	Day        time.Time
 }
 
-// candidatesSQL loads every item of productID in a list that applies on $3 to
+// candidatesSQL loads every item of products $2 in a list that applies on $3 to
 // customer $4 (or a company it belongs to). A list with no live client is
 // general. NULL active/priority/min_quantity read as true/10/0.
 const candidatesSQL = `
-SELECT l.id, COALESCE(l.priority, 10), l.date_start, l.created_at,
+SELECT i.product_id, l.id, COALESCE(l.priority, 10), l.date_start, l.created_at,
        i.variant_id, COALESCE(i.min_quantity, 0), i.kind, i.price, i.discount_percent
   FROM price_list l
   JOIN price_list_item i ON i.price_list_id = l.id AND i.tenant_id = l.tenant_id AND i.deleted_at IS NULL
- WHERE l.tenant_id = $1 AND i.product_id = $2 AND l.deleted_at IS NULL AND COALESCE(l.active, true)
+ WHERE l.tenant_id = $1 AND i.product_id = ANY($2) AND l.deleted_at IS NULL AND COALESCE(l.active, true)
    AND (l.date_start IS NULL OR (l.date_start AT TIME ZONE 'UTC')::date <= $3::date)
    AND (l.date_end IS NULL OR (l.date_end AT TIME ZONE 'UTC')::date >= $3::date)
    AND (NOT EXISTS (SELECT 1 FROM price_list_client c
@@ -40,27 +40,35 @@ SELECT l.id, COALESCE(l.priority, 10), l.date_start, l.created_at,
                            SELECT cc.company_id FROM contact_company cc
                             WHERE cc.contact_id = $4 AND cc.tenant_id = l.tenant_id AND cc.deleted_at IS NULL))))`
 
+// priceCandidates is, by product, the price list items that may set a line's
+// price on the document (pickPrice chooses).
+func priceCandidates(ctx context.Context, ex orm.Executor, tenant uuid.UUID, doc docPricing, products []uuid.UUID) (map[uuid.UUID][]priceCandidate, error) {
+	rows, err := ex.Query(ctx, candidatesSQL, tenant, products, doc.Day, doc.CustomerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[uuid.UUID][]priceCandidate{}
+	for rows.Next() {
+		var product uuid.UUID
+		var c priceCandidate
+		if err := rows.Scan(&product, &c.ListID, &c.Priority, &c.DateStart, &c.CreatedAt,
+			&c.VariantID, &c.MinQuantity, &c.Kind, &c.Price, &c.DiscountPercent); err != nil {
+			return nil, err
+		}
+		out[product] = append(out[product], c)
+	}
+	return out, rows.Err()
+}
+
 // linePrice is the unit price of qty of variantID (of productID) on a
 // document, and the list that set it; base when no list matches.
 func linePrice(ctx context.Context, ex orm.Executor, tenant uuid.UUID, doc docPricing, productID, variantID uuid.UUID, qty, base float64) (float64, *uuid.UUID, error) {
-	rows, err := ex.Query(ctx, candidatesSQL, tenant, productID, doc.Day, doc.CustomerID)
+	cands, err := priceCandidates(ctx, ex, tenant, doc, []uuid.UUID{productID})
 	if err != nil {
 		return 0, nil, err
 	}
-	defer rows.Close()
-	var cands []priceCandidate
-	for rows.Next() {
-		var c priceCandidate
-		if err := rows.Scan(&c.ListID, &c.Priority, &c.DateStart, &c.CreatedAt,
-			&c.VariantID, &c.MinQuantity, &c.Kind, &c.Price, &c.DiscountPercent); err != nil {
-			return 0, nil, err
-		}
-		cands = append(cands, c)
-	}
-	if err := rows.Err(); err != nil {
-		return 0, nil, err
-	}
-	price, list := pickPrice(cands, variantID, qty, base)
+	price, list := pickPrice(cands[productID], variantID, qty, base)
 	return price, list, nil
 }
 

@@ -13,7 +13,6 @@ import (
 	"core/orm"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/labstack/echo/v5"
 )
 
@@ -40,23 +39,22 @@ func repriceQuote(ctx context.Context, tx *orm.Tx, tenant, id uuid.UUID, now tim
 	if err != nil {
 		return err
 	}
+	ids, variants := quoteLineRefs(lines)
+	prices, err := loadPrices(ctx, tx, tenant, doc, variants)
+	if err != nil {
+		return err
+	}
+	taxes, err := quoteLinesTaxes(ctx, tx, tenant, ids)
+	if err != nil {
+		return err
+	}
 	for i, l := range lines {
-		productID, base, ok, err := basePrice(ctx, tx, tenant, l.VariantID)
-		if err != nil {
-			return err
-		}
+		price, list, ok := prices.line(l.VariantID, l.Quantity)
 		if !ok {
 			continue // product gone: the line keeps its price
 		}
-		l.UnitPrice = base
-		if err := priceLine(ctx, tx, tenant, doc, productID, l.VariantID, l.Quantity, &l.UnitPrice, &l.PriceListID); err != nil {
-			return err
-		}
-		taxes, err := quoteLineTaxes(ctx, tx, tenant, l.ID)
-		if err != nil {
-			return err
-		}
-		l.Subtotal, l.Total = ComputeLineTotal(l.Quantity*l.UnitPrice, taxes, taxIncluded)
+		l.UnitPrice, l.PriceListID = price, list
+		l.Subtotal, l.Total = ComputeLineTotal(l.Quantity*l.UnitPrice, taxes[l.ID], taxIncluded)
 		if _, err := repo.Update(ctx, l, l.ID); err != nil {
 			return err
 		}
@@ -76,9 +74,19 @@ func repriceInvoice(ctx context.Context, tx *orm.Tx, tenant, id uuid.UUID, now t
 	}
 	doc := docPricingOf(inv.CustomerID, inv.PricingDate, inv.DeliveryDate, now)
 	repo := orm.MustRepo[SaleLine](tx)
-	links := orm.MustRepo[SaleLineTax](tx)
-	taxRepo := orm.MustRepo[SaleTax](tx)
 	lines, err := repo.FindAll(ctx, orm.Cond("invoice_id = $1 AND tenant_id = $2", id, tenant))
+	if err != nil {
+		return err
+	}
+	ids, variants := make([]uuid.UUID, len(lines)), make([]uuid.UUID, len(lines))
+	for i, l := range lines {
+		ids[i], variants[i] = l.ID, l.VariantID
+	}
+	prices, err := loadPrices(ctx, tx, tenant, doc, variants)
+	if err != nil {
+		return err
+	}
+	taxes, err := saleLinesTaxes(ctx, tx, tenant, ids)
 	if err != nil {
 		return err
 	}
@@ -86,30 +94,12 @@ func repriceInvoice(ctx context.Context, tx *orm.Tx, tenant, id uuid.UUID, now t
 		if l.PriceLocked != nil && *l.PriceLocked {
 			continue
 		}
-		productID, base, ok, err := basePrice(ctx, tx, tenant, l.VariantID)
-		if err != nil {
-			return err
-		}
+		price, list, ok := prices.line(l.VariantID, l.Quantity)
 		if !ok {
 			continue
 		}
-		l.UnitPrice = base
-		if err := priceLine(ctx, tx, tenant, doc, productID, l.VariantID, l.Quantity, &l.UnitPrice, &l.PriceListID); err != nil {
-			return err
-		}
-		linked, err := links.FindAll(ctx, orm.Cond("sale_line_id = $1 AND tenant_id = $2", l.ID, tenant))
-		if err != nil {
-			return err
-		}
-		ids := make([]uuid.UUID, len(linked))
-		for j, link := range linked {
-			ids[j] = link.SaleTaxID
-		}
-		taxes, err := ResolveTaxes(ctx, taxRepo, tenant, ids)
-		if err != nil {
-			return err
-		}
-		l.Subtotal, l.Total = ComputeLineTotal(l.Quantity*l.UnitPrice, taxes, taxIncluded)
+		l.UnitPrice, l.PriceListID = price, list
+		l.Subtotal, l.Total = ComputeLineTotal(l.Quantity*l.UnitPrice, taxes[l.ID], taxIncluded)
 		if _, err := repo.Update(ctx, l, l.ID); err != nil {
 			return err
 		}
@@ -121,24 +111,75 @@ func repriceInvoice(ctx context.Context, tx *orm.Tx, tenant, id uuid.UUID, now t
 	return err
 }
 
-// basePrice is a variant's catalog price and its product; ok is false when
-// the variant or its product no longer exists.
-func basePrice(ctx context.Context, ex orm.Executor, tenant, variantID uuid.UUID) (uuid.UUID, float64, bool, error) {
-	variant, err := findOwned(ctx, orm.MustRepo[warehouse.ProductVariant](ex), variantID, tenant)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return uuid.Nil, 0, false, nil
+// quoteLineRefs is the lines' own ids and their variants'.
+func quoteLineRefs(lines []QuoteLine) (ids, variants []uuid.UUID) {
+	for _, l := range lines {
+		ids, variants = append(ids, l.ID), append(variants, l.VariantID)
 	}
+	return ids, variants
+}
+
+// catalogEntry is a variant's product and catalog price.
+type catalogEntry struct {
+	product uuid.UUID
+	price   float64
+}
+
+// catalog loads the variants' entries; one whose variant or product no longer
+// exists is absent.
+func catalog(ctx context.Context, ex orm.Executor, tenant uuid.UUID, variantIDs []uuid.UUID) (map[uuid.UUID]catalogEntry, error) {
+	variants, err := orm.MustRepo[warehouse.ProductVariant](ex).FindAll(ctx, orm.Cond("id = ANY($1) AND tenant_id = $2", variantIDs, tenant))
 	if err != nil {
-		return uuid.Nil, 0, false, err
+		return nil, err
 	}
-	product, err := findOwned(ctx, orm.MustRepo[warehouse.Product](ex), variant.ProductID, tenant)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return uuid.Nil, 0, false, nil
+	productIDs := make([]uuid.UUID, len(variants))
+	for i, v := range variants {
+		productIDs[i] = v.ProductID
 	}
+	products, err := orm.MustRepo[warehouse.Product](ex).FindAll(ctx, orm.Cond("id = ANY($1) AND tenant_id = $2", productIDs, tenant))
 	if err != nil {
-		return uuid.Nil, 0, false, err
+		return nil, err
 	}
-	return product.ID, resolveUnitPrice(product, variant), true, nil
+	byID := make(map[uuid.UUID]warehouse.Product, len(products))
+	for _, p := range products {
+		byID[p.ID] = p
+	}
+	out := make(map[uuid.UUID]catalogEntry, len(variants))
+	for _, v := range variants {
+		if p, ok := byID[v.ProductID]; ok {
+			out[v.ID] = catalogEntry{p.ID, resolveUnitPrice(p, v)}
+		}
+	}
+	return out, nil
+}
+
+// docPrices prices a whole document's lines from three reads.
+type docPrices struct {
+	catalog    map[uuid.UUID]catalogEntry
+	candidates map[uuid.UUID][]priceCandidate // by product
+}
+
+func loadPrices(ctx context.Context, ex orm.Executor, tenant uuid.UUID, doc docPricing, variantIDs []uuid.UUID) (p docPrices, err error) {
+	if p.catalog, err = catalog(ctx, ex, tenant, variantIDs); err != nil {
+		return p, err
+	}
+	products := make([]uuid.UUID, 0, len(p.catalog))
+	for _, e := range p.catalog {
+		products = append(products, e.product)
+	}
+	p.candidates, err = priceCandidates(ctx, ex, tenant, doc, products)
+	return p, err
+}
+
+// line is the unit price of qty of variantID and the list that set it; ok is
+// false when the variant or its product no longer exists.
+func (p docPrices) line(variantID uuid.UUID, qty float64) (price float64, list *uuid.UUID, ok bool) {
+	e, ok := p.catalog[variantID]
+	if !ok {
+		return 0, nil, false
+	}
+	price, list = pickPrice(p.candidates[e.product], variantID, qty, e.price)
+	return price, list, true
 }
 
 func (h *WorkflowHandler) taxIncluded(ctx context.Context, identity auth.Identity) (bool, error) {
@@ -238,19 +279,30 @@ func retaxQuote(ctx context.Context, tx *orm.Tx, tenant, id uuid.UUID, taxInclud
 	if err != nil {
 		return err
 	}
+	ids, variants := quoteLineRefs(lines)
+	entries, err := catalog(ctx, tx, tenant, variants)
+	if err != nil {
+		return err
+	}
+	productOf := make(map[uuid.UUID]uuid.UUID, len(entries))
+	for v, e := range entries {
+		productOf[v] = e.product
+	}
+	current, err := variantsTaxes(ctx, tx, tenant, productOf)
+	if err != nil {
+		return err
+	}
+	kept, err := quoteLinesTaxes(ctx, tx, tenant, ids)
+	if err != nil {
+		return err
+	}
 	for i, l := range lines {
-		var taxes []SaleTax
-		productID, _, ok, err := basePrice(ctx, tx, tenant, l.VariantID)
-		if err != nil {
-			return err
-		}
-		if ok {
-			taxes, err = relinkQuoteLineTaxes(ctx, tx, tenant, l.ID, productID, l.VariantID)
-		} else {
-			taxes, err = quoteLineTaxes(ctx, tx, tenant, l.ID)
-		}
-		if err != nil {
-			return err
+		taxes := kept[l.ID]
+		if _, ok := entries[l.VariantID]; ok {
+			taxes = current[l.VariantID]
+			if err := replaceQuoteLineTaxes(ctx, tx, tenant, l.ID, taxes); err != nil {
+				return err
+			}
 		}
 		l.Subtotal, l.Total = ComputeLineTotal(l.Quantity*l.UnitPrice, taxes, taxIncluded)
 		if _, err := repo.Update(ctx, l, l.ID); err != nil {
@@ -286,19 +338,12 @@ func (h *WorkflowHandler) TaxCheckQuote(c *echo.Context) error {
 	if err != nil {
 		return reply(c, err)
 	}
-	changed := []string{}
-	for _, l := range lines {
-		taxes, err := quoteLineTaxes(ctx, h.db, identity.TenantID, l.ID)
-		if err != nil {
-			return reply(c, err)
-		}
-		differs, err := taxesChanged(ctx, h.db, identity.TenantID, l.VariantID, taxes)
-		if err != nil {
-			return reply(c, err)
-		}
-		if differs {
-			changed = append(changed, l.VariantName)
-		}
+	changed, _, err := changedLines(ctx, h.db, identity.TenantID, lines)
+	if err != nil {
+		return reply(c, err)
+	}
+	if changed == nil {
+		changed = []string{} // [] on the wire, not null
 	}
 	return h.answer(c, quoteKind, identity.TenantID, id, map[string]any{"changed": changed})
 }
