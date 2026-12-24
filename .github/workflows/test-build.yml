@@ -81,16 +81,19 @@ jobs:
   test:
     uses: ./.github/workflows/test-check.yml
 
-  # 1b. README coverage badges: once every check has passed on a push to main,
-  # rewrite the badges with the figures this run measured and commit them
-  # (.github/scripts/update-coverage-badges.py). main only: GitHub shows main's
-  # README, and badge commits on dev too would make every dev → main merge conflict
-  # on the same lines. A push made with
-  # GITHUB_TOKEN triggers no workflow, so this never loops. A concurrent push to the
-  # branch is rebased over; if the push still loses the race, the next run catches up.
+  # 1b. README coverage badges: once every check has passed on the dev → main pull
+  # request, rewrite the badges with the figures this run measured (on the merge
+  # result, so what main will hold) and commit them on dev: they reach main with the
+  # merge, since main's ruleset refuses direct pushes. A push made with GITHUB_TOKEN
+  # triggers no workflow, so this never loops. No [skip ci] in the message: a squash
+  # merge would copy it into main's commit and skip main's own build. A concurrent
+  # push to dev is rebased over; if the push still loses the race, the PR's next run
+  # catches up.
   coverage-badges:
     needs: test
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: >-
+      github.event_name == 'pull_request' && github.base_ref == 'main' && github.head_ref == 'dev'
+      && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -100,7 +103,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ github.ref_name }}
+          ref: dev
       - name: rewrite the badges
         run: |
           python3 .github/scripts/update-coverage-badges.py README.md \
@@ -113,8 +116,8 @@ jobs:
           git diff --quiet README.md && { echo "Badges unchanged."; exit 0; }
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "docs(readme): update coverage badges [skip ci]" README.md
-          git pull --rebase origin "${{ github.ref_name }}" && git push origin "HEAD:${{ github.ref_name }}"
+          git commit -m "docs(readme): update coverage badges" README.md
+          git pull --rebase origin dev && git push origin HEAD:dev
 
   # 2. Version of this build (.github/scripts/next-version.sh): the latest vX.Y.Z
   # tag with its minor bumped, 0.101.0 at the earliest. Only when an image will be

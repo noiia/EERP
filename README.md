@@ -1,6 +1,6 @@
 # EERP
 
-<!-- Coverage badges are rewritten by CI after every successful test run on main
+<!-- Coverage badges are rewritten by CI after a successful test run on a dev → main PR
      (the `coverage-badges` job of .github/workflows/test-build.yml,
      .github/scripts/update-coverage-badges.py) — don't edit them by hand. The other
      badges are static: refresh them by hand when versions or test counts move. -->
