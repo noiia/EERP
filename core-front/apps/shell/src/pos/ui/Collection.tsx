@@ -173,6 +173,7 @@ export function Collection({ boot, basket, onChange, onPay, header, search }: {
       </Stack>
       {search && <LinearProgress aria-label={t('Updating the products')} />}
       <Stack direction="row" sx={{ flex: 1, minHeight: 0 }}>
+        {/* Scroll container stays separate from the CSS grid: a definite-height grid shrinks overflow:hidden auto rows down to 0px when many items overflow. */}
         <Box
           ref={scroller}
           sx={{
@@ -181,12 +182,17 @@ export function Collection({ boot, basket, onChange, onPay, header, search }: {
             overflowY: 'auto',
             backgroundColor: 'background.default',
             p: { xs: 1.5, sm: 2 },
-            display: 'grid',
-            gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', sm: 'repeat(auto-fill, minmax(164px, 1fr))' },
-            gap: { xs: 1.5, sm: 2 },
-            alignContent: 'start',
           }}
         >
+          <Box
+            sx={{
+              display: 'grid',
+              gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', sm: 'repeat(auto-fill, minmax(164px, 1fr))' },
+              gridAutoRows: 'max-content',
+              gap: { xs: 1.5, sm: 2 },
+              alignContent: 'start',
+            }}
+          >
           {shown.slice(0, limit).map((p) => (
             <ButtonBase
               key={p.id}
@@ -255,6 +261,7 @@ export function Collection({ boot, basket, onChange, onPay, header, search }: {
           ))}
           {limit < shown.length && <Box ref={sentinel} data-testid="more-products" sx={{ gridColumn: '1 / -1', height: 1 }} />}
           {shown.length === 0 && <Typography color="text.secondary"><T text={asking ? 'Searching…' : 'No product matches.'} /></Typography>}
+          </Box>
         </Box>
         {!narrow && <Box sx={{ width: 380, bgcolor: 'background.paper', borderLeft: 1, borderColor: 'divider' }}>{basketView}</Box>}
       </Stack>

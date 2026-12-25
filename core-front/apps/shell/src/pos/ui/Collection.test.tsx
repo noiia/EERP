@@ -344,4 +344,16 @@ describe('Collection', () => {
     const css = Array.from(document.querySelectorAll('style')).map((el) => el.textContent ?? '').join('\n')
     expect(css).toMatch(/repeat\(auto-fill,\s*minmax\(164px,\s*1fr\)\)/)
   })
+
+  it('isolates the scrolling container from the CSS grid and pins grid-auto-rows so overflow-hidden tiles never collapse to hairline rows', () => {
+    render(<Harness />)
+    const grid = tile(/^Miel/).parentElement!
+    const gridStyles = getComputedStyle(grid)
+    expect(gridStyles.display).toBe('grid')
+    expect(gridStyles.gridAutoRows).toBe('max-content')
+    // The scroll container must wrap the grid (not be the grid itself), so CSS Grid
+    // never has a definite viewport height that compresses overflow:hidden rows to 0px.
+    expect(gridStyles.overflowY).not.toBe('auto')
+    expect(getComputedStyle(grid.parentElement!).overflowY).toBe('auto')
+  })
 })
