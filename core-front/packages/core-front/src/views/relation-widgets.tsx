@@ -1276,6 +1276,10 @@ export function RelationTagsWidget({
   const [error, setError] = useState<string | null>(null)
   const cancelledOptimisticRef = useRef<Set<string>>(new Set())
   const optimisticSeqRef = useRef(0)
+  const recordIdRef = useRef(recordId)
+  useEffect(() => {
+    recordIdRef.current = recordId
+  }, [recordId])
   const fieldError = useFieldError(field.name)
   const helperId = useId()
   const [createOpen, setCreateOpen] = useState(false)
@@ -1388,16 +1392,20 @@ export function RelationTagsWidget({
       onChange({ ...pending, toLink: [...pending.toLink, option] })
       return
     }
+    const targetRecordId = recordId
     const tempId = `optimistic:${++optimisticSeqRef.current}`
     setLinks((prev) => [...prev, { junctionId: tempId, related: option }])
-    trackSave(() => ops.create(via, { [cols.own]: recordId, [cols.related]: option.id }))
+    trackSave(() => ops.create(via, { [cols.own]: targetRecordId, [cols.related]: option.id }))
       .then((junction) => {
         if (cancelledOptimisticRef.current.delete(tempId)) {
-          trackSave(() => ops.remove(via, junction.id)).catch((e: unknown) =>
-            setError(e instanceof Error ? e.message : String(e)),
-          )
+          trackSave(() => ops.remove(via, junction.id)).catch((e: unknown) => {
+            if (recordIdRef.current === targetRecordId) {
+              setError(e instanceof Error ? e.message : String(e))
+            }
+          })
           return
         }
+        if (recordIdRef.current !== targetRecordId) return
         setLinks((prev) =>
           prev.map((l) => (l.junctionId === tempId ? { ...l, junctionId: junction.id } : l)),
         )
@@ -1406,6 +1414,7 @@ export function RelationTagsWidget({
       })
       .catch((e: unknown) => {
         cancelledOptimisticRef.current.delete(tempId)
+        if (recordIdRef.current !== targetRecordId) return
         setLinks((prev) => prev.filter((l) => l.junctionId !== tempId))
         setError(e instanceof Error ? e.message : String(e))
       })
@@ -1432,6 +1441,7 @@ export function RelationTagsWidget({
       setLinks((prev) => prev.filter((l) => l.junctionId !== link.junctionId))
       return
     }
+    const targetRecordId = recordId
     let removedIndex = -1
     setLinks((prev) => {
       const idx = prev.findIndex((l) => l.junctionId === link.junctionId)
@@ -1441,10 +1451,12 @@ export function RelationTagsWidget({
     })
     trackSave(() => ops.remove(via, link.junctionId))
       .then(() => {
+        if (recordIdRef.current !== targetRecordId) return
         setError(null)
         onLinksChange?.()
       })
       .catch((e: unknown) => {
+        if (recordIdRef.current !== targetRecordId) return
         setLinks((prev) => {
           if (
             prev.some((l) => l.junctionId === link.junctionId || l.related.id === link.related.id)

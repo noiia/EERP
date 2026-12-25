@@ -85,7 +85,7 @@ export function DiagramSkeleton({ label }: { label?: string }) {
     >
       <Skeleton animation="wave" variant="rounded" width={160} height={64} />
       <Box aria-hidden sx={{ width: 2, height: 20, bgcolor: 'divider' }} />
-      <Stack direction="row" spacing={3} sx={{ flexWrap: 'wrap', justifyContent: 'center' }}>
+      <Stack direction="row" spacing={3} useFlexGap sx={{ flexWrap: 'wrap', justifyContent: 'center' }}>
         <Skeleton animation="wave" variant="rounded" width={160} height={64} />
         <Skeleton animation="wave" variant="rounded" width={160} height={64} />
       </Stack>

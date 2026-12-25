@@ -113,7 +113,7 @@ export function ProductsSection({
     try {
       await trackSave(() => client.setVisibility(p.id, nextHidden))
       confirmedHiddenRef.current.set(p.id, nextHidden)
-      void Promise.resolve(refreshCatalog()).catch(fail)
+      void Promise.resolve().then(() => refreshCatalog()).catch(fail)
     } catch (e) {
       if (toggleSeq.current.get(p.id) === seq) {
         const confirmed = confirmedHiddenRef.current.get(p.id)

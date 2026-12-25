@@ -710,7 +710,7 @@ describe('EntityView', () => {
 
       const ops: ChatterOps = {
         list: vi.fn(async () => []),
-        create: vi.fn(async () => ({ id: 'm1', author_id: 'u1', author_name: 'Ada', kind: 'comment', body: '', created_at: '' }) as ChatterMessageRecord),
+        create: vi.fn(async () => ({ id: 'm1', authorId: 'u1', author: 'Ada', kind: 'message' as const, body: '', createdAt: '' })),
       }
       rerender(
         <ChatterOpsProvider ops={ops}>

@@ -23,6 +23,7 @@ function mount() {
 }
 
 beforeEach(() => {
+  useSaveFeedbackStore.setState({ pending: 0, savedAt: null })
   for (const f of [listRecordsPage, client.setVisibility, client.setVisibilityBulk, refreshCatalog]) f.mockReset()
   listRecordsPage.mockResolvedValue(page([rec(1, { name: 'Miel', reference: 'REF-1' }), rec(2, { name: 'Pain', pos_hidden: true })], 2))
   client.setVisibility.mockResolvedValue(undefined)

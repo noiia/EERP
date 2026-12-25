@@ -38,7 +38,7 @@ export function SlotPicker({ eventId, timeZone, defaults }: {
       </Stack>
       {slots === null
         ? (
-          <Stack role="status" aria-busy="true" aria-label={t('Loading')} direction="row" spacing={1} sx={{ flexWrap: 'wrap' }}>
+          <Stack role="status" aria-busy="true" aria-label={t('Loading')} direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
             {[0, 1, 2, 3].map((i) => (
               <Skeleton key={i} animation="wave" variant="rounded" width={72} height={32} />
             ))}

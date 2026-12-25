@@ -20,6 +20,10 @@ import { fieldWidget, type WidgetProps } from './widgets'
 import { ApiError } from '../api/errors'
 import { useSaveFeedbackStore } from './save-feedback'
 
+beforeEach(() => {
+  useSaveFeedbackStore.setState({ pending: 0, savedAt: null })
+})
+
 // Relation widgets against stubbed RelationOps (the bound Server Actions the
 // host provides): search set/unset, wizard select round-trip, tags add/remove
 // over junction fixtures, o2m scoped rows.
@@ -530,6 +534,63 @@ describe('relation/tags (many2many)', () => {
     expect(labels).toEqual(['Acme', 'Globex'])
     expect(await screen.findByRole('alert')).toHaveTextContent('remove failed')
     expect(useSaveFeedbackStore.getState().pending).toBe(0)
+  })
+
+  it('ignores a rejected unlink from a previous record after switching recordId', async () => {
+    let failRemove!: (e: Error) => void
+    const remove = vi.fn(
+      () => new Promise<void>((_resolve, reject) => { failRemove = reject }),
+    )
+    const ops = stubOps({
+      list: vi.fn(async (entity: string, opts?: { filter?: Record<string, unknown> }) => {
+        if (entity === 'crm_tag') {
+          if (opts?.filter?.crm_id === 'r1') return [junctions[0]]
+          if (opts?.filter?.crm_id === 'r2') return [{ id: 'j2', crm_id: 'r2', tag_id: 'c2' }]
+          return []
+        }
+        return companies
+      }),
+      remove,
+    })
+    const Widget = fieldWidget(tagsField)
+    const { rerender } = render(
+      <RelationOpsProvider ops={ops}>
+        <Widget
+          field={tagsField}
+          value={null}
+          onChange={vi.fn()}
+          onChangeField={vi.fn()}
+          entity="crm"
+          recordId="r1"
+        />
+      </RelationOpsProvider>,
+    )
+
+    expect(await screen.findByText('Acme')).toBeInTheDocument()
+    const tag = screen.getByText('Acme').closest('.MuiChip-root')!
+    fireEvent.click(tag.querySelector('.MuiChip-deleteIcon')!)
+    expect(screen.queryByText('Acme')).not.toBeInTheDocument()
+    expect(remove).toHaveBeenCalledWith('crm_tag', 'j1')
+
+    rerender(
+      <RelationOpsProvider ops={ops}>
+        <Widget
+          field={tagsField}
+          value={null}
+          onChange={vi.fn()}
+          onChangeField={vi.fn()}
+          entity="crm"
+          recordId="r2"
+        />
+      </RelationOpsProvider>,
+    )
+    expect(await screen.findByText('Globex')).toBeInTheDocument()
+
+    failRemove(new Error('r1 remove failed'))
+    await waitFor(() => expect(useSaveFeedbackStore.getState().pending).toBe(0))
+    expect(screen.queryByText('Acme')).not.toBeInTheDocument()
+    expect(screen.getByText('Globex')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('loads junction rows as tags and unlinks by deleting the junction row', async () => {
