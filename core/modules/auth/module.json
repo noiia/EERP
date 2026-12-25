@@ -3,6 +3,7 @@
     "type": "go",
     "name": "auth",
     "display_name": "Accounts",
+    "menu_icon": "shield-halved",
     "version": "0.0.1",
     "author": "Edwin Lecomte",
     "description": "User accounts, roles and permissions",

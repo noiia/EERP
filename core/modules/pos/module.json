@@ -12,7 +12,7 @@
     "display_name": "Point of Sale",
     "id": "pos",
     "menu_color": "#d9534f",
-    "menu_icon": "shopping-cart",
+    "menu_icon": "cart-shopping",
     "name": "pos",
     "static_files": {
         "views": [

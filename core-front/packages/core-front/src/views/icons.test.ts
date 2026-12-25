@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { faHandshake } from '@fortawesome/free-solid-svg-icons'
+import { faAnchor } from '@fortawesome/free-solid-svg-icons'
 import { byPrefixAndName, registerIcons } from './icons'
 import { solidIcon } from './solid-icon'
 
@@ -8,12 +8,12 @@ describe('byPrefixAndName', () => {
     expect(byPrefixAndName.fas['xmark']?.iconName).toBe('xmark')
     expect(byPrefixAndName.fas['eye-slash']?.iconName).toBe('eye-slash')
     // Not every Solid icon: the full set is what this list keeps out of the bundle.
-    expect(byPrefixAndName.fas['handshake']).toBeUndefined()
+    expect(byPrefixAndName.fas['anchor']).toBeUndefined()
   })
 
   it('registerIcons adds an icon to the lookup', () => {
-    registerIcons(faHandshake)
-    expect(byPrefixAndName.fas['handshake']).toBe(faHandshake)
+    registerIcons(faAnchor)
+    expect(byPrefixAndName.fas['anchor']).toBe(faAnchor)
   })
 })
 

@@ -3,6 +3,7 @@
     "type": "go",
     "name": "notify",
     "display_name": "Notifications",
+    "menu_icon": "bell",
     "version": "0.0.1",
     "author": "Edwin Lecomte",
     "description": "Core notifications: global activities and personal notifications.",
