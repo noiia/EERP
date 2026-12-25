@@ -288,4 +288,30 @@ describe('Collection', () => {
       vi.unstubAllGlobals()
     }
   })
+
+  it('searches accurately by accented name and reference across consecutive queries on a large catalog', () => {
+    const many: BootProduct[] = Array.from({ length: 500 }, (_, i) => ({
+      ...products[0]!,
+      id: `p-${i}`,
+      name: i === 42 ? 'Éclair Café' : i === 317 ? 'Crème Brûlée' : `Article ${String(i).padStart(3, '0')}`,
+      reference: i === 42 ? 'ECL-042' : i === 317 ? 'CRM-317' : `REF-${String(i).padStart(4, '0')}`,
+    }))
+    render(<Collection boot={{ ...boot, products: many }} basket={[]} onChange={() => {}} onPay={() => {}} />)
+    const search = screen.getByLabelText('Search products…')
+
+    fireEvent.change(search, { target: { value: 'eclair cafe' } })
+    expect(tile(/^Éclair Café/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Crème Brûlée/ })).toBeNull()
+
+    fireEvent.change(search, { target: { value: 'CREME BRULEE' } })
+    expect(tile(/^Crème Brûlée/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Éclair Café/ })).toBeNull()
+
+    fireEvent.change(search, { target: { value: 'ref-0499' } })
+    expect(tile(/^Article 499/)).toBeInTheDocument()
+
+    // Ensure queries cannot bleed across the name/reference boundary.
+    fireEvent.change(search, { target: { value: 'cafeecl' } })
+    expect(screen.getByText('No product matches.')).toBeInTheDocument()
+  })
 })

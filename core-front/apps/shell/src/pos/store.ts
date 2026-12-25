@@ -26,12 +26,17 @@ export class AlreadyCancelled extends Error {
   constructor(ref: string) { super(`ticket ${ref} is already cancelled`); this.name = 'AlreadyCancelled' }
 }
 
+const productNameCollator = new Intl.Collator(undefined, { sensitivity: 'base' })
+
 /** Applies a `since` answer to the cached catalog: changed products replace theirs, removed ones go. */
 export function mergeCatalog(cached: Bootstrap, delta: Bootstrap): Bootstrap {
+  if (delta.products.length === 0 && (delta.removed?.length ?? 0) === 0) {
+    return { ...delta, products: cached.products, removed: [] }
+  }
   const byId = new Map(cached.products.map((p) => [p.id, p]))
   for (const id of delta.removed ?? []) byId.delete(id)
   for (const p of delta.products) byId.set(p.id, p)
-  const products = [...byId.values()].sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+  const products = [...byId.values()].sort((a, b) => productNameCollator.compare(a.name, b.name) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
   return { ...delta, products, removed: [] }
 }
 
@@ -40,6 +45,8 @@ export class OtherDatabase extends Error {
   constructor(public database: string) { super('The server runs another database: reload the till'); this.name = 'OtherDatabase' }
 }
 
+/** First cold-start page for fast till unlock; subsequent pages use CATALOG_PAGE. */
+export const INITIAL_CATALOG_PAGE = 200
 /** Products per download step. */
 export const CATALOG_PAGE = 2000
 type CatalogStore = Pick<PosStore, 'catalog' | 'saveCatalog'>
@@ -60,7 +67,8 @@ async function catalogStep(store: CatalogStore, bootstrap: PosClient['bootstrap'
   const cached = await store.catalog(marketId)
   const since = cached?.synced_at
   const after = cached?.next ?? undefined
-  const fresh = await bootstrap(marketId, since, { after, limit: CATALOG_PAGE })
+  const limit = cached ? CATALOG_PAGE : INITIAL_CATALOG_PAGE
+  const fresh = await bootstrap(marketId, since, { after, limit })
   if (fresh.database && storeName(fresh.database) !== storeName(database)) throw new OtherDatabase(fresh.database)
   const b = mergeCatalog(cached && (since || after) ? cached : { ...fresh, products: [] }, fresh)
   const syncedAt = after ? cached?.pending_synced_at : fresh.synced_at

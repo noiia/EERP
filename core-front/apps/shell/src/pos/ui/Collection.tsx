@@ -124,14 +124,15 @@ export function Collection({ boot, basket, onChange, onPay, header, search }: {
   const [picking, setPicking] = useState<BootProduct | null>(null)
   const [drawer, setDrawer] = useState(false)
   const m = (c: number) => money(c, boot.currency)
+  const indexedProducts = useMemo(() => boot.products.map((product) => ({ product, key: `${fold(product.name)}\0${fold(product.reference)}` })), [boot.products])
   const shown = useMemo(() => {
     const f = fold(q.trim())
     if (!f) return boot.products
-    const local = boot.products.filter((p) => fold(p.name).includes(f) || fold(p.reference).includes(f))
+    const local = indexedProducts.filter((entry) => entry.key.includes(f)).map((entry) => entry.product)
     if (!search || found?.q !== q.trim()) return local
     const ids = new Set(found.products.map((p) => p.id)) // the server's copy is the newer one
     return [...found.products, ...local.filter((p) => !ids.has(p.id))]
-  }, [q, boot.products, search, found])
+  }, [q, boot.products, indexedProducts, search, found])
   const asking = Boolean(search && q.trim() && found?.q !== q.trim())
   useEffect(() => {
     const text = q.trim()
