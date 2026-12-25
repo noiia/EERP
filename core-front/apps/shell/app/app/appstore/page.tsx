@@ -1,7 +1,7 @@
 import Container from '@mui/material/Container'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
-import { ErrorAlert, T, type ViewDescriptor } from '@eerp/core-front'
+import { ErrorAlert, layout, T, type ViewDescriptor } from '@eerp/core-front'
 import { createServerApiClient, moduleRegistry, serializeError, toApiError } from '@eerp/core-front/server'
 // Side-effect import: registers every module's FrontModule (see [id]/page.tsx).
 import '@/generated/generated-modules'
@@ -25,7 +25,11 @@ export default async function AppStorePage() {
   }
 
   return (
-    <Container maxWidth={false} disableGutters>
+    <Container
+      maxWidth={false}
+      disableGutters
+      sx={{ maxWidth: layout.hubMaxWidth, width: '100%', mx: 'auto' }}
+    >
       <Stack spacing={3}>
         <Typography variant="h4" component="h1">
           <T text="Appstore" />

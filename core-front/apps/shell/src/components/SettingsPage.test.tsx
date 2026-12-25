@@ -15,6 +15,18 @@ describe('SettingsPage', () => {
     expect(root).toHaveStyle({ marginLeft: 'auto', marginRight: 'auto' })
   })
 
+  it('hub caps hub/dashboard pages at 1080px, centered', () => {
+    render(
+      <SettingsPage variant="hub">
+        <p>hub</p>
+      </SettingsPage>,
+    )
+    const root = screen.getByText('hub').parentElement
+    expect(root).toHaveAttribute('data-settings-variant', 'hub')
+    expect(root).toHaveStyle({ maxWidth: '1080px', width: '100%' })
+    expect(root).toHaveStyle({ marginLeft: 'auto', marginRight: 'auto' })
+  })
+
   it('wide is full width by default, for tables, grids and multi-section layouts', () => {
     const { rerender } = render(
       <SettingsPage>

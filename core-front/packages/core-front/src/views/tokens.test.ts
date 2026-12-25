@@ -152,7 +152,11 @@ describe('design tokens', () => {
   })
 
   it('exposes layout measures the renderers consume', () => {
-    expect(layout.formMaxWidth).toBeGreaterThan(0)
+    expect(layout.formMaxWidth).toBe(560)
+    expect(layout.homeMaxWidth).toBe(920)
+    expect(layout.hubMaxWidth).toBe(1080)
+    expect(layout.simpleFormMaxWidth).toBe(820)
+    expect(layout.contentMaxWidth).toBe(1280)
     expect(layout.gridRowHeight).toBeGreaterThan(0)
   })
 

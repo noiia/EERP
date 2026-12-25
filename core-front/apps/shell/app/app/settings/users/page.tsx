@@ -26,8 +26,8 @@ export default async function UsersSettingsPage() {
   } as unknown as EntityActions<AnyRecord>
 
   return (
-    // Wide: the users dashboard is a grid of count cards.
-    <SettingsPage variant="wide">
+    // Hub: the users dashboard is a grid of count cards.
+    <SettingsPage variant="hub">
       <Stack spacing={3}>
         <Box
           sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2 }}

@@ -173,6 +173,12 @@ export const tabularNums = 'tabular-nums' as const
 export const layout = {
   /** Max width of a single-column data-entry form. */
   formMaxWidth: 560,
+  /** Max width of the home launcher grid. */
+  homeMaxWidth: 920,
+  /** Max width of hub, dashboard and catalog pages. */
+  hubMaxWidth: 1080,
+  /** Max width of a simple single-column form without chatter or wide widgets. */
+  simpleFormMaxWidth: 820,
   /** Max readable width for centered page content. */
   contentMaxWidth: 1280,
   /** Compact grid row height (px) for data density. */

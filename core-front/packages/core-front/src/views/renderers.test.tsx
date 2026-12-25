@@ -51,7 +51,7 @@ import { moduleRegistry } from '../registry'
 import { menuActionRegistry, registerMenuAction } from './menu-actions'
 import { useRecordLabelStore } from './record-label-store'
 import { RelationOpsProvider, type RelationOps, type RelationRecord } from './relation-ops'
-import { CreateBar, EntityView, newFormSeed } from './renderers'
+import { CreateBar, EntityView, isWideFormDescriptor, newFormSeed } from './renderers'
 import { useSessionStore, type Identity } from './session-store'
 import { useUiStore } from './ui-store'
 import { useUndoToastStore } from './undo-toast'
@@ -489,6 +489,209 @@ describe('EntityView', () => {
     expect(form).toHaveStyle({ maxWidth: '100%', width: '100%' })
     expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument()
+  })
+
+  describe('adaptive width centering', () => {
+    const simpleForm: ViewDescriptor<Contact & { email: string }> = {
+      entity: 'crm',
+      viewType: 'form',
+      fields: [
+        { name: 'name', label: 'Name', type: 'text' },
+        { name: 'email', label: 'Email', type: 'text' },
+      ],
+      layout: [
+        {
+          kind: 'group',
+          columns: 1,
+          children: [
+            { kind: 'field', name: 'name' },
+            { kind: 'field', name: 'email' },
+          ],
+        },
+      ],
+    }
+
+    it('isWideFormDescriptor detects simple vs wide forms', () => {
+      expect(isWideFormDescriptor(simpleForm, false)).toBe(false)
+      expect(isWideFormDescriptor(simpleForm, true)).toBe(true)
+
+      expect(
+        isWideFormDescriptor(
+          {
+            ...simpleForm,
+            layout: [
+              {
+                kind: 'notebook',
+                children: [{ kind: 'page', title: 'Main', children: [{ kind: 'field', name: 'name' }] }],
+              },
+            ],
+          },
+          false,
+        ),
+      ).toBe(true)
+
+      expect(
+        isWideFormDescriptor(
+          {
+            ...simpleForm,
+            layout: [
+              {
+                kind: 'group',
+                columns: 2,
+                children: [
+                  { kind: 'field', name: 'name' },
+                  { kind: 'field', name: 'email' },
+                ],
+              },
+            ],
+          },
+          false,
+        ),
+      ).toBe(true)
+
+      expect(
+        isWideFormDescriptor(
+          {
+            ...simpleForm,
+            fields: [
+              ...simpleForm.fields,
+              { name: 'lines', type: 'relation', relation: { entity: 'line', kind: 'one2many', inverseField: 'crm_id' } },
+            ],
+          },
+          false,
+        ),
+      ).toBe(true)
+
+      expect(
+        isWideFormDescriptor(
+          {
+            ...simpleForm,
+            fields: [
+              ...simpleForm.fields,
+              { name: 'tags', type: 'relation', relation: { entity: 'tag', kind: 'many2many', via: 'crm_tag' } },
+            ],
+          },
+          false,
+        ),
+      ).toBe(true)
+
+      expect(
+        isWideFormDescriptor(
+          {
+            ...simpleForm,
+            fields: [...simpleForm.fields, { name: 'loc', type: 'geo' }],
+          },
+          false,
+        ),
+      ).toBe(true)
+
+      for (const widget of ['table', 'html', 'code', 'carousel', 'dependencies', 'mindmap', 'relation-summary', 'geo_point', 'geo_shape']) {
+        expect(
+          isWideFormDescriptor(
+            {
+              ...simpleForm,
+              fields: [...simpleForm.fields, { name: 'extra', type: 'text', widget }],
+            },
+            false,
+          ),
+        ).toBe(true)
+      }
+    })
+
+    it('centers a simple single-column form at 820px when chatter is absent', () => {
+      render(
+        <EntityView
+          descriptor={simpleForm}
+          initialData={[]}
+          actions={noopActions as unknown as EntityActions<Contact & { email: string }>}
+          chatterVisible={false}
+        />,
+      )
+      const form = document.querySelector('form')
+      expect(form).not.toBeNull()
+      expect(form).toHaveStyle({
+        maxWidth: '820px',
+        width: '100%',
+        marginLeft: 'auto',
+        marginRight: 'auto',
+      })
+    })
+
+    it('keeps multi-column, notebook and chatter forms at maxWidth 100%', () => {
+      const { rerender } = render(
+        <EntityView
+          descriptor={{
+            ...simpleForm,
+            layout: [
+              {
+                kind: 'group',
+                columns: 2,
+                children: [
+                  { kind: 'field', name: 'name' },
+                  { kind: 'field', name: 'email' },
+                ],
+              },
+            ],
+          }}
+          initialData={[]}
+          actions={noopActions as unknown as EntityActions<Contact & { email: string }>}
+          chatterVisible={false}
+        />,
+      )
+      expect(document.querySelector('form')).toHaveStyle({ maxWidth: '100%', width: '100%' })
+
+      rerender(
+        <EntityView
+          descriptor={{
+            ...simpleForm,
+            layout: [
+              {
+                kind: 'notebook',
+                children: [{ kind: 'page', title: 'Main', children: [{ kind: 'field', name: 'name' }] }],
+              },
+            ],
+          }}
+          initialData={[]}
+          actions={noopActions as unknown as EntityActions<Contact & { email: string }>}
+          chatterVisible={false}
+        />,
+      )
+      expect(document.querySelector('form')).toHaveStyle({ maxWidth: '100%', width: '100%' })
+
+      const ops: ChatterOps = {
+        list: vi.fn(async () => []),
+        create: vi.fn(async () => ({ id: 'm1', author_id: 'u1', author_name: 'Ada', kind: 'comment', body: '', created_at: '' }) as ChatterMessageRecord),
+      }
+      rerender(
+        <ChatterOpsProvider ops={ops}>
+          <EntityView
+            descriptor={simpleForm}
+            initialData={[]}
+            actions={noopActions as unknown as EntityActions<Contact & { email: string }>}
+            chatterVisible
+          />
+        </ChatterOpsProvider>,
+      )
+      expect(document.querySelector('form')).toHaveStyle({ maxWidth: '100%', width: '100%' })
+    })
+
+    it('caps DashboardRenderer at 1080px centered', () => {
+      const dashDescriptor: ViewDescriptor<Contact> = { ...formDescriptor, viewType: 'dashboard' }
+      const { container } = render(
+        <EntityView
+          descriptor={dashDescriptor}
+          initialData={[]}
+          actions={noopActions}
+          widgets={[{ id: 'w1', title: 'Contacts', href: '/crm/list', count: 12 }]}
+        />,
+      )
+      expect(container.firstElementChild).toHaveStyle({
+        maxWidth: '1080px',
+        width: '100%',
+        marginLeft: 'auto',
+        marginRight: 'auto',
+      })
+    })
   })
 
   it('reports the record\'s title-field value to record-label-store, for the shell breadcrumb', async () => {

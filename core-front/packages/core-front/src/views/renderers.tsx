@@ -52,6 +52,7 @@ import {
   normalizeLayout,
   titleFieldName,
   type FieldDescriptor,
+  type LayoutNode,
   type ViewDescriptor,
 } from './descriptor'
 import { CHATTER_REFRESH, useEntityRefreshStore } from './entity-refresh-store'
@@ -408,6 +409,48 @@ function FormListNav({ entity, recordId }: { entity: string; recordId?: string }
   )
 }
 
+const WIDE_FORM_WIDGETS = new Set([
+  'table',
+  'html',
+  'code',
+  'carousel',
+  'dependencies',
+  'mindmap',
+  'relation-summary',
+  'geo_point',
+  'geo_shape',
+])
+
+function hasWideLayoutNode(nodes: LayoutNode[]): boolean {
+  for (const node of nodes) {
+    if (node.kind === 'field') continue
+    if (node.kind === 'notebook') return true
+    if (node.kind === 'group' && (node.columns ?? 1) >= 2) return true
+    if (hasWideLayoutNode(node.children)) return true
+  }
+  return false
+}
+
+/** True when a form needs full width instead of `layout.simpleFormMaxWidth`. */
+export function isWideFormDescriptor<T>(
+  descriptor: ViewDescriptor<T>,
+  showChatter: boolean,
+): boolean {
+  if (showChatter) return true
+  if (
+    descriptor.fields.some(
+      (f) =>
+        f.type === 'geo' ||
+        f.relation?.kind === 'one2many' ||
+        f.relation?.kind === 'many2many' ||
+        (f.widget != null && WIDE_FORM_WIDGETS.has(f.widget)),
+    )
+  ) {
+    return true
+  }
+  return hasWideLayoutNode(normalizeLayout(descriptor))
+}
+
 function FormRenderer<T extends HasId>({
   descriptor,
   initialData,
@@ -674,6 +717,8 @@ function FormRenderer<T extends HasId>({
     }
   }
 
+  const wideForm = isWideFormDescriptor(descriptor, chatterVisible && Boolean(chatterOps))
+
   return (
     // The form's banner scope: every error/notice raised anywhere in it — a
     // save, a delete, a header button, a widget — shows in the slot between
@@ -685,13 +730,14 @@ function FormRenderer<T extends HasId>({
       component="form"
       onSubmit={onSubmit}
       aria-busy={submitting}
-      // Full width inside RootLayout's page inset (docs/roadmaps/
-      // responsive-displays.md, Phase 3) — the old formMaxWidth cap made
-      // sense for a single flat column but wastes most of a wide screen now
-      // that the default anatomy is a header + two responsive columns.
-      // The relation wizard's dialog (relation-widgets.tsx) sizes itself off
-      // its own layout.wizardWidth/wizardWideWidth tokens instead.
-      sx={{ maxWidth: '100%', width: '100%' }}
+      // Simple single-column forms without chatter or wide widgets center at
+      // layout.simpleFormMaxWidth; multi-column, notebook, chatter and wide-
+      // widget forms stay full width inside RootLayout's page inset.
+      sx={
+        wideForm
+          ? { maxWidth: '100%', width: '100%' }
+          : { maxWidth: layoutTokens.simpleFormMaxWidth, width: '100%', mx: 'auto' }
+      }
     >
       {/* Top toolbar: Reset + Save sit immediately left of the form's options
           menu (docs/adr/ADR-011) — the group's left edge lands exactly where
@@ -1929,7 +1975,8 @@ function DashboardRenderer<T extends HasId>({
   const unavailable = items.filter((w) => typeof w.count !== 'number').map((w) => t(w.title))
 
   return (
-    // The dashboard's banner scope: its banners show above the tiles.
+    <Box sx={{ maxWidth: layoutTokens.hubMaxWidth, width: '100%', mx: 'auto' }}>
+    {/* The dashboard's banner scope: its banners show above the tiles. */}
     <BannerScope>
     <BannerSlot />
     <ErrorAlert error={refreshError ? serializeError(refreshError) : null} />
@@ -2059,5 +2106,6 @@ function DashboardRenderer<T extends HasId>({
       })}
     </Box>
     </BannerScope>
+    </Box>
   )
 }
