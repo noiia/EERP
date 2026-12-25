@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import Menu, { menuIconColor } from './Menu'
-import { CATEGORICAL_LIGHT } from '@eerp/core-front'
+import { CATEGORICAL_LIGHT, layout } from '@eerp/core-front'
 import type { IconDefinition, MenuModule } from '@eerp/core-front'
 import type { HomeSearchEntry } from './home-search'
 
@@ -90,53 +90,76 @@ describe('Menu', () => {
     expect(keyWarnings).toHaveLength(0)
   })
 
-  it('renders flat 56px links with a 20px icon, 12px gap and a 200px desktop minimum', () => {
-    render(<Menu menu={menu} icons={{ crm: handshake }} />)
+  it('centers the outer container at layout.homeMaxWidth (920px) and renders centered square tiles', () => {
+    const { container } = render(<Menu menu={menu} icons={{ crm: handshake }} />)
+    const outer = container.firstElementChild as HTMLElement
+    const outerStyle = getComputedStyle(outer)
+    expect(outerStyle.maxWidth).toBe(`${layout.homeMaxWidth}px`)
+    expect(outerStyle.marginLeft).toBe('auto')
+    expect(outerStyle.marginRight).toBe('auto')
+
     const crmLink = screen.getByRole('link', { name: /crm/i })
-    expect(getComputedStyle(crmLink).minHeight).toBe('56px')
-    expect(getComputedStyle(crmLink).gap).toBe('12px')
-    expect(getComputedStyle(crmLink).display).toBe('flex')
-    const iconBox = crmLink.querySelector('[aria-hidden]')!
-    expect(getComputedStyle(iconBox).fontSize).toBe('20px')
-    const grid = crmLink.parentElement!.parentElement!
-    expect(getComputedStyle(grid).gridTemplateColumns).toContain('200px')
-    expect(getComputedStyle(grid).gap).toBe('8px')
+    const tileStyle = getComputedStyle(crmLink)
+    expect(tileStyle.aspectRatio).toBe('1 / 1')
+    expect(tileStyle.display).toBe('flex')
+    expect(tileStyle.flexDirection).toBe('column')
+    expect(tileStyle.alignItems).toBe('center')
+    expect(tileStyle.justifyContent).toBe('center')
+    expect(tileStyle.borderRadius).toBe('8px')
     // Flat, not a raised card: no resting shadow.
-    expect(getComputedStyle(crmLink).boxShadow).toContain('none')
+    expect(tileStyle.boxShadow).toContain('none')
+
+    const iconBox = crmLink.querySelector('[aria-hidden]')!
+    expect(getComputedStyle(iconBox).fontSize).toBe('28px')
+
+    const grid = crmLink.parentElement!.parentElement!
+    const gridStyle = getComputedStyle(grid)
+    expect(gridStyle.display).toBe('grid')
+    expect(gridStyle.justifyContent).toBe('center')
+    expect(gridStyle.gridTemplateColumns).toBe('repeat(auto-fill, 116px)')
+    expect(gridStyle.gap).toBe('20px')
+
+    // Verify phone (<768px) rule emits 2 centered columns capped at 140px (fits 320px without overflow)
+    // and desktop (>=768px) rule emits repeat(auto-fill, 116px).
+    const cssText = Array.from(document.querySelectorAll('style'))
+      .map((s) => s.textContent ?? '')
+      .join('\n')
+    expect(cssText).toContain('repeat(2, minmax(0, 140px))')
+    expect(cssText).toContain(`@media (min-width:${layout.mobileBreakpoint}px)`)
+    expect(cssText).toContain('repeat(auto-fill, 116px)')
   })
 
   it('gives every tile exactly one label, always inside the tile', () => {
     render(<Menu menu={menu} />)
-    // 2 modules + Settings = 3 tiles; each contributes exactly one label —
-    // no below-tile duplicate: even the compact 75px phone tier holds
-    // icon/monogram + label together, just sized down to fit.
+    // 2 modules + Settings = 3 tiles; each contributes exactly one label.
     expect(screen.getAllByText('Stock Manager')).toHaveLength(1)
   })
 
-  it('module tiles with no icon get a monogram so the compact tile is never blank', () => {
+  it('module tiles with no icon render the default cubes FA7 SVG icon instead of a bare monogram', () => {
     render(<Menu menu={menu} />)
     const crmLink = screen.getByRole('link', { name: /crm/i })
-    expect(crmLink).toHaveTextContent(/^C/)
+    expect(crmLink.querySelector('svg[data-icon="cubes"]')).toBeInTheDocument()
+    expect(crmLink).toHaveTextContent(/^Crm$/)
   })
 
-  it('a module whose menu_icon the server resolved renders it instead of the monogram', () => {
+  it('a module whose menu_icon the server resolved renders it instead of the fallback cubes icon', () => {
     const menuWithIcon = [
       { name: 'crm', routes: [{ path: '/crm', descriptor }], icon: 'handshake' },
     ] as unknown as MenuModule[]
     render(<Menu menu={menuWithIcon} icons={{ crm: handshake }} />)
     const crmLink = screen.getByRole('link', { name: /crm/i })
-    expect(crmLink.querySelector('svg')).toBeInTheDocument()
-    expect(crmLink).not.toHaveTextContent(/^C\s/)
+    expect(crmLink.querySelector('svg[data-icon="handshake"]')).toBeInTheDocument()
+    expect(crmLink.querySelector('svg[data-icon="cubes"]')).not.toBeInTheDocument()
   })
 
-  it('a menu_icon the server could not resolve falls back to the monogram instead of rendering nothing', () => {
+  it('a menu_icon the server could not resolve falls back to the cubes icon instead of rendering nothing', () => {
     const menuWithBadIcon = [
       { name: 'crm', routes: [{ path: '/crm', descriptor }], icon: 'not-a-real-icon' },
     ] as unknown as MenuModule[]
     render(<Menu menu={menuWithBadIcon} />)
     const crmLink = screen.getByRole('link', { name: /crm/i })
-    expect(crmLink.querySelector('svg')).not.toBeInTheDocument()
-    expect(crmLink).toHaveTextContent(/^C/)
+    expect(crmLink.querySelector('svg[data-icon="cubes"]')).toBeInTheDocument()
+    expect(crmLink).toHaveTextContent(/^Crm$/)
   })
 
   it('menuIconColor: a valid menu_color wins, anything else falls back to a stable palette color', () => {
@@ -148,7 +171,7 @@ describe('Menu', () => {
     expect(menuIconColor('crm', '#abc', CATEGORICAL_LIGHT)).toBe(fallback)
   })
 
-  it('draws the icon and the monogram in the module color', () => {
+  it('draws the resolved icon and the fallback cubes icon in the module color', () => {
     const colored = [
       { name: 'crm', routes: [{ path: '/crm', descriptor }], icon: 'handshake', color: '#123456' },
       { name: 'stock', routes: [{ path: '/stock', descriptor }], color: '#654321' },
@@ -156,8 +179,8 @@ describe('Menu', () => {
     render(<Menu menu={colored} icons={{ crm: handshake }} />)
     const svg = screen.getByRole('link', { name: /crm/i }).querySelector('svg')!
     expect(getComputedStyle(svg).color).toBe('rgb(18, 52, 86)')
-    const monogram = screen.getByRole('link', { name: /stock/i }).querySelector('[aria-hidden]')!
-    expect(getComputedStyle(monogram).color).toBe('rgb(101, 67, 33)')
+    const fallbackSvg = screen.getByRole('link', { name: /stock/i }).querySelector('svg[data-icon="cubes"]')!
+    expect(getComputedStyle(fallbackSvg).color).toBe('rgb(101, 67, 33)')
   })
 
   it('prefers displayName over the titleized name when set', () => {

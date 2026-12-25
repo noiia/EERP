@@ -42,18 +42,20 @@ import { completeHome, searchHome, type HomeSearchEntry } from './home-search'
 // as a built-in application (it lives in the shell, not the module registry), so it
 // always has a tile.
 //
-// Flat links (DESIGN.md "App shell, navigation and dashboards"): a 20px icon
-// or monogram, a 12px gap and a wrapping label in a 56px-minimum row, 8px
-// apart. Below `layout.mobileBreakpoint` (768px) the grid keeps TWO columns;
-// at/above it, auto-fit columns of at least 200px. All of it is CSS (`sx`'s
-// raw `@media` key), no JS media queries.
+// Centered square tiles inside a 920px container (`layout.homeMaxWidth`): a 28px
+// icon (defaulting to FA7 `cubes` when unset), a 10px gap and a centered wrapping
+// label inside a 1:1 flat card with 8px radius and 1px hairline border. Below
+// `layout.mobileBreakpoint` (768px) the grid uses 2 centered columns capped at
+// 140px (`repeat(2, minmax(0, 140px))`, fitting 320px without overflow); at/above
+// it, centered `116px` square tracks (`repeat(auto-fill, 116px)`). All of it is
+// CSS (`sx`'s raw `@media` key), no JS media queries.
 
 export interface MenuProps {
   /** Installed modules with their navigable views, already permission-filtered. */
   menu: MenuModule[]
   /** Each module's tile icon (its `menu_icon`), keyed by module name — resolved on
    * the server (`solidIcon`) so the full icon set never ships to the browser. A
-   * module missing here gets a monogram. */
+   * module missing here falls back to the `cubes` icon. */
   icons?: Record<string, IconDefinition>
   /** The caller's saved tile order (`menu_order`, module names, `settings` for the
    * Settings tile); empty or absent = module order. */
@@ -84,9 +86,7 @@ interface Tile {
 
 const mobileMediaQuery = `@media (min-width:${layout.mobileBreakpoint}px)` as const
 
-/** Flat launcher link: 56px minimum height, 20px icon, 12px gap. */
-const TILE_HEIGHT = 56
-const TILE_ICON_SIZE = 20
+const TILE_ICON_SIZE = 28
 
 /** The tile icon's color: the module's `menu_color` when it is a valid `#rrggbb`,
  * else a palette entry picked by a hash of the module name — stable across renders,
@@ -103,11 +103,9 @@ export function menuIconColor(
 }
 
 /**
- * A flat link row: the icon when one is given, else a monogram (the label's
- * first letter) so a link is never blank, plus the label — both always
- * inside the link. The icon is drawn in the module's color at 20px with a
- * 12px gap; the row is 56px tall at minimum, with no background behind the
- * icon and no resting shadow.
+ * A centered square launcher card: the module icon (or `cubes` fallback) drawn
+ * at 28px in the module color, stacked vertically above the centered label
+ * inside a flat 1:1 surface with an 8px radius and hairline border.
  */
 function MenuTile({
   href,
@@ -126,60 +124,50 @@ function MenuTile({
       href={erpPath(href)}
       underline="none"
       sx={{
+        width: '100%',
+        aspectRatio: '1 / 1',
         display: 'flex',
+        flexDirection: 'column',
         alignItems: 'center',
-        gap: 1.5,
-        minHeight: TILE_HEIGHT,
+        justifyContent: 'center',
+        gap: 1.25,
+        p: 1.5,
         boxSizing: 'border-box',
-        px: 1.5,
+        textAlign: 'center',
         border: '1px solid',
         borderColor: 'divider',
-        borderRadius: '6px',
+        borderRadius: '8px',
         backgroundColor: 'background.paper',
         color: 'text.primary',
         textDecoration: 'none',
-        '&:hover': { backgroundColor: 'action.hover' },
+        '&:hover': { backgroundColor: 'action.hover', borderColor: 'text.secondary' },
       }}
     >
-      {icon ? (
-        <Box
-          component="span"
-          aria-hidden
-          sx={{
-            color,
-            fontSize: TILE_ICON_SIZE,
-            lineHeight: 1,
-            display: 'flex',
-            flexShrink: 0,
-            width: TILE_ICON_SIZE,
-            height: TILE_ICON_SIZE,
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-        >
-          {icon}
-        </Box>
-      ) : (
-        <Typography
-          aria-hidden
-          component="span"
-          sx={{
-            color,
-            lineHeight: 1,
-            fontSize: TILE_ICON_SIZE,
-            fontWeight: 700,
-            flexShrink: 0,
-            width: TILE_ICON_SIZE,
-            height: TILE_ICON_SIZE,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}
-        >
-          {label.charAt(0).toUpperCase()}
-        </Typography>
-      )}
-      <Typography variant="body1" sx={{ lineHeight: 1.25, minWidth: 0, overflowWrap: 'anywhere' }}>
+      <Box
+        component="span"
+        aria-hidden
+        sx={{
+          color,
+          fontSize: TILE_ICON_SIZE,
+          lineHeight: 1,
+          display: 'flex',
+          flexShrink: 0,
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        {icon ?? <FontAwesomeIcon icon={byPrefixAndName.fas['cubes']} />}
+      </Box>
+      <Typography
+        variant="body2"
+        sx={{
+          fontWeight: 600,
+          lineHeight: 1.25,
+          minWidth: 0,
+          maxWidth: '100%',
+          overflowWrap: 'anywhere',
+        }}
+      >
         {label}
       </Typography>
     </Link>
@@ -282,7 +270,11 @@ export default function Menu({
   const reset = () => save([]).then(() => setBase([]), fail)
 
   return (
-    <Container maxWidth={false} disableGutters>
+    <Container
+      maxWidth={false}
+      disableGutters
+      sx={{ maxWidth: layout.homeMaxWidth, width: '100%', mx: 'auto' }}
+    >
       {menu.length === 0 ? (
         <Typography color="text.secondary" sx={{ mb: 4 }}>
           {t('No applications are available for your account.')}
@@ -408,13 +400,14 @@ export default function Menu({
         <Box
           sx={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
-            gap: 1,
+            gridTemplateColumns: 'repeat(2, minmax(0, 140px))',
+            justifyContent: 'center',
+            gap: 1.5,
             width: '100%',
             [mobileMediaQuery]: {
-              gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+              gridTemplateColumns: 'repeat(auto-fill, 116px)',
+              gap: 2.5,
             },
-            mx: 'auto',
           }}
         >
           {list.map((tile) => (
