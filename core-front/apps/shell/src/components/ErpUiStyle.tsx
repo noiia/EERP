@@ -49,7 +49,7 @@ const pretty = {
     [`${ERP_SCOPE} .MuiIconButton-root svg`]: {
       transition: `transform ${motion.duration.enter}ms ${motion.easingSnappy}`,
     },
-    [`${ERP_SCOPE} .MuiIconButton-root:hover:not(:disabled) svg`]: {
+    [`${ERP_SCOPE} .MuiIconButton-root:hover:not(:disabled):not(.Mui-disabled) svg`]: {
       transform: 'scale(1.06)',
     },
     [`${ERP_SCOPE} .MuiAccordionSummary-expandIconWrapper`]: {

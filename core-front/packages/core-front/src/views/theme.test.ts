@@ -309,10 +309,20 @@ describe('buildAppTheme', () => {
     expect(duration.leavingScreen).toBe(120)
     expect(easing.easeOut).toBe('ease-out')
     expect(easing.easeIn).toBe('ease-in')
-    // Pretty mode (default) uses Grow for dialogs, popovers and menus.
-    expect(buildAppTheme().components?.MuiDialog?.defaultProps?.slots?.transition).toBe(Grow)
-    expect(buildAppTheme().components?.MuiPopover?.defaultProps?.slots?.transition).toBe(Grow)
-    expect(buildAppTheme().components?.MuiMenu?.defaultProps?.slots?.transition).toBe(Grow)
+    // Pretty mode (default) uses Grow for dialogs, popovers and menus, with
+    // explicit enter/exit durations so Popover/Menu don't fall back to 'auto'.
+    const prettyTheme = buildAppTheme()
+    expect(prettyTheme.components?.MuiDialog?.defaultProps?.slots?.transition).toBe(Grow)
+    expect(prettyTheme.components?.MuiPopover?.defaultProps?.slots?.transition).toBe(Grow)
+    expect(prettyTheme.components?.MuiMenu?.defaultProps?.slots?.transition).toBe(Grow)
+    expect(prettyTheme.components?.MuiPopover?.defaultProps?.transitionDuration).toEqual({
+      enter: 160,
+      exit: 120,
+    })
+    expect(prettyTheme.components?.MuiMenu?.defaultProps?.transitionDuration).toEqual({
+      enter: 160,
+      exit: 120,
+    })
     // Performance mode falls back to opacity-only Fade on overlays.
     const perfTheme = buildAppTheme(DEFAULT_PALETTE, 'light', 'performance')
     expect(perfTheme.components?.MuiDialog?.defaultProps?.slots?.transition).toBe(Fade)

@@ -382,14 +382,20 @@ export function buildAppTheme(
     MuiMenu: {
       // Menus delegate their transition to Popover; pin both explicitly so
       // pretty uses Grow and performance uses Fade.
-      defaultProps: { slots: { transition: overlayTransition } },
+      defaultProps: {
+        slots: { transition: overlayTransition },
+        transitionDuration: { enter: motion.duration.enter, exit: motion.duration.exit },
+      },
       styleOverrides: {
         paper: { borderRadius: 6, boxShadow: overlayShadow },
       },
     },
     MuiPopover: {
       // Pretty mode grows overlays subtly; performance falls back to Fade.
-      defaultProps: { slots: { transition: overlayTransition } },
+      defaultProps: {
+        slots: { transition: overlayTransition },
+        transitionDuration: { enter: motion.duration.enter, exit: motion.duration.exit },
+      },
       styleOverrides: {
         paper: { borderRadius: 6, boxShadow: overlayShadow },
       },
