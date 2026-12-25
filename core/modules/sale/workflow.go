@@ -380,7 +380,11 @@ func (h *WorkflowHandler) send(c *echo.Context, k docKind) error {
 		attachments = []eerpmail.Attachment{{Filename: number + ".pdf", ContentType: "application/pdf", Data: pdf}}
 	}
 
-	vars := map[string]string{"number": number, "subject": subject, "company": co.Name, "total": formatTotal(total, co.Currency)}
+	decimals, err := settings.ResolveCurrencyDecimals(ctx, settings.Source{Store: settings.NewRepository(h.db)}, identity.TenantID, co.Currency)
+	if err != nil {
+		return reply(c, err)
+	}
+	vars := map[string]string{"number": number, "subject": subject, "company": co.Name, "total": formatTotal(total, co.Currency, decimals)}
 	err = orm.Transact(ctx, h.db, func(tx *orm.Tx) error {
 		if err := move(ctx, tx, k, identity.TenantID, id, "confirmed", "sent"); err != nil {
 			return err
@@ -416,12 +420,14 @@ func (h *WorkflowHandler) send(c *echo.Context, k docKind) error {
 	return h.answer(c, k, identity.TenantID, id, map[string]any{"sent_to": emails})
 }
 
-func formatTotal(total *float64, currency string) string {
+// formatTotal is the document total as the email shows it: rounded to the
+// currency's digits.
+func formatTotal(total *float64, currency string, decimals int) string {
 	v := 0.0
 	if total != nil {
 		v = *total
 	}
-	return strings.TrimSpace(fmt.Sprintf("%.2f %s", v, currency))
+	return strings.TrimSpace(fmt.Sprintf("%.*f %s", decimals, settings.RoundMoney(v, decimals), currency))
 }
 
 // SendQuote handles POST /api/v1/quote/:id/send.
@@ -472,7 +478,7 @@ func (h *WorkflowHandler) AcceptQuote(c *echo.Context) error {
 		if len(lines) == 0 {
 			return noLines(quoteKind)
 		}
-		invoiceID, err = convertQuote(ctx, tx, quote, lines, co.ID, included)
+		invoiceID, err = convertQuote(ctx, tx, quote, lines, co.ID, included, identity.UserID)
 		if err != nil {
 			return err
 		}
@@ -486,8 +492,10 @@ func (h *WorkflowHandler) AcceptQuote(c *echo.Context) error {
 
 // convertQuote inserts the quote's draft invoice: the invoice sequence's next
 // number, today's issue date, the quote's parties and terms, its lines at the
-// prices the customer accepted (not today's catalog prices), its recipients.
-func convertQuote(ctx context.Context, tx *orm.Tx, q Quote, lines []QuoteLine, companyID uuid.UUID, taxIncluded bool) (uuid.UUID, error) {
+// prices and taxes the customer accepted (not today's catalog ones), its
+// recipients. Lines whose product taxes changed since are named in a chatter
+// log on the invoice, written as `author`.
+func convertQuote(ctx context.Context, tx *orm.Tx, q Quote, lines []QuoteLine, companyID uuid.UUID, taxIncluded bool, author uuid.UUID) (uuid.UUID, error) {
 	now := time.Now()
 	number, err := nextNumber(ctx, tx, q.TenantID, companyID, sequenceInvoice, now)
 	if err != nil {
@@ -514,15 +522,19 @@ func convertQuote(ctx context.Context, tx *orm.Tx, q Quote, lines []QuoteLine, c
 
 	locked := true
 	saleLines := make([]SaleLine, len(lines))
+	changed, lineTaxes, err := changedLines(ctx, tx, q.TenantID, lines)
+	if err != nil {
+		return uuid.Nil, err
+	}
 	for i, l := range lines {
 		sl := SaleLine{
 			VariantID: l.VariantID, VariantName: l.VariantName, Quantity: l.Quantity,
-			Unit: l.Unit, UomID: l.UomID, TaxRate: l.TaxRate, UnitPrice: l.UnitPrice,
+			Unit: l.Unit, UomID: l.UomID, UnitPrice: l.UnitPrice,
 			// The customer accepted these prices: never re-priced.
 			PriceListID: l.PriceListID, PriceLocked: &locked,
 
 			TenantID: q.TenantID}
-		sl.Subtotal, sl.Total = computeLineTotal(l.Quantity*l.UnitPrice, l.TaxRate, nil, taxIncluded)
+		sl.Subtotal, sl.Total = ComputeLineTotal(l.Quantity*l.UnitPrice, lineTaxes[l.ID], taxIncluded)
 		saleLines[i] = sl
 	}
 	subtotal, taxAmount, total := sumLines(saleLines)
@@ -533,10 +545,19 @@ func convertQuote(ctx context.Context, tx *orm.Tx, q Quote, lines []QuoteLine, c
 		return uuid.Nil, fmt.Errorf("sale: create invoice from quote: %w", err)
 	}
 	lineRepo := orm.MustRepo[SaleLine](tx)
-	for _, sl := range saleLines {
+	for i, sl := range saleLines {
 		sl.InvoiceID = created.ID
-		if _, err := lineRepo.Create(ctx, sl); err != nil {
+		line, err := lineRepo.Create(ctx, sl)
+		if err != nil {
 			return uuid.Nil, fmt.Errorf("sale: create invoice line from quote: %w", err)
+		}
+		if err := linkLineTaxes(ctx, orm.MustRepo[SaleLineTax](tx), q.TenantID, line.ID, lineTaxes[lines[i].ID]); err != nil {
+			return uuid.Nil, err
+		}
+	}
+	if len(changed) > 0 {
+		if err := logTaxChange(ctx, tx, q.TenantID, created.ID, author, changed); err != nil {
+			return uuid.Nil, err
 		}
 	}
 	if _, err := tx.Exec(ctx, `

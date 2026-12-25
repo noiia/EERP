@@ -55,3 +55,6 @@ msgstr "Téléphone"
 
 msgid "Address"
 msgstr "Adresse"
+
+msgid "Default payment method"
+msgstr "Moyen de paiement par défaut"

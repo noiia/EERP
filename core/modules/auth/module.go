@@ -206,7 +206,7 @@ func (m *authModule) Migrate(ctx context.Context, db *orm.DB) error {
 				SELECT 1 FROM information_schema.columns
 				WHERE table_name = 'user_roles' AND column_name = 'id'
 			) THEN
-				ALTER TABLE user_roles ADD COLUMN id UUID NOT NULL DEFAULT gen_random_uuid();
+				ALTER TABLE user_roles ADD COLUMN id UUID NOT NULL DEFAULT uuidv7();
 				ALTER TABLE user_roles ADD COLUMN created_at TIMESTAMPTZ NOT NULL DEFAULT now();
 				ALTER TABLE user_roles ADD COLUMN updated_at TIMESTAMPTZ NOT NULL DEFAULT now();
 				ALTER TABLE user_roles ADD COLUMN deleted_at TIMESTAMPTZ;

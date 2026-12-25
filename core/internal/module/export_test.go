@@ -60,3 +60,12 @@ func SetGate(r *Registry, name string, active bool) {
 	r.active[name] = active
 	r.mu.Unlock()
 }
+
+// The operation log's table, writer and reader, for its database test.
+var (
+	BootstrapOperationLogTable = bootstrapOperationLogTable
+	InsertOpLog                = func(ctx context.Context, r *OpLogRepository, e ModuleOperationLog) error { return r.insert(ctx, e) }
+	OpLogsForModule            = func(ctx context.Context, r *OpLogRepository, name string, limit int) ([]ModuleOperationLog, error) {
+		return r.forModule(ctx, name, limit)
+	}
+)

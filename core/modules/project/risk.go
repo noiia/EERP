@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"sync"
 	"time"
 
 	"core/orm"
@@ -141,8 +142,9 @@ func recomputeProject(ctx context.Context, ex orm.Executor, tenant, project uuid
 		return err
 	}
 
+	baseline := sync.OnceValues(func() (float64, bool) { return projectFinish(tasks, links, nil) })
 	for _, r := range risks {
-		sev, note := riskSeverity(r.impact, tasks, links, planned, byRisk[r.id])
+		sev, note := riskSeverity(r.impact, tasks, links, planned, byRisk[r.id], baseline)
 		var n *string
 		if note != "" {
 			n = &note

@@ -34,6 +34,9 @@ type Contact struct {
 	AddressCity       *string `db:"address_city" json:"address_city"`
 	AddressState      *string `db:"address_state" json:"address_state"`
 	AddressCountry    *string `db:"address_country" json:"address_country"`
+	// PaymentMethod: how this contact usually pays, copied onto a quote or
+	// invoice when it is chosen as the Customer. Free text, like theirs.
+	PaymentMethod *string `db:"payment_method" json:"payment_method"`
 	// GeoLocation: where the contact is (picked on a map or geocoded).
 	GeoLocation *orm.GeoPoint `db:"geo_location,index=gist" json:"geo_location"`
 }

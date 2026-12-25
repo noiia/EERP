@@ -35,6 +35,7 @@ import (
 	"core/internal/module"
 	"core/internal/notebook"
 	"core/internal/notify"
+	"core/internal/ocr"
 	"core/internal/office"
 	"core/internal/payment"
 	"core/internal/pictures"
@@ -402,6 +403,8 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	settingsGroup.PUT("/i18n", settingsHandler.PutI18nSettings)
 	settingsGroup.PUT("/format", settingsHandler.PutFormatSettings)
 	settingsGroup.PUT("/format/date", settingsHandler.PutDateFormatSettings)
+	settingsGroup.GET("/format/currencies", settingsHandler.GetCurrencyDecimals)
+	settingsGroup.PUT("/format/currencies", settingsHandler.PutCurrencyDecimals)
 	settingsGroup.GET("/views/:entity/fields", settingsHandler.GetViewFieldsSettings)
 	settingsGroup.PUT("/views/:entity/fields", settingsHandler.PutViewFieldsSettings)
 	settingsGroup.GET("/views/:entity/graph", settingsHandler.GetGraphLayoutSettings)
@@ -587,12 +590,13 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	// store layer is provider-agnostic, reused verbatim rather than duplicated).
 	// The permission middleware derives attachments:attachments:read|write|delete
 	// from the routes.
+	var attachmentsHandler *attachments.Handler // nil without s3_*; OCR authorizes through it
 	if pictures.S3Configured(configContent) {
 		attachmentObjects, err := pictures.NewS3Store(configContent)
 		if err != nil {
 			return fmt.Errorf("Error building S3 object store for attachments: %w", err)
 		}
-		attachmentsHandler := attachments.NewHandler(attachments.NewRepository(app.DB), attachmentObjects).WithRowScope(app.DB)
+		attachmentsHandler = attachments.NewHandler(attachments.NewRepository(app.DB), attachmentObjects).WithRowScope(app.DB)
 		attachmentsGroup := srv.Echo().Group("/api/v1/attachments", uploadLimit, jwtMw, permMw)
 		attachmentsGroup.POST("", attachmentsHandler.Upload)
 		attachmentsGroup.GET("", attachmentsHandler.Find)
@@ -638,6 +642,14 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 		versions.Register(version.Service{
 			Name: "pdf-service", Label: "PDF worker",
 			Probe: version.HTTPProbe(&http.Client{}, configContent.PDFServiceURL),
+		})
+	}
+	if nc != nil {
+		versions.Register(version.Service{Name: "ocr-service", Label: "OCR worker", Probe: version.NATSProbe(nc, "ocr-service")})
+	} else if configContent.OCRServiceURL != "" {
+		versions.Register(version.Service{
+			Name: "ocr-service", Label: "OCR worker",
+			Probe: version.HTTPProbe(&http.Client{}, configContent.OCRServiceURL),
 		})
 	}
 	if configContent.CronBuilderURL != "" {
@@ -688,6 +700,25 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 		reportsGroup.GET("/outputs/:id", reportsHandler.Output)
 	} else {
 		common.Logger.Warn("⚠️  s3_* / pdf_service_url|nats_url / frontend_base_url not configured — report generation disabled")
+	}
+
+	// ── OCR ───────────────────────────────────────────────────────────────────
+	// POST /api/v1/ocr/extract triggers text extraction from an attachment the
+	// caller may read, via ocr-service — mounted only with s3_* (attachments) and
+	// a way to reach the service (nats_url or ocr_service_url); NATS wins when both are set, same as
+	// report rendering. The route derives ocr:extract:write.
+	if attachmentsHandler != nil && (nc != nil || configContent.OCRServiceURL != "") {
+		var ocrClient ocr.Client
+		if nc != nil {
+			ocrClient = ocr.NewNATSClient(nc, 60*time.Second)
+			common.Logger.Info("ocr: extraction via NATS", zap.String("nats_url", configContent.NatsURL))
+		} else {
+			ocrClient = ocr.NewHTTPClient(configContent.OCRServiceURL, &http.Client{})
+		}
+		ocrGroup := srv.Echo().Group("/api/v1/ocr", jwtMw, permMw)
+		ocrGroup.POST("/extract", ocr.NewHandler(ocrClient, attachmentsHandler.OfficeSource(permRepo.Has).Resolve).Extract)
+	} else {
+		common.Logger.Warn("⚠️  s3_* / nats_url|ocr_service_url not configured — OCR trigger disabled")
 	}
 
 	// ── Notebook pages ────────────────────────────────────────────────────────
@@ -1262,6 +1293,7 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	// into a product-price/tax/unit snapshot and roll the invoice's totals back
 	// up. See modules/sale/handler.go.
 	saleLineHandler := sale.NewHandler(
+		app.DB,
 		orm.MustRepo[sale.SaleLine](app.DB),
 		orm.MustRepo[sale.Invoice](app.DB),
 		orm.MustRepo[warehouse.ProductVariant](app.DB),
@@ -1277,6 +1309,8 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	saleLineGroup.POST("", saleLineHandler.Create)
 	saleLineGroup.PUT("/:id", saleLineHandler.Update)
 	saleLineGroup.DELETE("/:id", saleLineHandler.Delete)
+	// The line form's on_change preview (onchange.go): writes nothing.
+	saleLineGroup.POST("/:id/onchange", saleLineHandler.OnChange)
 
 	// ── sale: sale_line_tax Create/Delete overrides ──────────────────────────
 	// Tagging/untagging a tax onto a sale_line recomputes that line's own
@@ -1327,6 +1361,13 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	srv.Echo().POST("/api/v1/invoice/:id/confirm", saleWorkflow.ConfirmInvoice, jwtMw, permMw, gate)
 	srv.Echo().POST("/api/v1/invoice/:id/send", saleWorkflow.SendInvoice, jwtMw, permMw, gate)
 	srv.Echo().POST("/api/v1/quote/:id/reprice", saleWorkflow.RepriceQuote, jwtMw, permMw, gate)
+	srv.Echo().POST("/api/v1/quote/:id/recalculate", saleWorkflow.RecalculateQuote, jwtMw, permMw, gate)
+	srv.Echo().POST("/api/v1/quote/:id/tax_check", saleWorkflow.TaxCheckQuote, jwtMw, permMw, gate)
+	srv.Echo().GET("/api/v1/quote/:id/taxes", saleWorkflow.TaxesQuote, jwtMw, permMw, gate)
+	srv.Echo().GET("/api/v1/invoice/:id/taxes", saleWorkflow.TaxesInvoice, jwtMw, permMw, gate)
+	// The quote/invoice forms' Customer on_change (customer_onchange.go): writes nothing.
+	srv.Echo().POST("/api/v1/quote/:id/onchange", saleWorkflow.OnChangeCustomer, jwtMw, permMw, gate)
+	srv.Echo().POST("/api/v1/invoice/:id/onchange", saleWorkflow.OnChangeCustomer, jwtMw, permMw, gate)
 	srv.Echo().POST("/api/v1/invoice/:id/reprice", saleWorkflow.RepriceInvoice, jwtMw, permMw, gate)
 	// Price lists (#112): item consistency, and a list's first client moves it
 	// from the general default priority (10) to the client default (20).
@@ -1336,6 +1377,7 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	srv.Echo().POST("/api/v1/price_list_client", handlers["price_list_client"].Create, jwtMw, permMw, gate, priceLists.BumpPriority)
 
 	quoteLineHandler := sale.NewQuoteHandler(
+		app.DB,
 		orm.MustRepo[sale.QuoteLine](app.DB),
 		orm.MustRepo[sale.Quote](app.DB),
 		orm.MustRepo[warehouse.ProductVariant](app.DB),
@@ -1348,6 +1390,12 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	quoteLineGroup.POST("", quoteLineHandler.Create)
 	quoteLineGroup.PUT("/:id", quoteLineHandler.Update)
 	quoteLineGroup.DELETE("/:id", quoteLineHandler.Delete)
+	// The line form's on_change preview (onchange.go): writes nothing.
+	quoteLineGroup.POST("/:id/onchange", quoteLineHandler.OnChange)
+	// quote_line_tax: same recompute cascade as sale_line_tax above.
+	quoteLineTaxGroup := srv.Echo().Group("/api/v1/quote_line_tax", jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
+	quoteLineTaxGroup.POST("", quoteLineHandler.CreateLineTax)
+	quoteLineTaxGroup.DELETE("/:id", quoteLineHandler.DeleteLineTax)
 
 	// ── propertymanagement: property_management GET + equipment-status
 	// Create + rent-receipt Delete override ──────────────────────────────────

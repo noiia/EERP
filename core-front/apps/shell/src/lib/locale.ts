@@ -25,6 +25,8 @@ interface ActiveCompanyRef {
   /** e.g. "USD" — what `number/monetary` fields (core-front's widgets.tsx)
    * format with, via useCompanyStore's client mirror. */
   currency: string
+  /** Digits that currency shows (Settings → Formats, else its ISO 4217 minor units). */
+  currency_decimals?: number
 }
 
 /**

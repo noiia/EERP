@@ -76,3 +76,74 @@ describe('computePert matches Go on the shared CPM fixture', () => {
     })
   }
 })
+
+describe('computePert on random plans', () => {
+  // A seeded generator (mulberry32): the same plans on every run.
+  const random = (seed: number) => () => {
+    seed = (seed + 0x6d2b79f5) | 0
+    let x = Math.imul(seed ^ (seed >>> 15), 1 | seed)
+    x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x
+    return ((x ^ (x >>> 14)) >>> 0) / 4294967296
+  }
+  const plan = (r: () => number, back: boolean) => {
+    const n = 3 + Math.floor(r() * 10)
+    const tasks = Array.from({ length: n }, (_, i) => t(`T${i}`, 1 + Math.floor(r() * 3)))
+    const links = Array.from({ length: Math.floor(r() * 2 * n) }, () => {
+      const a = Math.floor(r() * n), b = Math.floor(r() * n)
+      const [from, to] = back ? [a, b] : [Math.min(a, b), Math.max(a, b)]
+      return { from: `T${from}`, to: `T${to}`, type: ['fs', 'fs', 'ss', 'ff', 'sf'][Math.floor(r() * 5)], lag: Math.floor(r() * 4) - 1 }
+    }).filter((l) => l.from !== l.to)
+    const reach = new Set(links.map((l) => `${l.from}>${l.to}`))
+    for (const k of tasks) for (const a of tasks) for (const b of tasks) if (reach.has(`${a.id}>${k.id}`) && reach.has(`${k.id}>${b.id}`)) reach.add(`${a.id}>${b.id}`)
+    return { tasks, links, reach }
+  }
+
+  it('drag = the duration capped by the least slack in parallel', () => {
+    const r = random(1)
+    for (let i = 0; i < 1000; i++) {
+      const { tasks, links, reach } = plan(r, false)
+      const all = Object.values(computePert(tasks, links).nodes)
+      for (const n of all) {
+        const parallel = all.filter((o) => o.id !== n.id && !reach.has(`${n.id}>${o.id}`) && !reach.has(`${o.id}>${n.id}`))
+        const want = n.critical && n.slack < 1e-6 ? Math.min(n.duration, ...parallel.map((o) => Math.max(0, o.slack))) : null
+        expect({ plan: i, id: n.id, drag: n.drag }).toEqual({ plan: i, id: n.id, drag: want })
+      }
+    }
+  })
+
+  it('cycle = the tasks on a loop or between two loops', () => {
+    const r = random(2)
+    let cycles = 0
+    for (let i = 0; i < 1000; i++) {
+      const { tasks, links, reach } = plan(r, true)
+      const loops = tasks.map((x) => x.id).filter((id) => reach.has(`${id}>${id}`))
+      const from = (id: string, to: boolean) => loops.some((l) => l === id || reach.has(to ? `${id}>${l}` : `${l}>${id}`))
+      const got = computePert(tasks, links).cycle
+      expect(got && [...got].sort()).toEqual(loops.length ? tasks.map((x) => x.id).filter((id) => from(id, true) && from(id, false)).sort() : null)
+      if (got) cycles++
+    }
+    expect(cycles).toBeGreaterThan(100)
+  })
+
+  it('a link between summaries schedules like the links between their subtasks', () => {
+    const r = random(3)
+    let cycles = 0
+    for (let i = 0; i < 1000; i++) {
+      const groups = Array.from({ length: 4 }, (_, g) => ({ id: `S${g}`, kids: Array.from({ length: 1 + Math.floor(r() * 4) }, (_, k) => `S${g}.${k}`) }))
+      const tasks = groups.flatMap((g) => [t(g.id, 1), ...g.kids.map((k) => ({ ...t(k, 1 + Math.floor(r() * 3)), parentId: g.id }))])
+      const links = Array.from({ length: 1 + Math.floor(r() * 5) }, () => {
+        const a = Math.floor(r() * 4), b = r() < 0.05 ? a : Math.floor(r() * 4)
+        const from = groups[Math.min(a, b)], to = groups[Math.max(a, b)]
+        return { from: r() < 0.7 ? from.id : from.kids[0], to: r() < 0.7 ? to.id : to.kids[0], type: ['fs', 'ss', 'ff', 'sf'][Math.floor(r() * 4)], lag: Math.floor(r() * 4) - 1 }
+      })
+      const under = (id: string) => groups.find((g) => g.id === id)?.kids ?? [id]
+      const pairs = links.flatMap((l) => under(l.from).flatMap((from) => under(l.to).filter((to) => to !== from).map((to) => ({ ...l, from, to }))))
+      const got = computePert(tasks, links), want = computePert(tasks, pairs)
+      expect({ plan: i, finish: got.finish, nodes: got.nodes }).toEqual({ plan: i, finish: want.finish, nodes: want.nodes })
+      expect(got.cycle && [...got.cycle].sort()).toEqual(want.cycle && [...want.cycle].sort())
+      if (got.cycle) cycles++
+    }
+    expect(cycles).toBeGreaterThan(20)
+    expect(cycles).toBeLessThan(800)
+  })
+})

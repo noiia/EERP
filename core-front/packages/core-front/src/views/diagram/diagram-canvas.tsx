@@ -36,6 +36,7 @@ import { ErrorAlert } from '../error-alert'
 import { useFillHeight, usePhone } from '../use-phone'
 import { byPrefixAndName, FontAwesomeIcon } from '../icons'
 import { RelationOpsProvider, useRelationOps, type DiagramNote, type RelationOps, type RelationRecord, type ViewLayout } from '../relation-ops'
+import { trackSave } from '../save-feedback'
 import type { HasId } from '../stores'
 import { freeSpot, pushDown, segmentHitsRect, separateBoxes, type Point, type Rect } from './collide'
 import { historyKey, type UndoHistory } from './history'
@@ -467,7 +468,7 @@ function Canvas(props: DiagramCanvasProps) {
 
   const save = (layout: ViewLayout) => {
     if (!saveViewLayout || !layoutMode) return
-    saveViewLayout(entity, layoutMode, layout).then(
+    trackSave(() => saveViewLayout(entity, layoutMode, layout)).then(
       () => setSaveError(null),
       (e: unknown) => setSaveError(serializeError(toApiError(e))),
     )

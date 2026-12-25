@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
 	"core/internal/auth"
+	"core/internal/httperr"
 	"core/internal/payment"
 	"core/orm"
 	"core/orm/model"
@@ -41,6 +43,7 @@ func (h *Handler) Mount(e *echo.Echo, mw ...echo.MiddlewareFunc) {
 	g.GET("/markets/:id/bootstrap", h.Bootstrap)
 	g.POST("/devices", h.PostDevice)
 	g.PUT("/products/:id/visibility", h.SetVisibility)
+	g.PUT("/products/visibility", h.SetVisibilityBulk)
 	g.POST("/sync", h.Sync)
 	g.POST("/sessions/:id/close", h.CloseSession)
 	g.GET("/archive", h.Archive)
@@ -151,30 +154,84 @@ func (h *Handler) SetVisibility(c *echo.Context) error {
 	return c.NoContent(http.StatusNoContent)
 }
 
+// SetVisibilityBulk hides or shows many products in one statement: by explicit
+// ids (1-500) or every live product of the tenant whose name contains search
+// (case-insensitive, wildcards escaped). Answers {"updated": rows affected}.
+func (h *Handler) SetVisibilityBulk(c *echo.Context) error {
+	var req struct {
+		Hidden bool     `json:"hidden"`
+		IDs    []string `json:"ids"`
+		All    *bool    `json:"all"`
+		Search string   `json:"search"`
+	}
+	if err := c.Bind(&req); err != nil {
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "malformed body")
+	}
+	all := req.All != nil && *req.All
+	if (req.IDs != nil && all) || (req.IDs == nil && !all) {
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "exactly one of ids or all must be given")
+	}
+	ctx, tenant := c.Request().Context(), tenantOf(c)
+	if req.IDs != nil {
+		if len(req.IDs) == 0 || len(req.IDs) > 500 {
+			return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "ids must hold 1 to 500 products")
+		}
+		ids := make([]uuid.UUID, len(req.IDs))
+		for i, s := range req.IDs {
+			id, err := uuid.Parse(s)
+			if err != nil {
+				return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "ids must be UUIDs")
+			}
+			ids[i] = id
+		}
+		tag, err := h.db.Exec(ctx, `UPDATE product SET pos_hidden=$1, updated_at=now() WHERE id = ANY($2) AND tenant_id=$3 AND deleted_at IS NULL`, req.Hidden, ids, tenant)
+		if err != nil {
+			return err
+		}
+		return c.JSON(http.StatusOK, map[string]any{"updated": tag.RowsAffected()})
+	}
+	if req.Search == "" {
+		tag, err := h.db.Exec(ctx, `UPDATE product SET pos_hidden=$1, updated_at=now() WHERE tenant_id=$2 AND deleted_at IS NULL`, req.Hidden, tenant)
+		if err != nil {
+			return err
+		}
+		return c.JSON(http.StatusOK, map[string]any{"updated": tag.RowsAffected()})
+	}
+	tag, err := h.db.Exec(ctx, `UPDATE product SET pos_hidden=$1, updated_at=now() WHERE tenant_id=$2 AND deleted_at IS NULL AND name ILIKE $3 ESCAPE '\'`, req.Hidden, tenant, likeContains(req.Search))
+	if err != nil {
+		return err
+	}
+	return c.JSON(http.StatusOK, map[string]any{"updated": tag.RowsAffected()})
+}
+
 type bootTax struct {
-	Kind   string  `json:"kind"`
-	Rate   float64 `json:"rate"`
-	Amount float64 `json:"amount"`
+	ID     uuid.UUID `json:"id"`
+	Kind   string    `json:"kind"`
+	Rate   float64   `json:"rate"`
+	Amount float64   `json:"amount"`
+	Rank   int       `json:"rank"`
 }
 
 type bootVariant struct {
 	ID        uuid.UUID `json:"id"`
 	Name      string    `json:"name"`
 	UnitPrice *float64  `json:"unit_price"`
-	TaxRate   *float64  `json:"tax_rate"`
+	Taxes     []bootTax `json:"taxes"`
 	Picture   bool      `json:"picture"`
 }
 
 type bootProduct struct {
-	ID        uuid.UUID     `json:"id"`
-	Name      string        `json:"name"`
-	Reference string        `json:"reference"`
-	Picture   bool          `json:"picture"`
-	PictureID *uuid.UUID    `json:"picture_id"`
-	UnitPrice float64       `json:"unit_price"`
-	UOM       string        `json:"uom"`
-	Taxes     []bootTax     `json:"taxes"`
-	Variants  []bootVariant `json:"variants"`
+	ID        uuid.UUID  `json:"id"`
+	Name      string     `json:"name"`
+	Reference string     `json:"reference"`
+	Picture   bool       `json:"picture"`
+	PictureID *uuid.UUID `json:"picture_id"`
+	// PictureVersion changes when the picture is replaced (its id doesn't): the till caches pictures by it.
+	PictureVersion string        `json:"picture_version"`
+	UnitPrice      float64       `json:"unit_price"`
+	UOM            string        `json:"uom"`
+	Taxes          []bootTax     `json:"taxes"`
+	Variants       []bootVariant `json:"variants"`
 }
 
 // Bootstrap is everything a till needs to sell offline: market, password
@@ -182,6 +239,12 @@ type bootProduct struct {
 // ?since=<synced_at of an earlier answer>, products holds only the products changed
 // since then and removed the ids the till must drop (deleted or hidden), so a till
 // that already has the catalog downloads only the updates.
+//
+// ?limit=<n> answers that catalog (whole or changes) in pages ordered by id: next is the
+// ?after= of the following page, null on the last one. The till keeps the synced_at of the
+// first page, so what changes during the download is in its next ?since=.
+// ?search=<text> answers only the visible products whose name or reference contains it
+// (limit of them, by name): how a till finds a product it hasn't downloaded yet.
 func (h *Handler) Bootstrap(c *echo.Context) error {
 	id, err := pathID(c)
 	if err != nil {
@@ -194,6 +257,10 @@ func (h *Handler) Bootstrap(c *echo.Context) error {
 			return echo.NewHTTPError(http.StatusBadRequest, "since must be an RFC 3339 time")
 		}
 		since = &ts
+	}
+	page, err := catalogPageOf(c)
+	if err != nil {
+		return err
 	}
 	ctx, tenant := c.Request().Context(), tenantOf(c)
 	var m Market
@@ -224,7 +291,7 @@ func (h *Handler) Bootstrap(c *echo.Context) error {
 	if err := h.db.QueryRow(ctx, `SELECT now(), current_database()`).Scan(&syncedAt, &database); err != nil {
 		return err
 	}
-	products, removed, err := h.catalog(ctx, tenant, since)
+	products, removed, next, err := h.catalog(ctx, tenant, since, page)
 	if err != nil {
 		return err
 	}
@@ -239,6 +306,7 @@ func (h *Handler) Bootstrap(c *echo.Context) error {
 		"tax_included": taxIncluded,
 		"products":     products,
 		"removed":      removed,
+		"next":         next,
 		"synced_at":    syncedAt.UTC().Format(time.RFC3339Nano),
 		// The till keeps one local store per database: a session or device of another one never leaks in.
 		"database": database,
@@ -276,34 +344,90 @@ func (h *Handler) issuer(ctx context.Context, tenant uuid.UUID, companyID *uuid.
 	return co, currency, mode == "tax_included", nil
 }
 
+// catalogPage narrows a catalog read; the zero value reads it whole.
+type catalogPage struct {
+	after  *uuid.UUID
+	limit  *int
+	search string // LIKE pattern, empty = no search
+}
+
+const maxCatalogPage = 5000
+
+func catalogPageOf(c *echo.Context) (catalogPage, error) {
+	var p catalogPage
+	if v := c.QueryParam("limit"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > maxCatalogPage {
+			return p, echo.NewHTTPError(http.StatusBadRequest, "limit must be 1 to 5000")
+		}
+		p.limit = &n
+	}
+	if v := c.QueryParam("after"); v != "" {
+		id, err := uuid.Parse(v)
+		if err != nil {
+			return p, echo.NewHTTPError(http.StatusBadRequest, "after must be a product id")
+		}
+		p.after = &id
+	}
+	if v := c.QueryParam("search"); v != "" {
+		p.search = likeContains(v)
+	}
+	return p, nil
+}
+
+// likeContains is the LIKE pattern (ESCAPE '\') matching any text that contains s.
+func likeContains(s string) string {
+	return "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s) + "%"
+}
+
+// changedSince keeps the products of tenant $1 changed after $2. Each table is read once and the ids
+// joined: a subquery per product would scan every variant for every product (minutes on 100 000).
+const changedSince = `p.id IN (
+	SELECT id FROM product WHERE tenant_id=$1 AND (updated_at > $2 OR deleted_at > $2)
+	UNION SELECT q.id FROM product q JOIN product_uoms u ON u.id = q.uom_id WHERE q.tenant_id=$1 AND u.updated_at > $2
+	UNION SELECT record_id FROM picture WHERE tenant_id=$1 AND table_name='product' AND field='picture' AND updated_at > $2
+	UNION SELECT product_id FROM product_variant WHERE tenant_id=$1 AND (updated_at > $2 OR deleted_at > $2)
+	UNION SELECT pt.product_id FROM product_tax pt JOIN sale_tax t ON t.id = pt.sale_tax_id AND t.tenant_id = pt.tenant_id
+		WHERE pt.tenant_id=$1 AND greatest(pt.updated_at, pt.deleted_at, t.updated_at, t.deleted_at) > $2
+	UNION SELECT v.product_id FROM variant_tax vt JOIN product_variant v ON v.id = vt.variant_id AND v.tenant_id = vt.tenant_id
+		JOIN sale_tax t ON t.id = vt.sale_tax_id AND t.tenant_id = vt.tenant_id
+		WHERE vt.tenant_id=$1 AND greatest(vt.updated_at, vt.deleted_at, t.updated_at, t.deleted_at) > $2)`
+
 // catalog reads the visible products, or with since the products whose own row, unit,
 // variants, tax links, taxes or picture changed after it: the live visible ones come
-// back whole, the others as removed ids.
+// back whole, the others as removed ids. The last result is the id the next page starts after.
 // shortcut: a hard-deleted variant or tax link leaves no timestamp, so it reaches a till only
 // with its product's next change; the generic surface soft-deletes them, so it doesn't happen today.
-func (h *Handler) catalog(ctx context.Context, tenant uuid.UUID, since *time.Time) ([]bootProduct, []uuid.UUID, error) {
+func (h *Handler) catalog(ctx context.Context, tenant uuid.UUID, since *time.Time, page catalogPage) ([]bootProduct, []uuid.UUID, *uuid.UUID, error) {
+	order := "p.name, p.id"
+	if page.limit != nil && page.search == "" {
+		order = "p.id" // what ?after= resumes from
+	}
+	which := `$2::timestamptz IS NULL AND p.deleted_at IS NULL AND p.pos_hidden IS NOT TRUE`
+	if since != nil {
+		which = changedSince
+	}
 	rows, err := h.db.Query(ctx, `SELECT p.id, p.name, coalesce(p.reference,''), coalesce(p.picture,false), p.unit_price,
-			coalesce(nullif(u.symbol,''), u.name, ''), pic.id, p.deleted_at IS NULL AND p.pos_hidden IS NOT TRUE
+			coalesce(nullif(u.symbol,''), u.name, ''), pic.id, coalesce(pic.updated_at::text,''), p.deleted_at IS NULL AND p.pos_hidden IS NOT TRUE
 		FROM product p LEFT JOIN product_uoms u ON u.id = p.uom_id
 		LEFT JOIN picture pic ON pic.tenant_id = p.tenant_id AND pic.table_name = 'product' AND pic.record_id = p.id AND pic.field = 'picture' AND p.picture IS TRUE
-		WHERE p.tenant_id=$1 AND CASE WHEN $2::timestamptz IS NULL THEN p.deleted_at IS NULL AND p.pos_hidden IS NOT TRUE
-			ELSE greatest(p.updated_at, p.deleted_at, u.updated_at, pic.updated_at,
-				(SELECT max(greatest(v.updated_at, v.deleted_at)) FROM product_variant v WHERE v.tenant_id = p.tenant_id AND v.product_id = p.id),
-				(SELECT max(greatest(pt.updated_at, pt.deleted_at, t.updated_at, t.deleted_at)) FROM product_tax pt
-					JOIN sale_tax t ON t.id = pt.sale_tax_id AND t.tenant_id = pt.tenant_id
-					WHERE pt.tenant_id = p.tenant_id AND pt.product_id = p.id)) > $2 END
-		ORDER BY p.name, p.id`, tenant, since)
+		WHERE p.tenant_id=$1 AND `+which+`
+			AND ($3::uuid IS NULL OR p.id > $3)
+			AND ($4::text = '' OR p.name ILIKE $4 ESCAPE '\' OR p.reference ILIKE $4 ESCAPE '\')
+		ORDER BY `+order+` LIMIT $5`, tenant, since, page.after, page.search, page.limit)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	defer rows.Close()
 	out, removed, byID := []bootProduct{}, []uuid.UUID{}, map[uuid.UUID]int{}
+	read, last := 0, uuid.Nil
 	for rows.Next() {
 		p := bootProduct{Taxes: []bootTax{}, Variants: []bootVariant{}}
 		var live bool
-		if err := rows.Scan(&p.ID, &p.Name, &p.Reference, &p.Picture, &p.UnitPrice, &p.UOM, &p.PictureID, &live); err != nil {
-			return nil, nil, err
+		if err := rows.Scan(&p.ID, &p.Name, &p.Reference, &p.Picture, &p.UnitPrice, &p.UOM, &p.PictureID, &p.PictureVersion, &live); err != nil {
+			return nil, nil, nil, err
 		}
+		read, last = read+1, p.ID
 		if !live {
 			removed = append(removed, p.ID)
 			continue
@@ -312,48 +436,79 @@ func (h *Handler) catalog(ctx context.Context, tenant uuid.UUID, since *time.Tim
 		out = append(out, p)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
+	}
+	var next *uuid.UUID
+	if page.limit != nil && page.search == "" && read == *page.limit {
+		next = &last
 	}
 	if len(out) == 0 {
-		return out, removed, nil
+		return out, removed, next, nil
 	}
 	ids := make([]uuid.UUID, 0, len(out))
 	for _, p := range out {
 		ids = append(ids, p.ID)
 	}
 
-	trows, err := h.db.Query(ctx, `SELECT pt.product_id, t.kind, t.rate, t.amount FROM product_tax pt
+	trows, err := h.db.Query(ctx, `SELECT pt.product_id, t.id, t.kind, t.rate, t.amount, t.rank FROM product_tax pt
 		JOIN sale_tax t ON t.id = pt.sale_tax_id AND t.tenant_id = pt.tenant_id AND t.deleted_at IS NULL
 		WHERE pt.tenant_id=$1 AND pt.deleted_at IS NULL AND pt.product_id = ANY($2) ORDER BY t.name, t.id`, tenant, ids)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	defer trows.Close()
 	for trows.Next() {
 		var pid uuid.UUID
 		var t bootTax
-		if err := trows.Scan(&pid, &t.Kind, &t.Rate, &t.Amount); err != nil {
-			return nil, nil, err
+		if err := trows.Scan(&pid, &t.ID, &t.Kind, &t.Rate, &t.Amount, &t.Rank); err != nil {
+			return nil, nil, nil, err
 		}
 		out[byID[pid]].Taxes = append(out[byID[pid]].Taxes, t)
 	}
 	if err := trows.Err(); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 
-	vrows, err := h.db.Query(ctx, `SELECT product_id, id, name, unit_price, tax_rate, coalesce(picture,false) FROM product_variant
+	vrows, err := h.db.Query(ctx, `SELECT product_id, id, name, unit_price, coalesce(picture,false) FROM product_variant
 		WHERE tenant_id=$1 AND deleted_at IS NULL AND product_id = ANY($2) ORDER BY name, id`, tenant, ids)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	defer vrows.Close()
+	variants := map[uuid.UUID][2]int{} // variant id -> (product, variant) index
 	for vrows.Next() {
 		var pid uuid.UUID
-		var v bootVariant
-		if err := vrows.Scan(&pid, &v.ID, &v.Name, &v.UnitPrice, &v.TaxRate, &v.Picture); err != nil {
-			return nil, nil, err
+		v := bootVariant{Taxes: []bootTax{}}
+		if err := vrows.Scan(&pid, &v.ID, &v.Name, &v.UnitPrice, &v.Picture); err != nil {
+			return nil, nil, nil, err
 		}
-		out[byID[pid]].Variants = append(out[byID[pid]].Variants, v)
+		pi := byID[pid]
+		out[pi].Variants = append(out[pi].Variants, v)
+		variants[v.ID] = [2]int{pi, len(out[pi].Variants) - 1}
 	}
-	return out, removed, vrows.Err()
+	if err := vrows.Err(); err != nil {
+		return nil, nil, nil, err
+	}
+	vrows.Close()
+	// A variant's extra taxes, on top of its product's (sale's variant_tax).
+	xrows, err := h.db.Query(ctx, `SELECT vt.variant_id, t.id, t.kind, t.rate, t.amount, t.rank FROM variant_tax vt
+		JOIN sale_tax t ON t.id = vt.sale_tax_id AND t.tenant_id = vt.tenant_id AND t.deleted_at IS NULL
+		JOIN product_variant v ON v.id = vt.variant_id AND v.deleted_at IS NULL AND v.product_id = ANY($2)
+		WHERE vt.tenant_id=$1 AND vt.deleted_at IS NULL ORDER BY t.name, t.id`, tenant, ids)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	defer xrows.Close()
+	for xrows.Next() {
+		var vid uuid.UUID
+		var t bootTax
+		if err := xrows.Scan(&vid, &t.ID, &t.Kind, &t.Rate, &t.Amount, &t.Rank); err != nil {
+			return nil, nil, nil, err
+		}
+		if at, ok := variants[vid]; ok {
+			v := &out[at[0]].Variants[at[1]]
+			v.Taxes = append(v.Taxes, t)
+		}
+	}
+	return out, removed, next, xrows.Err()
 }

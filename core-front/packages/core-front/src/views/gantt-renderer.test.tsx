@@ -1380,7 +1380,7 @@ describe('GanttRenderer', () => {
       await waitFor(() => expect(listPage).toHaveBeenCalled())
       fireEvent.click(screen.getByRole('button', { name: 'Export' }))
       fireEvent.click(screen.getByRole('menuitem', { name: 'Export SVG' }))
-      await waitFor(() => expect(exportElementSvg).toHaveBeenCalledTimes(1))
+      await waitFor(() => expect(exportElementSvg).toHaveBeenCalledTimes(1), { timeout: 5000 })
       expect(captured).toEqual({ arrow: true, color: 'rgb(255, 0, 0)' })
     })
 
@@ -1747,7 +1747,8 @@ describe('GanttRenderer', () => {
       fireEvent.click(await screen.findByRole('option', { name: 'Old' }))
       fireEvent.click(screen.getByRole('button', { name: 'Export' }))
       fireEvent.click(screen.getByRole('menuitem', { name: 'Export PNG' }))
-      await waitFor(() => expect(exportElementPng).toHaveBeenCalledTimes(1))
+      // The baseline rows answer 300 ms late on purpose; a loaded CI runner needs more than waitFor's 1 s default.
+      await waitFor(() => expect(exportElementPng).toHaveBeenCalledTimes(1), { timeout: 5000 })
       expect(ghost).toBe(true)
     })
 

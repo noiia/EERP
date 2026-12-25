@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { PictureClient, PictureMeta } from '../api/pictures-client'
 import type { FieldDescriptor } from './descriptor'
 import { PictureClientProvider, PictureSizeProvider } from './picture-widgets'
+import { useSaveFeedbackStore } from './save-feedback'
 import { fieldWidget, type WidgetProps } from './widgets'
 
 // State-machine tests for the picture-backed boolean widgets, with the picture
@@ -131,6 +132,8 @@ describe('boolean/picture', () => {
       'me.png',
     )
     await waitFor(() => expect(onChange).toHaveBeenCalledWith(true))
+    // No Save click: the upload itself reports "Saved." in the page banner.
+    expect(useSaveFeedbackStore.getState().savedAt).not.toBeNull()
     // The stored picture now renders inside the same box, re-labeled to Replace.
     expect(await screen.findByRole('img', { name: 'Photo' })).toHaveAttribute(
       'src',

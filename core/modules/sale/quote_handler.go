@@ -24,6 +24,7 @@ import (
 // pairs are small, boring, and not sharing this indirection keeps each
 // readable on its own.
 type QuoteHandler struct {
+	db       orm.Executor
 	lines    *orm.Repository[QuoteLine]
 	quotes   *orm.Repository[Quote]
 	variants *orm.Repository[warehouse.ProductVariant]
@@ -43,6 +44,7 @@ func (h *QuoteHandler) WithPriceLists(ex orm.Executor) *QuoteHandler {
 }
 
 func NewQuoteHandler(
+	db orm.Executor,
 	lines *orm.Repository[QuoteLine],
 	quotes *orm.Repository[Quote],
 	variants *orm.Repository[warehouse.ProductVariant],
@@ -52,7 +54,7 @@ func NewQuoteHandler(
 	uoms *orm.Repository[warehouse.ProductUoms],
 ) *QuoteHandler {
 	return &QuoteHandler{
-		lines: lines, quotes: quotes, variants: variants, products: products,
+		db: db, lines: lines, quotes: quotes, variants: variants, products: products,
 		productTaxes: productTaxes, taxes: taxes, uoms: uoms,
 	}
 }
@@ -63,7 +65,8 @@ func (h *QuoteHandler) Create(c *echo.Context) error {
 	ctx := c.Request().Context()
 
 	var body QuoteLine
-	if err := c.Bind(&body); err != nil {
+	chosen, err := bindLine(c, &body)
+	if err != nil {
 		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	body.TenantID = identity.TenantID
@@ -81,9 +84,25 @@ func (h *QuoteHandler) Create(c *echo.Context) error {
 		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not read the price lists.")
 	}
 
+	taxes, err := lineStartTaxes(ctx, h.db, identity.TenantID, chosen, productID, body.VariantID)
+	if errors.Is(err, errUnknownTax) {
+		return httperr.WriteFields(c, http.StatusUnprocessableEntity, "VALIDATION_ERROR", err.Error(), []string{"taxes"})
+	}
+	if err != nil {
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not read the variant's taxes.")
+	}
+	included, err := workspaceTaxIncluded(ctx, h.db, identity.TenantID)
+	if err != nil {
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not resolve the tax price mode.")
+	}
+	body.Subtotal, body.Total = ComputeLineTotal(body.Quantity*body.UnitPrice, taxes, included)
+
 	created, err := h.lines.Create(ctx, body)
 	if err != nil {
 		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not create the line.")
+	}
+	if err := linkQuoteLineTaxes(ctx, h.db, identity.TenantID, created.ID, taxes); err != nil {
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not link the line's taxes.")
 	}
 	if err := h.recomputeTotals(ctx, identity.TenantID, created.QuoteID); err != nil {
 		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not update quote totals.")
@@ -141,6 +160,21 @@ func (h *QuoteHandler) Update(c *echo.Context) error {
 	} else {
 		merged.UnitPrice, merged.PriceListID = existing.UnitPrice, existing.PriceListID
 	}
+	// Same tax rule as an invoice line: another variant brings its taxes.
+	var taxes []SaleTax
+	if merged.VariantID != existing.VariantID {
+		taxes, err = relinkQuoteLineTaxes(ctx, h.db, identity.TenantID, id, productID, merged.VariantID)
+	} else {
+		taxes, err = quoteLineTaxes(ctx, h.db, identity.TenantID, id)
+	}
+	if err != nil {
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not read the line's taxes.")
+	}
+	included, err := workspaceTaxIncluded(ctx, h.db, identity.TenantID)
+	if err != nil {
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not resolve the tax price mode.")
+	}
+	merged.Subtotal, merged.Total = ComputeLineTotal(merged.Quantity*merged.UnitPrice, taxes, included)
 
 	updated, err := h.lines.Update(ctx, merged, id)
 	if err != nil {
@@ -194,18 +228,10 @@ func (h *QuoteHandler) snapshotFromVariant(ctx context.Context, tenant uuid.UUID
 		}
 		return uuid.Nil, err
 	}
-	// A quote line has no tax links of its own: its tax_rate is the
-	// product's percentage taxes plus the variant's own rate (a fixed-amount
-	// tax can't be a rate, so it isn't carried onto quotes).
-	taxes, err := productTaxes(ctx, h.productTaxes, h.taxes, tenant, product.ID)
-	if err != nil {
-		return uuid.Nil, err
-	}
 	line.VariantName = variant.Name
 	if line.UomID, line.Unit, err = resolveLineUnit(ctx, h.uoms, tenant, line.UomID, product.UomID); err != nil {
 		return uuid.Nil, err
 	}
-	line.TaxRate = percentageRate(taxes) + variantRate(variant)
 	line.UnitPrice = resolveUnitPrice(product, variant)
 	return product.ID, nil
 }
@@ -234,10 +260,81 @@ func (h *QuoteHandler) recomputeTotals(ctx context.Context, tenant, quoteID uuid
 // sumQuoteLines mirrors sumLines for QuoteLine.
 func sumQuoteLines(lines []QuoteLine) (subtotal, taxAmount, total float64) {
 	for _, l := range lines {
-		lineTotal := l.Quantity * l.UnitPrice
-		subtotal += lineTotal
-		taxAmount += lineTotal * l.TaxRate
+		subtotal += l.Subtotal
+		total += l.Total
 	}
-	total = subtotal + taxAmount
-	return subtotal, taxAmount, total
+	return subtotal, total - subtotal, total
+}
+
+// CreateLineTax handles POST /api/v1/quote_line_tax — Handler.CreateLineTax's
+// twin: tags a tax onto a quote line, then recomputes the line and its quote.
+func (h *QuoteHandler) CreateLineTax(c *echo.Context) error {
+	identity := auth.MustIdentity(c.Request().Context())
+	ctx := c.Request().Context()
+
+	var body QuoteLineTax
+	if err := c.Bind(&body); err != nil {
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
+	}
+	body.TenantID = identity.TenantID
+	if _, err := findOwned(ctx, h.lines, body.QuoteLineID, identity.TenantID); err != nil {
+		return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "Line not found.")
+	}
+	if _, err := findOwned(ctx, h.taxes, body.SaleTaxID, identity.TenantID); err != nil {
+		return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "Tax not found.")
+	}
+	links := orm.MustRepo[QuoteLineTax](h.db)
+	created, err := links.Create(ctx, body)
+	if err != nil {
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not link the tax.")
+	}
+	if err := h.recomputeLine(ctx, identity.TenantID, created.QuoteLineID); err != nil {
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not update the line's total.")
+	}
+	return c.JSON(http.StatusCreated, toColumnMap(links, created))
+}
+
+// DeleteLineTax handles DELETE /api/v1/quote_line_tax/:id.
+func (h *QuoteHandler) DeleteLineTax(c *echo.Context) error {
+	identity := auth.MustIdentity(c.Request().Context())
+	ctx := c.Request().Context()
+
+	id, err := echo.PathParam[uuid.UUID](c, "id")
+	if err != nil {
+		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "invalid id format")
+	}
+	links := orm.MustRepo[QuoteLineTax](h.db)
+	existing, err := findOwned(ctx, links, id, identity.TenantID)
+	if err != nil {
+		return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "Tax link not found.")
+	}
+	if _, err := links.Delete(ctx, id); err != nil {
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not unlink the tax.")
+	}
+	if err := h.recomputeLine(ctx, identity.TenantID, existing.QuoteLineID); err != nil {
+		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not update the line's total.")
+	}
+	return c.NoContent(http.StatusNoContent)
+}
+
+// recomputeLine re-derives one quote line's totals from its tax links, then
+// the quote's.
+func (h *QuoteHandler) recomputeLine(ctx context.Context, tenant, lineID uuid.UUID) error {
+	line, err := findOwned(ctx, h.lines, lineID, tenant)
+	if err != nil {
+		return err
+	}
+	taxes, err := quoteLineTaxes(ctx, h.db, tenant, lineID)
+	if err != nil {
+		return err
+	}
+	included, err := workspaceTaxIncluded(ctx, h.db, tenant)
+	if err != nil {
+		return err
+	}
+	line.Subtotal, line.Total = ComputeLineTotal(line.Quantity*line.UnitPrice, taxes, included)
+	if _, err := h.lines.Update(ctx, line, lineID); err != nil {
+		return err
+	}
+	return h.recomputeTotals(ctx, tenant, line.QuoteID)
 }

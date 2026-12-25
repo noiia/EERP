@@ -61,3 +61,30 @@ func TestLoadGoModule_ExtensionInSameBootAddsColumns(t *testing.T) {
 		t.Fatalf("expected name and note columns on %s, found %d", table, n)
 	}
 }
+
+// New ids are UUIDv7, also in a table created when the default was v4.
+func TestLoadGoModule_IDDefaultIsUUIDv7(t *testing.T) {
+	app := testdb.Open(t)
+	ctx := context.Background()
+	for _, old := range []bool{false, true} {
+		table := "uuidv7_" + strings.ReplaceAll(uuid.NewString()[:8], "-", "")
+		t.Cleanup(func() { _, _ = app.DB.Exec(context.Background(), "DROP TABLE IF EXISTS "+table) })
+		if old {
+			if _, err := app.DB.Exec(ctx, "CREATE TABLE "+table+` (id UUID NOT NULL DEFAULT gen_random_uuid() PRIMARY KEY,
+				created_at TIMESTAMPTZ NOT NULL DEFAULT now(), updated_at TIMESTAMPTZ NOT NULL DEFAULT now(), deleted_at TIMESTAMPTZ)`); err != nil {
+				t.Fatal(err)
+			}
+		}
+		m := registerFunc{"m", func() error { return orm.Register[extendBase](orm.WithTableName(table)) }}
+		if _, err := module.LoadGoModule(ctx, app.DB, m, map[string]int{}); err != nil {
+			t.Fatal(err)
+		}
+		var id uuid.UUID
+		if err := app.DB.QueryRow(ctx, "INSERT INTO "+table+" (tenant_id, name) VALUES (gen_random_uuid(), 'x') RETURNING id").Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		if id.Version() != 7 {
+			t.Errorf("existing table %v: id %s is v%d, want v7", old, id, id.Version())
+		}
+	}
+}

@@ -191,6 +191,12 @@ func (r *Repository) filterConditions(ctx context.Context, f ListFilter) ([]quer
 		}
 		conds = append(conds, query.NewCondition(fmt.Sprintf("%s::text = ANY($1)", col), f.In[col]))
 	}
+	for _, col := range sortedKeys(f.NotIn) {
+		if err := r.checkColumn(ctx, col); err != nil {
+			return nil, err
+		}
+		conds = append(conds, query.NewCondition(fmt.Sprintf("(%s IS NULL OR %s::text <> ALL($1))", col, col), f.NotIn[col]))
+	}
 
 	empty := append([]string(nil), f.Empty...)
 	sort.Strings(empty)
@@ -303,16 +309,15 @@ func (r *Repository) FindAll(ctx context.Context, f ListFilter) ([]map[string]an
 		b = b.Columns(append(r.meta.StructMeta.Columns(), distanceExpr)...).
 			OrderBy(orderExpr).OrderBy(r.meta.PKField.Column)
 	} else if f.Order != "" {
-		col, dir := strings.TrimPrefix(f.Order, "-"), "ASC"
-		if col != f.Order {
-			dir = "DESC"
-		}
 		// Same gate as every filter column: unknown, unpublished or group-gated
 		// columns can't be sorted on (sorting would leak their order).
-		if err := r.checkColumn(ctx, col); err != nil {
+		terms, err := r.orderClauses(ctx, f.Order)
+		if err != nil {
 			return nil, Total{}, err
 		}
-		b = b.OrderBy(col + " " + dir).OrderBy(r.meta.PKField.Column + " " + dir)
+		for _, t := range terms {
+			b = b.OrderBy(t)
+		}
 	}
 
 	page, pageSize := f.Page, f.PageSize

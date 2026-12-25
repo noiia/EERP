@@ -348,6 +348,9 @@ func TestGetMyPreferences_ActiveCompany(t *testing.T) {
 	if got["currency"] != "USD" {
 		t.Errorf("active_company.currency = %v, want USD", got["currency"])
 	}
+	if got["currency_decimals"] != 2.0 {
+		t.Errorf("active_company.currency_decimals = %v, want USD's 2", got["currency_decimals"])
+	}
 }
 
 func TestGetMyPreferences_Email(t *testing.T) {

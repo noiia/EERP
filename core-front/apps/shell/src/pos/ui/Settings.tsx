@@ -6,13 +6,10 @@ import Dialog from '@mui/material/Dialog'
 import DialogActions from '@mui/material/DialogActions'
 import DialogContent from '@mui/material/DialogContent'
 import DialogTitle from '@mui/material/DialogTitle'
-import FormControlLabel from '@mui/material/FormControlLabel'
 import Stack from '@mui/material/Stack'
-import Switch from '@mui/material/Switch'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
-import { ApiError, BannerScope, BannerSlot, ErrorAlert, hasPermission, T, unwrapActionResult, useSessionStore, useT } from '@eerp/core-front'
-import { listRecords } from '@/lib/relation-actions'
+import { BannerScope, BannerSlot, ErrorAlert, hasPermission, T, useSessionStore, useT } from '@eerp/core-front'
 import { posClient, type PosClient } from '../client'
 import { linesEscPos } from '../printer/ticket'
 import { connectPrinter, reconnectPrinter, type SavedPrinter } from '../printer/transports'
@@ -20,25 +17,14 @@ import { fetchCatalog, SessionOpenError, UnsyncedError, type DeviceState, type P
 import { syncOnce } from '../sync'
 import type { Bootstrap } from '../types'
 import { TOUCH } from './Collection'
+import { ProductsSection } from './ProductsSection'
 
 type Err = { code: string; message: string } | null
-type ProductRow = { id: string; name: string; pos_hidden?: boolean | null }
-const READ_CAP = 1000
-
-/** Pages the product list until a short page; `capped` once READ_CAP rows are read (more may exist). */
-async function allProducts(): Promise<{ rows: ProductRow[]; capped: boolean }> {
-  const out: ProductRow[] = []
-  for (let page = 1; out.length < READ_CAP; page++) {
-    const rows = unwrapActionResult(await listRecords('product', { order: 'name', page, pageSize: 200 })) as ProductRow[]
-    out.push(...rows)
-    if (rows.length < 200) return { rows: out, capped: false }
-  }
-  return { rows: out, capped: true }
-}
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <Card variant="outlined" sx={{ p: 2 }}>
+    // A Card hides its overflow, so as a flex child it would shrink and clip its content instead of letting the screen scroll.
+    <Card variant="outlined" sx={{ p: 2, flexShrink: 0 }}>
       <Stack spacing={1.5}>
         <Typography variant="h6" component="h2">{title}</Typography>
         {children}
@@ -57,7 +43,7 @@ export interface SettingsProps {
   /** Leaves the till for the ERP (this screen is already behind the password). */
   onLeave?: () => void
   header?: ReactNode
-  client?: Pick<PosClient, 'pairReader' | 'setVisibility' | 'bootstrap' | 'sync'>
+  client?: Pick<PosClient, 'pairReader' | 'setVisibility' | 'setVisibilityBulk' | 'bootstrap' | 'sync'>
 }
 
 /** Till settings (behind the password): printer, SumUp reader, products on the till, device, reset. */
@@ -70,8 +56,6 @@ export function Settings({ store, boot, device, online, onBoot, onBack, onLeave,
   const [notice, setNotice] = useState<string | null>(null)
   const [printer, setPrinter] = useState<SavedPrinter | null>(null)
   const [code, setCode] = useState('')
-  const [products, setProducts] = useState<ProductRow[] | null>(null)
-  const [capped, setCapped] = useState(false)
   const [pending, setPending] = useState(0)
   const [dev, setDev] = useState(device)
   const [resetting, setResetting] = useState(false)
@@ -89,19 +73,13 @@ export function Settings({ store, boot, device, online, onBoot, onBack, onLeave,
       setPending(p.tickets.length + p.events.length + p.sessions.length)
     })()
   }, [store])
-  useEffect(() => {
-    if (!online || !canHide) return
-    allProducts().then((r) => { setProducts(r.rows); setCapped(r.capped) }).catch((e: unknown) => {
-      const status = e instanceof ApiError ? e.status : 0
-      if (status === 403) setError({ code: 'FORBIDDEN', message: t("Can't read the product list (permission product read needed)") })
-      else setError({ code: 'ERROR', message: e instanceof Error ? e.message : String(e) })
-    })
-  }, [online, canHide, t])
-
   async function refreshCatalog() {
-    const b = await fetchCatalog(store, client.bootstrap, boot.market.id)
-    await store.saveCatalog(b)
-    onBoot(b)
+    let more = true
+    while (more) {
+      const r = await fetchCatalog(store, client.bootstrap, boot.market.id)
+      onBoot(r.boot)
+      more = r.more
+    }
   }
 
   async function connect(kind: SavedPrinter['kind']) {
@@ -127,15 +105,6 @@ export function Settings({ store, boot, device, online, onBoot, onBack, onLeave,
     try {
       await client.pairReader(boot.market.id, code.trim(), device.code)
       setCode('')
-      await refreshCatalog()
-    } catch (e) { fail(e) }
-  }
-
-  async function toggle(p: ProductRow, onTill: boolean) {
-    setError(null)
-    try {
-      await client.setVisibility(p.id, !onTill)
-      setProducts((ps) => ps?.map((x) => (x.id === p.id ? { ...x, pos_hidden: !onTill } : x)) ?? null)
       await refreshCatalog()
     } catch (e) { fail(e) }
   }
@@ -213,12 +182,7 @@ export function Settings({ store, boot, device, online, onBoot, onBack, onLeave,
         <Section title={t('Products on the till')}>
           {!canHide ? <Typography color="text.secondary"><T text="You can't change the products on the till" /></Typography>
             : !online ? <Typography color="text.secondary"><T text="Connect to change the products on the till" /></Typography>
-              : <>
-                {products?.map((p) => (
-                  <FormControlLabel key={p.id} label={p.name} sx={{ minHeight: TOUCH, alignItems: 'center' }} control={<Switch checked={!p.pos_hidden} onChange={(e) => void toggle(p, e.target.checked)} />} />
-                ))}
-                {capped && <Typography variant="caption" color="text.secondary"><T text="First 1000 shown" /></Typography>}
-              </>}
+              : <ProductsSection client={client} refreshCatalog={refreshCatalog} />}
         </Section>
 
         <Section title={t('Device')}>

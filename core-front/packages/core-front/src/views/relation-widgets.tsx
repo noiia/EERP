@@ -1,5 +1,6 @@
 'use client'
 import { useEffect, useId, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
+import { trackSave } from './save-feedback'
 import Autocomplete from '@mui/material/Autocomplete'
 import Box from '@mui/material/Box'
 import Checkbox from '@mui/material/Checkbox'
@@ -15,6 +16,7 @@ import InputLabel from '@mui/material/InputLabel'
 import MenuItem from '@mui/material/MenuItem'
 import Select from '@mui/material/Select'
 import Stack from '@mui/material/Stack'
+import Tooltip from '@mui/material/Tooltip'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
 import type { GridColDef, GridRenderCellParams, GridRowParams } from '@mui/x-data-grid'
@@ -37,7 +39,7 @@ import { serializeError } from '../api/errors'
 import { BannerScope, BannerSlot, ViewBanner } from './banner'
 import { ErrorAlert } from './error-alert'
 import { LayoutForm } from './layout-renderer'
-import { useNumberFormat } from './format-store'
+import { exactIfRounded, useNumberFormat } from './format-store'
 import { useRelationOps, type RelationOps, type RelationRecord } from './relation-ops'
 import { useHasLinksStore } from './required-relation-store'
 import { createFormStore, useFormDraft, useFormError } from './stores'
@@ -472,6 +474,7 @@ export function RelationCreateWizard({
         },
       },
       (record ?? preset) as Partial<RelationRecord>,
+      ops.action ? (id, action, body) => ops.action!(rel.entity, id, action, body) : undefined,
     ),
   )
   const draft = useFormDraft(store)
@@ -707,8 +710,8 @@ function RelationMultiCreateWizard({
     setSubmitting(true)
     setError(null)
     try {
-      const created = await Promise.all(
-        [...selectedIds].map((id) => ops.create(rel.entity, { ...preset, [targetField]: id })),
+      const created = await trackSave(() =>
+        Promise.all([...selectedIds].map((id) => ops.create(rel.entity, { ...preset, [targetField]: id }))),
       )
       onCreated(created)
       onClose()
@@ -1255,6 +1258,8 @@ export function RelationTagsWidget({
   disabled,
   entity,
   recordId,
+  draft,
+  onChangeField,
   colors = false,
   onLinksChange,
 }: WidgetProps & { colors?: boolean; onLinksChange?: () => void }) {
@@ -1279,6 +1284,16 @@ export function RelationTagsWidget({
   // Every other many2many field keeps the original write-on-interaction
   // behavior, unchanged — this is read only when opted in.
   const deferred = field.widgetOptions?.deferred === true
+  // widgetOptions.unsavedField (opt-in, e.g. a sale line's `tax_ids`): before
+  // the record's first save, the tags are the related records held in that
+  // sibling draft field — sent with the create, so the service links them
+  // itself. Once saved, links are junction rows as usual.
+  const unsavedField =
+    !recordId && typeof field.widgetOptions?.unsavedField === 'string' && onChangeField
+      ? field.widgetOptions.unsavedField
+      : null
+  const unsavedRecords =
+    unsavedField && Array.isArray(draft?.[unsavedField]) ? (draft[unsavedField] as unknown as RelationRecord[]) : []
   const pending: PendingManyToMany = (deferred
     ? (value as PendingManyToMany | undefined)
     : undefined) ?? {
@@ -1336,13 +1351,15 @@ export function RelationTagsWidget({
   // draft instead of writing junction rows, precisely so it's usable before
   // the record has an id — so unlike a normal (eager) m2m field, it does NOT
   // fall back to the "Available once the record has been saved." hint here.
-  if (!recordId && !deferred)
+  if (!recordId && !deferred && !unsavedField)
     return <UnsavedHint label={field.hideLabel ? null : t(fieldLabel(field))} />
 
   // Deferred: the persisted set minus anything staged for removal, plus
   // anything staged for addition (marked `staged` so unlink knows which side
   // of the diff to edit, rather than sniffing a synthetic id shape).
-  const visible: (TagLink & { staged?: boolean })[] = deferred
+  const visible: (TagLink & { staged?: boolean })[] = unsavedField
+    ? unsavedRecords.map((related) => ({ junctionId: `new:${related.id}`, related, staged: true }))
+    : deferred
     ? [
         ...links.filter((l) => !pending.toUnlinkJunctionIds.includes(l.junctionId)),
         ...pending.toLink.map((related) => ({
@@ -1360,12 +1377,15 @@ export function RelationTagsWidget({
   }
 
   const add = (option: RelationRecord) => {
+    if (unsavedField) {
+      onChangeField!(unsavedField, [...unsavedRecords, option])
+      return
+    }
     if (deferred) {
       onChange({ ...pending, toLink: [...pending.toLink, option] })
       return
     }
-    ops
-      .create(via, { [cols.own]: recordId, [cols.related]: option.id })
+    trackSave(() => ops.create(via, { [cols.own]: recordId, [cols.related]: option.id }))
       .then((junction) => {
         setLinks((prev) => [...prev, { junctionId: junction.id, related: option }])
         setError(null)
@@ -1375,6 +1395,10 @@ export function RelationTagsWidget({
   }
 
   const unlink = (link: TagLink & { staged?: boolean }) => {
+    if (unsavedField) {
+      onChangeField!(unsavedField, unsavedRecords.filter((r) => r.id !== link.related.id))
+      return
+    }
     if (deferred) {
       if (link.staged) {
         onChange({ ...pending, toLink: pending.toLink.filter((o) => o.id !== link.related.id) })
@@ -1386,8 +1410,7 @@ export function RelationTagsWidget({
       }
       return
     }
-    ops
-      .remove(via, link.junctionId)
+    trackSave(() => ops.remove(via, link.junctionId))
       .then(() => {
         setLinks((prev) => prev.filter((l) => l.junctionId !== link.junctionId))
         setError(null)
@@ -1666,8 +1689,7 @@ export function RelationListWidget({ field, disabled, entity, recordId, draft }:
   const handleDeleteRow = (id: string) => {
     if (!ops || id === PREVIEW_ROW_ID) return
     setDeletingId(id)
-    ops
-      .remove(rel.entity, id)
+    trackSave(() => ops.remove(rel.entity, id))
       .then(() => {
         // Paged: reload the page so it refills from the next one and the total follows.
         if (paged) setReloadKey((k) => k + 1)
@@ -1988,9 +2010,9 @@ export function RelationListWidget({ field, disabled, entity, recordId, draft }:
 /**
  * type: 'totals' / widget: 'recap' — the sale/quote/property-management
  * form's totals block: Untaxed Amount, one Tax row (the aggregate, not
- * per-rate — a line's tax can now be a mix of its own tax_rate PLUS any
- * number of tagged sale_tax rows, percentage or fixed, which no longer
- * collapses into "one rate per line" the way a per-rate breakdown needs —
+ * per-rate — a line's tax is any number of tagged sale_tax rows, percentage
+ * or fixed, cascaded by rank, which doesn't collapse into "one rate per
+ * line" the way a per-rate breakdown needs —
  * see core/modules/sale/module.go's SaleLine.Total doc comment), a divider,
  * then the grand Total. Replaces three bare readOnly fields (subtotal/
  * tax_amount/total) that used to sit in the form body: this widget reads
@@ -2001,10 +2023,49 @@ export function RelationListWidget({ field, disabled, entity, recordId, draft }:
  * round-trip behind what's actually on the form, and never reimplements tax
  * math on the client — only sums numbers Go already computed.
  */
-export function TaxTotalsWidget({ field, recordId, draft }: WidgetProps) {
+interface TaxDetail {
+  name: string
+  rank: number
+  kind: string
+  rate: number
+  amount: number
+  lines: number
+  base: number
+  tax: number
+}
+
+/** The tax hover: each tax rank by rank, with its exact base and amount. */
+function TaxDetailLines({ taxes }: { taxes: TaxDetail[] | null }) {
+  const t = useT()
+  const { format } = useNumberFormat()
+  if (!taxes) return <>{t('Loading…')}</>
+  if (taxes.length === 0) return <>{t('No tax')}</>
+  const exact = (n: number) => format(Number(n.toPrecision(15)))
+  return (
+    <Stack spacing={0.25}>
+      {taxes.map((tax) => (
+        <span key={`${tax.rank}-${tax.name}`}>
+          {t('Rank')} {tax.rank} · {tax.name}:{' '}
+          {tax.kind === 'fixed'
+            ? `${tax.lines} × ${exact(tax.amount)}`
+            : `${exact(tax.base)} × ${exact(tax.rate * 100)} %`}{' '}
+          = {exact(tax.tax)}
+        </span>
+      ))}
+    </Stack>
+  )
+}
+
+export function TaxTotalsWidget({ field, entity, recordId, draft }: WidgetProps) {
   const t = useT()
   const ops = useRelationOps()
-  const { format } = useNumberFormat()
+  const numberConfig = useNumberFormat()
+  const { format } = numberConfig
+  // Totals show the currency's digits; the sum is rounded once, never per line.
+  const decimals = useCompanyStore((s) => s.currencyDecimals)
+  // widgetOptions.taxDetail: GET /{entity}/:id/taxes, read when the Tax row is hovered.
+  const detailEnabled = field.widgetOptions?.taxDetail === true && Boolean(ops?.read) && Boolean(entity)
+  const [taxes, setTaxes] = useState<TaxDetail[] | null>(null)
   // Same active-company currency code every number/monetary field already
   // decorates its value with (widgets.tsx's NumberMonetaryWidget) — this
   // recap is three more monetary figures with nowhere else to pick it up
@@ -2035,6 +2096,16 @@ export function TaxTotalsWidget({ field, recordId, draft }: WidgetProps) {
     }
   }, [ops, rel.entity, inverseField, recordId, refreshSignal])
 
+  // A line change makes the last detail stale.
+  useEffect(() => setTaxes(null), [recordId, refreshSignal])
+
+  const loadTaxes = () => {
+    if (!detailEnabled || taxes || !recordId) return
+    ops!.read!(entity!, recordId, 'taxes')
+      .then((res) => setTaxes(((res as { taxes?: TaxDetail[] }).taxes ?? []) as TaxDetail[]))
+      .catch(() => setTaxes([]))
+  }
+
   if (!ops || !recordId) return null
 
   let subtotal = 0
@@ -2048,18 +2119,11 @@ export function TaxTotalsWidget({ field, recordId, draft }: WidgetProps) {
     // sale_line/quote_line always intended.
     const quantity = row.quantity === undefined ? 1 : Number(row.quantity) || 0
     const amount = quantity * (Number(row.unit_price) || 0)
-    subtotal += amount
-    // row.total is the line's own final price, already computed server-side
-    // (see this widget's own doc comment) — absent only for an entity that
-    // predates this column (quote_line, which this widget also still reads
-    // for sale.quote_totals, and never got the many2many taxes/Total this
-    // feature added — out of scope, see sale/module.go's own doc comment);
-    // fall back to its own tax_rate applied inline, the exact math this
-    // widget used everywhere before Total existed.
-    total +=
-      row.total === undefined
-        ? amount + amount * (Number(row.tax_rate) || 0)
-        : Number(row.total) || 0
+    // row.subtotal/row.total are the line's own figures, computed server-side
+    // (see this widget's own doc comment); a line entity without them is
+    // untaxed.
+    subtotal += row.subtotal === undefined ? amount : Number(row.subtotal) || 0
+    total += row.total === undefined ? amount : Number(row.total) || 0
   }
   // widgetOptions.previewAmountField (opt-in, e.g. propertymanagement's
   // rent_price): a SIBLING draft field folded into subtotal/total alongside
@@ -2073,6 +2137,7 @@ export function TaxTotalsWidget({ field, recordId, draft }: WidgetProps) {
     total += previewAmount
   }
   const taxAmount = total - subtotal
+  const exactTitle = (n: number) => exactIfRounded(n, numberConfig, decimals) ?? undefined
 
   return (
     // ml: 'auto' + width: '100%' pushes the recap to the numeric right edge
@@ -2086,21 +2151,29 @@ export function TaxTotalsWidget({ field, recordId, draft }: WidgetProps) {
           space-between has left to work with. */}
       <Stack direction="row" sx={{ justifyContent: 'space-between', gap: 1 }}>
         <Typography variant="body2">{t('Untaxed Amount')}:</Typography>
-        <Typography variant="body2" sx={{ fontVariantNumeric: tabularNums }}>
-          {format(subtotal, { decimals: 2 })} {currency}
+        <Typography variant="body2" sx={{ fontVariantNumeric: tabularNums }} title={exactTitle(subtotal)}>
+          {format(subtotal, { decimals })} {currency}
         </Typography>
       </Stack>
       <Stack direction="row" sx={{ justifyContent: 'space-between', gap: 1 }}>
         <Typography variant="body2">{t('Tax')}:</Typography>
-        <Typography variant="body2" sx={{ fontVariantNumeric: tabularNums }}>
-          {format(taxAmount, { decimals: 2 })} {currency}
-        </Typography>
+        {detailEnabled ? (
+          <Tooltip title={<TaxDetailLines taxes={taxes} />} onOpen={loadTaxes}>
+            <Typography variant="body2" sx={{ fontVariantNumeric: tabularNums, cursor: 'help' }}>
+              {format(taxAmount, { decimals })} {currency}
+            </Typography>
+          </Tooltip>
+        ) : (
+          <Typography variant="body2" sx={{ fontVariantNumeric: tabularNums }} title={exactTitle(taxAmount)}>
+            {format(taxAmount, { decimals })} {currency}
+          </Typography>
+        )}
       </Stack>
       <Box sx={{ borderTop: '0.5px solid', borderColor: 'divider' }} />
       <Stack direction="row" sx={{ justifyContent: 'space-between', gap: 1 }}>
         <Typography variant="subtitle2">{t('Total')}:</Typography>
-        <Typography variant="subtitle2" sx={{ fontVariantNumeric: tabularNums }}>
-          {format(total, { decimals: 2 })} {currency}
+        <Typography variant="subtitle2" sx={{ fontVariantNumeric: tabularNums }} title={exactTitle(total)}>
+          {format(total, { decimals })} {currency}
         </Typography>
       </Stack>
     </Stack>

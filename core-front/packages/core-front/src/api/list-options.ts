@@ -18,6 +18,8 @@ export interface EntityListOptions {
   filter?: Record<string, string>
   search?: Record<string, string>
   in?: Record<string, string[]>
+  /** None of the values (`nin[col]=a,b`; NULL and '' kept) — "not equal". */
+  nin?: Record<string, string[]>
   gt?: Record<string, string>
   gte?: Record<string, string>
   lt?: Record<string, string>
@@ -32,14 +34,15 @@ export interface EntityListOptions {
   /** Columns that must be NULL or '' (`empty[col]=1`) — an empty `filter`
    * value means "no filter", so this is the only way to ask for "unset". */
   empty?: string[]
-  /** Sort by one column (`'-col'` = descending), id as tiebreak — needed to page
+  /** Sort: comma-separated `[-]col` terms (`-` = descending; a many2one as
+   * `col:entity.label` sorts by its label), id as tiebreak — needed to page
    * through a list reliably: without it Go returns rows in no defined order. */
   order?: string
   page?: number
   pageSize?: number
 }
 
-const MAP_KEYS = ['filter', 'search', 'in', 'gt', 'gte', 'lt', 'lte', 'near', 'within', 'covers', 'inside'] as const
+const MAP_KEYS = ['filter', 'search', 'in', 'nin', 'gt', 'gte', 'lt', 'lte', 'near', 'within', 'covers', 'inside'] as const
 
 /**
  * Layer `extra` over `base` (e.g. the search bar's filters over a route's

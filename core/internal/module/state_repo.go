@@ -37,7 +37,7 @@ func (s *stateStore) get(ctx context.Context, name string) (*ModuleState, error)
 // never touched here (clearPurged owns it).
 func (s *stateStore) upsert(ctx context.Context, st ModuleState) error {
 	if st.ID == uuid.Nil {
-		st.ID = uuid.New()
+		st.ID = uuid.Must(uuid.NewV7())
 	}
 	_, err := s.repo.Upsert(ctx, st, []string{"name"},
 		"active = EXCLUDED.active, manifest = EXCLUDED.manifest, manifest_hash = EXCLUDED.manifest_hash, updated_at = now()")

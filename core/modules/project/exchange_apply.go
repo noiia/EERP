@@ -341,7 +341,7 @@ func (a *applier) createTask(c Change, t PlanTask) (uuid.UUID, error) {
 		return uuid.Nil, err
 	}
 	row.TenantID = a.tenant
-	row.ID = uuid.New()
+	row.ID = uuid.Must(uuid.NewV7())
 	// wbs_number and the roll-up columns are the triggers', whatever the rules left in
 	// the body.
 	row.WbsNumber = nil
@@ -406,7 +406,7 @@ func (a *applier) createMilestones() error {
 			return err
 		}
 		row.TenantID = a.tenant
-		row.ID = uuid.New()
+		row.ID = uuid.Must(uuid.NewV7())
 		created, err := orm.MustRepo[ProjectMilestone](a.h.db).WithTx(a.tx).Create(a.ctx, row)
 		if err != nil {
 			return err
@@ -778,7 +778,7 @@ func (a *applier) addDependency(c Change) error {
 		return err
 	}
 	row.TenantID = a.tenant
-	row.ID = uuid.New()
+	row.ID = uuid.Must(uuid.NewV7())
 	if _, err := orm.MustRepo[ProjectTaskDependency](a.h.db).WithTx(a.tx).Create(a.ctx, row); err != nil {
 		return err
 	}
@@ -859,7 +859,7 @@ func (a *applier) addAssignee(c Change) error {
 		return err
 	}
 	row.TenantID = a.tenant
-	row.ID = uuid.New()
+	row.ID = uuid.Must(uuid.NewV7())
 	if _, err := orm.MustRepo[ProjectTaskUser](a.h.db).WithTx(a.tx).Create(a.ctx, row); err != nil {
 		return err
 	}
@@ -887,7 +887,7 @@ func (a *applier) createBaselines() error {
 		}
 		who, _ := auth.IdentityFromContext(a.ctx)
 		base, err := orm.MustRepo[ProjectBaseline](a.h.db).WithTx(a.tx).Create(a.ctx, ProjectBaseline{
-			BaseModel: model.BaseModel{ID: uuid.New()}, TenantID: a.tenant, ProjectID: a.pid,
+			BaseModel: model.BaseModel{ID: uuid.Must(uuid.NewV7())}, TenantID: a.tenant, ProjectID: a.pid,
 			Name: value.Name, CreatedBy: who.UserID,
 		})
 		if err != nil {
@@ -905,7 +905,7 @@ func (a *applier) createBaselines() error {
 				}
 				start, end := day(bt.Start), day(endAfter(bt.Start, bt.Duration, a.d.file.Weekend))
 				if _, err := tasks.Create(a.ctx, ProjectBaselineTask{
-					BaseModel: model.BaseModel{ID: uuid.New()}, TenantID: a.tenant, BaselineID: base.ID,
+					BaseModel: model.BaseModel{ID: uuid.Must(uuid.NewV7())}, TenantID: a.tenant, BaselineID: base.ID,
 					ProjectID: a.pid, TaskID: id, DateStart: &start, Deadline: &end, PlannedHours: bt.Work,
 				}); err != nil {
 					return err
@@ -957,7 +957,7 @@ func (a *applier) updateCapacities() error {
 			if _, err := a.check("project_capacity", opCreate, uuid.Nil, body, c.Key); err != nil {
 				return err
 			}
-			if _, err := repo.Create(a.ctx, ProjectCapacity{BaseModel: model.BaseModel{ID: uuid.New()},
+			if _, err := repo.Create(a.ctx, ProjectCapacity{BaseModel: model.BaseModel{ID: uuid.Must(uuid.NewV7())},
 				TenantID: a.tenant, UserID: user, HoursPerWeek: hours}); err != nil {
 				return err
 			}
@@ -1302,7 +1302,7 @@ func (a *applier) log(who auth.Identity, filename string, n int) error {
 		return err
 	}
 	_, err = orm.MustRepo[chatter.ChatterMessage](a.h.db).WithTx(a.tx).Create(a.ctx, chatter.ChatterMessage{
-		BaseModel:   model.BaseModel{ID: uuid.New(), TenantID: a.tenant},
+		BaseModel:   model.BaseModel{ID: uuid.Must(uuid.NewV7()), TenantID: a.tenant},
 		TableName:   "project",
 		RecordID:    a.pid,
 		AuthorID:    who.UserID,

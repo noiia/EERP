@@ -66,6 +66,10 @@ func reconcile(stored *ModuleState, fileBytes []byte) (ModuleState, error) {
 	fileActive, _ := file["active"].(bool)
 	hash := hashManifest(fileBytes)
 	if stored == nil {
+		// auto_install only acts at first boot: once a row exists, the database owns active.
+		if autoInstall, _ := file["auto_install"].(bool); autoInstall {
+			fileActive = true
+		}
 		name, _ := file["name"].(string)
 		return ModuleState{Name: name, Active: fileActive, Manifest: string(fileBytes), ManifestHash: hash}, nil
 	}

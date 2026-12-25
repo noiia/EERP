@@ -375,6 +375,10 @@ func TestApp_MCPPriceLists(t *testing.T) {
 			t.Errorf("%s is not an MCP operation", op)
 		}
 	}
+	recalc := call(`{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"eerp_list_operations","arguments":{"search":"recalculate","limit":20}}}`)
+	if !strings.Contains(recalc, "POST /api/v1/quote/:id/recalculate") {
+		t.Error("POST /api/v1/quote/:id/recalculate is not an MCP operation")
+	}
 }
 
 // TestApp_MCPCacheStats: the read cache statistics are a read-only MCP operation.

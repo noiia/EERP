@@ -9,6 +9,7 @@ const ok = (b?: unknown, status = 200) => new Response(b === undefined ? null : 
 
 const cases: [string, () => Promise<unknown>, string, string, unknown?][] = [
   ['bootstrap', () => posClient.bootstrap('m 1'), 'GET', '/api/pos/markets/m%201/bootstrap'],
+  ['bootstrap page', () => posClient.bootstrap('m', 't+1', { after: 'p1', limit: 2 }), 'GET', '/api/pos/markets/m/bootstrap?since=t%2B1&after=p1&limit=2'],
   ['registerDevice', () => posClient.registerDevice('T', 'pk'), 'POST', '/api/pos/devices', { name: 'T', public_key: 'pk' }],
   ['sync', () => posClient.sync({ device_id: 'd', sessions: [], events: [], tickets: [] }), 'POST', '/api/pos/sync', { device_id: 'd', sessions: [], events: [], tickets: [] }],
   ['closeSession', () => posClient.closeSession('s', { last_number: 3, closing_count: 100 }), 'POST', '/api/pos/sessions/s/close', { last_number: 3, closing_count: 100 }],

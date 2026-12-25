@@ -24,6 +24,25 @@ const declineButton: HeaderButtonDescriptor = {
 }
 
 describe('HeaderButtonContainer', () => {
+  it.each([
+    ['Confirm', true],
+    ['Cancel', false],
+  ])('a handler\'s own question: %s answers %s', async (choice, want) => {
+    const answered = vi.fn()
+    registerHeaderButtonAction({
+      entity: 'quote',
+      name: 'sale.declineQuote',
+      handler: async (ctx) => answered(await ctx.confirm!('Taxes changed on: Oak')),
+    })
+    render(
+      <HeaderButtonContainer entity="quote" buttons={[declineButton]} recordId="r1" draft={{ status: 'sent' }} onFieldsCommit={vi.fn()} />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Decline' }))
+    expect(await screen.findByText('Taxes changed on: Oak')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: choice }))
+    await waitFor(() => expect(answered).toHaveBeenCalledWith(want))
+  })
+
   it('renders nothing with no headerButtons declared', () => {
     const { container } = render(
       <HeaderButtonContainer

@@ -128,7 +128,7 @@ type Invoice struct {
 // bare warehouse.Product directly (see warehouse/module.go's doc comment on
 // ProductVariant for why: a variant is what "automatically" gets created
 // off a product the first time it's needed, and then stays around to be
-// reused). Unit/TaxRate/UnitPrice are SNAPSHOTS copied from the variant's
+// reused). Unit/UnitPrice are SNAPSHOTS copied from the variant's
 // underlying Product at line-creation time (handler.go's Create override)
 // — same "capture at document time, don't live-join" contract as
 // Invoice.CustomerName: a line must keep reading correctly even if the
@@ -156,30 +156,22 @@ type SaleLine struct {
 	// of a bare variant_id uuid.
 	VariantName string  `db:"variant_name" json:"variant_name"`
 	Quantity    float64 `db:"quantity" json:"quantity"`
-	// Unit/TaxRate/UnitPrice: snapshotted from the variant's Product on
-	// create (see handler.go). TaxRate is a 0..1 ratio; UnitPrice is
-	// "free taxes" (excl. tax), matching warehouse.Product's own fields.
+	// Unit/UnitPrice: snapshotted from the variant's Product on create (see
+	// handler.go). UnitPrice is "free taxes" (excl. tax) unless the workspace
+	// prices tax-included.
 	Unit      string  `db:"unit" json:"unit"`
-	TaxRate   float64 `db:"tax_rate" json:"tax_rate"`
 	UnitPrice float64 `db:"unit_price" json:"unit_price"`
 	// UomID is the line's unit of measure (a warehouse.ProductUoms row):
 	// the one the line names, else its product's (resolveLineUnit). Unit
 	// above is its printed label, rewritten on every write.
 	UomID *uuid.UUID `db:"uom_id" json:"uom_id"`
-	// Total is this line's own final price — quantity × unit_price, plus
-	// TaxRate above, PLUS every tax tagged on it via SaleLineTax below
-	// (percentage or fixed, see SaleTax) — computed server-side ONLY
-	// (handler.go's Create/Update and the sale_line_tax link handlers),
-	// never trusted from the client. Kept ADDITIVE to TaxRate rather than
-	// replacing it: TaxRate is still resolved from the product/variant as
-	// before (unchanged), and the many2many taxes below stack on top of it
-	// — an extra eco-tax/stamp-duty tagged onto a line, say, alongside its
-	// product's own VAT. See handler.go's computeLineTax doc comment for the
-	// exact formula. Whether this already includes every tax (price entered
-	// tax-inclusive) or tax sits entirely on top of UnitPrice*Quantity depends
-	// on the workspace's tax.price_mode setting (internal/settings.
-	// TaxPriceModeKey) at the moment the line was last computed — see
-	// handler.go's computeLineTotal.
+	// Total is this line's own final price — quantity × unit_price plus every
+	// tax linked to it through SaleLineTax (percentage or fixed, cascaded by
+	// rank — see handler.go's ComputeLineTotal) — computed server-side only,
+	// never trusted from the client. The links start as the variant's taxes
+	// (variant_tax.go). Whether it includes the taxes or adds them on top of
+	// UnitPrice*Quantity depends on the workspace's tax.price_mode setting at
+	// the moment the line was last computed.
 	Total float64 `db:"total" json:"total"`
 	// Subtotal is this line's own tax-EXCLUDED contribution — always
 	// Quantity×UnitPrice when price_mode is tax_excluded, but back-derived
@@ -214,11 +206,17 @@ type SaleTax struct {
 	// not a bool, so a third kind can be added later without a migration.
 	Kind string `db:"kind" json:"kind"`
 	// Rate: 0..1 ratio (percent widget ×100 on the frontend), read only when
-	// Kind == "percentage" — same convention as SaleLine.TaxRate above.
+	// Kind == "percentage" — a 0..1 ratio.
 	Rate float64 `db:"rate" json:"rate"`
 	// Amount: a flat monetary value added once per line regardless of its
 	// base price, read only when Kind == "fixed".
 	Amount float64 `db:"amount" json:"amount"`
+	// Rank orders the tax cascade: lower ranks are computed first, each
+	// rank on the base plus the taxes of the previous ranks; taxes sharing
+	// a rank share the same base and are summed. Negative values allowed;
+	// default 0 (the boot migration adds the column with DEFAULT 0, so
+	// pre-rank taxes all sit at DefaultTaxRank).
+	Rank int `db:"rank" json:"rank"`
 }
 
 // SaleLineTax is the many2many junction behind SaleLine's own `taxes` tags
@@ -297,10 +295,12 @@ type QuoteLine struct {
 	VariantName string    `db:"variant_name" json:"variant_name"`
 	Quantity    float64   `db:"quantity" json:"quantity"`
 	Unit        string    `db:"unit" json:"unit"`
-	TaxRate     float64   `db:"tax_rate" json:"tax_rate"`
 	UnitPrice   float64   `db:"unit_price" json:"unit_price"`
 	// UomID: see SaleLine.UomID.
 	UomID *uuid.UUID `db:"uom_id" json:"uom_id"`
+	// Subtotal/Total: see SaleLine's — computed from the line's quote_line_tax links.
+	Subtotal float64 `db:"subtotal" json:"subtotal"`
+	Total    float64 `db:"total" json:"total"`
 	// PriceListID: see SaleLine.PriceListID.
 	PriceListID *uuid.UUID `db:"price_list_id" json:"price_list_id"`
 }
@@ -360,6 +360,10 @@ func (m *saleModule) Migrate(ctx context.Context, db *orm.DB) error {
 			ON quote_recipient (quote_id, contact_id) WHERE deleted_at IS NULL`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_invoice_recipient_unique
 			ON invoice_recipient (invoice_id, contact_id) WHERE deleted_at IS NULL`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_variant_tax_unique
+			ON variant_tax (variant_id, sale_tax_id) WHERE deleted_at IS NULL`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_quote_line_tax_unique
+			ON quote_line_tax (quote_line_id, sale_tax_id) WHERE deleted_at IS NULL`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_product_tax_unique
 			ON product_tax (product_id, sale_tax_id) WHERE deleted_at IS NULL`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_price_list_client_unique
@@ -369,12 +373,18 @@ func (m *saleModule) Migrate(ctx context.Context, db *orm.DB) error {
 			return fmt.Errorf("sale: migrate: %w", err)
 		}
 	}
-	return migrateProductTaxRates(ctx, db)
+	if err := migrateProductTaxRates(ctx, db); err != nil {
+		return err
+	}
+	return migrateLegacyTaxRates(ctx, db)
 }
 
 func (m *saleModule) Name() string { return "sale" }
 
 func (m *saleModule) Register() error {
+	if err := registerGraphPresets(); err != nil {
+		return err
+	}
 	// Generated PDFs show in the document's chatter.
 	reports.RegisterTarget("sale.invoice", reports.Target{Table: "invoice"})
 	reports.RegisterTarget("sale.quote", reports.Target{Table: "quote"})
@@ -386,7 +396,9 @@ func (m *saleModule) Register() error {
 	if err := orm.Register[SaleLine](orm.WithReadOnlyFields("price_list_id", "price_locked")); err != nil {
 		return err
 	}
-	if err := orm.Register[SaleTax](); err != nil {
+	// Rank's column is `INTEGER NOT NULL DEFAULT 0` (boot migration), so a
+	// create may omit it and land at DefaultTaxRank.
+	if err := orm.Register[SaleTax](orm.WithDefaultedFields("rank")); err != nil {
 		return err
 	}
 	if err := orm.Register[SaleLineTax](); err != nil {
@@ -395,7 +407,7 @@ func (m *saleModule) Register() error {
 	if err := orm.Register[Quote](); err != nil {
 		return err
 	}
-	if err := orm.Register[QuoteLine](orm.WithReadOnlyFields("price_list_id")); err != nil {
+	if err := orm.Register[QuoteLine](orm.WithReadOnlyFields("price_list_id", "subtotal", "total")); err != nil {
 		return err
 	}
 	if err := orm.Register[QuoteRecipient](); err != nil {
@@ -411,6 +423,12 @@ func (m *saleModule) Register() error {
 		return err
 	}
 	if err := orm.Register[ProductTax](); err != nil {
+		return err
+	}
+	if err := orm.Register[VariantTax](); err != nil {
+		return err
+	}
+	if err := orm.Register[QuoteLineTax](); err != nil {
 		return err
 	}
 	return orm.Register[InvoiceRecipient]()

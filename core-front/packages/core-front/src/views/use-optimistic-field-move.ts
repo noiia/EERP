@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { toApiError, type SerializedError } from '../api/errors'
+import { trackSave } from './save-feedback'
 import type { EntityActions, HasId } from './stores'
 
 // Shared drag-to-update mechanics for Kanban (Phase 2) and Calendar (Phase 3)
@@ -53,7 +54,7 @@ export function useOptimisticFieldMove<T extends HasId>(
     setError(null)
     setRecords((rs) => rs.map((r) => (r.id === id ? ({ ...r, ...patch } as T) : r)))
     try {
-      await actions.update(id, patch as Partial<T>)
+      await trackSave(() => actions.update(id, patch as Partial<T>))
       return true
     } catch (e) {
       setRecords((rs) => rs.map((r) => (r.id === id ? ({ ...r, ...previous } as T) : r)))

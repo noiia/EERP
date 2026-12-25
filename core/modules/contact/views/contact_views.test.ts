@@ -152,6 +152,7 @@ describe('contacts FrontModule', () => {
       'company',
       'status',
       'address',
+      'payment_method',
     ])
     const notebook = layout.find((n) => n.kind !== 'field' && n.id === FORM_NOTEBOOK_ID)
     if (!notebook || notebook.kind === 'field') throw new Error('no notebook')
@@ -168,5 +169,6 @@ describe('contact person and address fields', () => {
     expect(byName.surname?.type).toBe('text')
     expect(byName.phone?.widget).toBe('phone')
     expect(byName.address?.type).toBe('address')
+    expect(byName.payment_method?.label).toBe('Default payment method')
   })
 })

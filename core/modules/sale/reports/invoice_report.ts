@@ -34,9 +34,9 @@ export const invoiceReport: ReportDescriptor = {
       columns: [
         { name: 'variant_name', label: 'Product' },
         { name: 'quantity', label: 'Quantity' },
-        { name: 'unit_price', label: 'Unit price' },
-        { name: 'tax_rate', label: 'Tax' },
-        { name: 'total', label: 'Total' },
+        { name: 'unit_price', label: 'Unit price', format: 'monetary' },
+        { name: 'subtotal', label: 'Excl. tax', format: 'monetary' },
+        { name: 'total', label: 'Total', format: 'monetary' },
       ],
     },
     totalsSection,

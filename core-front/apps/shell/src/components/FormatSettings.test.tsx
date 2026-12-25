@@ -7,6 +7,8 @@ import type { NumberFormatPreference } from '@/lib/locale'
 const saveMock = vi.fn()
 vi.mock('@/lib/preferences', () => ({
   setWorkspaceNumberFormat: (format: NumberFormatPreference) => saveMock(format),
+  getCurrencyDecimals: async () => ({}),
+  setCurrencyDecimals: async () => ({ ok: true }),
 }))
 
 import FormatSettings from './FormatSettings'

@@ -149,7 +149,7 @@ func resolveUser(ctx context.Context, tx *orm.Tx, tenant uuid.UUID, id ExternalI
 	if err != nil {
 		return uuid.Nil, err
 	}
-	created := uuid.New()
+	created := uuid.Must(uuid.NewV7())
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO users (id, tenant_id, email, password_hash, display_name, kind)
 		VALUES ($1, $2, $3, $4, $5, '')`, created, tenant, email, string(hash), id.DisplayName); err != nil {
@@ -171,7 +171,7 @@ func uniqueOr(err error, what string) error {
 func link(ctx context.Context, tx *orm.Tx, tenant, user uuid.UUID, id ExternalIdentity) error {
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO auth_identity (id, tenant_id, user_id, provider, subject) VALUES ($1, $2, $3, $4, $5)`,
-		uuid.New(), tenant, user, id.Provider, id.Subject); err != nil {
+		uuid.Must(uuid.NewV7()), tenant, user, id.Provider, id.Subject); err != nil {
 		return uniqueOr(err, "provision: link")
 	}
 	return nil
@@ -192,7 +192,7 @@ func syncRoles(ctx context.Context, tx *orm.Tx, tenant, user uuid.UUID, granted,
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO user_roles (id, tenant_id, user_id, role_id)
 			SELECT $1, $2, $3, r.id FROM roles r WHERE r.id = $4 AND r.tenant_id = $2 AND r.deleted_at IS NULL
-			ON CONFLICT (user_id, role_id) WHERE deleted_at IS NULL DO NOTHING`, uuid.New(), tenant, user, r); err != nil {
+			ON CONFLICT (user_id, role_id) WHERE deleted_at IS NULL DO NOTHING`, uuid.Must(uuid.NewV7()), tenant, user, r); err != nil {
 			return fmt.Errorf("provision: add role: %w", err)
 		}
 	}

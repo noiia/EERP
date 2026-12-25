@@ -78,12 +78,46 @@ func taskDays(t calcTask) float64 {
 	return 1
 }
 
-// projectFinish is the longest path (Kahn order + forward pass, shared with
-// schedule.go), adding extra[id] days to a task's duration. ok is false on a
-// cycle. Links to unknown tasks are ignored.
-func projectFinish(tasks []calcTask, links []calcLink, extra map[uuid.UUID]float64) (float64, bool) {
-	_, _, finish, _, ok := forwardPass(tasks, links, extra)
-	return finish, ok
+// projectFinish is the longest path in days: the PERT forward pass over the
+// Kahn topological order, adding extra[id] days to a task's duration. Each
+// link constrains its successor by its relation type and lag (linkBound); no
+// start is before 0. ok is false on a cycle. Links to unknown tasks are ignored.
+func projectFinish(tasks []calcTask, links []calcLink, extra map[uuid.UUID]float64) (finish float64, ok bool) {
+	dur := make(map[uuid.UUID]float64, len(tasks))
+	for _, t := range tasks {
+		dur[t.ID] = taskDays(t) + extra[t.ID]
+	}
+	deg := make(map[uuid.UUID]int, len(tasks))
+	out := map[uuid.UUID][]calcLink{}
+	for _, l := range links {
+		if _, a := dur[l.From]; !a {
+			continue
+		}
+		if _, b := dur[l.To]; !b {
+			continue
+		}
+		out[l.From] = append(out[l.From], l)
+		deg[l.To]++
+	}
+	var queue []uuid.UUID
+	for id := range dur {
+		if deg[id] == 0 {
+			queue = append(queue, id)
+		}
+	}
+	es, seen := make(map[uuid.UUID]float64, len(tasks)), 0
+	for ; seen < len(queue); seen++ {
+		id := queue[seen]
+		ef := es[id] + dur[id]
+		finish = math.Max(finish, ef)
+		for _, l := range out[id] {
+			es[l.To] = math.Max(es[l.To], linkBound(l.Type, l.Lag, es[id], ef, dur[l.To]))
+			if deg[l.To]--; deg[l.To] == 0 {
+				queue = append(queue, l.To)
+			}
+		}
+	}
+	return finish, seen == len(dur)
 }
 
 func delaySeverity(days float64) int {
@@ -113,7 +147,9 @@ func costSeverity(pct float64) int {
 
 // riskSeverity computes the severity implied by a risk's linked tasks. note is ""
 // when computable; sev is nil for quality or when it cannot be computed.
-func riskSeverity(impactOn string, tasks []calcTask, links []calcLink, plannedHours float64, risk []ProjectRiskTask) (sev *int, note string) {
+// baseline is projectFinish without any delay, the same for every risk of a
+// project: the caller computes it once, and only a delay risk asks for it.
+func riskSeverity(impactOn string, tasks []calcTask, links []calcLink, plannedHours float64, risk []ProjectRiskTask, baseline func() (float64, bool)) (sev *int, note string) {
 	if impactOn != "delay" && impactOn != "cost" {
 		return nil, ""
 	}
@@ -149,7 +185,7 @@ func riskSeverity(impactOn string, tasks []calcTask, links []calcLink, plannedHo
 	if impactOn == "cost" {
 		s = costSeverity(hours / plannedHours * 100)
 	} else {
-		f0, ok := projectFinish(tasks, links, nil)
+		f0, ok := baseline()
 		if !ok {
 			return nil, "cycle"
 		}

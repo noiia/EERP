@@ -1,4 +1,5 @@
 'use client'
+import { trackSave } from './save-feedback'
 import {
   createContext,
   useContext,
@@ -119,7 +120,8 @@ function usePictureState(
     setBusy(true)
     setError(null)
     try {
-      await io()
+      // Auto-persisting: no Save click, so the page banner reports it.
+      await trackSave(io)
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {

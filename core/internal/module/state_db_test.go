@@ -100,6 +100,16 @@ func (f *bootFixture) write(t *testing.T, active bool) {
 	}
 }
 
+// writeAutoInstall writes module.json with explicit auto_install, for the
+// first-boot auto_install tests.
+func (f *bootFixture) writeAutoInstall(t *testing.T, active, autoInstall bool) {
+	t.Helper()
+	b := fmt.Sprintf("{\n    \"name\": %q,\n    \"type\": \"go\",\n    \"active\": %v,\n    \"auto_install\": %v\n}\n", f.name, active, autoInstall)
+	if err := os.WriteFile(f.file, []byte(b), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // boot builds a fresh Registry over the fixture root and boots it.
 func (f *bootFixture) boot(t *testing.T) *module.Registry {
 	t.Helper()
@@ -149,6 +159,34 @@ func TestBoot_SeedsStateFromFile(t *testing.T) {
 	r := f.boot(t)
 	if active, _ := f.row(t); !active || !r.IsActive(f.name) {
 		t.Fatalf("row active=%v registry=%v, want true", active, r.IsActive(f.name))
+	}
+}
+
+func TestBoot_AutoInstallActivatesOnFirstBoot(t *testing.T) {
+	f := newBootFixture(t)
+	f.writeAutoInstall(t, false, true)
+	r := f.boot(t)
+	if active, _ := f.row(t); !active || !r.IsActive(f.name) {
+		t.Fatalf("row active=%v registry=%v, want true", active, r.IsActive(f.name))
+	}
+	if !f.fileActive(t) {
+		t.Fatal("module.json should have been rewritten to active:true")
+	}
+}
+
+func TestBoot_AutoInstallDoesNotResurrectDeactivated(t *testing.T) {
+	f := newBootFixture(t)
+	f.writeAutoInstall(t, false, true)
+	r := f.boot(t)
+	if _, err := r.SetActive(context.Background(), f.name, false); err != nil {
+		t.Fatal(err)
+	}
+	r2 := f.boot(t)
+	if r2.IsActive(f.name) {
+		t.Fatal("auto_install resurrected a module deactivated after first boot")
+	}
+	if active, _ := f.row(t); active {
+		t.Fatal("row should stay inactive")
 	}
 }
 

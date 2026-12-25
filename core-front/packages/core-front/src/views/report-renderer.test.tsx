@@ -45,7 +45,7 @@ describe('ReportRenderer', () => {
       layout: [{ kind: 'field', name: 'total', format: 'monetary' }],
     }
     render(<ReportRenderer descriptor={descriptor} record={{ total: 1234.5, currency: 'USD' }} />)
-    expect(screen.getByText('1,234.5 USD')).toBeInTheDocument()
+    expect(screen.getByText('1,234.50 USD')).toBeInTheDocument()
   })
 
   it('formats a monetary field with no suffix when the record carries no currency', () => {
@@ -54,7 +54,33 @@ describe('ReportRenderer', () => {
       layout: [{ kind: 'field', name: 'total', format: 'monetary' }],
     }
     render(<ReportRenderer descriptor={descriptor} record={{ total: 1234.5 }} />)
-    expect(screen.getByText('1,234.5')).toBeInTheDocument()
+    expect(screen.getByText('1,234.50')).toBeInTheDocument()
+  })
+
+  it("rounds money to the record's currency digits, in fields and table columns", () => {
+    const descriptor: ReportDescriptor = {
+      ...baseDescriptor,
+      layout: [
+        { kind: 'field', name: 'total', format: 'monetary' },
+        {
+          kind: 'table',
+          source: 'lines',
+          columns: [
+            { name: 'quantity', label: 'Qty' },
+            { name: 'subtotal', label: 'Excl. tax', format: 'monetary' },
+          ],
+        },
+      ],
+    }
+    render(
+      <ReportRenderer
+        descriptor={descriptor}
+        record={{ total: 1234.5, currency: 'JPY', currency_decimals: 0, lines: [{ quantity: 1.5, subtotal: 10.4 }] }}
+      />,
+    )
+    expect(screen.getByText('1,235 JPY')).toBeInTheDocument()
+    expect(screen.getByText('10')).toBeInTheDocument()
+    expect(screen.getByText('1.5')).toBeInTheDocument()
   })
 
   it('formats a date field as a localized date, not the raw ISO string', () => {

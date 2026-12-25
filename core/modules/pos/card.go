@@ -196,7 +196,7 @@ func (h *Handler) StartCard(c *echo.Context) error {
 		return err
 	}
 
-	id := uuid.New()
+	id := uuid.Must(uuid.NewV7())
 	var pending *uuid.UUID
 	err = orm.Transact(ctx, h.db, func(tx *orm.Tx) error {
 		// The market row lock serializes two starts on one reader.

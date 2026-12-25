@@ -399,6 +399,21 @@ func TestRepository_FindAll_AppliesInFilter(t *testing.T) {
 	}
 }
 
+func TestRepository_FindAll_AppliesNotInFilter(t *testing.T) {
+	ex := &captureExec{}
+	repo := crud.NewRepository(ex, rangeMeta(t))
+	if _, _, err := repo.FindAll(context.Background(), crud.ListFilter{
+		NotIn: map[string][]string{"label": {"draft", "cancelled"}},
+	}); err != nil {
+		t.Fatalf("FindAll: %v", err)
+	}
+	for _, q := range ex.queries {
+		if !strings.Contains(q, "(label IS NULL OR label::text <> ALL($1))") {
+			t.Errorf("query missing the NotIn filter: %q", q)
+		}
+	}
+}
+
 func TestRepository_FindAll_AppliesEmptyFilter(t *testing.T) {
 	ex := &captureExec{}
 	repo := crud.NewRepository(ex, rangeMeta(t))
@@ -449,6 +464,7 @@ func TestRepository_FindAll_RangeFiltersUseTypeAwareCasts(t *testing.T) {
 func TestRepository_FindAll_RejectsUnknownInAndRangeColumns(t *testing.T) {
 	for _, f := range []crud.ListFilter{
 		{In: map[string][]string{"nope": {"x"}}},
+		{NotIn: map[string][]string{"nope": {"x"}}},
 		{GT: map[string]string{"nope": "1"}},
 	} {
 		ex := &captureExec{}
@@ -603,6 +619,7 @@ func TestRepository_PublicScope_RejectsNonPublicColumns(t *testing.T) {
 		{"filter", crud.ListFilter{Equals: map[string]string{"price": "1"}}},
 		{"search", crud.ListFilter{Matches: map[string]string{"price": "1"}}},
 		{"in", crud.ListFilter{In: map[string][]string{"price": {"1"}}}},
+		{"nin", crud.ListFilter{NotIn: map[string][]string{"price": {"1"}}}},
 		{"gt", crud.ListFilter{GT: map[string]string{"price": "1"}}},
 		{"empty", crud.ListFilter{Empty: []string{"price"}}},
 	}
@@ -725,5 +742,41 @@ func TestRepository_WritesSkipGeneratedColumns(t *testing.T) {
 	q, _ = ex.find(t, "INSERT INTO seat_item")
 	if strings.Contains(q, "remaining_seats") {
 		t.Errorf("INSERT writes a generated column: %q", q)
+	}
+}
+
+func TestRepository_FindAll_OrderTermsAndRelationLabel(t *testing.T) {
+	gatedMeta(t) // registers gated_item: a label column and a gated secret
+	readable := access.WithReadCheck(context.Background(), func(table string) bool { return table == "gated_item" })
+	tests := []struct {
+		name  string
+		ctx   context.Context
+		order string
+		want  string
+	}{
+		{"several terms, pk in the last direction", context.Background(), "-price,created_at", "ORDER BY price DESC, created_at ASC, id ASC"},
+		{"many2one sorted by its label", readable, "-label:gated_item.label", "ORDER BY (SELECT o.label FROM gated_item o WHERE o.id = label) DESC, id DESC"},
+		{"unreadable table: raw column", context.Background(), "label:gated_item.label", "ORDER BY label ASC, id ASC"},
+		{"gated label: raw column", readable, "label:gated_item.secret", "ORDER BY label ASC, id ASC"},
+		{"unknown table: raw column", readable, "label:nope.name", "ORDER BY label ASC, id ASC"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			ex := &captureExec{}
+			if _, _, err := crud.NewRepository(ex, rangeMeta(t)).FindAll(tc.ctx, crud.ListFilter{Order: tc.order}); err != nil {
+				t.Fatalf("FindAll: %v", err)
+			}
+			found := false
+			for _, q := range ex.queries {
+				found = found || strings.Contains(q, tc.want)
+			}
+			if !found {
+				t.Errorf("no query carries %q: %v", tc.want, ex.queries)
+			}
+		})
+	}
+	if _, _, err := crud.NewRepository(&captureExec{}, rangeMeta(t)).
+		FindAll(context.Background(), crud.ListFilter{Order: "price,-nope"}); !errors.Is(err, crud.ErrUnknownColumn) {
+		t.Errorf("unknown second term: err = %v, want ErrUnknownColumn", err)
 	}
 }

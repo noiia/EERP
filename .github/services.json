@@ -28,5 +28,11 @@
     "image": "eerp-cron-builder",
     "dockerfile": "tools/cron-builder/Dockerfile",
     "paths": ["tools/cron-builder/**"]
+  },
+  {
+    "name": "ocr-service",
+    "image": "eerp-ocr-service",
+    "dockerfile": "tools/ocr-service/Dockerfile",
+    "paths": ["tools/ocr-service/**"]
   }
 ]

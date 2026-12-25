@@ -45,6 +45,13 @@ func WithReadOnlyFields(fields ...string) Option {
 	return registry.WithReadOnlyFields(fields...)
 }
 
+// WithDefaultedFields marks the named columns as carrying a DB DEFAULT,
+// so a create may omit them (the DB fills the default). See
+// registry.WithDefaultedFields.
+func WithDefaultedFields(fields ...string) Option {
+	return registry.WithDefaultedFields(fields...)
+}
+
 // WithExcludeFields removes the named columns from the API.
 func WithExcludeFields(fields ...string) Option {
 	return registry.WithExcludeFields(fields...)

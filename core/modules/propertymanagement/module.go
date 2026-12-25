@@ -19,6 +19,7 @@ import (
 
 	"core/internal/module"
 	"core/internal/reports"
+	"core/modules/sale"
 	"core/orm"
 	"core/orm/model"
 
@@ -163,15 +164,8 @@ type PropertyManagementBillingLine struct {
 	// UnitPrice is "free taxes" (excl. tax) — same field name as
 	// sale.SaleLine's own UnitPrice, read by TaxTotalsWidget.
 	UnitPrice float64 `db:"unit_price" json:"unit_price"`
-	// TaxRate is a 0..1 ratio (the percent widget displays it ×100) — same
-	// convention as sale.SaleLine.TaxRate. Kept alongside the many2many
-	// `taxes` tags below rather than replaced by them (sale.SaleLine.Total's
-	// doc comment has the full "stack, don't replace" rationale) — the two
-	// stack additively into Total.
-	TaxRate float64 `db:"tax_rate" json:"tax_rate"`
 	// Total is this line's own final price — UnitPrice (no quantity here,
-	// see the type doc comment) plus TaxRate above, plus every tax tagged on
-	// it via PropertyManagementBillingLineTax below — computed server-side
+	// see the type doc comment) plus every tax tagged on it via PropertyManagementBillingLineTax below — computed server-side
 	// ONLY (handler.go's CreateBillingLine/UpdateBillingLine and the tax
 	// link handlers), never trusted from the client. Same formula as
 	// sale.SaleLine.Total (handler.go's computeLineTotal), base is just
@@ -403,6 +397,13 @@ func (m *propertyManagementModule) Migrate(ctx context.Context, db *orm.DB) erro
 		WHERE r.property_management_id = p.id AND p.generated_at IS NULL
 	`); err != nil {
 		return fmt.Errorf("propertymanagement: backfill generated_at: %w", err)
+	}
+	// A billing line's former single tax_rate becomes a tax link (same total).
+	if err := orm.Transact(ctx, db, func(tx *orm.Tx) error {
+		return sale.ConvertRateColumn(ctx, tx, "property_management_billing_line",
+			"property_management_billing_line_tax", "property_management_billing_line_id")
+	}); err != nil {
+		return fmt.Errorf("propertymanagement: convert billing line tax rates: %w", err)
 	}
 	return nil
 }

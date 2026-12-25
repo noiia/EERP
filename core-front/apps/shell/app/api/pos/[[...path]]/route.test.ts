@@ -7,7 +7,7 @@ vi.mock('@eerp/core-front/server', async (importOriginal) => ({
   proxyPos: (...args: unknown[]) => proxyPos(...args),
 }))
 
-import { DELETE, GET, POST } from './route'
+import { DELETE, GET, POST, PUT } from './route'
 
 const ctx = (...path: string[]) => ({ params: Promise.resolve({ path }) })
 
@@ -46,6 +46,16 @@ describe('/api/pos/[...path]', () => {
     await POST(new Request('http://x/api/pos/channels/c/messages', { method: 'POST', body: form }), ctx('channels', 'c', 'messages'))
     const sent = proxyPos.mock.calls.at(-1)![2] as FormData
     expect(sent.get('body')).toBe('hi')
+  })
+
+  it('forwards a PUT JSON body like any other verb', async () => {
+    proxyPos.mockResolvedValue(new Response('{"updated":2}', { headers: { 'content-type': 'application/json' } }))
+    const res = await PUT(
+      new Request('http://x/api/pos/products/visibility', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: '{"hidden":true,"all":true}' }),
+      ctx('products', 'visibility'),
+    )
+    expect(proxyPos).toHaveBeenCalledWith('PUT', '/products/visibility', { hidden: true, all: true })
+    expect(res.status).toBe(200)
   })
 
   it('rejects .. segments and re-encodes others', async () => {

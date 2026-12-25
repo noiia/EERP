@@ -7,8 +7,8 @@ import { openPosStore, type DeviceState, type PosStore } from '../store'
 import { PosApiError, type Bootstrap } from '../types'
 import { Settings } from './Settings'
 
-const listRecords = vi.fn()
-vi.mock('@/lib/relation-actions', () => ({ listRecords: (...a: unknown[]) => listRecords(...a) }))
+const listRecordsPage = vi.fn()
+vi.mock('@/lib/relation-actions', () => ({ listRecordsPage: (...a: unknown[]) => listRecordsPage(...a) }))
 const connectPrinter = vi.fn()
 const reconnectPrinter = vi.fn()
 vi.mock('../printer/transports', () => ({ connectPrinter: (...a: unknown[]) => connectPrinter(...a), reconnectPrinter: (...a: unknown[]) => reconnectPrinter(...a) }))
@@ -17,7 +17,7 @@ const boot = {
   market: { id: 'm1', name: 'Saturday market', company_id: null, reader_id: '', header: '', footer: '', allow_cash: true, allow_card: true, allow_check: true },
   secret: { salt: '', iterations: 1, hash: '' }, company: { name: 'Co', address: '', siret: '', vat: '' }, currency: 'EUR', tax_included: true, products: [],
 } as Bootstrap
-const client = { pairReader: vi.fn(), setVisibility: vi.fn(), bootstrap: vi.fn(), sync: vi.fn() }
+const client = { pairReader: vi.fn(), setVisibility: vi.fn(), setVisibilityBulk: vi.fn(), bootstrap: vi.fn(), sync: vi.fn() }
 
 let store: PosStore
 let device: DeviceState
@@ -27,9 +27,9 @@ beforeEach(async () => {
   const g = await genesis('dev')
   device = { id: 'dev', code: 'T01', key: (await generateDeviceKey()).key, lastNumber: 0, lastHash: g, lastEventSeq: 0, lastEventHash: g, grandTotal: 0 }
   await store.saveDevice(device)
-  for (const f of [...Object.values(client), listRecords, connectPrinter, reconnectPrinter]) f.mockReset()
+  for (const f of [...Object.values(client), listRecordsPage, connectPrinter, reconnectPrinter]) f.mockReset()
   client.bootstrap.mockResolvedValue({ ...boot, market: { ...boot.market, reader_id: 'rdr-9' } })
-  listRecords.mockResolvedValue([{ id: 'p1', name: 'Miel', pos_hidden: null }, { id: 'p2', name: 'Pain', pos_hidden: true }])
+  listRecordsPage.mockResolvedValue({ records: [{ id: 'p1', name: 'Miel', pos_hidden: null }, { id: 'p2', name: 'Pain', pos_hidden: true }], total: 2 })
   useSessionStore.setState({ identity: { userId: 'u', tenantId: 't', roles: [], permissions: ['pos:*:write'] } })
 })
 
@@ -49,8 +49,8 @@ describe('Settings', () => {
     mount()
     const field = screen.getByLabelText('Pairing code').closest('.MuiOutlinedInput-root')!
     expect(parseInt(getComputedStyle(field).minHeight)).toBeGreaterThanOrEqual(56)
-    const label = (await screen.findByRole('switch', { name: 'Miel' })).closest('label')!
-    expect(parseInt(getComputedStyle(label).minHeight)).toBeGreaterThanOrEqual(56)
+    const checkbox = (await screen.findByLabelText('Select Miel')).closest('.MuiCheckbox-root')!
+    expect(parseInt(getComputedStyle(checkbox).minHeight)).toBeGreaterThanOrEqual(56)
   })
 
   it('a failed connect reports in place and keeps the rest of the settings usable', async () => {
@@ -60,6 +60,14 @@ describe('Settings', () => {
     expect(await screen.findByText('USB access denied')).toBeInTheDocument()
     expect(await store.printer()).toBeNull()
     expect(screen.getByLabelText('Pairing code')).toBeInTheDocument()
+  })
+
+  it('a long product list never squashes the sections: the screen scrolls instead', async () => {
+    mount()
+    await screen.findByRole('switch', { name: 'Miel' })
+    for (const name of ['Printer', 'SumUp', 'Products on the till', 'Device']) {
+      expect(screen.getByRole('heading', { name }).closest('.MuiCard-root')).toHaveStyle({ flexShrink: '0' })
+    }
   })
 
   it('the visibility switch calls the API and refreshes the catalog', async () => {
@@ -74,22 +82,16 @@ describe('Settings', () => {
     expect((await store.catalog('m1'))!.market.reader_id).toBe('rdr-9')
   })
 
-  it('says which permission is missing on a 403, and captions a capped list', async () => {
-    listRecords.mockRejectedValueOnce(new ApiError({ code: 'FORBIDDEN', message: 'no', status: 403 }))
-    const r = mount()
-    expect(await screen.findByText("Can't read the product list (permission product read needed)")).toBeInTheDocument()
-    r.unmount()
-    listRecords.mockReset()
-    listRecords.mockImplementation(async () => Array.from({ length: 200 }, (_, i) => ({ id: `p${Math.random()}${i}`, name: 'P', pos_hidden: null })))
+  it('says which permission is missing on a 403', async () => {
+    listRecordsPage.mockRejectedValueOnce(new ApiError({ code: 'FORBIDDEN', message: 'no', status: 403 }))
     mount()
-    expect(await screen.findByText('First 1000 shown')).toBeInTheDocument()
-    expect(listRecords).toHaveBeenCalledTimes(5)
+    expect(await screen.findByText("Can't read the product list (permission product read needed)")).toBeInTheDocument()
   })
 
   it('offline, products cannot be changed', async () => {
     mount(false)
     expect(await screen.findByText('Connect to change the products on the till')).toBeInTheDocument()
-    expect(listRecords).not.toHaveBeenCalled()
+    expect(listRecordsPage).not.toHaveBeenCalled()
   })
 
   it('without the permissions, neither pairing nor products', async () => {

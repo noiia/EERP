@@ -440,7 +440,7 @@ func storeTicket(ctx context.Context, tx *orm.Tx, tenant uuid.UUID, dev *Device,
 	if first {
 		*announce = period
 	}
-	ticketID := uuid.New()
+	ticketID := uuid.Must(uuid.NewV7())
 	if _, err := tx.Exec(ctx, `INSERT INTO pos_ticket (id, tenant_id, device_id, session_id, market_id, number, ref, kind, cancels_ref, issued_at,
 			total_ttc, total_tax, "change", grand_total, prev_hash, hash, signature, canonical, late)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,

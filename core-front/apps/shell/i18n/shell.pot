@@ -4585,3 +4585,66 @@ msgstr ""
 #: src/pos/ui/Payment.tsx
 msgid "Card payment successful"
 msgstr ""
+
+msgid "Taxes are computed by ascending rank: each rank applies to the base plus the taxes of the previous ranks, and taxes sharing a rank share the same base."
+msgstr ""
+
+msgid "Decrease"
+msgstr ""
+
+msgid "Increase"
+msgstr ""
+
+msgid "records"
+msgstr ""
+
+msgid "Not saved"
+msgstr ""
+
+msgid "One value for all"
+msgstr ""
+
+msgid "One value per record"
+msgstr ""
+
+msgid "Each value shifted by"
+msgstr ""
+
+msgid "Filters"
+msgstr ""
+
+msgid "Condition"
+msgstr ""
+
+msgid "is"
+msgstr ""
+
+msgid "is not"
+msgstr ""
+
+msgid "is one of"
+msgstr ""
+
+msgid "is none of"
+msgstr ""
+
+msgid "No tax"
+msgstr ""
+
+msgid "Rank"
+msgstr ""
+
+msgid "Currency decimals"
+msgstr ""
+
+msgid "Currency default"
+msgstr ""
+
+msgid "Currency code"
+msgstr ""
+
+msgid "Digits shown for amounts in each currency. Stored values stay exact; only their display, PDFs and card charges are rounded."
+msgstr ""
+
+msgid "Could not save the currency decimals."
+msgstr ""

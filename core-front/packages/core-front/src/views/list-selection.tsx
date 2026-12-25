@@ -48,6 +48,9 @@ export interface SelectionBarProps {
    * the undo-toast dance; this component only surfaces the click.
    */
   onDelete?: (ids: string[]) => void
+  /** Built-in Edit entry — the bulk editor (bulk-edit.tsx); omitted hides it
+   * (TreeRenderer passes it only with write permission and `actions.update`). */
+  onEdit?: (ids: string[]) => void
 }
 
 export function SelectionBar({
@@ -57,6 +60,7 @@ export function SelectionBar({
   totalLoaded,
   onSelectAll,
   onDelete,
+  onEdit,
 }: SelectionBarProps) {
   const t = useT()
   const phone = usePhone()
@@ -103,7 +107,7 @@ export function SelectionBar({
         <>
           <IconButton
             aria-label={t('Actions')}
-            disabled={(actions.length === 0 && !onDelete) || busy}
+            disabled={(actions.length === 0 && !onDelete && !onEdit) || busy}
             onClick={(e) => setAnchorEl(e.currentTarget)}
             sx={phone ? { minWidth: 44, minHeight: 44 } : undefined}
           >
@@ -113,9 +117,24 @@ export function SelectionBar({
             {actions.map((node, i) => (
               <MenuNodeItem key={i} node={node} onRun={(name) => void run(name)} />
             ))}
+            {onEdit
+              ? [
+                  actions.length > 0 ? <Divider key="edit-divider" /> : null,
+                  <MenuItem
+                    key="edit"
+                    onClick={() => {
+                      setAnchorEl(null)
+                      onEdit(selectedIds)
+                    }}
+                  >
+                    <FontAwesomeIcon icon={byPrefixAndName.fas['pen']} size="sm" style={{ marginRight: 8 }} />
+                    {t('Edit')}
+                  </MenuItem>,
+                ]
+              : null}
             {onDelete
               ? [
-                  actions.length > 0 ? <Divider key="delete-divider" /> : null,
+                  actions.length > 0 || onEdit ? <Divider key="delete-divider" /> : null,
                   <MenuItem
                     key="delete"
                     onClick={() => {

@@ -106,7 +106,7 @@ var timestampCols = map[string]bool{"created_at": true, "updated_at": true}
 
 // insertableColumns returns every column to actually write: every field minus
 // the PK and the audit timestamps (see timestampCols) WHEN every row leaves
-// them zero — both rely on a DB-side DEFAULT (gen_random_uuid(), now()) in
+// them zero — both rely on a DB-side DEFAULT (uuidv7(), now()) in
 // that case. An explicitly-set PK still inserts, same as an explicitly-set
 // timestamp already does: idempotent, deterministic-id seeding
 // (INSERT ... ON CONFLICT (id) DO NOTHING, e.g. internal/auth/seed.go) needs

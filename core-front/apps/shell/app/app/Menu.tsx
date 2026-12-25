@@ -20,8 +20,11 @@ import {
   FontAwesomeIcon,
   IntentLink,
   layout,
+  trackSave,
   useGraphPalette,
   useT,
+  translate,
+  useI18nStore,
   type IconDefinition,
   type MenuModule,
 } from '@eerp/core-front'
@@ -215,7 +218,13 @@ export default function Menu({
   // Set only by arrows/pointer (MUI doesn't report its automatic first-row highlight),
   // cleared on every edit — so Tab falls back to the first result.
   const [highlighted, setHighlighted] = useState<HomeSearchEntry | null>(null)
-  const searchResults = searchOpen ? searchHome(inputValue, searchEntries, t) : []
+  // Found by any enabled language's labels and aliases, and the source (English).
+  const enabledLocales = useI18nStore((s) => s.enabledLocales)
+  const searchLanguages = useMemo(
+    () => [(s: string) => s, ...enabledLocales.map((l) => (s: string) => translate(l, s))],
+    [enabledLocales],
+  )
+  const searchResults = searchOpen ? searchHome(inputValue, searchEntries, t, searchLanguages) : []
   const closeSearch = () => {
     setSearchOpen(false)
     setHighlighted(null)
@@ -259,7 +268,7 @@ export default function Menu({
     return orderTiles(all, base)
   }, [menu, icons, base, t, palette])
   const save = async (ids: string[]) => {
-    const result = await setMyMenuOrder(ids)
+    const result = await trackSave(() => setMyMenuOrder(ids))
     if (!result.ok) throw new Error(result.message)
     setError('')
     setCustom(ids.length > 0)

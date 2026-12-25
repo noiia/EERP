@@ -7,6 +7,7 @@ import Typography from '@mui/material/Typography'
 import {
   type ChatterVisibilityConfig,
   effectiveChatterVisible,
+  trackSave,
   useT,
   ViewBanner,
 } from '@eerp/core-front'
@@ -44,7 +45,7 @@ export default function ChatterSettings({
     const previous = rows
     setError(null)
     setRows((rs) => rs.map((r) => (r.entity === entity ? { ...r, config: { enabled } } : r)))
-    const result = await setEntityChatterVisibility(entity, enabled)
+    const result = await trackSave(() => setEntityChatterVisibility(entity, enabled))
     if (!result.ok) {
       setRows(previous)
       setError(result.message)

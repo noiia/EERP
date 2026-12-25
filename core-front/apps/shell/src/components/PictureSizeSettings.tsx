@@ -5,7 +5,7 @@ import FormControlLabel from '@mui/material/FormControlLabel'
 import Stack from '@mui/material/Stack'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
-import { DEFAULT_PICTURE_HEIGHT, DEFAULT_PICTURE_WIDTH, useT, ViewBanner } from '@eerp/core-front'
+import { DEFAULT_PICTURE_HEIGHT, DEFAULT_PICTURE_WIDTH, trackSave, useT, ViewBanner } from '@eerp/core-front'
 import { setModulePictureSize, type PictureSize } from '@/lib/app-settings'
 
 // Settings -> Apps: the boolean/picture widget's box size. `module === 'base'`
@@ -50,7 +50,7 @@ export default function PictureSizeSettings({
   async function save(next: PictureSize | null) {
     setError(null)
     setSaving(true)
-    const result = await setModulePictureSize(module, next)
+    const result = await trackSave(() => setModulePictureSize(module, next))
     setSaving(false)
     if (!result.ok) setError(result.message)
   }

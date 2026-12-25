@@ -209,6 +209,27 @@ describe('number/monetary', () => {
     fireEvent.change(input, { target: { value: '99.9' } })
     expect(onChange).toHaveBeenCalledWith(99.9)
   })
+
+  it("shows the currency's digits, refuses typing more and keeps the exact value in the hover", async () => {
+    useCompanyStore.setState({ currency: 'JPY', currencyDecimals: 0 })
+    try {
+      const { onChange } = renderWidget(
+        { name: 'price', label: 'Price', type: 'number', widget: 'monetary' },
+        1200.5,
+      )
+      const input = screen.getByLabelText('Price')
+      expect(input).toHaveValue('1,201')
+      fireEvent.mouseOver(input)
+      expect(await screen.findByRole('tooltip')).toHaveTextContent('1,200.5')
+      fireEvent.focus(input)
+      fireEvent.change(input, { target: { value: '12.5' } })
+      expect(onChange).not.toHaveBeenCalled()
+      fireEvent.change(input, { target: { value: '12' } })
+      expect(onChange).toHaveBeenCalledWith(12)
+    } finally {
+      useCompanyStore.setState({ currency: '', currencyDecimals: 2 })
+    }
+  })
 })
 
 describe('number/percent', () => {

@@ -103,7 +103,8 @@ func TestRiskSeverity(t *testing.T) {
 		{"quality", "quality", tasks, links, 0, rt(b, f(8), nil), 0, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			sev, note := riskSeverity(tc.impact, tc.tasks, tc.links, tc.hours, tc.risk)
+			sev, note := riskSeverity(tc.impact, tc.tasks, tc.links, tc.hours, tc.risk,
+				func() (float64, bool) { return projectFinish(tc.tasks, tc.links, nil) })
 			if note != tc.note {
 				t.Fatalf("note = %q, want %q", note, tc.note)
 			}

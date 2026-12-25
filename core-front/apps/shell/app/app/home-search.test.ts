@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { completeHome, searchHome } from './home-search'
+import { aliasMsgid, completeHome, searchHome } from './home-search'
 import type { HomeSearchEntry } from './home-search'
 
 const identity = (s: string) => s
@@ -220,5 +220,27 @@ describe('searchHome', () => {
       expect(completeHome('sale:ta', taxes, entries, t)).toBe('sale: Taxes FR')
       expect(completeHome('nope: ta', taxes, entries, t)).toBe('Taxes FR')
     })
+  })
+})
+
+describe('searchHome across languages and aliases', () => {
+  const fr: Record<string, string> = { Taxes: 'Taxes', Dashboard: 'Tableau de bord', [aliasMsgid('Taxes')]: 'TVA, impôt' }
+  const de: Record<string, string> = { Dashboard: 'Übersicht' }
+  const french = (s: string) => fr[s] ?? s
+  const german = (s: string) => de[s] ?? s
+
+  it("finds an entry by an enabled language's alias, accents ignored", () => {
+    expect(ids(searchHome('tva', entries, french))).toEqual(['page:sale:taxes'])
+    expect(ids(searchHome('impot', entries, identity, [french]))).toEqual(['page:sale:taxes'])
+  })
+
+  it('finds an entry by its label in another enabled language or in English', () => {
+    expect(ids(searchHome('ubersicht', entries, french, [identity, german]))).toHaveLength(2)
+    expect(ids(searchHome('dashboard', entries, french, [identity]))).toHaveLength(2)
+    expect(searchHome('ubersicht', entries, french, [identity])).toEqual([])
+  })
+
+  it('never matches the alias msgid itself', () => {
+    expect(searchHome('search', entries, identity, [identity])).toEqual([])
   })
 })

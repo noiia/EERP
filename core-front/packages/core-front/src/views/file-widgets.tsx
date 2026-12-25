@@ -8,6 +8,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
+import { trackSave } from './save-feedback'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import IconButton from '@mui/material/IconButton'
@@ -97,7 +98,8 @@ function useAttachmentState({ field, value, onChange, entity, recordId }: Widget
     setBusy(true)
     setError(null)
     try {
-      await io()
+      // Auto-persisting: no Save click, so the page banner reports it.
+      await trackSave(io)
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     } finally {

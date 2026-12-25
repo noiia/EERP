@@ -8,6 +8,7 @@ import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
 import {
   localeDisplayName,
+  trackSave,
   translationRegistry,
   useI18nStore,
   useT,
@@ -59,7 +60,7 @@ export default function AccountSettings({
     const previous = preferred
     setPreferred(next)
     setSaving(true)
-    const result = await setMyPreferredLocale(next)
+    const result = await trackSave(() => setMyPreferredLocale(next))
     setSaving(false)
     if (!result.ok) {
       setPreferred(previous)

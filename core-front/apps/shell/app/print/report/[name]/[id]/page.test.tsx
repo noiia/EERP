@@ -56,7 +56,7 @@ beforeEach(() => {
       : { id: 'c1', name: 'Acme', phone: '0102', currency: 'EUR', logo: true })
   client.list.mockReset().mockImplementation(async (entity: string) =>
     entity === 'sale_line' ? [{ id: 'l1' }] : [{ name: 'A5', width: 148, height: 210, unit: 'mm', padding: 12, footer: 'Format footer', address: null }])
-  client.getMyActiveCompany.mockReset().mockResolvedValue({ id: 'c1' })
+  client.getMyActiveCompany.mockReset().mockResolvedValue({ id: 'c1', currency_decimals: 3 })
   client.getReportsLayout.mockReset().mockResolvedValue({ footer: 'Global footer', address: '1 Main St' })
   client.getMyLocalePreferences.mockReset().mockResolvedValue({ preferred_locale: 'fr', default_locale: null })
 })
@@ -78,7 +78,7 @@ describe('PrintReportPage', () => {
     expect(createServerApiClient).toHaveBeenCalledWith('tok')
     expect(getByTestId('report')).toBeTruthy()
     expect(rendered.props?.record).toMatchObject({
-      logo: 'data:image/png;base64,AAA', stamp: null, lines: [{ id: 'l1' }], currency: 'EUR',
+      logo: 'data:image/png;base64,AAA', stamp: null, lines: [{ id: 'l1' }], currency: 'EUR', currency_decimals: 3,
       issuer_name: 'Own name', // the record's own value is never overwritten
       issuer_phone: '0102', // empty: the active company's
     })

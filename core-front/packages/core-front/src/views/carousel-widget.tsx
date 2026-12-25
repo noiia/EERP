@@ -1,5 +1,6 @@
 'use client'
 import { useEffect, useRef, useState } from 'react'
+import { trackSave } from './save-feedback'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import IconButton from '@mui/material/IconButton'
@@ -86,15 +87,14 @@ function CarouselSlide({
     e.target.value = ''
     if (!file) return
     setBusy(true)
-    void client
-      .upload(anchor, file, file.name)
+    void trackSave(() => client.upload(anchor, file, file.name))
       .then((meta) => setPictureId(meta.id))
       .finally(() => setBusy(false))
   }
 
   const onDeleteSlide = () => {
     setBusy(true)
-    void (pictureId ? client.remove(pictureId) : Promise.resolve()).then(onRemoveRow)
+    void trackSave(() => (pictureId ? client.remove(pictureId) : Promise.resolve())).then(onRemoveRow)
   }
 
   const interactive = !(disabled || busy)
@@ -237,7 +237,7 @@ export function RelationCarouselWidget({ field, disabled, recordId }: WidgetProp
 
   const addPhoto = () => {
     if (atMax || !ops) return
-    void ops.create(rel.entity, { [inverseField]: recordId, position: rows.length }).then((created) => {
+    void trackSave(() => ops.create(rel.entity, { [inverseField]: recordId, position: rows.length })).then((created) => {
       setRows((prev) => [...prev, created])
       setIndex(rows.length)
     })
@@ -246,7 +246,7 @@ export function RelationCarouselWidget({ field, disabled, recordId }: WidgetProp
   const removeCurrent = () => {
     if (!current || !ops) return
     deleteRequested.current = true
-    void ops.remove(rel.entity, current.id).then(() => {
+    void trackSave(() => ops.remove(rel.entity, current.id)).then(() => {
       setRows((prev) => prev.filter((r) => r.id !== current.id))
       setIndex((i) => Math.min(i, Math.max(0, rows.length - 2)))
     })

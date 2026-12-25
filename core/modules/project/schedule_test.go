@@ -233,7 +233,7 @@ func TestSchedule_Visibility(t *testing.T) {
 }
 
 func TestRiskCalc_UnchangedByRefactor(t *testing.T) {
-	// The forward pass moved to schedule.go: the fixture still pins
+	// The fixture pins
 	// projectFinish, and riskSeverity's delay path still derives the severity
 	// from the finish delta.
 	raw, err := os.ReadFile("testdata/risk_pert_fixture.json")
@@ -277,7 +277,8 @@ func TestRiskCalc_UnchangedByRefactor(t *testing.T) {
 	ts := []calcTask{{ID: a, PlannedHours: 8}, {ID: b, PlannedHours: 80}} // 1 + 10 days
 	ls := []calcLink{{From: a, To: b}}
 	slip := 8.0
-	sev, note := riskSeverity("delay", ts, ls, 0, []ProjectRiskTask{{TaskID: b, DelayDays: &slip}})
+	sev, note := riskSeverity("delay", ts, ls, 0, []ProjectRiskTask{{TaskID: b, DelayDays: &slip}},
+		func() (float64, bool) { return projectFinish(ts, ls, nil) })
 	if note != "" || sev == nil || *sev != 3 {
 		t.Fatalf("riskSeverity = %v (note %q), want 3 ''", sev, note)
 	}

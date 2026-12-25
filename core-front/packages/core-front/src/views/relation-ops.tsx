@@ -64,6 +64,12 @@ export interface RelationOps {
   getViewLayout?: (entity: string, mode: 'wbs' | 'pert') => Promise<ViewLayout>
   /** Optional, fail-open: without both layout ops, positions just aren't saved. */
   saveViewLayout?: (entity: string, mode: 'wbs' | 'pert', layout: ViewLayout) => Promise<void>
+  /** A record's server step, `POST /{entity}/{id}/{action}` — lets a relation
+   * wizard's on_change ask the server (OnChangeContext.action). Optional. */
+  action?: (entity: string, id: string, action: string, body?: unknown) => Promise<unknown>
+  /** A record's server read, `GET /{entity}/{id}/{name}` (a sale document's
+   * tax detail). Optional: without it, what reads it isn't shown. */
+  read?: (entity: string, id: string, name: string) => Promise<unknown>
 }
 
 const relationOpsContext = createOpsContext<RelationOps>()

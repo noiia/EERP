@@ -352,7 +352,7 @@ func TestInsert_ToSQL_ZeroPK_LeftToDBDefault(t *testing.T) {
 	t.Parallel()
 
 	// A zero PK (the common case — every Create() caller today) still relies
-	// on the schema's DEFAULT gen_random_uuid()/serial, same reasoning as the
+	// on the schema's DEFAULT uuidv7()/serial, same reasoning as the
 	// zero-timestamp case above.
 	meta := mustMeta[lineItem](t)
 	row := lineItem{OrderID: 1, Product: "widget", Quantity: 5}
