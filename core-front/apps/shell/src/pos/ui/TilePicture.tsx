@@ -1,6 +1,8 @@
 'use client'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Box from '@mui/material/Box'
+import Skeleton from '@mui/material/Skeleton'
+import { byPrefixAndName, FontAwesomeIcon } from '@eerp/core-front'
 
 /** Pictures downloading at once. The gateway counts every parallel request of an IP as a connection
  *  (nginx `limit_conn`, 20, shared by the shop's tills) and answers 429 beyond. */
@@ -13,7 +15,7 @@ const waiting: (() => void)[] = []
 function next() { while (loading < AT_ONCE && waiting.length) waiting.shift()!() }
 
 /** Loads `src` into `el` when its turn comes; the returned function gives the turn up if it hasn't. */
-function queuePicture(el: HTMLImageElement, src: string): () => void {
+function queuePicture(el: HTMLImageElement, src: string, onDone: (ok: boolean) => void): () => void {
   let retries = RETRIES
   let timer: ReturnType<typeof setTimeout> | undefined
   let dropped = false
@@ -24,8 +26,10 @@ function queuePicture(el: HTMLImageElement, src: string): () => void {
     const end = (ok: boolean) => {
       turn.abort()
       loading--
-      if (!ok && !dropped && retries-- > 0) timer = setTimeout(enqueue, RETRY_MS)
+      const retry = !ok && !dropped && retries-- > 0
+      if (retry) timer = setTimeout(enqueue, RETRY_MS)
       next()
+      if (!dropped && (ok || !retry)) onDone(ok)
     }
     el.addEventListener('load', () => end(true), { signal: turn.signal })
     el.addEventListener('error', () => end(false), { signal: turn.signal })
@@ -46,6 +50,34 @@ function queuePicture(el: HTMLImageElement, src: string): () => void {
 export function TilePicture({ id, version = '' }: { id: string; version?: string }) {
   const ref = useRef<HTMLImageElement>(null)
   const src = `/api/pictures/${encodeURIComponent(id)}?v=${encodeURIComponent(version)}`
-  useEffect(() => queuePicture(ref.current!, src), [src])
-  return <Box component="img" ref={ref} alt="" decoding="async" sx={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+  const [state, setState] = useState<{ src: string; status: 'loading' | 'loaded' | 'error' }>({ src, status: 'loading' })
+  const status = state.src === src ? state.status : 'loading'
+  useEffect(() => queuePicture(ref.current!, src, (ok) => setState({ src, status: ok ? 'loaded' : 'error' })), [src])
+  return (
+    <Box sx={{ position: 'relative', width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+      {status === 'loading' && (
+        <Skeleton variant="rectangular" animation="wave" aria-hidden sx={{ position: 'absolute', inset: 0, width: '100%', height: '100%' }} />
+      )}
+      {status === 'error' && (
+        <Box aria-hidden sx={{ color: 'text.disabled', fontSize: 28, lineHeight: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <FontAwesomeIcon icon={byPrefixAndName.fas['box-open']} />
+        </Box>
+      )}
+      <Box
+        component="img"
+        ref={ref}
+        alt=""
+        decoding="async"
+        sx={{
+          width: '100%',
+          height: '100%',
+          objectFit: 'cover',
+          objectPosition: 'center',
+          display: status === 'error' ? 'none' : 'block',
+          opacity: status === 'loaded' ? 1 : 0,
+          transition: 'opacity 140ms ease-out',
+        }}
+      />
+    </Box>
+  )
 }

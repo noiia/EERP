@@ -67,6 +67,14 @@ describe('Till', () => {
   }
   const basket = [{ product: boot.products[0]!, variant: null, quantity: 2 }]
 
+  it('renders a till-shaped skeleton while loading instead of a bare progressbar', () => {
+    render(<Till marketId="m1" client={client as unknown as PosClient} openStore={() => new Promise(() => {})} />)
+    const status = screen.getByRole('status', { name: 'Loading' })
+    expect(status).toHaveAttribute('aria-busy', 'true')
+    expect(status.querySelectorAll('.MuiSkeleton-root').length).toBeGreaterThanOrEqual(10)
+    expect(screen.queryByRole('progressbar')).toBeNull()
+  })
+
   it('shows a refused sync as a persistent banner while sales keep working', async () => {
     await store.openSession({ id: 's1', market_id: 'm1', opened_at: 'x', opening_float: 0 })
     client.sync.mockRejectedValue(new PosApiError('number 3, expected 1', 409, 'CHAIN_ERROR'))

@@ -7,7 +7,7 @@ import DialogTitle from '@mui/material/DialogTitle'
 import { ThemeProvider, useTheme, type Theme } from '@mui/material/styles'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
-import CircularProgress from '@mui/material/CircularProgress'
+import Skeleton from '@mui/material/Skeleton'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
 import { Banner, BannerScope, BannerSlot, erpPath, ErrorAlert, T, useT } from '@eerp/core-front'
@@ -58,6 +58,35 @@ function Status({ online, sync, code }: { online: boolean; sync: SyncState | nul
       {sync?.state === 'syncing' && <Typography variant="body2">{t('Syncing')}</Typography>}
       {failed && <Typography variant="body2">{t('Sync failed')}</Typography>}
       {!!sync?.pending && <Typography variant="body2" data-testid="unsynced">{t('Not sent yet')}: {sync.pending}</Typography>}
+    </Stack>
+  )
+}
+
+function TillSkeleton({ label }: { label: string }) {
+  return (
+    <Stack role="status" aria-busy="true" aria-label={label} sx={{ height: '100%' }}>
+      <Stack direction="row" spacing={1} sx={{ p: 1, alignItems: 'center' }}>
+        <Skeleton variant="rounded" animation="wave" height={56} sx={{ flex: 1 }} />
+      </Stack>
+      <Stack direction="row" sx={{ flex: 1, minHeight: 0 }}>
+        <Box sx={{ flex: 1, p: 1, overflow: 'hidden', display: 'grid', gridTemplateColumns: { xs: 'repeat(2, 1fr)', sm: 'repeat(3, 1fr)', md: 'repeat(4, 1fr)', lg: 'repeat(5, 1fr)' }, gap: 1, alignContent: 'start' }}>
+          {Array.from({ length: 8 }, (_, i) => (
+            <Stack key={i} spacing={0.75}>
+              <Skeleton variant="rounded" animation="wave" sx={{ width: '100%', aspectRatio: '4 / 3', height: 'auto' }} />
+              <Skeleton variant="text" animation="wave" width="75%" />
+              <Skeleton variant="text" animation="wave" width="40%" />
+            </Stack>
+          ))}
+        </Box>
+        <Stack spacing={1} sx={{ display: { xs: 'none', md: 'flex' }, width: 380, borderLeft: 1, borderColor: 'divider', p: 1 }}>
+          <Stack spacing={1.5} sx={{ flex: 1, p: 1 }}>
+            <Skeleton variant="rounded" animation="wave" height={48} />
+            <Skeleton variant="rounded" animation="wave" height={48} />
+          </Stack>
+          <Skeleton variant="text" animation="wave" height={32} />
+          <Skeleton variant="rounded" animation="wave" height={72} />
+        </Stack>
+      </Stack>
     </Stack>
   )
 }
@@ -261,7 +290,7 @@ export function Till({ marketId, client = posClient, openStore = openPosStore }:
   const searchServer = useCallback(async (q: string) => (await client.bootstrap(marketId, undefined, { search: q, limit: PAGE })).products, [client, marketId])
 
   let body
-  if (phase === 'loading') body = <Box sx={{ display: 'grid', placeItems: 'center', height: '100%' }}><CircularProgress /></Box>
+  if (phase === 'loading') body = <TillSkeleton label={t('Loading')} />
   else if (phase === 'setup' || !store || !boot || !device) {
     body = (
       <Stack spacing={2} sx={{ p: 3, alignItems: 'center', justifyContent: 'center', height: '100%' }}>
