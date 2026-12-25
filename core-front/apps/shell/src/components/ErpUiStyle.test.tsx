@@ -6,7 +6,9 @@ import { ErpUiStyle } from './ErpUiStyle'
 const css = () => Array.from(document.querySelectorAll('style')).map((s) => s.textContent).join('\n')
 
 describe('ErpUiStyle', () => {
-  afterEach(() => useUiStore.getState().setUiStyle('pretty'))
+  afterEach(() => {
+    act(() => useUiStore.getState().setUiStyle('pretty'))
+  })
 
   it('injects no decorative motion in pretty or performance and swaps to performance rules', () => {
     const { unmount } = render(<ErpUiStyle />)
@@ -34,5 +36,26 @@ describe('ErpUiStyle', () => {
     expect(css()).not.toMatch(/^\s*\*::before/m)
     expect(css()).toContain('.erp-page')
     expect(css()).toContain('.MuiDialog-root')
+  })
+
+  it('never hides .erp-page or overlay roots in performance mode — only their touch ripples', () => {
+    useUiStore.getState().setUiStyle('performance')
+    const { container } = render(
+      <>
+        <ErpUiStyle />
+        <div className="erp-page" data-testid="erp-page">
+          <span className="MuiTouchRipple-root" data-testid="ripple" />
+        </div>
+        <div className="MuiDialog-root" data-testid="dialog-root" />
+      </>,
+    )
+    const sheet = css()
+    // Regression: concatenating a comma-separated scope with a descendant
+    // (`.erp-page, ..., .MuiSnackbar-root .MuiTouchRipple-root`) turned
+    // `.erp-page` and every overlay root into standalone `display: none` rules.
+    expect(sheet).toMatch(/:is\([^)]*\.erp-page[^)]*\)\s+\.MuiTouchRipple-root\{display:none;?\}/)
+    expect(getComputedStyle(container.querySelector('[data-testid="erp-page"]')!).display).not.toBe('none')
+    expect(getComputedStyle(container.querySelector('[data-testid="dialog-root"]')!).display).not.toBe('none')
+    expect(getComputedStyle(container.querySelector('[data-testid="ripple"]')!).display).toBe('none')
   })
 })
