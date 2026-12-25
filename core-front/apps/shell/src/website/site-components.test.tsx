@@ -95,8 +95,16 @@ describe('AccountForm', () => {
 
 describe('SlotPicker', () => {
   it('loads a week of slots, pages weeks and refetches after a taken slot', async () => {
-    fetchSlots.mockResolvedValueOnce([{ start: 's1', end: 'e1', seats_left: 1 }]).mockResolvedValue(null)
+    let resolveFirst!: (v: { start: string; end: string; seats_left: number }[]) => void
+    fetchSlots
+      .mockImplementationOnce(() => new Promise((r) => (resolveFirst = r)))
+      .mockResolvedValue(null)
     render(<SlotPicker eventId="e1" timeZone="Europe/Paris" />)
+    const status = screen.getByRole('status', { name: 'Loading' })
+    expect(status).toHaveAttribute('aria-busy', 'true')
+    expect(status.querySelectorAll('.MuiSkeleton-root')).toHaveLength(4)
+    expect(screen.queryByRole('progressbar')).toBeNull()
+    await act(async () => resolveFirst([{ start: 's1', end: 'e1', seats_left: 1 }]))
     expect(await screen.findByText('slots:s1')).toBeTruthy()
     const [from, to] = fetchSlots.mock.calls[0].slice(1) as [string, string]
     expect(Date.parse(to) - Date.parse(from)).toBe(7 * 86400_000)

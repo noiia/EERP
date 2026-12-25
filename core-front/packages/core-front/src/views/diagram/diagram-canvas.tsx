@@ -2,7 +2,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
 import Box from '@mui/material/Box'
-import CircularProgress from '@mui/material/CircularProgress'
 import IconButton from '@mui/material/IconButton'
 import Popover from '@mui/material/Popover'
 import Stack from '@mui/material/Stack'
@@ -33,6 +32,7 @@ import { LegendBlock, LegendPanel, useLegend } from '../legend/legend-view'
 
 export interface LegendSpec { defs: Encodings; present?: Iterable<string>; extra?: LegendItem[]; vars?: Record<string, string | number> }
 import { ErrorAlert } from '../error-alert'
+import { DiagramSkeleton } from '../skeletons'
 import { useFillHeight, usePhone } from '../use-phone'
 import { byPrefixAndName, FontAwesomeIcon } from '../icons'
 import { RelationOpsProvider, useRelationOps, type DiagramNote, type RelationOps, type RelationRecord, type ViewLayout } from '../relation-ops'
@@ -145,11 +145,8 @@ export function DiagramCapNotice() {
 
 /** What a renderer shows while useDiagramRecords is still reading. */
 export function DiagramLoading() {
-  return (
-    <Box sx={{ display: 'flex', justifyContent: 'center', p: 4 }}>
-      <CircularProgress size={24} />
-    </Box>
-  )
+  const t = useT()
+  return <DiagramSkeleton label={t('Loading')} />
 }
 
 /** The positions to save: every known one, the drawn ones kept first when over `limit`

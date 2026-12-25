@@ -1,8 +1,6 @@
 'use client'
 import { useEffect, useState } from 'react'
 import Box from '@mui/material/Box'
-import CircularProgress from '@mui/material/CircularProgress'
-import Stack from '@mui/material/Stack'
 import Tab from '@mui/material/Tab'
 import Tabs from '@mui/material/Tabs'
 import Typography from '@mui/material/Typography'
@@ -11,6 +9,7 @@ import type { InsightsConfig } from '../../api/view-fields'
 import { useT } from '../../i18n/translate'
 import { LineChart, type LineChartSeries } from '../charts/line-chart'
 import { ErrorAlert } from '../error-alert'
+import { ChartSkeleton } from '../skeletons'
 import { usePhone } from '../use-phone'
 import { useRelationOps } from '../relation-ops'
 import { BurnChart } from './burn-chart'
@@ -120,11 +119,8 @@ function Empty() {
 }
 
 function Loading() {
-  return (
-    <Stack sx={{ alignItems: 'center', py: 4 }}>
-      <CircularProgress size={20} />
-    </Stack>
-  )
+  const t = useT()
+  return <ChartSkeleton height={260} label={t('Loading')} />
 }
 
 // Burnup tab: the scope_hours and done_hours lines.

@@ -3,7 +3,6 @@ import { Fragment, useEffect, useId, useRef, useState, type ReactElement, type R
 import { useTheme } from '@mui/material/styles'
 import Box from '@mui/material/Box'
 import Chip from '@mui/material/Chip'
-import CircularProgress from '@mui/material/CircularProgress'
 import Stack from '@mui/material/Stack'
 import Tooltip from '@mui/material/Tooltip'
 import Typography from '@mui/material/Typography'
@@ -34,6 +33,7 @@ import { useT } from '../i18n/translate'
 import { useUiStore } from './ui-store'
 import type { HasId } from './stores'
 import { erpColors, withAlpha } from './tokens'
+import { ChartSkeleton, MetricSkeleton } from './skeletons'
 import type { ServerTileData, ServerTileState } from './graph-server'
 
 // Graph tile widget BODIES (docs/roadmaps/list-view-modes.md, Phase 5) — what
@@ -1062,16 +1062,15 @@ export function GraphWidgetBody<T extends HasId>({
   recordTotal: number | undefined
   /** Server-aggregated data over every matching row (ADR-023): ready data
    * replaces the client-side aggregation (and its partial-data badge);
-   * 'loading' shows a spinner; undefined keeps the client path. */
+   * 'loading' shows a skeleton; undefined keeps the client path. */
   server?: ServerTileState
 }) {
+  const t = useT()
   const yLabels = Object.fromEntries(descriptor.fields.map((f) => [f.name, fieldLabel(f)]))
   if (server === 'loading' && tile.type !== 'list') {
-    return (
-      <Box sx={{ height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-        <CircularProgress size={20} />
-      </Box>
-    )
+    return tile.type === 'stat'
+      ? <MetricSkeleton label={t('Loading')} />
+      : <ChartSkeleton height={160} label={t('Loading')} />
   }
   const data = server === 'loading' ? undefined : server
   switch (tile.type) {

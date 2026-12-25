@@ -217,6 +217,20 @@ describe('InsightsRenderer — burndown, burnup, earned value', () => {
   it('shows the error alert when the read fails', async () => {
     setup(metrics(), { fail: true })
     expect(await screen.findByText(/nope/)).toBeTruthy()
+    expect(screen.queryByRole('status', { name: 'Loading' })).toBeNull()
+  })
+
+  it('shows a chart skeleton while metrics are loading', () => {
+    const ops = { get: vi.fn(() => new Promise<never>(() => {})), listPage: vi.fn() } as unknown as RelationOps
+    render(
+      <RelationOpsProvider ops={ops}>
+        <InsightsRenderer config={config} projectId="p1" />
+      </RelationOpsProvider>,
+    )
+    const status = screen.getByRole('status', { name: 'Loading' })
+    expect(status).toHaveAttribute('aria-busy', 'true')
+    expect(status).toHaveStyle({ height: '260px' })
+    expect(status.querySelectorAll('.MuiSkeleton-root').length).toBeGreaterThanOrEqual(4)
   })
 
   it('keeps the selected tab in the tab session', async () => {

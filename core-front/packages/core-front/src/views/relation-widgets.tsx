@@ -38,6 +38,7 @@ import { byPrefixAndName, FontAwesomeIcon } from './icons'
 import { serializeError } from '../api/errors'
 import { BannerScope, BannerSlot, ViewBanner } from './banner'
 import { ErrorAlert } from './error-alert'
+import { TableSkeleton } from './skeletons'
 import { LayoutForm } from './layout-renderer'
 import { exactIfRounded, useNumberFormat } from './format-store'
 import { useRelationOps, type RelationOps, type RelationRecord } from './relation-ops'
@@ -1882,6 +1883,15 @@ export function RelationListWidget({ field, disabled, entity, recordId, draft }:
           when its columns don't fit — the surrounding notebook page (and the
           rest of the form) never scrolls sideways because of one wide grid. */}
       <Box sx={{ overflowX: 'auto', mt: 0.5 }}>
+        {loadingRows && rows.length === 0 ? (
+          <Box sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 1, p: 1.5 }}>
+            <TableSkeleton
+              rows={3}
+              columns={Math.max(2, Math.min(4, columns.length))}
+              label={t('Loading')}
+            />
+          </Box>
+        ) : (
         <DataGrid
           rows={displayRows}
           columns={[
@@ -1937,6 +1947,7 @@ export function RelationListWidget({ field, disabled, entity, recordId, draft }:
             ...(rel.formPath || editable ? { '& .MuiDataGrid-row': { cursor: 'pointer' } } : {}),
           }}
         />
+        )}
       </Box>
       <ViewBanner status="error" open={Boolean(deleteError)}>
         {deleteError}

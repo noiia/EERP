@@ -368,9 +368,11 @@ describe('WbsRenderer', () => {
     spy.mockRestore()
   })
 
-  it('shows a spinner while the records load', async () => {
+  it('shows a skeleton while the records load', async () => {
     setup(undefined, true, { serverOptions: {} }, { listPage: vi.fn(() => new Promise<never>(() => {})) })
-    expect(await screen.findByRole('progressbar')).toBeInTheDocument()
+    const status = await screen.findByRole('status', { name: 'Loading' })
+    expect(status).toHaveAttribute('aria-busy', 'true')
+    expect(status.querySelectorAll('.MuiSkeleton-root')).toHaveLength(3)
     expect(screen.queryByTestId('react-flow')).toBeNull()
   })
 
@@ -473,8 +475,8 @@ describe('WbsRenderer', () => {
     act(() => rf.props.onEdgesDelete!([rf.props.edges.find((e) => e.target === 'B')!]))
     expect(actions.update).toHaveBeenCalledWith('B', { parent_id: null })
     await waitFor(() => expect(listPage).toHaveBeenCalledTimes(2))
-    // The re-read runs behind the drawn diagram: no spinner, the canvas stays mounted.
-    expect(screen.queryByRole('progressbar')).toBeNull()
+    // The re-read runs behind the drawn diagram: no skeleton, the canvas stays mounted.
+    expect(screen.queryByRole('status', { name: 'Loading' })).toBeNull()
     expect(screen.getByTestId('node-B')).toBeInTheDocument()
     await act(async () => finish({ records: rows(), total: 4 }))
     expect(screen.getByTestId('node-B')).toBeInTheDocument()

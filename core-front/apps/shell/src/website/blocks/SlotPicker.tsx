@@ -1,7 +1,7 @@
 'use client'
 import { useCallback, useEffect, useState } from 'react'
 import Button from '@mui/material/Button'
-import CircularProgress from '@mui/material/CircularProgress'
+import Skeleton from '@mui/material/Skeleton'
 import Stack from '@mui/material/Stack'
 import { useT } from '@eerp/core-front'
 import { fetchSlots, type Slot } from '../booking-actions'
@@ -37,7 +37,13 @@ export function SlotPicker({ eventId, timeZone, defaults }: {
         <Button size="small" onClick={() => setWeek((w) => w + 1)}>{t('Next week')}</Button>
       </Stack>
       {slots === null
-        ? <CircularProgress size={24} aria-label={t('Loading')} />
+        ? (
+          <Stack role="status" aria-busy="true" aria-label={t('Loading')} direction="row" spacing={1} sx={{ flexWrap: 'wrap' }}>
+            {[0, 1, 2, 3].map((i) => (
+              <Skeleton key={i} animation="wave" variant="rounded" width={72} height={32} />
+            ))}
+          </Stack>
+        )
         : <BookingForm key={`${week}-${version}`} eventId={eventId} kind="slot" timeZone={timeZone} defaults={defaults}
             choices={slots.map((s) => ({ id: s.start, start: s.start, seatsLeft: s.seats_left }))}
             onTaken={() => setVersion((v) => v + 1)} />}

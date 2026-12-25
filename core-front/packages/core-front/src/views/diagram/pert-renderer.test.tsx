@@ -369,9 +369,11 @@ describe('PertRenderer', () => {
     expect(rf.props.edges).toHaveLength(4)
   })
 
-  it('shows a spinner while the records load', async () => {
+  it('shows a skeleton while the records load', async () => {
     setup({ serverOptions: {}, listPage: vi.fn(() => new Promise<never>(() => {})) })
-    expect(await screen.findByRole('progressbar')).toBeInTheDocument()
+    const status = await screen.findByRole('status', { name: 'Loading' })
+    expect(status).toHaveAttribute('aria-busy', 'true')
+    expect(status.querySelectorAll('.MuiSkeleton-root')).toHaveLength(3)
     expect(screen.queryByTestId('react-flow')).toBeNull()
   })
 

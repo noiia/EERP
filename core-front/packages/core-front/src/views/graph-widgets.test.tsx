@@ -714,3 +714,36 @@ describe('GraphWidgetBody: list', () => {
     expect(await screen.findByText('No matching records.')).toBeInTheDocument()
   })
 })
+
+describe('GraphWidgetBody: server loading skeletons', () => {
+  it('renders MetricSkeleton for stat tiles while loading', () => {
+    render(
+      <GraphWidgetBody
+        tile={tile({ type: 'stat', config: { field: 'amount', aggregate: 'sum' } })}
+        descriptor={descriptor}
+        records={records}
+        recordTotal={3}
+        server="loading"
+      />,
+    )
+    const status = screen.getByRole('status', { name: 'Loading' })
+    expect(status).toHaveAttribute('aria-busy', 'true')
+    expect(status.querySelectorAll('.MuiSkeleton-root')).toHaveLength(2)
+  })
+
+  it.each(['bar', 'xy', 'pie'] as const)('renders ChartSkeleton for %s tiles while loading', (type) => {
+    render(
+      <GraphWidgetBody
+        tile={tile({ type, config: {} })}
+        descriptor={descriptor}
+        records={records}
+        recordTotal={3}
+        server="loading"
+      />,
+    )
+    const status = screen.getByRole('status', { name: 'Loading' })
+    expect(status).toHaveAttribute('aria-busy', 'true')
+    expect(status).toHaveStyle({ height: '160px' })
+    expect(status.querySelectorAll('.MuiSkeleton-root').length).toBeGreaterThanOrEqual(4)
+  })
+})

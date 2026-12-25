@@ -1628,6 +1628,19 @@ describe('relation/list server paging', () => {
     expect(screen.queryByRole('button', { name: /next page/i })).toBeNull()
   })
 
+  it('shows a table skeleton during the initial fetch and renders the grid once resolved empty', async () => {
+    let finish!: (v: { records: RelationRecord[]; total: number }) => void
+    const listPage = vi.fn(() => new Promise<{ records: RelationRecord[]; total: number }>((r) => (finish = r)))
+    renderPaged(listPage)
+    const status = await screen.findByRole('status', { name: 'Loading' })
+    expect(status).toHaveAttribute('aria-busy', 'true')
+    expect(status.querySelectorAll('.MuiSkeleton-root').length).toBeGreaterThan(0)
+    expect(screen.queryByRole('grid')).toBeNull()
+    finish({ records: [], total: 0 })
+    await waitFor(() => expect(screen.queryByRole('status', { name: 'Loading' })).toBeNull())
+    expect(screen.getByRole('grid')).toBeInTheDocument()
+  })
+
   it('falls back to an unsorted page when the entity refuses the sort', async () => {
     const listPage = vi.fn(async (_e: string, o?: { order?: string }) => {
       if (o?.order) throw new Error('unknown order column: created_at')
