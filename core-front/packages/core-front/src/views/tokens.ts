@@ -287,20 +287,22 @@ export const layout = {
 } as const
 
 /**
- * Motion (DESIGN.md Motion and micro-interaction): only foreground/fill state
- * changes (120 ms, ease-out) and overlay enter (160 ms, ease-out) / exit
- * (120 ms, ease-in) opacity. No staggered entrance, zoom, bounce, looping
- * decoration or hover displacement; focus, typing, selection and validation
- * respond immediately. The theme collapses it under prefers-reduced-motion
- * and the "performance" UI style collapses it entirely while keeping
- * status text, final positions and completion handlers. `short`/`standard`
- * alias the state duration and `page` aliases enter for existing callers.
+ * Motion (DESIGN.md Motion and micro-interaction): foreground/fill state
+ * changes (120 ms, ease-out), overlay enter (160 ms, ease-out) / exit
+ * (120 ms, ease-in), and snappy tactile press/icon cues (100 ms / 160 ms,
+ * cubic-bezier(0.22, 1, 0.36, 1)) in pretty mode only. No staggered entrance,
+ * looping decoration or hover displacement; focus, typing, selection and
+ * validation respond immediately. The theme collapses it under
+ * prefers-reduced-motion and the "performance" UI style collapses it to
+ * 0.01 ms with Fade overlays while keeping status text, final positions and
+ * completion handlers. `short`/`standard` alias state and `page` aliases enter.
  */
 export const motion = {
-  duration: { state: 120, short: 120, standard: 120, enter: 160, exit: 120, page: 160 },
+  duration: { state: 120, press: 100, short: 120, standard: 120, enter: 160, exit: 120, page: 160 },
   easing: 'ease-out',
   easingEnter: 'ease-out',
   easingExit: 'ease-in',
+  easingSnappy: 'cubic-bezier(0.22, 1, 0.36, 1)',
 } as const
 
 /** Convert a hex color to an rgba() string (used for focus rings / tints). */

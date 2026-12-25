@@ -15,12 +15,14 @@ import { writeThemeCookie, type InitialTheme } from '@/lib/theme-cookie'
 export function AppThemeProvider({ initial, children }: { initial?: InitialTheme | null; children: ReactNode }) {
   const storePalette = useUiStore((s) => s.palette)
   const storeMode = useUiStore((s) => s.theme)
+  const storeUiStyle = useUiStore((s) => s.uiStyle)
   const [mounted, setMounted] = useState(false)
   useEffect(() => setMounted(true), [])
 
   const palette = mounted || !initial ? storePalette : initial.palette
   const mode = mounted || !initial ? storeMode : initial.mode
-  const theme = useMemo(() => buildAppTheme(palette, mode), [palette, mode])
+  const uiStyle = mounted ? storeUiStyle : 'pretty'
+  const theme = useMemo(() => buildAppTheme(palette, mode, uiStyle), [palette, mode, uiStyle])
 
   // Keep the cookie in step with the store (also seeds it for users whose choice
   // predates the cookie), so the next page load renders server-side in this theme.

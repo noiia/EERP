@@ -10,23 +10,38 @@ describe('ErpUiStyle', () => {
     act(() => useUiStore.getState().setUiStyle('pretty'))
   })
 
-  it('injects no decorative motion in pretty or performance and swaps to performance rules', () => {
+  it('emits GPU-composited tactile rules in pretty mode and disables them in performance mode', () => {
     const { unmount } = render(<ErpUiStyle />)
-    // Pretty keeps only 120 ms state transitions on foreground/fill: no
-    // entrance keyframes, stagger, pulse, hover displacement or shadows.
-    expect(css()).not.toContain('erp-enter')
-    expect(css()).not.toContain('erp-rise')
-    expect(css()).not.toContain('erp-pop')
-    expect(css()).not.toContain('erp-fade')
-    expect(css()).not.toContain('erp-breathe')
-    expect(css()).not.toContain('translateY')
-    expect(css()).not.toContain('scale(0.94)')
-    expect(css()).toContain('120ms')
+    const prettySheet = css()
+    // Pretty keeps 120 ms state transitions and adds subtle, GPU-only tactile
+    // press/hover/bell cues with no entrance keyframes, stagger, or infinite pulse.
+    expect(prettySheet).not.toContain('erp-enter')
+    expect(prettySheet).not.toContain('erp-rise')
+    expect(prettySheet).not.toContain('erp-pop')
+    expect(prettySheet).not.toContain('erp-fade')
+    expect(prettySheet).not.toContain('erp-breathe')
+    expect(prettySheet).not.toContain('translateY')
+    expect(prettySheet).not.toContain('scale(0.94)')
+    expect(prettySheet).toContain('120ms')
+    expect(prettySheet).toContain('cubic-bezier(0.22, 1, 0.36, 1)')
+    expect(prettySheet).toContain('@media (prefers-reduced-motion: no-preference)')
+    expect(prettySheet).toMatch(/:is\([^)]*\.erp-page[^)]*\)[^{]*:active[^{]*\{[^}]*scale\(0\.97\)/)
+    expect(prettySheet).toMatch(/:is\([^)]*\.erp-page[^)]*\)[^{]*\.erp-launcher-tile:hover[^{]*\.erp-tile-icon\{[^}]*scale\(1\.08\)/)
+    expect(prettySheet).toMatch(/:is\([^)]*\.erp-page[^)]*\)[^{]*\.erp-hub-tile:hover[^{]*\.erp-tile-icon\{[^}]*scale\(1\.08\)/)
+    expect(prettySheet).toMatch(/:is\([^)]*\.erp-page[^)]*\)\s+\.erp-bell-has-new\{[^}]*animation-iteration-count:1/)
+    expect(prettySheet).toContain('erp-bell-nudge')
+    expect(prettySheet).not.toMatch(/\.erp-bell-has-new\{[^}]*infinite/)
+
     act(() => useUiStore.getState().setUiStyle('performance'))
-    expect(css()).not.toContain('erp-enter')
-    expect(css()).not.toContain('erp-breathe')
-    expect(css()).toContain('MuiTouchRipple-root')
-    expect(css()).toContain('0.01ms')
+    const perfSheet = css()
+    expect(perfSheet).not.toContain('erp-enter')
+    expect(perfSheet).not.toContain('erp-breathe')
+    expect(perfSheet).not.toContain('erp-bell-nudge')
+    expect(perfSheet).not.toContain('scale(0.97)')
+    expect(perfSheet).not.toContain('scale(1.08)')
+    expect(perfSheet).toContain('MuiTouchRipple-root')
+    expect(perfSheet).toMatch(/animation-duration:\s*0\.01ms\s*!important/)
+    expect(perfSheet).toMatch(/transition-duration:\s*0\.01ms\s*!important/)
     unmount()
   })
 

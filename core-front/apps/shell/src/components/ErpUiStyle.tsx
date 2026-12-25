@@ -17,12 +17,51 @@ import { motion, useUiStore } from '@eerp/core-front'
 const ERP_SCOPE =
   ':is(.erp-page, .MuiAppBar-root, .MuiDialog-root, .MuiDrawer-root, .MuiPopover-root, .MuiMenu-root, .MuiModal-root, .MuiSnackbar-root)'
 
-// Pretty (DESIGN.md Motion): only foreground/fill state changes, 120 ms
-// ease-out. No entrance keyframes, stagger, pulse, hover displacement,
-// zoom or shadows; focus, typing, selection and validation respond at once.
+// Pretty (DESIGN.md Motion): 120 ms foreground/fill state transitions plus
+// GPU-composited tactile press, subtle tile/icon hover growth, smooth accordion
+// chevron rotation, and a single-shot bell nudge. Transform and keyframe rules
+// live under prefers-reduced-motion: no-preference; no entrance keyframes,
+// stagger, infinite pulse, hover displacement or shadows.
 const pretty = {
+  '@keyframes erp-bell-nudge': {
+    '0%': { transform: 'rotate(0deg)' },
+    '25%': { transform: 'rotate(10deg)' },
+    '55%': { transform: 'rotate(-8deg)' },
+    '80%': { transform: 'rotate(4deg)' },
+    '100%': { transform: 'rotate(0deg)' },
+  },
   [`${ERP_SCOPE} :is(.MuiButton-root, .MuiTableRow-root, .MuiListItemButton-root, .MuiMenuItem-root, .MuiChip-root, .MuiTab-root)`]: {
     transition: `background-color ${motion.duration.state}ms ${motion.easing}, color ${motion.duration.state}ms ${motion.easing}, border-color ${motion.duration.state}ms ${motion.easing}`,
+  },
+  '@media (prefers-reduced-motion: no-preference)': {
+    [`${ERP_SCOPE} :is(.MuiButton-root, .MuiIconButton-root, .MuiChip-root, .erp-launcher-tile, .erp-hub-tile)`]: {
+      transition: `background-color ${motion.duration.state}ms ${motion.easing}, color ${motion.duration.state}ms ${motion.easing}, border-color ${motion.duration.state}ms ${motion.easing}, transform ${motion.duration.press}ms ${motion.easingSnappy}`,
+    },
+    [`${ERP_SCOPE} :is(.MuiButton-root, .MuiIconButton-root, .MuiChip-root, .erp-launcher-tile, .erp-hub-tile):active:not(:disabled):not(.Mui-disabled)`]: {
+      transform: 'scale(0.97)',
+    },
+    [`${ERP_SCOPE} :is(.erp-launcher-tile, .erp-hub-tile) .erp-tile-icon`]: {
+      transition: `transform ${motion.duration.enter}ms ${motion.easingSnappy}`,
+    },
+    [`${ERP_SCOPE} .erp-launcher-tile:hover .erp-tile-icon, ${ERP_SCOPE} .erp-hub-tile:hover .erp-tile-icon`]: {
+      transform: 'scale(1.08)',
+    },
+    [`${ERP_SCOPE} .MuiIconButton-root svg`]: {
+      transition: `transform ${motion.duration.enter}ms ${motion.easingSnappy}`,
+    },
+    [`${ERP_SCOPE} .MuiIconButton-root:hover:not(:disabled) svg`]: {
+      transform: 'scale(1.06)',
+    },
+    [`${ERP_SCOPE} .MuiAccordionSummary-expandIconWrapper`]: {
+      transition: `transform 200ms ${motion.easingSnappy}`,
+    },
+    [`${ERP_SCOPE} .erp-bell-has-new`]: {
+      animationName: 'erp-bell-nudge',
+      animationDuration: '360ms',
+      animationTimingFunction: motion.easingSnappy,
+      animationIterationCount: '1',
+      transformOrigin: 'top center',
+    },
   },
 }
 

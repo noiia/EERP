@@ -96,6 +96,7 @@ spacing:
   pay: 72px
 motion:
   state: {duration: 120ms, timingFunction: ease-out}
+  press: {duration: 100ms, timingFunction: "cubic-bezier(0.22, 1, 0.36, 1)"}
   enter: {duration: 160ms, timingFunction: ease-out}
   exit: {duration: 120ms, timingFunction: ease-in}
 components:
@@ -391,7 +392,7 @@ Only floating menus, temporary drawers and dialogs use `0 8px 24px 0` with `shad
 
 ### Motion and micro-interaction
 
-Apply `motion.state` to foreground and fill changes only. Use `enter` and `exit` for overlay opacity. No delayed rows, zoom, bouncing, staggered entrance, looping decoration or hover displacement. Focus, typing, selection and validation respond immediately. Preserve `pretty` and `performance`. In performance or reduced motion, remove transitions, ripple and animated loading effects while keeping status text, final positions and completion handlers.
+Apply `motion.state` (`120 ms ease-out`) to foreground and fill changes. In `pretty` mode (default), overlays (`MuiDialog`, `MuiPopover`, `MuiMenu`) use `Grow` with `enter`/`exit` (`160 ms ease-out` / `120 ms ease-in`), and `@media (prefers-reduced-motion: no-preference)` enables GPU-composited tactile feedback using `motion.easingSnappy` (`cubic-bezier(0.22, 1, 0.36, 1)`): active press `scale(0.97)` (`100 ms`) on buttons, icon buttons, chips and launcher/hub tiles; subtle hover icon growth (`scale(1.08)` on `.erp-launcher-tile` / `.erp-hub-tile` `.erp-tile-icon` and `scale(1.06)` on icon button SVGs); smooth accordion expand icon rotation (`200 ms`); and a single-shot `360 ms` bell nudge (`erp-bell-nudge`, `iteration-count: 1`) on `.erp-bell-has-new`. No staggered entrances, looping decoration or hover displacement. Focus, typing, selection and validation respond immediately. In `performance` mode or `prefers-reduced-motion: reduce`, overlays fall back to opacity-only `Fade`, all durations collapse to `0.01 ms !important`, decorative `transform`/keyframe rules and touch ripples are suppressed, while focus outlines, visibility, status text, final positions and completion handlers remain intact.
 
 ## Shapes
 

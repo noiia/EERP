@@ -123,6 +123,7 @@ function MenuTile({
       component={IntentLink}
       href={erpPath(href)}
       underline="none"
+      className="erp-launcher-tile"
       sx={{
         width: '100%',
         aspectRatio: '1 / 1',
@@ -146,6 +147,7 @@ function MenuTile({
       <Box
         component="span"
         aria-hidden
+        className="erp-tile-icon"
         sx={{
           color,
           fontSize: TILE_ICON_SIZE,

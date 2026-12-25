@@ -49,6 +49,7 @@ export default function WebsiteHub() {
                   component={IntentLink}
                   href={erpPath(p.path)}
                   underline="none"
+                  className="erp-hub-tile"
                   sx={{
                     display: 'flex',
                     alignItems: 'center',
@@ -69,6 +70,7 @@ export default function WebsiteHub() {
                   <Box
                     aria-hidden
                     component="span"
+                    className="erp-tile-icon"
                     sx={{
                       width: 36,
                       height: 36,

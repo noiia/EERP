@@ -1,8 +1,9 @@
 'use client'
 import Fade from '@mui/material/Fade'
+import Grow from '@mui/material/Grow'
 import { createTheme, type Theme } from '@mui/material/styles'
 import { DEFAULT_PALETTE, isHexColor, type BrandColorKey, type ThemePalette } from './palette'
-import type { ThemeMode } from './ui-store'
+import type { ThemeMode, UiStyle } from './ui-store'
 import {
   elevation,
   erpColors,
@@ -140,8 +141,10 @@ function resolveErpColors(editedPalette: ThemePalette, mode: ThemeMode): ErpColo
 export function buildAppTheme(
   editedPalette: ThemePalette = DEFAULT_PALETTE,
   mode: ThemeMode = 'light',
+  uiStyle: UiStyle = 'pretty',
 ): Theme {
   const isLight = mode === 'light'
+  const overlayTransition = uiStyle === 'performance' ? Fade : Grow
   // A slot being typed in Settings (empty, "#12"…) would make createTheme throw and
   // take every page down: resolveErpColors treats it as unmodified, never as a color.
   const resolved = resolveErpColors(editedPalette, mode)
@@ -182,7 +185,7 @@ export function buildAppTheme(
     },
     // Every MUI transition takes its timing from the DESIGN.md motion tokens:
     // state changes 120 ms ease-out, overlays enter 160 ms ease-out and exit
-    // 120 ms ease-in (opacity only, no Grow/scale). No other durations.
+    // 120 ms ease-in (Grow in pretty mode, opacity-only Fade in performance).
     transitions: {
       duration: {
         shortest: motion.duration.state,
@@ -377,17 +380,16 @@ export function buildAppTheme(
       },
     },
     MuiMenu: {
-      // Menus delegate their transition to Popover; set Fade here too so a
-      // Menu never falls back to Popover's Grow default.
-      defaultProps: { slots: { transition: Fade } },
+      // Menus delegate their transition to Popover; pin both explicitly so
+      // pretty uses Grow and performance uses Fade.
+      defaultProps: { slots: { transition: overlayTransition } },
       styleOverrides: {
         paper: { borderRadius: 6, boxShadow: overlayShadow },
       },
     },
     MuiPopover: {
-      // Overlays fade (opacity only) on enter/exit; no Grow/scale. Fade
-      // times itself from enteringScreen/leavingScreen (160/120 ms).
-      defaultProps: { slots: { transition: Fade } },
+      // Pretty mode grows overlays subtly; performance falls back to Fade.
+      defaultProps: { slots: { transition: overlayTransition } },
       styleOverrides: {
         paper: { borderRadius: 6, boxShadow: overlayShadow },
       },
@@ -548,8 +550,8 @@ export function buildAppTheme(
       styleOverrides: { root: { boxShadow: elevation.header } },
     },
     MuiDialog: {
-      // Overlays fade (opacity only) on enter/exit; no Grow/scale.
-      defaultProps: { slots: { transition: Fade } },
+      // Pretty mode grows dialogs subtly; performance falls back to Fade.
+      defaultProps: { slots: { transition: overlayTransition } },
       styleOverrides: {
         paper: { borderRadius: 8, boxShadow: overlayShadow },
         // The default (sm) width is the 480 px standard dialog; explicit

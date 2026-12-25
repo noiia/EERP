@@ -4,6 +4,7 @@ import { render } from '@testing-library/react'
 import { createTheme, getContrastRatio, ThemeProvider } from '@mui/material/styles'
 import CssBaseline from '@mui/material/CssBaseline'
 import Fade from '@mui/material/Fade'
+import Grow from '@mui/material/Grow'
 import Switch from '@mui/material/Switch'
 import {
   DEFAULT_PALETTE,
@@ -308,11 +309,15 @@ describe('buildAppTheme', () => {
     expect(duration.leavingScreen).toBe(120)
     expect(easing.easeOut).toBe('ease-out')
     expect(easing.easeIn).toBe('ease-in')
-    // Dialogs fade (opacity only) instead of growing out of the page.
-    expect(buildAppTheme().components?.MuiDialog?.defaultProps?.slots?.transition).toBe(Fade)
-    // Popovers (and Menus, which delegate to Popover) fade too, not Grow.
-    expect(buildAppTheme().components?.MuiPopover?.defaultProps?.slots?.transition).toBe(Fade)
-    expect(buildAppTheme().components?.MuiMenu?.defaultProps?.slots?.transition).toBe(Fade)
+    // Pretty mode (default) uses Grow for dialogs, popovers and menus.
+    expect(buildAppTheme().components?.MuiDialog?.defaultProps?.slots?.transition).toBe(Grow)
+    expect(buildAppTheme().components?.MuiPopover?.defaultProps?.slots?.transition).toBe(Grow)
+    expect(buildAppTheme().components?.MuiMenu?.defaultProps?.slots?.transition).toBe(Grow)
+    // Performance mode falls back to opacity-only Fade on overlays.
+    const perfTheme = buildAppTheme(DEFAULT_PALETTE, 'light', 'performance')
+    expect(perfTheme.components?.MuiDialog?.defaultProps?.slots?.transition).toBe(Fade)
+    expect(perfTheme.components?.MuiPopover?.defaultProps?.slots?.transition).toBe(Fade)
+    expect(perfTheme.components?.MuiMenu?.defaultProps?.slots?.transition).toBe(Fade)
   })
 
   it('uses one scrim and one overlay shadow, a 480 px dialog and a 360 px drawer', () => {

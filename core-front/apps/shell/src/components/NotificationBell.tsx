@@ -242,11 +242,17 @@ export function NotificationBell() {
           sx={{ '& .MuiBadge-badge': { fontSize: 10, height: 16, minWidth: 16, px: 0.5 } }}
         >
           {/* 3px bigger on each side on a phone, where it's tapped with a finger. */}
-          <FontAwesomeIcon
-            icon={byPrefixAndName.fas['bell']}
-            data-testid="notification-bell-icon"
-            style={{ fontSize: phone ? 22 : 16 }}
-          />
+          <Box
+            component="span"
+            className={hasNew ? 'erp-bell-has-new' : undefined}
+            sx={{ display: 'inline-flex', transformOrigin: 'top center' }}
+          >
+            <FontAwesomeIcon
+              icon={byPrefixAndName.fas['bell']}
+              data-testid="notification-bell-icon"
+              style={{ fontSize: phone ? 22 : 16 }}
+            />
+          </Box>
         </Badge>
         {hasNew ? (
           // Static new indicator: reduced motion and performance keep the
