@@ -271,9 +271,8 @@ export function buildAppTheme(
       defaultProps: { disableElevation: true },
       styleOverrides: {
         root: {
-          height: 36,
           minHeight: 36,
-          padding: '0 16px',
+          padding: '6px 16px',
           borderRadius: 6,
           fontSize: '0.875rem',
           '&.Mui-focusVisible': { ...focusOutline, boxShadow: 'none' },
@@ -285,7 +284,7 @@ export function buildAppTheme(
             boxShadow: 'none',
             borderColor: 'transparent',
           },
-          '@media (pointer: coarse)': { height: 44, minHeight: 44 },
+          '@media (pointer: coarse)': { minHeight: 44 },
         },
       },
     },
@@ -312,6 +311,11 @@ export function buildAppTheme(
       styleOverrides: {
         root: {
           '&.Mui-focused': focusOutline,
+          // The wrapper owns the keyboard focus outline; suppress the global
+          // :focus-visible outline on inner native inputs so borders never double up.
+          '& input:focus-visible, & textarea:focus-visible, & .MuiSelect-select:focus-visible': {
+            outline: 'none',
+          },
           '&.Mui-disabled': { color: resolved.ink, backgroundColor: resolved.subtle },
           '& .MuiInputBase-input.Mui-disabled': {
             color: resolved.ink,
@@ -323,9 +327,17 @@ export function buildAppTheme(
     MuiOutlinedInput: {
       styleOverrides: {
         root: {
-          height: 40,
+          minHeight: 40,
           borderRadius: 6,
+          backgroundColor: resolved.surface,
+          '&.Mui-disabled': { backgroundColor: resolved.subtle },
           '&.Mui-focused': focusOutline,
+          // Keep the resting outline subtle when focused (non-error) so MUI's
+          // 2 px primary border never stacks inside the 2 px focus outline.
+          '&.Mui-focused:not(.Mui-error) .MuiOutlinedInput-notchedOutline': {
+            borderWidth: 1,
+            borderColor: resolved.outline,
+          },
           // Focus is drawn last and independently: the error border (set by
           // MUI from palette.error) is never replaced by the focus outline.
           '&.Mui-error.Mui-focused': focusOutline,
@@ -335,11 +347,34 @@ export function buildAppTheme(
     MuiFormLabel: {
       styleOverrides: { root: { '&.Mui-disabled': { color: theme.palette.text.secondary } } },
     },
+    // Floating outlined labels sit directly across the top border where the
+    // 2 px outer focus outline passes; mask behind the shrunk label with the
+    // active plane so the focus line breaks cleanly around the label text.
+    MuiInputLabel: {
+      styleOverrides: {
+        outlined: {
+          '&.MuiInputLabel-shrink': {
+            zIndex: 1,
+            padding: '0 4px',
+            marginLeft: '-4px',
+            backgroundColor: resolved.canvas,
+            '.MuiPaper-root &, .MuiTableContainer-root &': {
+              backgroundColor: resolved.surface,
+            },
+          },
+        },
+      },
+    },
     // A disabled FormControlLabel is a label, not a read-only value: full ink
     // is reserved for disabled input values (MuiInputBase above), so the
     // label keeps the secondary disabled treatment like MuiFormLabel.
+    // Switches shrunk their root padding to 2 px, so add an 8 px gap before
+    // the label text so the track and label never collide.
     MuiFormControlLabel: {
-      styleOverrides: { label: { '&.Mui-disabled': { color: theme.palette.text.secondary } } },
+      styleOverrides: {
+        root: { '& .MuiSwitch-root': { marginRight: 8 } },
+        label: { '&.Mui-disabled': { color: theme.palette.text.secondary } },
+      },
     },
     MuiMenu: {
       // Menus delegate their transition to Popover; set Fade here too so a
@@ -359,7 +394,11 @@ export function buildAppTheme(
     },
     MuiBackdrop: {
       styleOverrides: {
-        root: { backgroundColor: resolved.scrim },
+        // Non-modal menus and popovers render an invisible click-away backdrop:
+        // only visible modal scrims take the scrim tint (DESIGN.md Elevation).
+        root: {
+          '&:not(.MuiBackdrop-invisible)': { backgroundColor: resolved.scrim },
+        },
       },
     },
     MuiDrawer: {
@@ -379,7 +418,7 @@ export function buildAppTheme(
       styleOverrides: {
         root: {
           minHeight: 36,
-          padding: '0 12px',
+          padding: '6px 12px',
           fontSize: '0.875rem',
           '&.Mui-focusVisible': focusOutline,
           '@media (pointer: coarse)': { minHeight: 44 },
@@ -400,10 +439,16 @@ export function buildAppTheme(
         // area) and switchBase padding to 14, keeping the same 2 px insets.
         root: {
           padding: 2,
+          // Keep the focus outline on the switch root (never clipped by its
+          // overflow: hidden) and suppress the hidden native input's outline.
+          '&:has(.Mui-focusVisible), &:has(input:focus-visible)': {
+            ...focusOutline,
+            borderRadius: 12,
+          },
+          '& input:focus-visible': { outline: 'none' },
           '& .MuiSwitch-switchBase': {
             padding: 4,
             '&.Mui-checked': { transform: 'translateX(16px)' },
-            '&.Mui-focusVisible': focusOutline,
             '@media (pointer: coarse)': { padding: 14 },
           },
           '& .MuiSwitch-thumb': { width: 16, height: 16 },
@@ -437,6 +482,7 @@ export function buildAppTheme(
       styleOverrides: {
         root: {
           '& svg': { width: 18, height: 18 },
+          '& input:focus-visible': { outline: 'none' },
           '&.Mui-focusVisible': focusOutline,
           '@media (pointer: coarse)': { padding: 13 },
         },
@@ -446,6 +492,7 @@ export function buildAppTheme(
       styleOverrides: {
         root: {
           '& svg': { width: 18, height: 18 },
+          '& input:focus-visible': { outline: 'none' },
           '&.Mui-focusVisible': focusOutline,
           '@media (pointer: coarse)': { padding: 13 },
         },
@@ -479,13 +526,16 @@ export function buildAppTheme(
           fontSize: '0.8125rem',
           '&.Mui-focusVisible': focusOutline,
         },
+        sizeSmall: {
+          height: 24,
+        },
       },
     },
     MuiTableCell: {
       styleOverrides: {
         root: {
           height: 40,
-          padding: '0 12px',
+          padding: '6px 12px',
           fontSize: '0.875rem',
           '@media (pointer: coarse)': { height: 48 },
         },

@@ -311,18 +311,18 @@ function Picker({ initial, editing, onClose, onInsert }: DiagramPickerProps) {
               </Stack>
               <Box
                 ref={preview}
-                sx={{
-                  bgcolor: '#f1f5f9',
+                sx={(theme) => ({
+                  bgcolor: theme.erp?.subtle ?? theme.palette.action.hover,
                   border: 1,
                   borderColor: 'divider',
-                  borderRadius: 2,
+                  borderRadius: '8px',
                   p: 2,
                   minHeight: 280,
                   maxHeight: '55vh',
                   overflow: 'auto',
                   display: 'grid',
                   placeItems: 'center',
-                }}
+                })}
               >
                 {loading ? (
                   <CircularProgress aria-label={t('Loading diagram')} />

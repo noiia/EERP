@@ -197,7 +197,7 @@ export function PasswordStrengthBar({ password }: { password: string }) {
             sx={{
               height: 6,
               flex: 1,
-              borderRadius: 3,
+              borderRadius: '3px',
               bgcolor: i <= score ? `${level.color}.main` : 'action.disabledBackground',
               transition: 'background-color 150ms',
             }}

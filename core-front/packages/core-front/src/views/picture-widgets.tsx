@@ -144,7 +144,10 @@ export function WidgetFrame({
   return (
     <Box>
       {label != null && (
-        <Typography variant="caption" color="text.secondary" component="legend">
+        <Typography
+          component="legend"
+          sx={{ fontSize: '0.8125rem', lineHeight: '1.125rem', fontWeight: 600, mb: 0.5 }}
+        >
           {label}
         </Typography>
       )}
@@ -317,14 +320,16 @@ export function BooleanPictureWidget(props: WidgetProps) {
                 data-testid="picture-delete"
                 aria-label={t('Delete')}
                 onClick={onDelete}
-                sx={{
+                sx={(theme) => ({
                   position: 'absolute',
                   top: -8,
                   right: -8,
-                  bgcolor: 'error.light',
-                  color: 'error.dark',
-                  '&:hover': { bgcolor: 'error.light' },
-                }}
+                  bgcolor: theme.erp?.['error-bg'] ?? theme.palette.error.light,
+                  color: theme.erp?.error ?? theme.palette.error.contrastText,
+                  border: '1px solid',
+                  borderColor: theme.erp?.error ?? theme.palette.error.main,
+                  '&:hover': { bgcolor: theme.erp?.['error-bg'] ?? theme.palette.error.light },
+                })}
               >
                 <FontAwesomeIcon icon={byPrefixAndName.fas['xmark']} size="sm" />
               </IconButton>

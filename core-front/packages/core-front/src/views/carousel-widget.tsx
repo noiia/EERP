@@ -102,14 +102,14 @@ function CarouselSlide({
   if (!loaded) return null
 
   return (
-    <Box sx={{ position: 'relative', width: 280, height: 200, flexShrink: 0 }}>
+    <Box sx={{ position: 'relative', width: 'min(280px, 100%)', flex: '0 1 280px', height: 200, minWidth: 0 }}>
       {pictureId ? (
         <>
           <Box
             component="img"
             src={client.url(pictureId)}
             alt={t('Photo')}
-            sx={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 1 }}
+            sx={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: '6px' }}
           />
           <Tooltip title={t('Delete')}>
             <span>
@@ -117,14 +117,16 @@ function CarouselSlide({
                 aria-label={t('Delete')}
                 onClick={onDeleteSlide}
                 disabled={!interactive}
-                sx={{
+                sx={(theme) => ({
                   position: 'absolute',
                   top: 4,
                   right: 4,
-                  bgcolor: 'error.light',
-                  color: 'error.dark',
-                  '&:hover': { bgcolor: 'error.light' },
-                }}
+                  bgcolor: theme.erp?.['error-bg'] ?? theme.palette.background.paper,
+                  color: theme.erp?.error ?? theme.palette.error.main,
+                  border: 1,
+                  borderColor: theme.erp?.error ?? theme.palette.error.main,
+                  '&:hover': { bgcolor: theme.erp?.['error-bg'] ?? theme.palette.background.paper },
+                })}
               >
                 <FontAwesomeIcon icon={byPrefixAndName.fas['xmark']} size="sm" />
               </IconButton>
@@ -265,7 +267,16 @@ export function RelationCarouselWidget({ field, disabled, recordId }: WidgetProp
   return (
     <Box>
       {!field.hideLabel && (
-        <Typography variant="caption" color="text.secondary" component="legend">
+        <Typography
+          component="legend"
+          sx={{
+            mb: 0.75,
+            fontSize: '0.8125rem',
+            lineHeight: '1.125rem',
+            fontWeight: 600,
+            color: disabled ? 'text.secondary' : 'text.primary',
+          }}
+        >
           {t(fieldLabel(field))}
         </Typography>
       )}

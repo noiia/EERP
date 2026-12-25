@@ -204,9 +204,9 @@ export function RelationDependenciesWidget({ field, disabled, entity, recordId, 
                     ) : null
                   }
                 >
-                  <ListItemText primary={name} sx={{ pr: canWrite ? 10 : 0 }} />
-                  <Chip size="small" label={r.type.toUpperCase()} title={t(RELATION_LABELS[r.type] ?? RELATION_LABELS.fs)} sx={{ mr: 1 }} />
-                  <Typography variant="body2" color="text.secondary" sx={{ minWidth: 48, mr: canWrite ? 10 : 0 }}>
+                  <ListItemText primary={name} sx={{ minWidth: 0, mr: 1 }} />
+                  <Chip size="small" label={r.type.toUpperCase()} title={t(RELATION_LABELS[r.type] ?? RELATION_LABELS.fs)} sx={{ mr: 1, flexShrink: 0 }} />
+                  <Typography variant="body2" color="text.secondary" sx={{ minWidth: 48, flexShrink: 0, mr: canWrite ? 11 : 0 }}>
                     {lagText(r.lag)}
                   </Typography>
                 </ListItem>

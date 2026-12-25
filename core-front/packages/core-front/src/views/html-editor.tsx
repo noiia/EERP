@@ -93,10 +93,18 @@ export function HtmlEditor({ value, onChange, disabled, label, insertions, error
 
   return (
     <Box>
-      {label && <Typography variant="subtitle2" color="text.secondary">{label}</Typography>}
-      <Box sx={(theme) => ({ border: 1, borderColor: 'divider', borderRadius: 1, minWidth: 0, maxWidth: '100%',
-        bgcolor: disabled ? 'action.disabledBackground' : undefined,
-        '&:focus-within': { borderColor: 'primary.main',
+      {label && (
+        <Typography
+          variant="subtitle2"
+          component="label"
+          sx={{ display: 'block', mb: 0.5, fontSize: '0.8125rem', lineHeight: '1.125rem', fontWeight: 600, color: disabled ? 'text.secondary' : 'text.primary' }}
+        >
+          {label}
+        </Typography>
+      )}
+      <Box sx={(theme) => ({ border: 1, borderColor: 'divider', borderRadius: '6px', minWidth: 0, maxWidth: '100%',
+        bgcolor: disabled ? (theme.erp?.subtle ?? theme.palette.action.disabledBackground) : theme.palette.background.paper,
+        '&:focus-within': { borderColor: theme.erp?.outline ?? theme.palette.divider,
           outline: `2px solid ${theme.erp?.focus ?? theme.palette.primary.main}`, outlineOffset: 2 } })}>
         <Stack direction="row" spacing={0.5} sx={{ p: 0.5, borderBottom: 1, borderColor: 'divider', flexWrap: 'wrap' }}>
           {tool('Bold', 'bold', active?.bold, () => chain().toggleBold().run())}
@@ -107,6 +115,7 @@ export function HtmlEditor({ value, onChange, disabled, label, insertions, error
           {tool(active?.link ? 'Remove link' : 'Link', active?.link ? 'link-slash' : 'link', active?.link, link)}
         </Stack>
         <Box sx={{ px: 1.5, minWidth: 0, '& .ProseMirror': { minHeight: 160, outline: 'none', fontSize: '0.875rem', lineHeight: '1.25rem', overflowWrap: 'anywhere', wordBreak: 'break-word', maxWidth: '100%' },
+          '& .ProseMirror:focus-visible': { outline: 'none' },
           '& .ProseMirror p': { my: 1 }, '& .ProseMirror ul, & .ProseMirror ol': { pl: 3 } }}>
           <EditorContent editor={editor} />
         </Box>

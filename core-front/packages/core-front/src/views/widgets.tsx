@@ -177,7 +177,7 @@ function fieldHtmlInput<T extends Record<string, unknown>>(
  * desktop height, radius and focus ring come from the theme. */
 const standardFieldSx = {
   '& .MuiOutlinedInput-root': {
-    '@media (pointer: coarse)': { height: 44, minHeight: 44 },
+    '@media (pointer: coarse)': { minHeight: 44 },
   },
   '& .MuiInputBase-input': {
     '@media (pointer: coarse)': { fontSize: '1rem', lineHeight: '1.5rem' },
@@ -234,7 +234,7 @@ function TextColorWidget({ field, value, onChange, disabled }: WidgetProps) {
   return (
     <Box>
       <FieldLabel field={field} htmlFor={id} disabled={disabled} />
-      <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center' }}>
+      <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'flex-start' }}>
         <Box
           component="input"
           type="color"
@@ -245,6 +245,8 @@ function TextColorWidget({ field, value, onChange, disabled }: WidgetProps) {
         sx={{
           width: 32,
           height: 32,
+          mt: '4px',
+          flexShrink: 0,
           p: 0,
           border: 'none',
           borderRadius: '50%',
@@ -502,7 +504,20 @@ function TableWidget({ field, value }: WidgetProps) {
         // scrollbar to just this table when its declared columns don't fit —
         // a wide notebook-page table (e.g. the App Store's Views/Reports
         // pages) never pushes the surrounding page/tab sideways.
-        <TableContainer>
+        <TableContainer
+          sx={(theme) => ({
+            overflowX: 'auto',
+            maxWidth: '100%',
+            bgcolor: 'background.paper',
+            border: '1px solid',
+            borderColor: 'divider',
+            borderRadius: '6px',
+            '& .MuiTableHead-root .MuiTableCell-root': {
+              backgroundColor: theme.erp?.subtle ?? theme.palette.action.hover,
+              fontWeight: 600,
+            },
+          })}
+        >
           <Table size="small">
             <TableHead>
               <TableRow>
@@ -652,9 +667,14 @@ function SelectionRadioWidget({ field, value, onChange, disabled }: WidgetProps)
         slotProps={{
           input: {
             inputComponent: RadioRowInput,
-            // No outline: the radios are their own affordance. Hidden rather than
-            // borderless, so the focus/hover rules restyling it can't bring it back.
-            sx: { '& .MuiOutlinedInput-notchedOutline': { display: 'none' } },
+            // No outline or input chrome: the radios are their own affordance and
+            // each focused Radio draws its own focus ring.
+            sx: {
+              backgroundColor: 'transparent',
+              '&.Mui-disabled': { backgroundColor: 'transparent' },
+              '&.Mui-focused': { outline: 'none' },
+              '& .MuiOutlinedInput-notchedOutline': { display: 'none' },
+            },
             inputProps: {
               name: field.name,
               options,
@@ -993,10 +1013,11 @@ function NumberDurationWidget({ field, value, onChange, disabled }: WidgetProps)
     const mm = Math.min(59, Math.max(0, Math.trunc(Number(m) || 0)))
     onChange(hh * 60 + mm)
   }
+  const helperId = useId()
   return (
     <Box>
       <FieldLabel field={field} />
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
         {clock && <FontAwesomeIcon icon={clock} />}
         <TextField
           size="small"
@@ -1004,9 +1025,15 @@ function NumberDurationWidget({ field, value, onChange, disabled }: WidgetProps)
           sx={{ width: 80 }}
           value={hours}
           error={Boolean(fieldError)}
-          helperText={fieldError}
           onChange={(e) => emit(e.target.value, minutes)}
-          slotProps={{ htmlInput: { min: 0, step: 1, 'aria-label': t('Hours') } }}
+          slotProps={{
+            htmlInput: {
+              min: 0,
+              step: 1,
+              'aria-label': t('Hours'),
+              'aria-describedby': fieldError ? helperId : undefined,
+            },
+          }}
         />
         <span>{hUnit}</span>
         <span>:</span>
@@ -1017,10 +1044,23 @@ function NumberDurationWidget({ field, value, onChange, disabled }: WidgetProps)
           value={minutes}
           error={Boolean(fieldError)}
           onChange={(e) => emit(hours, e.target.value)}
-          slotProps={{ htmlInput: { min: 0, max: 59, step: 1, 'aria-label': t('Minutes') } }}
+          slotProps={{
+            htmlInput: {
+              min: 0,
+              max: 59,
+              step: 1,
+              'aria-label': t('Minutes'),
+              'aria-describedby': fieldError ? helperId : undefined,
+            },
+          }}
         />
         <span>{mUnit}</span>
       </Box>
+      {fieldError && (
+        <FormHelperText id={helperId} error sx={{ mt: '4px' }}>
+          {fieldError}
+        </FormHelperText>
+      )}
     </Box>
   )
 }
@@ -1160,38 +1200,40 @@ function PhoneWidget({ field, value, onChange, disabled }: WidgetProps) {
   const id = useId()
   const errorProps = useFieldErrorProps(field)
   return (
-    <Box sx={{ display: 'flex', gap: 1, alignItems: 'flex-end' }}>
-      <TextField
-        select
-        aria-label={t('Country')}
-        disabled={disabled}
-        value={country.code}
-        onChange={(e) => {
-          setPickedCode(e.target.value)
-          const next = PHONE_COUNTRIES.find((c) => c.code === e.target.value)
-          if (next && parsed.national) commit(next.dial, parsed.national)
-        }}
-        slotProps={{ select: { inputProps: { 'aria-label': t('Country') } } }}
-        sx={{ minWidth: 110, ...standardFieldSx }}
-      >
-        {PHONE_COUNTRIES.map((c) => (
-          <MenuItem key={c.code} value={c.code}>
-            {c.flag} +{c.dial}
-          </MenuItem>
-        ))}
-      </TextField>
-      <Box sx={{ flexGrow: 1, minWidth: 0 }}>
-        <FieldLabel field={field} htmlFor={id} disabled={disabled} />
+    <Box>
+      <FieldLabel field={field} htmlFor={id} disabled={disabled} />
+      <Box sx={{ display: 'flex', gap: 1, alignItems: 'flex-start' }}>
         <TextField
-          id={id}
+          select
+          aria-label={t('Country')}
           disabled={disabled}
-          fullWidth
-          value={parsed.national}
-          onChange={(e) => commit(country.dial, e.target.value)}
-          {...errorProps}
-          slotProps={{ htmlInput: fieldHtmlInput(field, { inputMode: 'tel' }) }}
-          sx={{ ...standardFieldSx, '& .MuiInputBase-input': { fontVariantNumeric: tabularNums, '@media (pointer: coarse)': { fontSize: '1rem', lineHeight: '1.5rem' } } }}
-        />
+          value={country.code}
+          onChange={(e) => {
+            setPickedCode(e.target.value)
+            const next = PHONE_COUNTRIES.find((c) => c.code === e.target.value)
+            if (next && parsed.national) commit(next.dial, parsed.national)
+          }}
+          slotProps={{ select: { inputProps: { 'aria-label': t('Country') } } }}
+          sx={{ minWidth: 110, flexShrink: 0, ...standardFieldSx }}
+        >
+          {PHONE_COUNTRIES.map((c) => (
+            <MenuItem key={c.code} value={c.code}>
+              {c.flag} +{c.dial}
+            </MenuItem>
+          ))}
+        </TextField>
+        <Box sx={{ flexGrow: 1, minWidth: 0 }}>
+          <TextField
+            id={id}
+            disabled={disabled}
+            fullWidth
+            value={parsed.national}
+            onChange={(e) => commit(country.dial, e.target.value)}
+            {...errorProps}
+            slotProps={{ htmlInput: fieldHtmlInput(field, { inputMode: 'tel' }) }}
+            sx={{ ...standardFieldSx, '& .MuiInputBase-input': { fontVariantNumeric: tabularNums, '@media (pointer: coarse)': { fontSize: '1rem', lineHeight: '1.5rem' } } }}
+          />
+        </Box>
       </Box>
     </Box>
   )

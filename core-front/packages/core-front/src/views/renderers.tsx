@@ -691,7 +691,7 @@ function FormRenderer<T extends HasId>({
           than living inside the form-card's own column, as it used to) — so
           the chatter panel's top edge lines up with the form Card's top edge
           instead of sitting a whole toolbar-row lower than it. */}
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1, mb: 2 }}>
         {!descriptor.readOnly && (
           <>
         <IconButton
@@ -914,14 +914,15 @@ function RowsPerPageInput({
       // The native Select this replaces carries its own marginRight — a
       // custom slot component starts with none, so without this the
       // "X–Y of Z" displayed-rows text sits flush against the input.
-      sx={{ ml: 1, mr: 4 }}
+      // flexShrink: 0 + explicit width keep 2-3 digit page sizes readable at 390/768px.
+      sx={{ ml: 1, mr: { xs: 1.5, sm: 3 }, width: 56, flexShrink: 0 }}
       slotProps={{
         htmlInput: {
           id,
           'aria-labelledby': labelId,
           min: 1,
           max: MAX_PAGE_SIZE,
-          style: { width: 48, textAlign: 'right' },
+          style: { width: 56, textAlign: 'right' },
         },
       }}
     />
@@ -974,7 +975,7 @@ function DisplayModeSwitcher({
   if (phone) {
     const label = `${t('Display mode')}: ${t(MODE_LABELS[mode])}`
     return (
-      <Box sx={{ mb: 1 }}>
+      <Box sx={{ mt: 1.5, mb: 1.5 }}>
         <Button
           fullWidth
           variant="outlined"
@@ -1006,7 +1007,7 @@ function DisplayModeSwitcher({
     )
   }
   return (
-    <Box sx={{ display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', mb: 1 }}>
+    <Box sx={{ display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', mt: 1.5, mb: 1.5 }}>
       <ToggleButtonGroup
         size="small"
         exclusive
@@ -1446,12 +1447,13 @@ function TreeRenderer<T extends HasId>({
       const columns: GridColDef[] = orderedFields.map((f) => {
         const isIdentifying = Boolean(formPath) && f.name === identifyingField
         const isNumeric = f.type === 'number' || f.type === 'distance'
-        // Phone: columns keep a readable width and the grid scrolls sideways instead.
+        // Phone: columns keep a 140px readable width and the grid scrolls sideways;
+        // desktop/tablet keep a 110px floor so resizing from phone never crushes columns.
         const col: GridColDef = {
           field: f.name,
           headerName: t(fieldLabel(f)),
           flex: 1,
-          ...(phone && { minWidth: 140 }),
+          minWidth: phone ? 140 : 110,
           // Numeric figures align to the end with tabular digits; the
           // formatters below stay untouched (no renderCell override here).
           ...(isNumeric
@@ -1598,14 +1600,22 @@ function TreeRenderer<T extends HasId>({
                 : undefined
             }
             sx={{
-              // '12px', not 12: a numeric `px` is MUI's 8px spacing scale
-              // (12 -> 96px/side), whose min-content blew the 48px
-              // selection header out to 192px and overflowed every list.
-              // Headers clip too: the resize separator's icon straddles the
-              // border by 5px and otherwise inflates the header row's
-              // scrollWidth past its container.
+              // DESIGN.md Data tables: subtle header band, centered selection
+              // checkbox aligned with row checkboxes, literal 12px cell inset.
+              '& .MuiDataGrid-columnHeaders, & .MuiDataGrid-columnHeader': {
+                backgroundColor: theme.erp?.subtle ?? theme.palette.action.hover,
+              },
               '& .MuiDataGrid-cell': { px: '12px' },
               '& .MuiDataGrid-columnHeader': { px: '12px', overflow: 'hidden' },
+              '& .MuiDataGrid-columnHeaderCheckbox .MuiDataGrid-columnHeaderDraggableContainer, & .MuiDataGrid-columnHeaderCheckbox .MuiDataGrid-columnHeaderTitleContainer, & .MuiDataGrid-columnHeaderCheckbox .MuiDataGrid-columnHeaderTitleContainerContent': {
+                display: 'flex',
+                justifyContent: 'center',
+                overflow: 'visible',
+                padding: 0,
+              },
+              '& .MuiDataGrid-cellCheckbox': {
+                justifyContent: 'center',
+              },
               '& .erp-numeric-cell, & .erp-numeric-header': {
                 justifyContent: 'flex-end',
                 textAlign: 'right',
@@ -1705,7 +1715,8 @@ function TreeRenderer<T extends HasId>({
       data-testid="list-search-row"
       direction="row"
       spacing={2}
-      sx={{ alignItems: 'center', justifyContent: 'center', minWidth: 0, ...(phone && { width: '100%', flexWrap: 'wrap' }) }}
+      useFlexGap
+      sx={{ alignItems: 'center', justifyContent: 'center', flexWrap: 'wrap', minWidth: 0, ...(phone && { width: '100%' }) }}
     >
       {searchBar}
       {selectionBar}
@@ -1717,8 +1728,17 @@ function TreeRenderer<T extends HasId>({
     <BannerScope>
     <Box>
       {title != null ? (
-        // Phone: title and Create share line 1, the search bar wraps to its own line.
-        <Box data-testid="list-title-row" sx={{ display: 'flex', alignItems: 'flex-start', gap: 2, ...(phone && { flexWrap: 'wrap' }) }}>
+        // Wrap before controls collide at intermediate/phone widths; phone puts
+        // title and Create on line 1 and search on line 2.
+        <Box
+          data-testid="list-title-row"
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 2,
+            ...(phone ? { flexWrap: 'wrap' } : { '@media (max-width: 899.95px)': { flexWrap: 'wrap' } }),
+          }}
+        >
           <Typography
             variant="h4"
             component="h1"
@@ -1733,7 +1753,7 @@ function TreeRenderer<T extends HasId>({
               result shows up identically across List/Kanban/Calendar/Graph. The
               selection toolbar (SelectionBar) rides along on the SAME row, right
               of the search bar. */}
-          <Box data-testid="list-search-slot" sx={{ flex: 1, display: 'flex', justifyContent: 'center', ...(phone && { order: 1, flexBasis: '100%' }) }}>
+          <Box data-testid="list-search-slot" sx={{ flex: 1, minWidth: 0, display: 'flex', justifyContent: 'center', ...(phone && { order: 1, flexBasis: '100%' }) }}>
             {searchRow}
           </Box>
           <Box sx={{ flexShrink: 0 }}>

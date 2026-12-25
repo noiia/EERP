@@ -221,7 +221,9 @@ function LayoutFormInner<T>({
 
   return (
     <NotebookAttemptContext.Provider value={notebookAttemptRegistry}>
-      <div ref={rootRef}>
+      {/* Stack spacing preserves the 20 px vertical rhythm between top-level
+          header, groups and notebook sections (and keeps offsetTop working). */}
+      <Stack ref={rootRef} spacing={2.5}>
         {nodes.map((node, i) => (
           <LayoutNodeView
             key={node.kind === 'field' ? node.name : (node.id ?? i)}
@@ -234,7 +236,7 @@ function LayoutFormInner<T>({
             hidden={hidden}
           />
         ))}
-      </div>
+      </Stack>
     </NotebookAttemptContext.Provider>
   )
 }
@@ -275,6 +277,11 @@ function TitleField({
       helperText={fieldError}
       slotProps={{ input: { disableUnderline: true } }}
       sx={{
+        '& .MuiInputBase-root.Mui-disabled': {
+          px: 1,
+          py: 0.25,
+          borderRadius: '6px',
+        },
         '& .MuiInputBase-input': {
           fontSize: typeScale.h3.fontSize,
           fontWeight: typeScale.h3.fontWeight,
@@ -609,7 +616,13 @@ function NotebookNode({
           onChange={(_event, value: number) => setActive(value)}
           variant="scrollable"
           scrollButtons="auto"
-          sx={{ flexGrow: 1, minHeight: 0, borderBottom: 0 }}
+          sx={{
+            flexGrow: 1,
+            minWidth: 0,
+            minHeight: 0,
+            borderBottom: 0,
+            '& .MuiTabScrollButton-root.Mui-disabled': { display: 'none' },
+          }}
         >
           {pages.map((page, i) =>
             pageShown[i] ? <Tab key={`d:${page.id ?? i}`} value={i} label={t(page.title ?? '')} /> : null,
@@ -745,7 +758,7 @@ function LayoutNodeView({
     const disabled = Boolean(field.compute) || field.readOnly === true || stateReadOnly
     if (node.variant === 'title') {
       return (
-        <Box data-field-name={node.name}>
+        <Box data-field-name={node.name} sx={{ flex: '1 1 140px', minWidth: 0 }}>
           <TitleField
             field={field}
             value={draft[node.name]}
@@ -868,7 +881,7 @@ function LayoutNodeView({
     const isHeader = node.id === FORM_HEADER_ID
     if (isHeader) {
       return (
-        <Stack direction="row" spacing={2} sx={{ alignItems: 'center', mt: offsetTopSx(node) }}>
+        <Stack direction="row" spacing={2} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap', mt: offsetTopSx(node) }}>
           {node.title ? (
             <Typography variant="subtitle2" sx={{ width: '100%' }}>
               {t(node.title)}

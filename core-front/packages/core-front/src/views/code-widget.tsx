@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, type ChangeEvent, type KeyboardEvent } from 'react'
+import { useId, useRef, type ChangeEvent, type KeyboardEvent } from 'react'
 import Box from '@mui/material/Box'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
@@ -55,7 +55,17 @@ export function CodeWidget({ field, value, onChange, disabled, draft }: WidgetPr
   return (
     <Box>
       {!field.hideLabel && (
-        <Typography variant="subtitle2" color="text.secondary" component="div" sx={{ mb: 0.5 }}>
+        <Typography
+          variant="subtitle2"
+          component="div"
+          sx={{
+            mb: 0.5,
+            fontSize: '0.8125rem',
+            lineHeight: '1.125rem',
+            fontWeight: 600,
+            color: disabled ? 'text.secondary' : 'text.primary',
+          }}
+        >
           {t(fieldLabel(field))}
         </Typography>
       )}
@@ -64,17 +74,21 @@ export function CodeWidget({ field, value, onChange, disabled, draft }: WidgetPr
           display: 'flex',
           minWidth: 0,
           maxWidth: '100%',
+          minHeight: 120,
           maxHeight: 480,
           overflow: 'auto',
           border: 1,
           borderColor: 'divider',
-          borderRadius: 1,
+          borderRadius: '6px',
           fontFamily: mono,
           fontSize: '0.875rem',
           lineHeight: '1.25rem',
-          bgcolor: disabled ? 'action.disabledBackground' : undefined,
-          '&:focus-within': { borderColor: 'primary.main',
-            outline: `2px solid ${theme.erp?.focus ?? theme.palette.primary.main}`, outlineOffset: 2 },
+          bgcolor: disabled ? (theme.erp?.subtle ?? theme.palette.action.disabledBackground) : theme.palette.background.paper,
+          '&:focus-within': {
+            borderColor: theme.erp?.outline ?? theme.palette.divider,
+            outline: `2px solid ${theme.erp?.focus ?? theme.palette.primary.main}`,
+            outlineOffset: 2,
+          },
         })}
       >
         <Box aria-hidden sx={{ py: 1, px: 1, textAlign: 'right', color: 'text.secondary', userSelect: 'none', bgcolor: 'action.hover', flexShrink: 0, fontVariantNumeric: 'tabular-nums' }}>
@@ -116,6 +130,7 @@ export function CodeWidget({ field, value, onChange, disabled, draft }: WidgetPr
             tabSize: 4,
             color: 'text.primary',
             bgcolor: 'transparent',
+            '&:focus-visible': { outline: 'none' },
           }}
         />
       </Box>
@@ -135,18 +150,44 @@ export function CodeWidget({ field, value, onChange, disabled, draft }: WidgetPr
 /** text/schedule: a cron expression with its plain-language reading below. */
 export function ScheduleWidget({ field, value, onChange, disabled }: WidgetProps) {
   const t = useT()
+  const id = useId()
   const text = (value as string) ?? ''
   return (
-    <TextField
-      label={field.hideLabel ? undefined : t(fieldLabel(field))}
-      required={field.required}
-      disabled={disabled}
-      fullWidth
-      value={text}
-      placeholder="0 6 * * 1-5"
-      onChange={(e) => onChange(e.target.value)}
-      helperText={describeSchedule(text, t)}
-      slotProps={{ htmlInput: { style: { fontFamily: mono } } }}
-    />
+    <Box>
+      {!field.hideLabel && (
+        <Box
+          component="label"
+          htmlFor={id}
+          sx={{
+            display: 'block',
+            mb: 0.5,
+            fontSize: '0.8125rem',
+            lineHeight: '1.125rem',
+            fontWeight: 600,
+            color: disabled ? 'text.secondary' : 'text.primary',
+          }}
+        >
+          {t(fieldLabel(field))}
+          {field.required ? <span aria-hidden="true">{' *'}</span> : null}
+        </Box>
+      )}
+      <TextField
+        id={id}
+        required={field.required}
+        disabled={disabled}
+        fullWidth
+        value={text}
+        placeholder="0 6 * * 1-5"
+        onChange={(e) => onChange(e.target.value)}
+        helperText={describeSchedule(text, t)}
+        slotProps={{
+          htmlInput: {
+            style: { fontFamily: mono },
+            ...(field.hideLabel ? { 'aria-label': t(fieldLabel(field)) } : {}),
+          },
+        }}
+        sx={{ '& .MuiFormHelperText-root': { marginTop: '4px' } }}
+      />
+    </Box>
   )
 }

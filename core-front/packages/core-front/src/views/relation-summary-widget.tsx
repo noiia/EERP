@@ -1,8 +1,10 @@
 'use client'
 import { useEffect, useState } from 'react'
+import Box from '@mui/material/Box'
 import Table from '@mui/material/Table'
 import TableBody from '@mui/material/TableBody'
 import TableCell from '@mui/material/TableCell'
+import TableContainer from '@mui/material/TableContainer'
 import TableHead from '@mui/material/TableHead'
 import TableRow from '@mui/material/TableRow'
 import Typography from '@mui/material/Typography'
@@ -85,11 +87,22 @@ export function RelationSummaryWidget({ field, value }: WidgetProps) {
   }, [ops, rel.entity, relatedId, options.relatedRelationField])
 
   if (!ops) return <MissingOpsHint label={field.hideLabel ? null : t(fieldLabel(field))} />
+  const labelNode = !field.hideLabel ? (
+    <Typography
+      component="div"
+      sx={{ mb: 0.5, fontSize: '0.8125rem', lineHeight: '1.125rem', fontWeight: 600, color: 'text.primary' }}
+    >
+      {t(fieldLabel(field))}
+    </Typography>
+  ) : null
   if (!relatedId || !related) {
     return (
-      <Typography variant="body2" color="text.secondary">
-        {t('Not linked.')}
-      </Typography>
+      <Box>
+        {labelNode}
+        <Typography variant="body2" color="text.secondary">
+          {t('Not linked.')}
+        </Typography>
+      </Box>
     )
   }
 
@@ -100,23 +113,41 @@ export function RelationSummaryWidget({ field, value }: WidgetProps) {
   const joined = subRecords.map((r) => String(r[subLabelField] ?? r.id)).join(', ')
 
   return (
-    <Table size="small">
-      <TableHead>
-        <TableRow>
-          {options.fields.map((f) => (
-            <TableCell key={f}>{t(fieldLabel({ name: f, type: 'text' }))}</TableCell>
-          ))}
-          {options.relatedRelationField && <TableCell>{relationLabel}</TableCell>}
-        </TableRow>
-      </TableHead>
-      <TableBody>
-        <TableRow>
-          {options.fields.map((f) => (
-            <TableCell key={f}>{String(related[f] ?? '')}</TableCell>
-          ))}
-          {options.relatedRelationField && <TableCell>{joined}</TableCell>}
-        </TableRow>
-      </TableBody>
-    </Table>
+    <Box>
+      {labelNode}
+      <TableContainer
+        sx={(theme) => ({
+          overflowX: 'auto',
+          maxWidth: '100%',
+          bgcolor: 'background.paper',
+          border: '1px solid',
+          borderColor: 'divider',
+          borderRadius: '6px',
+          '& .MuiTableHead-root .MuiTableCell-root': {
+            backgroundColor: theme.erp?.subtle ?? theme.palette.action.hover,
+            fontWeight: 600,
+          },
+        })}
+      >
+        <Table size="small">
+          <TableHead>
+            <TableRow>
+              {options.fields.map((f) => (
+                <TableCell key={f}>{t(fieldLabel({ name: f, type: 'text' }))}</TableCell>
+              ))}
+              {options.relatedRelationField && <TableCell>{relationLabel}</TableCell>}
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            <TableRow>
+              {options.fields.map((f) => (
+                <TableCell key={f}>{String(related[f] ?? '')}</TableCell>
+              ))}
+              {options.relatedRelationField && <TableCell>{joined}</TableCell>}
+            </TableRow>
+          </TableBody>
+        </Table>
+      </TableContainer>
+    </Box>
   )
 }

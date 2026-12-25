@@ -145,7 +145,7 @@ export function UndoToastHost() {
           pl: 1,
           pr: 1,
           py: 0.5,
-          borderRadius: 2,
+          borderRadius: '8px',
           minWidth: 320,
         }}
       >

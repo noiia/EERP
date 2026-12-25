@@ -111,7 +111,7 @@ export function MindmapWidget({ field, value, draft }: WidgetProps) {
           ))}
         </svg>
       </Box>
-      <Button variant="outlined" onClick={doExport}>{t('Export PNG')}</Button>
+      <Button variant="outlined" sx={{ mt: 1.5 }} onClick={doExport}>{t('Export PNG')}</Button>
     </Box>
   )
 }

@@ -139,7 +139,7 @@ export function MilestoneRoadmap({ milestones, capped }: { milestones: Milestone
             <LinearProgress
               variant="determinate"
               value={m.task_count > 0 ? (m.task_done_count / m.task_count) * 100 : 0}
-              sx={{ height: 6, borderRadius: 3, flexShrink: 0 }}
+              sx={{ height: 6, borderRadius: '3px', flexShrink: 0 }}
             />
             <svg viewBox={`0 0 ${VIEW_W} 28`} style={{ width: '100%', height: 'auto', display: 'block' }} role="img" aria-label={t('Milestones')}>
               <line x1={TRACK_PAD} y1={TRACK_Y} x2={VIEW_W - TRACK_PAD} y2={TRACK_Y} stroke={palette.chrome.baseline} strokeWidth={1} opacity={0.5} />

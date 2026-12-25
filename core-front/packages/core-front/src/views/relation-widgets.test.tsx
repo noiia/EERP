@@ -369,12 +369,12 @@ describe('relation/search (many2one)', () => {
     })
   })
 
-  it('renders a fixed-height bordered box matching a sibling TextField, label positioned over the top border line', async () => {
+  it('renders a persistent label above a bordered 40 px box matching a sibling TextField', async () => {
     const ops = stubOps()
     renderWidget(searchField, ops)
     const label = screen.getByText('Company')
-    expect(getComputedStyle(label).position).toBe('absolute')
-    const box = label.parentElement!
+    expect(getComputedStyle(label).position).not.toBe('absolute')
+    const box = label.nextElementSibling as HTMLElement
     expect(getComputedStyle(box).minHeight).not.toBe('')
     expect(getComputedStyle(box).borderStyle).toBe('solid')
     expect(await screen.findByRole('combobox')).toBeInTheDocument()

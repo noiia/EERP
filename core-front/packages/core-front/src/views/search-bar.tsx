@@ -651,7 +651,7 @@ export function SearchBar<T extends HasId>({
   const draftRelation = filterFields.find((f) => f.name === draftField && f.type === 'relation' && f.relation)
 
   return (
-    <Box sx={{ mb: 2, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1, ...(phone && { flex: 1, minWidth: 0 }) }}>
+    <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1, minWidth: 0, ...(phone && { flex: 1 }) }}>
       <Stack
         direction="row"
         spacing={1}
@@ -744,8 +744,14 @@ export function SearchBar<T extends HasId>({
         }}
       >
         <ListSubheader>{t('Filters')}</ListSubheader>
-        <MenuItem disableRipple sx={{ cursor: 'default' }}>
-          <Stack direction="row" spacing={1} sx={{ width: '100%' }} onClick={(e) => e.stopPropagation()}>
+        <MenuItem disableRipple sx={{ cursor: 'default', whiteSpace: 'normal' }}>
+          <Stack
+            direction="row"
+            spacing={1}
+            useFlexGap
+            sx={{ width: '100%', flexWrap: 'wrap', alignItems: 'center' }}
+            onClick={(e) => e.stopPropagation()}
+          >
             <Select
               size="small"
               displayEmpty

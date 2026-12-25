@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import Autocomplete from '@mui/material/Autocomplete'
 import Box from '@mui/material/Box'
 import Checkbox from '@mui/material/Checkbox'
@@ -280,6 +280,7 @@ function relatedColumns(
   labelField: string,
   t: (s: string) => string,
   extraHidden: string[] = [],
+  minWidth = 120,
 ): GridColDef[] {
   const hidden = new Set([
     'id',
@@ -301,6 +302,7 @@ function relatedColumns(
     field: key,
     headerName: key === labelField ? t('Name') : key,
     flex: 1,
+    minWidth,
   }))
 }
 
@@ -312,10 +314,11 @@ function explicitRelationColumns(
   columns: { key: string; label: string }[],
   labelField: string,
   t: (s: string) => string,
+  minWidth = 120,
 ): GridColDef[] {
   return [
-    { field: labelField, headerName: t('Name'), flex: 1 },
-    ...columns.map((c) => ({ field: c.key, headerName: c.label, flex: 1 })),
+    { field: labelField, headerName: t('Name'), flex: 1, minWidth },
+    ...columns.map((c) => ({ field: c.key, headerName: c.label, flex: 1, minWidth })),
   ]
 }
 
@@ -359,6 +362,14 @@ function deleteColumn(
   }
 }
 
+const fieldLabelSx = {
+  display: 'block',
+  marginBottom: 0.5,
+  fontSize: '0.8125rem',
+  lineHeight: '1.125rem',
+  fontWeight: 600,
+} as const
+
 /** Exported so other relation-backed widgets (carousel-widget.tsx,
  * relation-summary-widget.tsx) can reuse the same inert-posture hint instead
  * of duplicating it. */
@@ -367,7 +378,7 @@ export function MissingOpsHint({ label }: { label: string | null }) {
   return (
     <Box>
       {label != null && (
-        <Typography variant="caption" color="text.secondary" component="legend">
+        <Typography component="legend" sx={{ ...fieldLabelSx, color: 'text.primary' }}>
           {label}
         </Typography>
       )}
@@ -384,7 +395,7 @@ export function UnsavedHint({ label }: { label: string | null }) {
   return (
     <Box>
       {label != null && (
-        <Typography variant="caption" color="text.secondary" component="legend">
+        <Typography component="legend" sx={{ ...fieldLabelSx, color: 'text.primary' }}>
           {label}
         </Typography>
       )}
@@ -896,6 +907,7 @@ export function RelationSearchWidget({
 
   const selectedId = typeof value === 'string' && value !== '' ? value : null
   const fieldError = useFieldError(field.name)
+  const helperId = useId()
 
   // Resolve the current FK to its display label (the tag text).
   useEffect(() => {
@@ -943,111 +955,112 @@ export function RelationSearchWidget({
   }
 
   return (
-    // Styled to match MUI's own outlined TextField border: a fixed height
-    // (tuned to this theme's actual rendered metrics, not MUI's textbook
-    // default — a sibling number/text field renders shorter than that here)
-    // with the label absolutely positioned over the top border line — never
-    // a legend in normal flow, which would add its own height on top of the
-    // box instead of sitting IN it.
-    // The border itself stays even with hideLabel, same as an unlabelled
-    // TextField still draws its outline with no floating label inside it.
-    <Box sx={outlinedFieldSx}>
+    <Box>
       {!field.hideLabel && (
-        <Typography variant="caption" color="text.secondary" sx={floatingLabelSx}>
+        <Typography
+          component="label"
+          sx={{ ...fieldLabelSx, color: disabled ? 'text.secondary' : 'text.primary' }}
+        >
           {t(fieldLabel(field))}
+          {field.required ? <span aria-hidden="true">{' *'}</span> : null}
         </Typography>
       )}
-      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', width: '100%' }}>
-        {selectedId ? (
-          <RelationTag
-            label={selectedLabel ?? selectedId}
-            disabled={disabled}
-            onUnlink={() => {
-              setSelectedLabel(null)
-              onChange(null)
-            }}
-            onNavigate={
-              formPath ? () => router.push(erpPath(formPath.replace(':id', selectedId))) : undefined
-            }
-          />
-        ) : (
-          <Autocomplete<RelationRecord>
-            options={withCreateOption(options)}
-            // Go already filtered server-side; re-filtering on the label would
-            // hide records whose match is on another column.
-            filterOptions={(x) => x}
-            getOptionLabel={(o) =>
-              isCreateOption(o)
-                ? `${t('Create a new')} ${t(entityDisplayName(rel.entity))}`
-                : labelOf(o, labelField)
-            }
-            // The synthetic create row renders in the theme's PRIMARY color —
-            // the same accent a color="primary" Button uses — so it reads as
-            // an action among the plain-text record options, not a record.
-            renderOption={(props, option) => {
-              const { key, ...optionProps } = props
-              return (
-                <li key={key} {...optionProps}>
-                  {isCreateOption(option) ? (
-                    <Typography component="span" color="primary">
-                      {t('Create a new')} {t(entityDisplayName(rel.entity))}
-                    </Typography>
-                  ) : (
-                    labelOf(option, labelField)
-                  )}
-                </li>
-              )
-            }}
-            isOptionEqualToValue={(o, v) => o.id === v.id}
-            onOpen={prefill}
-            onInputChange={(_e, text, reason) => {
-              // Only user typing counts: selecting an option fires a 'reset'
-              // that must not wipe the text before the wizard reads it.
-              if (reason === 'input') {
-                setInputText(text)
-                search(text)
-              }
-            }}
-            onChange={(_e, option) => {
-              if (!option) return
-              if (isCreateOption(option)) setCreateOpen(true)
-              else pick(option)
-            }}
-            disabled={disabled}
-            fullWidth
-            size="small"
-            renderInput={(params) => (
-              <TextField
-                {...params}
-                placeholder={t('Search…')}
-                error={Boolean(fieldError)}
-                helperText={fieldError}
-                slotProps={{
-                  ...params.slotProps,
-                  htmlInput: { ...params.slotProps.htmlInput, 'aria-label': t(fieldLabel(field)) },
+      <Box sx={relationFrameSx(disabled, Boolean(fieldError))}>
+        <Stack direction="row" spacing={1} sx={{ alignItems: 'center', width: '100%', minWidth: 0 }}>
+          {selectedId ? (
+            <Box sx={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 0.5 }}>
+              <RelationTag
+                label={selectedLabel ?? selectedId}
+                disabled={disabled}
+                onUnlink={() => {
+                  setSelectedLabel(null)
+                  onChange(null)
                 }}
-                // No own border — the outer fieldset (this field's label
-                // box) is the only box drawn; a nested outlined input here
-                // would double up two borders around one field.
-                sx={{ '& .MuiOutlinedInput-notchedOutline': { border: 'none' } }}
+                onNavigate={
+                  formPath ? () => router.push(erpPath(formPath.replace(':id', selectedId))) : undefined
+                }
               />
-            )}
-          />
-        )}
-        {/* The wizard affordance sits at the field's RIGHT (spec). */}
-        <IconButton
-          aria-label={t('Open selection wizard')}
-          onClick={() => setWizardOpen(true)}
-          disabled={disabled}
-          size="small"
-        >
-          <FontAwesomeIcon icon={byPrefixAndName.fas['link']} size="sm" />
-        </IconButton>
-      </Stack>
-      {/* A selected value replaces the input, so its helper lives here
-          instead of on the (absent) TextField. */}
-      {selectedId && fieldError && (
-        <Typography variant="caption" color="error" sx={{ mt: 0.5, display: 'block' }}>
+            </Box>
+          ) : (
+            <Autocomplete<RelationRecord>
+              options={withCreateOption(options)}
+              // Go already filtered server-side; re-filtering on the label would
+              // hide records whose match is on another column.
+              filterOptions={(x) => x}
+              getOptionLabel={(o) =>
+                isCreateOption(o)
+                  ? `${t('Create a new')} ${t(entityDisplayName(rel.entity))}`
+                  : labelOf(o, labelField)
+              }
+              // The synthetic create row renders in the theme's PRIMARY color —
+              // the same accent a color="primary" Button uses — so it reads as
+              // an action among the plain-text record options, not a record.
+              renderOption={(props, option) => {
+                const { key, ...optionProps } = props
+                return (
+                  <li key={key} {...optionProps}>
+                    {isCreateOption(option) ? (
+                      <Typography component="span" color="primary">
+                        {t('Create a new')} {t(entityDisplayName(rel.entity))}
+                      </Typography>
+                    ) : (
+                      labelOf(option, labelField)
+                    )}
+                  </li>
+                )
+              }}
+              isOptionEqualToValue={(o, v) => o.id === v.id}
+              onOpen={prefill}
+              onInputChange={(_e, text, reason) => {
+                // Only user typing counts: selecting an option fires a 'reset'
+                // that must not wipe the text before the wizard reads it.
+                if (reason === 'input') {
+                  setInputText(text)
+                  search(text)
+                }
+              }}
+              onChange={(_e, option) => {
+                if (!option) return
+                if (isCreateOption(option)) setCreateOpen(true)
+                else pick(option)
+              }}
+              disabled={disabled}
+              fullWidth
+              size="small"
+              renderInput={(params) => (
+                <TextField
+                  {...params}
+                  placeholder={t('Search…')}
+                  error={Boolean(fieldError)}
+                  slotProps={{
+                    ...params.slotProps,
+                    htmlInput: {
+                      ...params.slotProps.htmlInput,
+                      'aria-label': t(fieldLabel(field)),
+                      'aria-describedby': fieldError ? helperId : undefined,
+                    },
+                  }}
+                  // No own border or fill — the outer relationFrameSx owns both,
+                  // so a disabled field or chip never draws a double box.
+                  sx={relationInnerInputSx}
+                />
+              )}
+            />
+          )}
+          {/* The wizard affordance sits at the field's RIGHT (spec). */}
+          <IconButton
+            aria-label={t('Open selection wizard')}
+            onClick={() => setWizardOpen(true)}
+            disabled={disabled}
+            size="small"
+            sx={{ flexShrink: 0 }}
+          >
+            <FontAwesomeIcon icon={byPrefixAndName.fas['link']} size="sm" />
+          </IconButton>
+        </Stack>
+      </Box>
+      {fieldError && (
+        <Typography id={helperId} variant="caption" color="error" sx={{ mt: '4px', display: 'block' }}>
           {fieldError}
         </Typography>
       )}
@@ -1074,29 +1087,44 @@ export function RelationSearchWidget({
   )
 }
 
-// The outlined frame both relation pickers draw: MUI's outlined TextField
-// look at this theme's rendered height, label sitting on the top border
-// (never a legend in normal flow, which would add its own height).
-const outlinedFieldSx = {
-  position: 'relative',
-  border: '1px solid',
-  borderColor: 'divider',
-  borderRadius: 1,
-  minHeight: '36px',
+// Persistent-label outlined frame shared by RelationSearchWidget and
+// RelationTagsWidget: matches standard 40 px outlined fields (44 px on coarse
+// pointers) with the same 6 px radius, surface/subtle fill, 2 px error border
+// and single outer focus outline.
+const relationFrameSx = (disabled?: boolean, invalid?: boolean) => (theme: {
+  palette: { background: { paper: string }; action: { disabledBackground: string }; primary: { main: string } }
+  erp?: { subtle: string; focus: string; outline: string }
+}) => ({
+  border: invalid ? '2px solid' : '1px solid',
+  borderColor: invalid ? 'error.main' : 'divider',
+  borderRadius: '6px',
+  minHeight: 40,
+  '@media (pointer: coarse)': { minHeight: 44 },
   boxSizing: 'border-box',
   display: 'flex',
   alignItems: 'center',
-  px: 1.75,
-} as const
+  px: 1.5,
+  py: 0.25,
+  backgroundColor: disabled ? (theme.erp?.subtle ?? theme.palette.action.disabledBackground) : theme.palette.background.paper,
+  '&:focus-within': {
+    outline: `2px solid ${theme.erp?.focus ?? theme.palette.primary.main}`,
+    outlineOffset: 2,
+    ...(invalid ? {} : { borderColor: theme.erp?.outline ?? 'divider' }),
+  },
+})
 
-const floatingLabelSx = {
-  position: 'absolute',
-  top: 0,
-  left: 10,
-  transform: 'translateY(-50%)',
-  bgcolor: 'background.paper',
-  px: 0.5,
-  lineHeight: 1,
+const relationInnerInputSx = {
+  '& .MuiInputBase-root': {
+    '&.Mui-focused': { outline: 'none' },
+  },
+  '& .MuiOutlinedInput-root': {
+    minHeight: 34,
+    padding: '0 !important',
+    backgroundColor: 'transparent',
+    '&.Mui-disabled': { backgroundColor: 'transparent' },
+    '&.Mui-focused': { outline: 'none' },
+  },
+  '& .MuiOutlinedInput-notchedOutline': { display: 'none' },
 } as const
 
 // ── relation/tags (many2many) ─────────────────────────────────────────────────
@@ -1241,6 +1269,7 @@ export function RelationTagsWidget({
   const [links, setLinks] = useState<TagLink[]>([])
   const [error, setError] = useState<string | null>(null)
   const fieldError = useFieldError(field.name)
+  const helperId = useId()
   const [createOpen, setCreateOpen] = useState(false)
   const [inputText, setInputText] = useState('')
   // widgetOptions.deferred (opt-in, e.g. propertymanagement's current_tenant):
@@ -1369,22 +1398,21 @@ export function RelationTagsWidget({
 
   return (
     <Box>
+      {!field.hideLabel && (
+        <Typography
+          component="legend"
+          sx={{ ...fieldLabelSx, color: disabled ? 'text.secondary' : 'text.primary' }}
+        >
+          {t(fieldLabel(field))}
+          {field.required ? <span aria-hidden="true">{' *'}</span> : null}
+        </Typography>
+      )}
       {/* Same outlined frame as the many2one, so the row lines up with its neighbours. */}
-      <Box sx={outlinedFieldSx}>
-        {!field.hideLabel && (
-          <Typography
-            variant="caption"
-            color="text.secondary"
-            component="legend"
-            sx={floatingLabelSx}
-          >
-            {t(fieldLabel(field))}
-          </Typography>
-        )}
+      <Box sx={relationFrameSx(disabled, Boolean(fieldError))}>
         <Stack
           direction="row"
-          spacing={1}
-          sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 0.5, width: '100%' }}
+          useFlexGap
+          sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 0.75, width: '100%', py: 0.25 }}
         >
           {visible.map((link) => (
             <RelationTag
@@ -1461,18 +1489,26 @@ export function RelationTagsWidget({
                   {...params}
                   placeholder={t('Add…')}
                   error={Boolean(fieldError)}
-                  helperText={fieldError}
                   slotProps={{
                     ...params.slotProps,
-                    htmlInput: { ...params.slotProps.htmlInput, 'aria-label': t(fieldLabel(field)) },
+                    htmlInput: {
+                      ...params.slotProps.htmlInput,
+                      'aria-label': t(fieldLabel(field)),
+                      'aria-describedby': fieldError ? helperId : undefined,
+                    },
                   }}
-                  sx={{ '& .MuiOutlinedInput-notchedOutline': { border: 'none' } }}
+                  sx={relationInnerInputSx}
                 />
               )}
             />
           )}
         </Stack>
       </Box>
+      {fieldError && (
+        <Typography id={helperId} variant="caption" color="error" sx={{ mt: '4px', display: 'block' }}>
+          {fieldError}
+        </Typography>
+      )}
       {/* In the form's banner slot (banner.tsx), not under the field. */}
       <ViewBanner status="error" open={Boolean(error)}>
         {error}
@@ -1789,9 +1825,10 @@ export function RelationListWidget({ field, disabled, entity, recordId, draft }:
   const displayRows =
     previewRow && paginationModel.page === 0 ? [previewRow, ...literalRows] : literalRows
   const showFooter = paged && rowTotal != null && rowTotal > EMBED_PAGE_SIZE_OPTIONS[0]!
+  const colMinWidth = gridMetrics.rowHeight >= 48 ? 140 : 120
   const columns = explicitColumns
-    ? explicitRelationColumns(explicitColumns, labelField, t)
-    : relatedColumns(displayRows, labelField, t, inverseField ? [inverseField] : [])
+    ? explicitRelationColumns(explicitColumns, labelField, t, colMinWidth)
+    : relatedColumns(displayRows, labelField, t, inverseField ? [inverseField] : [], colMinWidth)
   // Double-click a row to edit it in the creation wizard: rows this table
   // owns (an inverse FK), when the host can update and the form is editable.
   // A table with its own formPath navigates on click instead.
@@ -1805,12 +1842,12 @@ export function RelationListWidget({ field, disabled, entity, recordId, draft }:
   return (
     <Box>
       {!field.hideLabel && (
-        <Typography variant="caption" color="text.secondary" component="legend">
+        <Typography component="legend" sx={{ ...fieldLabelSx, color: 'text.primary' }}>
           {t(fieldLabel(field))}
         </Typography>
       )}
       {fieldError && (
-        <Typography variant="caption" color="error" sx={{ display: 'block', mt: 0.5 }}>
+        <Typography variant="caption" color="error" sx={{ display: 'block', mb: 0.5 }}>
           {fieldError}
         </Typography>
       )}
@@ -1822,7 +1859,7 @@ export function RelationListWidget({ field, disabled, entity, recordId, draft }:
       {/* overflowX: auto scopes the horizontal scrollbar to just this table
           when its columns don't fit — the surrounding notebook page (and the
           rest of the form) never scrolls sideways because of one wide grid. */}
-      <Box sx={{ overflowX: 'auto' }}>
+      <Box sx={{ overflowX: 'auto', mt: 0.5 }}>
         <DataGrid
           rows={displayRows}
           columns={[
@@ -1870,6 +1907,9 @@ export function RelationListWidget({ field, disabled, entity, recordId, draft }:
               : undefined
           }
           sx={{
+            '& .MuiDataGrid-columnHeaders, & .MuiDataGrid-columnHeader': {
+              backgroundColor: (theme) => theme.erp?.subtle ?? theme.palette.action.hover,
+            },
             '& .MuiDataGrid-cell': { px: '12px' },
             '& .MuiDataGrid-columnHeader': { px: '12px', overflow: 'hidden' },
             ...(rel.formPath || editable ? { '& .MuiDataGrid-row': { cursor: 'pointer' } } : {}),
@@ -2035,11 +2075,9 @@ export function TaxTotalsWidget({ field, recordId, draft }: WidgetProps) {
   const taxAmount = total - subtotal
 
   return (
-    // alignSelf (not ml: 'auto') is what reliably pushes this to the right
-    // edge: the parent ("Order lines" page) is a column flex Stack, whose
-    // default align-items: stretch otherwise pins a maxWidth-capped item to
-    // the START of the cross axis regardless of margin.
-    <Stack spacing={0.5} sx={{ maxWidth: 360, alignSelf: 'flex-end' }}>
+    // ml: 'auto' + width: '100%' pushes the recap to the numeric right edge
+    // even when LayoutForm wraps this field in a block <Box data-field-name>.
+    <Stack spacing={0.5} sx={{ width: '100%', maxWidth: 360, ml: 'auto', alignSelf: 'flex-end' }}>
       {/* gap: 1 (by design, not a one-off fix): justifyContent: 'space-between'
           alone squeezes to near-zero once a row's label is long enough
           relative to the Stack's own maxWidth (e.g. "Untaxed Amount" versus

@@ -79,7 +79,7 @@ export function StatusBadge({ entity, value, label }: StatusBadgeProps) {
       sx={{
         height: 24,
         minHeight: 24,
-        borderRadius: 4,
+        borderRadius: '4px',
         fontSize: '0.8125rem',
         fontWeight: 600,
         lineHeight: '1.125rem',

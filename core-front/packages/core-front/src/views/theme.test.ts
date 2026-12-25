@@ -336,7 +336,7 @@ describe('buildAppTheme', () => {
       expect(drawerPaper?.['.MuiDrawer-anchorLeft &']).toMatchObject({ width: 360 })
       expect(drawerPaper?.['.MuiDrawer-anchorRight &']).toMatchObject({ width: 360 })
       const backdrop = theme.components?.MuiBackdrop?.styleOverrides?.root as Record<string, unknown> | undefined
-      expect(backdrop).toMatchObject({ backgroundColor: erpColors[mode].scrim })
+      expect(backdrop?.['&:not(.MuiBackdrop-invisible)']).toMatchObject({ backgroundColor: erpColors[mode].scrim })
       const dialog = theme.components?.MuiDialog?.styleOverrides as Record<string, unknown> | undefined
       expect(dialog?.paperWidthSm).toMatchObject({ maxWidth: 480 })
     }
@@ -421,7 +421,8 @@ describe('buildAppTheme', () => {
   it('pins button geometry, rem type and an independent 2 px focus outline', () => {
     const root = buildAppTheme().components?.MuiButton?.styleOverrides?.root as Overrides['root'] &
       Record<string, unknown>
-    expect(root).toMatchObject({ height: 36, minHeight: 36, padding: '0 16px', borderRadius: 6 })
+    expect(root).toMatchObject({ minHeight: 36, padding: '6px 16px', borderRadius: 6 })
+    expect(root.height).toBeUndefined()
     expect((root as Record<string, Record<string, unknown>>)['&.Mui-focusVisible']).toMatchObject({
       outline: `2px solid ${erpColors.light.focus}`,
       outlineOffset: 2,
@@ -431,7 +432,7 @@ describe('buildAppTheme', () => {
       (root as Record<string, Record<string, unknown>>)['&.Mui-focusVisible'].boxShadow,
     ).toBe('none')
     expect((root as Record<string, Record<string, unknown>>)['@media (pointer: coarse)']).toMatchObject(
-      { minHeight: 44, height: 44 },
+      { minHeight: 44 },
     )
   })
 
@@ -448,16 +449,25 @@ describe('buildAppTheme', () => {
     expect(root['@media (pointer: coarse)']).toMatchObject({ width: 44, height: 44 })
   })
 
-  it('keeps a 40 px outlined field and both cues on a focused invalid control', () => {
+  it('keeps a 40 px min-height outlined field with surface fill and both cues on a focused invalid control', () => {
     const theme = buildAppTheme()
     const field = theme.components?.MuiOutlinedInput?.styleOverrides?.root as Record<
       string,
       Record<string, unknown>
     >
-    expect(field).toMatchObject({ height: 40, borderRadius: 6 })
+    expect(field).toMatchObject({ minHeight: 40, borderRadius: 6, backgroundColor: erpColors.light.surface })
+    // Never pin fixed height so multiline textareas and wrapping multi-selects grow naturally.
+    expect(field.height).toBeUndefined()
+    expect(field['&.Mui-disabled']).toMatchObject({ backgroundColor: erpColors.light.subtle })
     expect(field['&.Mui-focused']).toMatchObject({
       outline: `2px solid ${erpColors.light.focus}`,
       outlineOffset: 2,
+    })
+    // Focused non-error fields keep a quiet 1 px outline rather than stacking
+    // a 2 px primary border inside the 2 px focus outline.
+    expect(field['&.Mui-focused:not(.Mui-error) .MuiOutlinedInput-notchedOutline']).toMatchObject({
+      borderWidth: 1,
+      borderColor: erpColors.light.outline,
     })
     // The error border is never replaced: the error+focused rule carries only
     // the outline, no borderColor override.
@@ -475,6 +485,28 @@ describe('buildAppTheme', () => {
       outline: `2px solid ${erpColors.light.focus}`,
       outlineOffset: 2,
     })
+    expect(base['& input:focus-visible, & textarea:focus-visible, & .MuiSelect-select:focus-visible']).toMatchObject({
+      outline: 'none',
+    })
+    const inputLabel = theme.components?.MuiInputLabel?.styleOverrides?.outlined as Record<
+      string,
+      Record<string, unknown>
+    >
+    expect(inputLabel['&.MuiInputLabel-shrink']).toMatchObject({
+      zIndex: 1,
+      backgroundColor: erpColors.light.canvas,
+    })
+  })
+
+  it('applies the modal scrim only to visible backdrops, never invisible menu click-aways', () => {
+    const backdrop = buildAppTheme().components?.MuiBackdrop?.styleOverrides?.root as Record<
+      string,
+      Record<string, unknown>
+    >
+    expect(backdrop.backgroundColor).toBeUndefined()
+    expect(backdrop['&:not(.MuiBackdrop-invisible)']).toMatchObject({
+      backgroundColor: erpColors.light.scrim,
+    })
   })
 
   it('maps menu rows, switch, checkbox, radio, tabs, tooltip, chip and table cells', () => {
@@ -483,7 +515,7 @@ describe('buildAppTheme', () => {
       string,
       Record<string, unknown>
     >
-    expect(menuItem).toMatchObject({ minHeight: 36, padding: '0 12px' })
+    expect(menuItem).toMatchObject({ minHeight: 36, padding: '6px 12px' })
     expect(menuItem['&.Mui-focusVisible']).toMatchObject({
       outline: `2px solid ${erpColors.light.focus}`,
       outlineOffset: 2,
@@ -497,6 +529,12 @@ describe('buildAppTheme', () => {
       Record<string, unknown>
     >
     expect(switchRoot['& .MuiSwitch-thumb']).toMatchObject({ width: 16, height: 16 })
+    expect(switchRoot['& input:focus-visible']).toMatchObject({ outline: 'none' })
+    expect(switchRoot['&:has(.Mui-focusVisible), &:has(input:focus-visible)']).toMatchObject({
+      outline: `2px solid ${erpColors.light.focus}`,
+      outlineOffset: 2,
+      borderRadius: 12,
+    })
 
     for (const name of ['MuiCheckbox', 'MuiRadio'] as const) {
       const root = theme.components?.[name]?.styleOverrides?.root as Record<
@@ -504,6 +542,7 @@ describe('buildAppTheme', () => {
         Record<string, unknown>
       >
       expect(root['& svg']).toMatchObject({ width: 18, height: 18 })
+      expect(root['& input:focus-visible']).toMatchObject({ outline: 'none' })
       expect(root['&.Mui-focusVisible']).toMatchObject({
         outline: `2px solid ${erpColors.light.focus}`,
         outlineOffset: 2,
@@ -530,7 +569,7 @@ describe('buildAppTheme', () => {
       string,
       Record<string, unknown>
     >
-    expect(cell).toMatchObject({ height: 40, padding: '0 12px' })
+    expect(cell).toMatchObject({ height: 40, padding: '6px 12px' })
     expect(theme.components?.MuiTableCell?.styleOverrides?.head).toMatchObject({ height: 36 })
     expect(cell['@media (pointer: coarse)']).toMatchObject({ height: 48 })
   })

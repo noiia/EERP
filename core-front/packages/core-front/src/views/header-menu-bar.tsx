@@ -71,7 +71,7 @@ const selectedDestinationSx = (theme: {
 }) => ({
   backgroundColor: theme.palette.action.selected,
   color: theme.erp?.['on-selected'] ?? theme.palette.text.primary,
-  borderRadius: 4,
+  borderRadius: '4px',
 })
 
 /** Flattens a menu's entries into MENU-DIRECT children (MenuItem/ListSubheader) — a
@@ -189,7 +189,7 @@ export function HeaderMenuButton({ menu }: { menu: HeaderMenu }) {
           fontWeight: 700,
           textTransform: 'none',
           whiteSpace: 'nowrap',
-          borderRadius: 4,
+          borderRadius: '4px',
           ...(current ? selectedDestinationSx(theme) : {}),
         })}
       >
@@ -211,7 +211,7 @@ export function HeaderMenuButton({ menu }: { menu: HeaderMenu }) {
           fontWeight: 700,
           textTransform: 'none',
           whiteSpace: 'nowrap',
-          borderRadius: 4,
+          borderRadius: '4px',
           ...(current ? selectedDestinationSx(theme) : {}),
         })}
       >

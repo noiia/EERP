@@ -964,7 +964,7 @@ function Canvas(props: DiagramCanvasProps) {
                   <Box
                     key={r.id}
                     data-testid={`diagram-region-${r.id}`}
-                    sx={{ position: 'absolute', zIndex: -1, pointerEvents: 'none', borderRadius: 3, border: 2, boxSizing: 'border-box' }}
+                    sx={{ position: 'absolute', zIndex: -1, pointerEvents: 'none', borderRadius: '8px', border: 2, boxSizing: 'border-box' }}
                     style={{ transform: `translate(${r.x}px, ${r.y}px)`, width: r.w, height: r.h, borderColor: r.hex, ...r.fill }}
                   >
                     <Typography

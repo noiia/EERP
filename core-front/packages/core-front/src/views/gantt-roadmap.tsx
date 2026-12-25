@@ -192,7 +192,7 @@ export const GanttRoadmap = forwardRef<
             right: 0,
             top: lineY - 2,
             height: 4,
-            borderRadius: 2,
+            borderRadius: '2px',
             bgcolor: 'divider',
           }}
         />
