@@ -3,7 +3,7 @@ import Box from '@mui/material/Box'
 import Link from '@mui/material/Link'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
-import { erpPath, layout, useT, IntentLink } from '@eerp/core-front'
+import { byPrefixAndName, erpPath, FontAwesomeIcon, IntentLink, layout, useT } from '@eerp/core-front'
 import SettingsPage from '@/components/SettingsPage'
 import { SETTINGS_SECTIONS, type SettingsSection } from './sections'
 
@@ -37,9 +37,8 @@ export default function SettingsHub({
   // in apps/shell/i18n/*.po, so the hub localizes without touching SETTINGS_SECTIONS.
   const t = useT()
   return (
-    // Wide: the section catalog is a grid, and the layout's .erp-page inset
-    // is the only inset this page gets.
-    <SettingsPage variant="wide">
+    // Hub: centered 1080px grid cap inside the layout's single .erp-page inset.
+    <SettingsPage variant="hub">
       <Stack spacing={1} sx={{ mb: 4 }}>
         <Typography variant="h4" component="h1">
           {t('Settings')}
@@ -80,23 +79,31 @@ export default function SettingsHub({
               '&:hover': { backgroundColor: 'action.hover' },
             }}
           >
-            <Typography
+            <Box
               aria-hidden
               component="span"
               sx={{
+                width: 36,
+                height: 36,
+                borderRadius: '6px',
+                backgroundColor: (theme) => theme.erp?.subtle ?? theme.palette.action.hover,
+                color: 'primary.main',
+                fontSize: 16,
                 lineHeight: 1,
-                fontSize: 20,
-                fontWeight: 700,
                 flexShrink: 0,
-                width: 20,
-                height: 20,
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
               }}
             >
-              {t(section.title).charAt(0).toUpperCase()}
-            </Typography>
+              <FontAwesomeIcon
+                icon={
+                  (section.icon && Object.hasOwn(byPrefixAndName.fas, section.icon)
+                    ? byPrefixAndName.fas[section.icon]
+                    : undefined) ?? byPrefixAndName.fas['gear']
+                }
+              />
+            </Box>
             <Box sx={{ minWidth: 0 }}>
               <Typography variant="subtitle1" sx={{ overflowWrap: 'anywhere' }}>
                 {t(section.title)}

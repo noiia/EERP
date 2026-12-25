@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { CatalogRenderer } from './catalog-renderer'
 import type { ViewDescriptor } from './descriptor'
+import { byPrefixAndName, type IconDefinition } from './icons'
 import { useRecentlyChangedStore } from './recently-changed-store'
 
 // Catalog rows navigate to a record's form via the App Router, exactly like
@@ -13,7 +14,7 @@ vi.mock('next/navigation', () => ({
 
 interface ModuleRecord {
   id: string
-  icon?: string
+  icon?: string | IconDefinition
   display_name: string
   description?: string
 }
@@ -87,15 +88,39 @@ describe('CatalogRenderer', () => {
     expect(screen.getByText('📇')).toBeInTheDocument()
   })
 
-  it('falls back to a letter avatar when the record has no icon value', () => {
-    render(
+  it('renders an FA7 SVG icon for an IconDefinition or built-in FA7 icon name', () => {
+    const { container } = render(
+      <CatalogRenderer
+        descriptor={descriptor}
+        initialData={[
+          {
+            id: 'auth',
+            icon: byPrefixAndName.fas['shield-halved'],
+            display_name: 'Accounts',
+            description: 'Auth module',
+          },
+          {
+            id: 'appstore',
+            icon: 'puzzle-piece',
+            display_name: 'App Store',
+            description: 'Store module',
+          },
+        ]}
+      />,
+    )
+    expect(container.querySelector('svg[data-icon="shield-halved"]')).toBeInTheDocument()
+    expect(container.querySelector('svg[data-icon="puzzle-piece"]')).toBeInTheDocument()
+  })
+
+  it('falls back to the cubes icon instead of a letter avatar when the record has no icon value', () => {
+    const { container } = render(
       <CatalogRenderer
         descriptor={descriptor}
         initialData={[{ id: 'crm', display_name: 'CRM', description: 'CRM core module' }]}
       />,
     )
-    // No icon in the data — the avatar shows the title's first letter, uppercased.
-    expect(screen.getByText('C')).toBeInTheDocument()
+    expect(container.querySelector('svg[data-icon="cubes"]')).toBeInTheDocument()
+    expect(screen.queryByText('C')).not.toBeInTheDocument()
   })
 
   it('clicking a row navigates to formPath with :id replaced by the record id', () => {

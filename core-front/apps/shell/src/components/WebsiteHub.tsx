@@ -3,7 +3,7 @@ import Box from '@mui/material/Box'
 import Link from '@mui/material/Link'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
-import { erpPath, layout, IntentLink, useT } from '@eerp/core-front'
+import { byPrefixAndName, erpPath, FontAwesomeIcon, IntentLink, layout, useT } from '@eerp/core-front'
 import { WEBSITE_HUB_GROUPS as GROUPS } from './website-hub-groups'
 import SettingsPage from './SettingsPage'
 
@@ -17,7 +17,7 @@ const mobileMediaQuery = `@media (min-width:${layout.mobileBreakpoint}px)` as co
 export default function WebsiteHub() {
   const t = useT()
   return (
-    <SettingsPage variant="wide">
+    <SettingsPage variant="hub">
       <Typography variant="h4" component="h1" sx={{ mb: 4 }}>
         {t('Website')}
       </Typography>
@@ -66,23 +66,31 @@ export default function WebsiteHub() {
                     '&:hover': { backgroundColor: 'action.hover' },
                   }}
                 >
-                  <Typography
+                  <Box
                     aria-hidden
                     component="span"
                     sx={{
+                      width: 36,
+                      height: 36,
+                      borderRadius: '6px',
+                      backgroundColor: (theme) => theme.erp?.subtle ?? theme.palette.action.hover,
+                      color: 'primary.main',
+                      fontSize: 16,
                       lineHeight: 1,
-                      fontSize: 20,
-                      fontWeight: 700,
                       flexShrink: 0,
-                      width: 20,
-                      height: 20,
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
                     }}
                   >
-                    {t(p.title).charAt(0).toUpperCase()}
-                  </Typography>
+                    <FontAwesomeIcon
+                      icon={
+                        (Object.hasOwn(byPrefixAndName.fas, p.icon)
+                          ? byPrefixAndName.fas[p.icon]
+                          : undefined) ?? byPrefixAndName.fas['gear']
+                      }
+                    />
+                  </Box>
                   <Box sx={{ minWidth: 0 }}>
                     <Typography variant="subtitle1" sx={{ overflowWrap: 'anywhere' }}>
                       {t(p.title)}

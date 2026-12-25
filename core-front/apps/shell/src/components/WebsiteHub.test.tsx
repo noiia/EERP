@@ -4,8 +4,12 @@ import WebsiteHub from './WebsiteHub'
 import { WEBSITE_HUB_GROUPS } from './website-hub-groups'
 
 describe('WebsiteHub', () => {
-  it('lists every website page as a flat link row, grouped and in descriptor order', () => {
-    render(<WebsiteHub />)
+  it('lists every website page as a flat link row, centered at hub width, grouped and in descriptor order', () => {
+    const { container } = render(<WebsiteHub />)
+    expect(container.querySelector('[data-settings-variant]')).toHaveAttribute(
+      'data-settings-variant',
+      'hub',
+    )
     expect(screen.getByRole('heading', { name: 'Website' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Domain and search engines' })).toBeInTheDocument()
     const links = screen.getAllByRole('link')
@@ -14,11 +18,16 @@ describe('WebsiteHub', () => {
     )
   })
 
-  it('renders link rows, not cards, with a 56px minimum height and wrapping labels', () => {
+  it('renders link rows, not cards, with a 56px minimum height, FA7 icons, and wrapping labels', () => {
     render(<WebsiteHub />)
+    const links = screen.getAllByRole('link')
+    for (const item of links) {
+      expect(item.querySelector('svg[data-icon]')).toBeInTheDocument()
+    }
     const link = screen.getByRole('link', { name: /published data/i })
     expect(link.closest('.MuiCard')).toBeNull()
     expect(link).toHaveStyle({ minHeight: '56px' })
-    expect(link).toHaveTextContent(/^P/)
+    expect(link).toHaveTextContent(/^Published data/)
+    expect(link.querySelector('svg[data-icon="database"]')).toBeInTheDocument()
   })
 })

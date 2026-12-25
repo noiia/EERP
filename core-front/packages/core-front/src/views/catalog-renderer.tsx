@@ -2,7 +2,6 @@
 import { useState, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
 import { erpPath } from '../navigation'
-import Avatar from '@mui/material/Avatar'
 import Box from '@mui/material/Box'
 import Chip from '@mui/material/Chip'
 import List from '@mui/material/List'
@@ -11,6 +10,7 @@ import ListItemButton from '@mui/material/ListItemButton'
 import Typography from '@mui/material/Typography'
 import { useT } from '../i18n/translate'
 import type { ViewDescriptor } from './descriptor'
+import { byPrefixAndName, FontAwesomeIcon, type IconDefinition } from './icons'
 import { useRecentlyChangedStore } from './recently-changed-store'
 import { createEntityStore, useEntityRecords, type HasId } from './stores'
 
@@ -23,12 +23,12 @@ import { createEntityStore, useEntityRecords, type HasId } from './stores'
 // entity view seeds from, and gives a future search/filter feature a home.
 
 /**
- * One catalog row: 40px Avatar (the record's own icon value if it's a
- * non-empty string, else the title's first letter) on the left, title
- * (14px/700) over subtitle (12px, text.secondary, single line ellipsized) on
- * the right. The whole row is the click target when `formPath` is set —
- * title/subtitle VALUES are record data, never translated (t() only wraps
- * developer-authored UI chrome, never a record's own field values).
+ * One catalog row: 36px subtle rounded icon badge (`IconDefinition`, built-in
+ * FA7 icon name, explicit custom string icon, or the `cubes` FA7 fallback) on
+ * the left, title (14px/700) over subtitle (12px, text.secondary, single line
+ * ellipsized) on the right. The whole row is the click target when `formPath`
+ * is set — title/subtitle VALUES are record data, never translated (t() only
+ * wraps developer-authored UI chrome, never a record's own field values).
  */
 function CatalogRow({
   icon,
@@ -46,8 +46,13 @@ function CatalogRow({
   action?: ReactNode
 }) {
   const t = useT()
-  const hasIcon = typeof icon === 'string' && icon.length > 0
-  const avatarContent = hasIcon ? icon : title.charAt(0).toUpperCase()
+  const iconDef =
+    icon && typeof icon === 'object' && 'iconName' in icon
+      ? (icon as IconDefinition)
+      : typeof icon === 'string' && Object.hasOwn(byPrefixAndName.fas, icon)
+        ? byPrefixAndName.fas[icon]
+        : undefined
+  const customIcon = !iconDef && typeof icon === 'string' && icon.length > 0 ? icon : undefined
   // The action sits beside the row's button (ListItem's secondaryAction), never
   // inside it: a control nested in a button is invalid and steals its clicks.
   return (
@@ -56,12 +61,32 @@ function CatalogRow({
         onClick={onClick}
         sx={{ py: 1.5, minHeight: 48, alignItems: 'flex-start', ...(action ? { pr: 10 } : {}) }}
       >
-        <Avatar
-          variant="rounded"
-          sx={{ width: 40, height: 40, mr: 2, fontSize: hasIcon ? 20 : 16 }}
+        <Box
+          aria-hidden
+          component="span"
+          sx={{
+            width: 36,
+            height: 36,
+            mr: 2,
+            borderRadius: '6px',
+            backgroundColor: (theme) => theme.erp?.subtle ?? theme.palette.action.hover,
+            color: 'primary.main',
+            fontSize: 16,
+            lineHeight: 1,
+            flexShrink: 0,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
         >
-          {avatarContent}
-        </Avatar>
+          {iconDef ? (
+            <FontAwesomeIcon icon={iconDef} />
+          ) : customIcon ? (
+            customIcon
+          ) : (
+            <FontAwesomeIcon icon={byPrefixAndName.fas['cubes']} />
+          )}
+        </Box>
         <Box sx={{ minWidth: 0, flex: 1 }}>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
             <Typography sx={{ fontSize: 14, fontWeight: 700 }} noWrap>

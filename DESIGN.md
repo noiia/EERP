@@ -369,14 +369,14 @@ Use sentence case and existing localized terms. Keep customer names, codes and u
 
 ## Layout
 
-Use the existing MUI 8 px spacing unit with half steps. 4 px links label and value, 8 px separates related controls, 12 px pads cells, 16 px separates field rows, 24 px separates groups and 32 px pads empty content. Apply page insets once. Keep tables and record forms full width. Limit a single settings column to 720 px and a single short form inside a wide wizard to 560 px. Align the toolbar, message slot and work surface to the same start and end.
+Use the existing MUI 8 px spacing unit with half steps. 4 px links label and value, 8 px separates related controls, 12 px pads cells, 16 px separates field rows, 24 px separates groups and 32 px pads empty content. Apply page insets once. Use a 3-tier adaptive width strategy: keep tables, multi-column records, chatter-backed forms, and dedicated workspaces full width; cap hub, dashboard, and catalog pages (`SettingsHub`, `WebsiteHub`, `Settings → Apps`, `AppStore`, `Users`) at 1080 px centered (`layout.hubMaxWidth`); cap simple single-column forms without chatter or wide widgets at 820 px centered (`layout.simpleFormMaxWidth`), single settings columns at 720 px centered (`SettingsPage variant="column"`), the home launcher at 920 px centered (`layout.homeMaxWidth`), and a short wizard form at 560 px (`layout.formMaxWidth`). Align the toolbar, message slot and work surface to the same start and end.
 
 | Trigger in CSS px | Mandatory behavior |
 | --- | --- |
 | Viewport ≥1200 | Page inset 24 each side and 24 top. Relation wizard width 75% of viewport. |
 | 600 to <1200 | Inset 16. Wizard width 95%. Toolbars wrap in reading order before any control collides. |
 | Viewport <600 | Inset 12. Wizard width 95%. Title and Create first, search and selection next, active filters, banner, full-width mode menu, then data. Wrap selection onto its own row if needed. |
-| Viewport <768 | Compact breadcrumb menu and company control, icon Save with accessible name, current step only, two-column home launcher. Keep this independent of the 600 px phone switch. |
+| Viewport <768 | Compact breadcrumb menu and company control, icon Save with accessible name, current step only, two-column centered square home launcher (`minmax(0, 140px)`). Keep this independent of the 600 px phone switch. |
 | Form container <640 | Collapse two columns to one in descriptor order, including dialogs. Header picture and title stay together. At ≥640 use equal columns with a 24 px gap when requested. |
 | Viewport <1500 | Chatter follows the form. At ≥1500 keep its resizable right column, 360 px initial, 280 to 640 px, 16 px gap. Reflow the remaining form by its actual width. |
 | Phone or coarse pointer | Minimum 44 × 44 targets and 48 px interactive data rows. Preserve larger POS targets. Keep compact graphics centered inside their hit areas. |
@@ -395,15 +395,15 @@ Apply `motion.state` to foreground and fill changes only. Use `enter` and `exit`
 
 ## Shapes
 
-Use square rows and flush drawer edges, 4 px badges, checks and selected navigation, 6 px fields, buttons, filters and menus, 8 px work surfaces and dialogs. Full rounding is reserved for circular avatars, radio controls and presence marks. Use literal radius tokens when mapping to MUI, where numeric `sx.borderRadius` multiplies the theme radius. Preserve the existing Font Awesome icon resolver. Icons are 16 px in actions, 12 px for inline chevrons and 20 px in the launcher. Keep functional icons consistent, hide redundant glyphs from assistive technology and give every icon-only button a localized accessible name and tooltip.
+Use square rows and flush drawer edges, 4 px badges, checks and selected navigation, 6 px fields, buttons, filters, menus and 36 px icon badges, 8 px work surfaces, home launcher tiles and dialogs. Full rounding is reserved for circular avatars, radio controls and presence marks. Use literal radius tokens when mapping to MUI, where numeric `sx.borderRadius` multiplies the theme radius. Use Font Awesome 7 Solid as the sole icon pack (zero new icon dependencies): resolve module `menu_icon` names on the server via `solidIcon()` (with FA5 aliases) so the full `fas` set never enters client bundles, and look up shell/UI icons from the client `byPrefixAndName.fas` registry. Icons are 16 px in actions and 36 px hub/catalog badges, 12 px for inline chevrons and 28 px in square home launcher tiles. Fall back to FA7 `cubes` (apps/modules) or `gear` (settings sections) instead of single-letter monograms or emoji icons. Keep functional icons consistent, hide redundant glyphs from assistive technology and give every icon-only button a localized accessible name and tooltip.
 
 ## Components
 
 ### App shell, navigation and dashboards
 
 - Keep `AppTopBar` fixed at 48 px with an equal flow spacer, 24 px horizontal padding on desktop and the page inset below 1200. Preserve the conditional company logo, path from Menu, module menus, notification bell, company and user menu in that order. Give the current crumb stronger weight and current destination a selected fill. Keep the existing breadcrumb collapse and measured menu overflow with Back. Never introduce a second global navigation rail.
-- Home stays a searchable, reorderable launcher. Represent existing modules as flat links with a 20 px module icon or monogram, 12 px gap and wrapping label. Use a minimum height of 56 px, 8 px gap, auto-fit columns of at least 200 px on desktop. Retain the saved order, module colors and Settings entry. The dashboard uses the same alignment with its actual count at the end. Failed counts retain the warning and unavailable state.
-- Settings hubs use the same link rows. Group related settings in existing accordions, with the control after its label and help. Authentication and consent use a single 440 px maximum surface. Preserve providers, scope descriptions and password manager support.
+- Home stays a searchable, reorderable launcher centered in a 920 px container (`layout.homeMaxWidth`). Represent each installed application as a flat 1:1 square tile (`116 px` on desktop, targeting `112–116 px`; two centered columns capped at `140 px` below 768 px) with `8 px` radius, hairline border, `28 px` FA7 icon (defaulting to `cubes`), `10 px` gap and centered wrapping label. Retain the saved order, module colors and Settings entry. The dashboard uses `layout.hubMaxWidth` (1080 px) with actual counts at the end; failed counts retain the warning and unavailable state.
+- Settings, Website, Apps and App Store hubs center at `layout.hubMaxWidth` (1080 px) and use flat link rows with a 36 × 36 px subtle-tinted, 6 px rounded FA7 icon badge (`16 px` glyph, `gear` fallback for settings sections and `cubes` for apps/modules). Group related settings in existing accordions, with the control after its label and help. Authentication and consent use a single 440 px maximum surface. Preserve providers, scope descriptions and password manager support.
 
 ### Controls and keyboard
 

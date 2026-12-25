@@ -10,14 +10,32 @@ const list = vi.hoisted(() => ({ fn: (async () => []) as (entity: string) => Pro
 const registry = vi.hoisted(() => ({
   map: new Map<string, unknown>([['/appstore', { descriptor: { entity: 'modules' } }]]),
 }))
+const solidIconMock = vi.hoisted(() =>
+  vi.fn((name: string | undefined) =>
+    name === 'shield-halved'
+      ? { prefix: 'fas', iconName: 'shield-halved', icon: [512, 512, [], 'f3ed', ''] }
+      : undefined,
+  ),
+)
 vi.mock('@eerp/core-front/server', () => ({
   createServerApiClient: () => ({ list: (entity: string) => list.fn(entity) }),
   moduleRegistry: { buildRegistry: () => registry.map },
   serializeError: () => ({ code: 'INTERNAL_ERROR', message: 'down' }),
+  solidIcon: (name: string | undefined) => solidIconMock(name),
   toApiError: (e: unknown) => e,
 }))
 vi.mock('./AppStoreCatalog', () => ({
-  AppStoreCatalog: ({ modules }: { modules: { id: string }[] }) => <p>{modules.map((m) => m.id).join(',')}</p>,
+  AppStoreCatalog: ({
+    modules,
+  }: {
+    modules: { id: string; icon?: { iconName?: string } | string }[]
+  }) => (
+    <p>
+      {modules
+        .map((m) => `${m.id}:${typeof m.icon === 'object' ? m.icon?.iconName : m.icon ?? ''}`)
+        .join(',')}
+    </p>
+  ),
 }))
 
 import AppStorePage from './page'
@@ -35,16 +53,16 @@ describe('/appstore page', () => {
     expect(screen.queryByText('crm')).not.toBeInTheDocument()
   })
 
-  it('lists the modules into the catalog', async () => {
+  it('lists the modules into the catalog and enriches menu_icon via solidIcon', async () => {
     let asked = ''
     list.fn = async (entity) => {
       asked = entity
-      return [{ id: 'crm' }, { id: 'sale' }]
+      return [{ id: 'auth', menu_icon: 'shield-halved' }, { id: 'sale' }]
     }
     render(await AppStorePage())
     expect(requireAuth).toHaveBeenCalledWith('/appstore')
     expect(asked).toBe('modules')
-    expect(screen.getByText('crm,sale')).toBeInTheDocument()
+    expect(screen.getByText('auth:shield-halved,sale:')).toBeInTheDocument()
   })
 
   it('shows the error instead of the catalog when the list fails', async () => {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { render, screen } from '@testing-library/react'
+import { byPrefixAndName } from '@eerp/core-front'
 import AppsList from './AppsList'
 
 describe('AppsList', () => {
@@ -24,12 +25,39 @@ describe('AppsList', () => {
     expect(screen.getByText('Customer records')).toBeInTheDocument()
   })
 
-  it("falls back to the display name's first letter when no icon is given", () => {
-    render(<AppsList apps={[{ name: 'crm', display_name: 'CRM' }]} />)
-    expect(screen.getByText('C')).toBeInTheDocument()
+  it('renders an IconDefinition in a colored icon container when iconDef is given', () => {
+    render(
+      <AppsList
+        apps={[
+          {
+            name: 'pos',
+            display_name: 'Point of Sale',
+            iconDef: byPrefixAndName.fas['cart-shopping'],
+            color: '#d9534f',
+          },
+        ]}
+      />,
+    )
+    const link = screen.getByRole('link', { name: /point of sale/i })
+    const svg = link.querySelector('svg[data-icon="cart-shopping"]')
+    expect(svg).toBeInTheDocument()
+    expect(svg?.parentElement).toHaveStyle({ color: '#d9534f' })
   })
 
-  it('shows the given icon when present', () => {
+  it('renders an FA7 icon when icon matches a built-in name', () => {
+    render(<AppsList apps={[{ name: 'base', display_name: 'Base', icon: 'sliders' }]} />)
+    const link = screen.getByRole('link', { name: /base/i })
+    expect(link.querySelector('svg[data-icon="sliders"]')).toBeInTheDocument()
+  })
+
+  it('falls back to the cubes icon instead of a single letter when no icon is given', () => {
+    render(<AppsList apps={[{ name: 'crm', display_name: 'CRM' }]} />)
+    const link = screen.getByRole('link', { name: /crm/i })
+    expect(link.querySelector('svg[data-icon="cubes"]')).toBeInTheDocument()
+    expect(screen.queryByText('C')).not.toBeInTheDocument()
+  })
+
+  it('preserves a custom non-FA icon string when explicitly passed', () => {
     render(<AppsList apps={[{ name: 'base', display_name: 'Base', icon: '⚙️' }]} />)
     expect(screen.getByText('⚙️')).toBeInTheDocument()
   })

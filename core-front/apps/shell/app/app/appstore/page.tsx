@@ -2,7 +2,13 @@ import Container from '@mui/material/Container'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
 import { ErrorAlert, layout, T, type ViewDescriptor } from '@eerp/core-front'
-import { createServerApiClient, moduleRegistry, serializeError, toApiError } from '@eerp/core-front/server'
+import {
+  createServerApiClient,
+  moduleRegistry,
+  serializeError,
+  solidIcon,
+  toApiError,
+} from '@eerp/core-front/server'
 // Side-effect import: registers every module's FrontModule (see [id]/page.tsx).
 import '@/generated/generated-modules'
 import { requireAuth } from '@/lib/session'
@@ -19,7 +25,13 @@ export default async function AppStorePage() {
   let modules: CatalogModule[] = []
   let error: ReturnType<typeof serializeError> | null = null
   try {
-    modules = await createServerApiClient().list<CatalogModule>('modules')
+    const raw = await createServerApiClient().list<CatalogModule>('modules')
+    // Go's /api/v1/modules returns raw module.json keys, including menu_icon
+    // for non-app modules (auth, cron, payment_stripe, reportlayout, ...).
+    modules = raw.map((m) => {
+      const iconDef = solidIcon(typeof m.menu_icon === 'string' ? m.menu_icon : undefined)
+      return iconDef ? { ...m, icon: iconDef } : m
+    })
   } catch (e) {
     error = serializeError(toApiError(e))
   }
