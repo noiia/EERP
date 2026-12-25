@@ -473,20 +473,30 @@ describe('EntityView', () => {
     expect(save).toBeEnabled()
   })
 
-  it('inherits full-width record sizing for a form descriptor (settings record pages)', () => {
+  it('centers a simple un-layouted form descriptor at 820px when chatter is absent', () => {
     render(<EntityView descriptor={formDescriptor} initialData={[]} actions={noopActions} />)
     const form = document.querySelector('form')
     expect(form).not.toBeNull()
-    expect(form).toHaveStyle({ maxWidth: '100%', width: '100%' })
+    expect(form).toHaveStyle({
+      maxWidth: '820px',
+      width: '100%',
+      marginLeft: 'auto',
+      marginRight: 'auto',
+    })
   })
 
-  it('keeps a read-only form full width with no Save or Reset (denied edit)', () => {
+  it('centers a read-only simple un-layouted form at 820px with no Save or Reset (denied edit)', () => {
     render(
       <EntityView descriptor={{ ...formDescriptor, readOnly: true }} initialData={[]} actions={noopActions} />,
     )
     const form = document.querySelector('form')
     expect(form).not.toBeNull()
-    expect(form).toHaveStyle({ maxWidth: '100%', width: '100%' })
+    expect(form).toHaveStyle({
+      maxWidth: '820px',
+      width: '100%',
+      marginLeft: 'auto',
+      marginRight: 'auto',
+    })
     expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument()
   })
@@ -585,7 +595,7 @@ describe('EntityView', () => {
         ),
       ).toBe(true)
 
-      for (const widget of ['table', 'html', 'code', 'carousel', 'dependencies', 'mindmap', 'relation-summary', 'geo_point', 'geo_shape']) {
+      for (const widget of ['table', 'html', 'code', 'carousel', 'dependencies', 'mindmap', 'summary']) {
         expect(
           isWideFormDescriptor(
             {
@@ -596,6 +606,46 @@ describe('EntityView', () => {
           ),
         ).toBe(true)
       }
+
+      expect(
+        isWideFormDescriptor(
+          {
+            ...simpleForm,
+            fields: [...simpleForm.fields, { name: 'extra', type: 'text', widget: 'relation-summary' }],
+          },
+          false,
+        ),
+      ).toBe(false)
+
+      const unlayouted = (fields: ViewDescriptor<Record<string, unknown>>['fields']): ViewDescriptor<Record<string, unknown>> => ({
+        entity: 'crm',
+        viewType: 'form',
+        fields,
+      })
+
+      expect(
+        isWideFormDescriptor(
+          unlayouted(Array.from({ length: 6 }, (_, i) => ({ name: `f${i}`, type: 'text' as const }))),
+          false,
+        ),
+      ).toBe(false)
+
+      expect(
+        isWideFormDescriptor(
+          unlayouted(Array.from({ length: 7 }, (_, i) => ({ name: `f${i}`, type: 'text' as const }))),
+          false,
+        ),
+      ).toBe(true)
+
+      expect(
+        isWideFormDescriptor(
+          unlayouted([
+            { name: 'name', type: 'text' },
+            { name: 'notes', type: 'text', widget: 'long' },
+          ]),
+          false,
+        ),
+      ).toBe(true)
     })
 
     it('centers a simple single-column form at 820px when chatter is absent', () => {

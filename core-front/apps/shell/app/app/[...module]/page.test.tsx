@@ -76,8 +76,23 @@ describe('ModulePage', () => {
     expect(viewProps().title).toBe('Leads')
     unmount()
     match.value = route('dashboard')
-    await show(['crm'])
-    expect(screen.getByRole('heading', { name: 'Leads' })).toBeTruthy()
+    const { unmount: unmountDashboard } = await show(['crm'])
+    const dashHeading = screen.getByRole('heading', { name: 'Leads' })
+    expect(dashHeading).toBeTruthy()
+    // Centered on the Container (like appstore/page.tsx) so Stack spacing={3}'s
+    // `> :not(style):not(style) { margin: 0 }` cannot cancel mx: 'auto'.
+    expect(dashHeading.closest('.MuiContainer-root')).toHaveStyle({
+      maxWidth: '1080px',
+      width: '100%',
+      marginLeft: 'auto',
+      marginRight: 'auto',
+    })
     expect(viewProps().listViews).toEqual([{ path: '/crm/list' }])
+    unmountDashboard()
+    match.value = route('catalog')
+    await show(['crm', 'catalog'])
+    expect(screen.getByRole('heading', { name: 'Leads' }).closest('.MuiContainer-root')).not.toHaveStyle({
+      maxWidth: '1080px',
+    })
   })
 })

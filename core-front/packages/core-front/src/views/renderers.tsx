@@ -416,9 +416,7 @@ const WIDE_FORM_WIDGETS = new Set([
   'carousel',
   'dependencies',
   'mindmap',
-  'relation-summary',
-  'geo_point',
-  'geo_shape',
+  'summary',
 ])
 
 function hasWideLayoutNode(nodes: LayoutNode[]): boolean {
@@ -447,6 +445,14 @@ export function isWideFormDescriptor<T>(
     )
   ) {
     return true
+  }
+  // Synthesized form layouts always emit a 2-column group and notebook, so
+  // classify un-layouted forms by field count and long-text fields directly.
+  if (!descriptor.layout) {
+    return (
+      descriptor.fields.length > 6 ||
+      descriptor.fields.some((f) => f.type === 'text' && f.widget === 'long')
+    )
   }
   return hasWideLayoutNode(normalizeLayout(descriptor))
 }

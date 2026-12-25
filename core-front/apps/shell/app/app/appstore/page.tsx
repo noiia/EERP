@@ -36,6 +36,13 @@ export default async function AppStorePage() {
     error = serializeError(toApiError(e))
   }
 
+  const catalogKey = modules
+    .map(
+      (m) =>
+        `${m.id}:${m.active}:${m.purge?.id ?? ''}:${m.active_dependents?.length ?? 0}:${m.inactive_dependencies?.length ?? 0}`,
+    )
+    .join('|')
+
   return (
     <Container
       maxWidth={false}
@@ -48,9 +55,9 @@ export default async function AppStorePage() {
         </Typography>
         <ErrorAlert error={error} />
         {descriptor && !error ? (
-          // Keyed on the content: the catalog store seeds once, and a toggle can
-          // flip other rows too (dependents), shown after router.refresh().
-          <AppStoreCatalog key={JSON.stringify(modules)} descriptor={descriptor} modules={modules} />
+          // Keyed on reload-sensitive state (not full JSON with SVG icon paths):
+          // the catalog store seeds once, and a toggle can flip dependents after router.refresh().
+          <AppStoreCatalog key={catalogKey} descriptor={descriptor} modules={modules} />
         ) : null}
       </Stack>
     </Container>

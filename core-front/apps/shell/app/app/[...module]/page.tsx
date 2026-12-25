@@ -4,7 +4,7 @@ import Container from '@mui/material/Container'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
 import { EntityViewServer } from '@eerp/core-front/server'
-import { T, type EntityActions, type ViewDescriptor } from '@eerp/core-front'
+import { layout, T, type EntityActions, type ViewDescriptor } from '@eerp/core-front'
 // Side-effect import: registers every discovered module's FrontModule into the shared
 // registry before we resolve the route. Regenerated at build time (gitignored).
 import '@/generated/generated-modules'
@@ -62,6 +62,7 @@ export default async function ModulePage({ params }: ModulePageProps) {
 
   const isForm = route.descriptor.viewType === 'form'
   const isTree = route.descriptor.viewType === 'tree'
+  const isDashboard = route.descriptor.viewType === 'dashboard'
 
   return (
     // maxWidth={false}: RootLayout's page inset (12/16/24px by breakpoint) is
@@ -72,7 +73,11 @@ export default async function ModulePage({ params }: ModulePageProps) {
     // once, so this Container must not add py, pt: 0 or a form margin
     // cancellation on top of it, and disableGutters drops MUI's own 16px
     // horizontal gutter for the same reason.
-    <Container maxWidth={false} disableGutters>
+    <Container
+      maxWidth={false}
+      disableGutters
+      sx={isDashboard ? { maxWidth: layout.hubMaxWidth, width: '100%', mx: 'auto' } : undefined}
+    >
       <Stack spacing={3}>
         {/* The title is computed here (RSC) but the locale is client state, so the
             <T> leaf translates it at the client boundary. A form has no title row

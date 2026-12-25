@@ -46,8 +46,12 @@ function CatalogRow({
   action?: ReactNode
 }) {
   const t = useT()
+  const candidate = icon && typeof icon === 'object' ? (icon as Record<string, unknown>) : undefined
   const iconDef =
-    icon && typeof icon === 'object' && 'iconName' in icon
+    candidate &&
+    typeof candidate.prefix === 'string' &&
+    typeof candidate.iconName === 'string' &&
+    Array.isArray(candidate.icon)
       ? (icon as IconDefinition)
       : typeof icon === 'string' && Object.hasOwn(byPrefixAndName.fas, icon)
         ? byPrefixAndName.fas[icon]

@@ -123,6 +123,28 @@ describe('CatalogRenderer', () => {
     expect(screen.queryByText('C')).not.toBeInTheDocument()
   })
 
+  it('falls back to the cubes icon instead of crashing on a malformed icon object', () => {
+    const { container } = render(
+      <CatalogRenderer
+        descriptor={descriptor}
+        initialData={[
+          {
+            id: 'broken',
+            icon: { iconName: 'foo' } as unknown as IconDefinition,
+            display_name: 'Broken',
+            description: 'Malformed icon',
+          },
+          {
+            id: 'bad-data',
+            icon: { prefix: 'fas', iconName: 'foo', icon: 'not-an-array' } as unknown as IconDefinition,
+            display_name: 'Bad data',
+          },
+        ]}
+      />,
+    )
+    expect(container.querySelectorAll('svg[data-icon="cubes"]')).toHaveLength(2)
+  })
+
   it('clicking a row navigates to formPath with :id replaced by the record id', () => {
     render(
       <CatalogRenderer

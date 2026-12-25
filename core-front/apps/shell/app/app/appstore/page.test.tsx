@@ -65,6 +65,28 @@ describe('/appstore page', () => {
     expect(screen.getByText('auth:shield-halved,sale:')).toBeInTheDocument()
   })
 
+  it('keys AppStoreCatalog on a compact state digest instead of serialized icon SVG data', async () => {
+    list.fn = async () => [
+      {
+        id: 'auth',
+        active: true,
+        menu_icon: 'shield-halved',
+        active_dependents: [{ name: 'crm' }],
+      },
+      {
+        id: 'sale',
+        active: false,
+        purge: { id: 'p1', purge_at: '2026-12-30T00:00:00Z' },
+        inactive_dependencies: [{ name: 'contact' }, { name: 'product' }],
+      },
+    ]
+    const tree = await AppStorePage()
+    const stackChildren = (tree.props.children.props.children as unknown[]).filter(Boolean)
+    const catalogEl = stackChildren[stackChildren.length - 1] as { key: string | null }
+    expect(catalogEl.key).toBe('auth:true::1:0|sale:false:p1:0:2')
+    expect(catalogEl.key).not.toContain('f3ed')
+  })
+
   it('shows the error instead of the catalog when the list fails', async () => {
     list.fn = async () => {
       throw new Error('down')
