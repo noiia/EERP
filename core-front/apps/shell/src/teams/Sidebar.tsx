@@ -127,7 +127,7 @@ function NavItem({
               minWidth: 24,
               height: 24,
               padding: '0 8px',
-              borderRadius: 4,
+              borderRadius: '4px',
               fontSize: '0.8125rem',
               fontWeight: 600,
               lineHeight: '1.5rem',

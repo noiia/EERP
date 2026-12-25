@@ -181,7 +181,7 @@ export default function BackupSettings() {
   // sight of these buttons.
   return (
     <BannerScope>
-      <Stack spacing={2}>
+      <Stack spacing={2.5}>
         <BannerSlot />
         <ViewBanner status="error" open={Boolean(error)}>
           {error}
@@ -225,6 +225,7 @@ export default function BackupSettings() {
         )}
 
         <FormControlLabel
+          sx={{ ml: 0 }}
           control={
             <Checkbox
               checked={draft.enabled}
@@ -239,6 +240,7 @@ export default function BackupSettings() {
           {databases.map((db) => (
             <FormControlLabel
               key={db}
+              sx={{ ml: 0 }}
               label={db}
               control={
                 <Checkbox
@@ -255,6 +257,7 @@ export default function BackupSettings() {
             />
           ))}
           <FormControlLabel
+            sx={{ ml: 0 }}
             control={
               <Checkbox
                 checked={draft.include_s3}

@@ -421,7 +421,7 @@ export default function DatabaseManagementPage() {
         <Typography variant="h5" component="h2">
           Create empty database
         </Typography>
-        <Stack direction="row" spacing={2} sx={{ flexWrap: 'wrap' }}>
+        <Stack direction="row" spacing={2} useFlexGap sx={{ alignItems: 'flex-start', flexWrap: 'wrap' }}>
           <TextField
             label="Name"
             value={createName}
@@ -444,7 +444,7 @@ export default function DatabaseManagementPage() {
         <Typography variant="h5" component="h2">
           Restore from a zip
         </Typography>
-        <Stack direction="row" spacing={2} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+        <Stack direction="row" spacing={2} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
           <TextField
             label="New database name"
             value={restoreName}

@@ -254,7 +254,9 @@ export function TimesheetWeek({ userId }: { userId: string }) {
 
   const dayLabelOf = (date: string) => t(DAY_LABELS[days.indexOf(date)])
   // Task column stays put while the week scrolls inside the table box.
-  const sticky = { position: 'sticky', left: 0, zIndex: 1, backgroundColor: theme.palette.background.paper } as const
+  const headerBg = theme.erp?.subtle ?? theme.palette.action.hover
+  const sticky = { position: 'sticky', left: 0, zIndex: 1, backgroundColor: theme.palette.background.paper, minWidth: 160 } as const
+  const stickyHead = { position: 'sticky', left: 0, zIndex: 2, backgroundColor: headerBg, minWidth: 160 } as const
 
   // One editable cell: an input for empty/single cells, a read-only sum for
   // several (a merge would lose data — the tooltip points to Timesheets).
@@ -344,11 +346,25 @@ export function TimesheetWeek({ userId }: { userId: string }) {
           </Stack>
         </>
       ) : (
-        <TableContainer sx={{ mt: 2, overflowX: 'auto', maxWidth: '100%' }}>
+        <TableContainer
+          sx={{
+            mt: 2,
+            overflowX: 'auto',
+            maxWidth: '100%',
+            bgcolor: 'background.paper',
+            border: '1px solid',
+            borderColor: 'divider',
+            borderRadius: '8px',
+            '& .MuiTableHead-root .MuiTableCell-root': {
+              backgroundColor: headerBg,
+              fontWeight: 600,
+            },
+          }}
+        >
           <Table size="small" sx={{ minWidth: 720 }}>
             <TableHead>
               <TableRow>
-                <TableCell scope="col" style={sticky}>{t('Task')}</TableCell>
+                <TableCell scope="col" style={stickyHead}>{t('Task')}</TableCell>
                 {days.map((date, i) => (
                   <TableCell key={date} scope="col" align="right" sx={FIGURE}>
                     {t(DAY_LABELS[i])}
@@ -390,7 +406,7 @@ export function TimesheetWeek({ userId }: { userId: string }) {
   )
 
   return (
-    <Box sx={{ p: { xs: 2, md: 4 } }}>
+    <Box>
       <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 2, flexWrap: 'wrap' }}>
         <Typography variant="h4" component="h1">
           {t('Timesheet week')}
@@ -399,7 +415,7 @@ export function TimesheetWeek({ userId }: { userId: string }) {
           {weekStart} – {addDaysIso(weekStart, 6)}
         </Typography>
       </Box>
-      <Stack direction="row" spacing={1} sx={{ my: 2 }}>
+      <Stack direction="row" spacing={1} useFlexGap sx={{ my: 2, flexWrap: 'wrap' }}>
         <Button size="small" variant="outlined" onClick={() => goWeek(-1)}>
           {t('Previous week')}
         </Button>

@@ -174,7 +174,7 @@ export function MyDay() {
 
   if (tasks === null) {
     return (
-      <Box sx={{ p: 4 }}>
+      <Box>
         <Typography variant="h4" component="h1">
           {t('My day')}
         </Typography>
@@ -188,7 +188,11 @@ export function MyDay() {
   function actions(task: Task) {
     const stageId = doneStage[task.project_id]
     return (
-      <Stack direction={phone ? 'column' : 'row'} spacing={1}>
+      <Stack
+        direction={phone ? 'column' : 'row'}
+        spacing={1}
+        sx={{ justifyContent: phone ? 'flex-start' : 'flex-end' }}
+      >
         <Button variant="outlined" disabled={busy} onClick={() => openLog(task)} style={phone ? { minHeight: 40 } : undefined}>
           {t('Log time')}
         </Button>
@@ -202,7 +206,7 @@ export function MyDay() {
   }
 
   return (
-    <Box sx={{ p: { xs: 2, md: 4 } }}>
+    <Box>
       <Typography variant="h4" component="h1">
         {t('My day')}
       </Typography>
@@ -256,7 +260,21 @@ export function MyDay() {
                   ))}
                 </Stack>
               ) : (
-                <TableContainer sx={{ mt: 1, overflowX: 'auto', maxWidth: '100%' }}>
+                <TableContainer
+                  sx={(theme) => ({
+                    mt: 1,
+                    overflowX: 'auto',
+                    maxWidth: '100%',
+                    bgcolor: 'background.paper',
+                    border: '1px solid',
+                    borderColor: 'divider',
+                    borderRadius: '8px',
+                    '& .MuiTableHead-root .MuiTableCell-root': {
+                      backgroundColor: theme.erp?.subtle ?? theme.palette.action.hover,
+                      fontWeight: 600,
+                    },
+                  })}
+                >
                   <Table size="small" sx={{ minWidth: 480 }}>
                     <TableHead>
                       <TableRow>

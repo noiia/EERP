@@ -301,15 +301,29 @@ export function TeamsWorkspace({ teamId, view }: { teamId?: string; view: Worksp
     )
   } else {
     main = (
-      <Typography color="text.secondary" sx={{ p: 3 }}>
-        <T
-          text={
-            view.kind === 'direct'
-              ? 'Start a conversation with the + next to Direct messages.'
-              : 'This team has no channel yet.'
-          }
-        />
-      </Typography>
+      <Box
+        sx={{
+          px: { xs: layout.pageInsetPhone, sm: layout.pageInsetTablet, lg: layout.pageInsetX },
+          py: { xs: layout.pageInsetPhone, sm: layout.pageInsetTablet, lg: layout.pageInsetY },
+        }}
+      >
+        <Card variant="outlined" sx={{ p: 4 }}>
+          <Stack spacing={1}>
+            <Typography variant="h2" component="h2">
+              <T text={view.kind === 'direct' ? 'Direct messages' : 'Channels'} />
+            </Typography>
+            <Typography color="text.secondary">
+              <T
+                text={
+                  view.kind === 'direct'
+                    ? 'Start a conversation with the + next to Direct messages.'
+                    : 'This team has no channel yet.'
+                }
+              />
+            </Typography>
+          </Stack>
+        </Card>
+      </Box>
     )
   }
 

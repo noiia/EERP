@@ -273,7 +273,7 @@ export default function Menu({
   const reset = () => save([]).then(() => setBase([]), fail)
 
   return (
-    <Container maxWidth={false} sx={{ py: 6 }}>
+    <Container maxWidth={false} disableGutters>
       {menu.length === 0 ? (
         <Typography color="text.secondary" sx={{ mb: 4 }}>
           {t('No applications are available for your account.')}

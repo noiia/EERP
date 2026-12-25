@@ -1,4 +1,5 @@
-import { createTheme } from '@mui/material/styles'
+import { createTheme, ThemeProvider } from '@mui/material/styles'
+import { buildAppTheme, DEFAULT_PALETTE } from '@eerp/core-front'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
 // next/navigation: the page guard (notFound/redirect) plus the router push a
@@ -195,6 +196,36 @@ describe('Workload', () => {
     expect(within(screen.getByRole('row', { name: 'carol@example.com' })).getByRole('button')).not.toHaveStyle({
       backgroundColor: theme.palette.warning.main,
     })
+  })
+
+  it('uses soft ERP semantic wash/text tokens and a full-width Project select under the ERP theme', async () => {
+    const erpTheme = buildAppTheme(DEFAULT_PALETTE, 'light')
+    stubWorkload({
+      tasks: [
+        task('t-warn', { planned_hours: 40 }),
+        task('t-over', { planned_hours: 50 }),
+      ],
+      assignees: [assignee('t-warn', 'ada'), assignee('t-over', 'dave')],
+      users: [
+        { id: 'ada', email: 'ada@example.com' },
+        { id: 'dave', email: 'dave@example.com' },
+      ],
+    })
+    render(
+      <ThemeProvider theme={erpTheme}>
+        <Workload />
+      </ThemeProvider>,
+    )
+    await screen.findByRole('row', { name: 'ada@example.com' })
+    expect(within(screen.getByRole('row', { name: 'ada@example.com' })).getByRole('button')).toHaveStyle({
+      backgroundColor: erpTheme.erp!['warning-bg'],
+      color: erpTheme.erp!.warning,
+    })
+    expect(within(screen.getByRole('row', { name: 'dave@example.com' })).getByRole('button')).toHaveStyle({
+      backgroundColor: erpTheme.erp!['error-bg'],
+      color: erpTheme.erp!.error,
+    })
+    expect(screen.getByRole('combobox').closest('.MuiFormControl-fullWidth')).toBeInTheDocument()
   })
 
   it('the Project filter narrows the tasks to the picked project', async () => {

@@ -67,8 +67,8 @@ export default function EmailTemplatesForm({ templates, canEdit }: { templates: 
   }
 
   return (
-    <Stack spacing={2} sx={{ maxWidth: 820 }}>
-      <Stack direction="row" spacing={2} sx={{ flexWrap: 'wrap' }}>
+    <Stack spacing={2.5}>
+      <Stack direction="row" spacing={2} useFlexGap sx={{ flexWrap: 'wrap' }}>
         <TextField select id="mail-template-key" label={t('Email')} value={key} sx={{ flex: '1 1 280px', minWidth: 0 }}
           disabled={saving}
           onChange={(e) => pick(e.target.value, locale)}>
@@ -90,7 +90,7 @@ export default function EmailTemplatesForm({ templates, canEdit }: { templates: 
         {t('Click a variable to insert it; it is replaced by the real value in each email. The plain-text version is built from this text.')}
       </Typography>
       {canEdit && (
-        <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }}>
+        <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
           <Button variant="contained" disabled={saving} onClick={() => void save()}>{t('Save')}</Button>
           {customized && <Button variant="outlined" disabled={saving} onClick={() => void reset()}>{t('Reset to default')}</Button>}
         </Stack>

@@ -12,7 +12,7 @@ export default function TillPage({ searchParams }: { searchParams: Promise<{ mar
     // Inside the layout's .erp-page inset: a structured empty state, not a bare line,
     // with the market picker as its action.
     return (
-      <Card variant="outlined" sx={{ p: 4, maxWidth: 560 }}>
+      <Card variant="outlined" sx={{ p: 4, maxWidth: 560, mx: 'auto', mt: 4 }}>
         <Stack spacing={2}>
           <Typography variant="h5" component="h1">
             <T text="Point of Sale" />

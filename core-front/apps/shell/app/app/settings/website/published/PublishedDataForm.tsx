@@ -41,13 +41,13 @@ function TableCard({ table }: { table: PublishedTable }) {
   }
 
   return (
-    <Card variant="outlined" sx={{ p: 2 }}>
-      <Stack spacing={1}>
+    <Card variant="outlined" sx={{ p: 2.5 }}>
+      <Stack spacing={1.5}>
         <Typography variant="h6">{table.table}</Typography>
         {table.declared.length === 0 ? (
           <Typography color="text.secondary">{t('No fields are declared for publication.')}</Typography>
         ) : (
-          <Stack direction="row" sx={{ flexWrap: 'wrap' }}>
+          <Stack direction="row" useFlexGap sx={{ flexWrap: 'wrap', columnGap: 2, rowGap: 0.5 }}>
             {table.declared.map((f) => (
               <FormControlLabel
                 key={f}
@@ -60,7 +60,7 @@ function TableCard({ table }: { table: PublishedTable }) {
         )}
         <Typography variant="subtitle2">{t('Only rows where')}</Typography>
         {rows.map(([c, v], i) => (
-          <Stack key={i} direction="row" spacing={1} sx={{ flexWrap: 'wrap', alignItems: 'flex-start' }}>
+          <Stack key={i} direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
             <TextField size="small" label={t('Column')} value={c} disabled={saving} sx={{ flex: '1 1 120px', minWidth: 0 }} onChange={(e) => setRow(i, 0, e.target.value)} />
             <TextField size="small" label={t('Value')} value={v} disabled={saving} sx={{ flex: '1 1 120px', minWidth: 0 }} onChange={(e) => setRow(i, 1, e.target.value)} />
             <IconButton aria-label={t('Remove filter')} disabled={saving} sx={{ minWidth: 44, minHeight: 44 }} onClick={() => setRows((p) => p.filter((_, j) => j !== i))}>
@@ -68,7 +68,7 @@ function TableCard({ table }: { table: PublishedTable }) {
             </IconButton>
           </Stack>
         ))}
-        <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }}>
+        <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
           <Button disabled={saving} onClick={() => setRows((p) => [...p, ['', '']])}>{t('Add filter')}</Button>
           <Button variant="contained" disabled={saving} onClick={() => void save()}>
             {t('Save')}

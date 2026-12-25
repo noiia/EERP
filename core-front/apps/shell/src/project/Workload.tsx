@@ -149,7 +149,7 @@ export function Workload() {
 
   if (rows === null || projects === null) {
     return (
-      <Box sx={{ p: 4 }}>
+      <Box>
         <Typography variant="h4" component="h1">
           {t('Workload')}
         </Typography>
@@ -157,24 +157,37 @@ export function Workload() {
     )
   }
 
+  const headerBg = theme.erp?.subtle ?? theme.palette.action.hover
   const sticky = { position: 'sticky', left: 0, zIndex: 1, backgroundColor: theme.palette.background.paper } as const
-  const cellColor = (hours: number, capacity: number) => {
+  const stickyHead = { position: 'sticky', left: 0, zIndex: 2, backgroundColor: headerBg } as const
+  const cellColors = (hours: number, capacity: number): { backgroundColor: string; color?: string } => {
     const level = loadLevel(hours, capacity)
-    if (level === 'warning') return theme.palette.warning.main
-    if (level === 'error') return theme.palette.error.main
-    return 'transparent'
+    if (level === 'warning') {
+      return {
+        backgroundColor: theme.erp?.['warning-bg'] ?? theme.palette.warning.main,
+        color: theme.erp?.warning ?? theme.palette.warning.contrastText,
+      }
+    }
+    if (level === 'error') {
+      return {
+        backgroundColor: theme.erp?.['error-bg'] ?? theme.palette.error.main,
+        color: theme.erp?.error ?? theme.palette.error.contrastText,
+      }
+    }
+    return { backgroundColor: 'transparent' }
   }
   const occupancyLabel = (row: { label: string }, w: string, hours: number, capacity: number) =>
     `${row.label} ${w}: ${cellText(hours)} ${t('Hours')} (${capacity > 0 ? Math.round((hours / capacity) * 100) : 0}% ${t('Capacity')})`
 
   return (
-    <Box sx={{ p: { xs: 2, md: 4 } }}>
+    <Box>
       <Typography variant="h4" component="h1">
         {t('Workload')}
       </Typography>
       <Box sx={{ my: 2, maxWidth: { xs: '100%', md: 320 } }}>
         <TextField
           select
+          fullWidth
           size="small"
           label={t('Project')}
           value={projectFilter}
@@ -194,13 +207,27 @@ export function Workload() {
           {t('First 1000 shown')}
         </Typography>
       ) : null}
-      <TableContainer sx={{ mt: 2, overflowX: 'auto', maxWidth: '100%' }}>
+      <TableContainer
+        sx={{
+          mt: 2,
+          overflowX: 'auto',
+          maxWidth: '100%',
+          bgcolor: 'background.paper',
+          border: '1px solid',
+          borderColor: 'divider',
+          borderRadius: '8px',
+          '& .MuiTableHead-root .MuiTableCell-root': {
+            backgroundColor: headerBg,
+            fontWeight: 600,
+          },
+        }}
+      >
         <Table size="small" sx={{ minWidth: 720 }}>
           <TableHead>
             <TableRow>
-              <TableCell scope="col" style={sticky}>{t('User')}</TableCell>
+              <TableCell scope="col" style={stickyHead}>{t('User')}</TableCell>
               {weeks.map((w) => (
-                <TableCell key={w} scope="col" align="right" sx={FIGURE}>
+                <TableCell key={w} scope="col" align="right" sx={{ ...FIGURE, whiteSpace: 'nowrap' }}>
                   {w}
                 </TableCell>
               ))}
@@ -213,11 +240,18 @@ export function Workload() {
                 {weeks.map((w, i) => {
                   const hours = row.hours[i] ?? 0
                   if (hours <= 0) return <TableCell key={w} align="right" sx={FIGURE} />
-                  const style = { backgroundColor: cellColor(hours, row.capacity) }
+                  const level = loadLevel(hours, row.capacity)
+                  const style = cellColors(hours, row.capacity)
                   if (row.key === '') {
                     // The Unassigned row has no user to filter the tasks by.
                     return (
-                      <TableCell key={w} align="right" sx={FIGURE} style={style} title={occupancyLabel(row, w, hours, row.capacity)}>
+                      <TableCell
+                        key={w}
+                        align="right"
+                        sx={{ ...FIGURE, fontWeight: level === 'neutral' ? undefined : 600 }}
+                        style={style}
+                        title={occupancyLabel(row, w, hours, row.capacity)}
+                      >
                         {cellText(hours)}
                       </TableCell>
                     )
@@ -228,11 +262,12 @@ export function Workload() {
                         size="small"
                         aria-label={occupancyLabel(row, w, hours, row.capacity)}
                         title={occupancyLabel(row, w, hours, row.capacity)}
-                        data-level={loadLevel(hours, row.capacity)}
+                        data-level={level}
                         style={style}
                         sx={{
                           width: '100%',
                           justifyContent: 'flex-end',
+                          fontWeight: level === 'neutral' ? undefined : 600,
                           ...FIGURE,
                           // Focus is an inset outline inside the clipped cell,
                           // never a recolor: the load fill stays the occupancy.

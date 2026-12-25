@@ -158,7 +158,7 @@ export function Portfolio() {
 
   if (rows === null) {
     return (
-      <Box sx={{ p: 4 }}>
+      <Box>
         <Typography variant="h4" component="h1">
           {t('Portfolio')}
         </Typography>
@@ -168,7 +168,7 @@ export function Portfolio() {
 
   if (rows.length === 0) {
     return (
-      <Box sx={{ p: { xs: 2, md: 4 } }}>
+      <Box>
         <Typography variant="h4" component="h1">
           {t('Portfolio')}
         </Typography>
@@ -213,7 +213,7 @@ export function Portfolio() {
   )
 
   return (
-    <Box sx={{ p: { xs: 2, md: 4 } }}>
+    <Box>
       <Typography variant="h4" component="h1">
         {t('Portfolio')}
       </Typography>
@@ -302,7 +302,21 @@ export function Portfolio() {
           ))}
         </Stack>
       ) : (
-        <TableContainer sx={{ mt: 2, overflowX: 'auto', maxWidth: '100%' }}>
+        <TableContainer
+          sx={(theme) => ({
+            mt: 2,
+            overflowX: 'auto',
+            maxWidth: '100%',
+            bgcolor: 'background.paper',
+            border: '1px solid',
+            borderColor: 'divider',
+            borderRadius: '8px',
+            '& .MuiTableHead-root .MuiTableCell-root': {
+              backgroundColor: theme.erp?.subtle ?? theme.palette.action.hover,
+              fontWeight: 600,
+            },
+          })}
+        >
           <Table size="small" sx={{ minWidth: 720 }}>
             <TableHead>
               <TableRow>

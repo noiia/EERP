@@ -54,7 +54,20 @@ export default function WebsiteUsersTable({ initial }: { initial: WebsiteUser[] 
   }
 
   return (
-    <TableContainer sx={{ overflowX: 'auto' }}>
+    <TableContainer
+      sx={(theme) => ({
+        overflowX: 'auto',
+        bgcolor: 'background.paper',
+        border: '1px solid',
+        borderColor: 'divider',
+        borderRadius: '8px',
+        '& .MuiTableHead-root .MuiTableCell-root': {
+          backgroundColor: theme.erp?.subtle ?? theme.palette.action.hover,
+          fontWeight: 600,
+          whiteSpace: 'nowrap',
+        },
+      })}
+    >
       <Table size="small" aria-label={t('Website users')}>
         <TableHead>
           <TableRow>

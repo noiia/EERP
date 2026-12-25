@@ -144,7 +144,7 @@ const currentCrumbSx = (theme: {
   fontWeight: 700,
   backgroundColor: theme.palette.action.selected,
   color: theme.erp?.['on-selected'] ?? theme.palette.text.primary,
-  borderRadius: 4,
+  borderRadius: '4px',
   px: 1,
   py: 0.25,
 })
@@ -354,7 +354,7 @@ function CurrentModuleHeaderMenus({
     <Box
       component="nav"
       aria-label={t('Module pages')}
-      sx={{ ml: current ? 3 : 0, minWidth: 0, flexGrow: 1, display: 'flex' }}
+      sx={{ ml: current ? { xs: 1, md: 3 } : 0, minWidth: 0, flexGrow: 1, display: 'flex' }}
     >
       {current && <AppHeaderMenuBar menus={current.menus} />}
     </Box>
@@ -410,8 +410,9 @@ function UserMenu({ identity, email, hasAvatar }: { identity: Identity; email?: 
           aria-haspopup="true"
           aria-expanded={open}
           color="inherit"
+          sx={{ p: 0, width: 34, height: 34 }}
         >
-          <AvatarWithPresence userId={identity.userId} label={displayName} size={32} src={avatarUrl(identity.userId, hasAvatar)} />
+          <AvatarWithPresence userId={identity.userId} label={displayName} size={30} src={avatarUrl(identity.userId, hasAvatar)} />
         </IconButton>
       </Tooltip>
       <Menu
@@ -519,8 +520,8 @@ function CompanySwitcher({
           // 44 px touch target (global minimum); fits the 48 px bar.
           minWidth: 44,
           minHeight: 44,
-          // The same gap the notification bell keeps before this switcher.
-          mr: 3,
+          // Responsive gap before the user menu so mobile bars don't crowd.
+          mr: { xs: 1, sm: 2, md: 3 },
           color: 'inherit',
           background: 'none',
           border: 'none',

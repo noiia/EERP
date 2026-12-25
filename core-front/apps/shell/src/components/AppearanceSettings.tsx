@@ -121,6 +121,7 @@ export default function AppearanceSettings({
             </Typography>
 
             <FormControlLabel
+              sx={{ ml: 0 }}
               control={
                 <Switch
                   checked={mode === 'dark'}
@@ -133,6 +134,7 @@ export default function AppearanceSettings({
 
             <Box>
               <FormControlLabel
+                sx={{ ml: 0 }}
                 control={
                   <Switch
                     checked={uiStyle === 'performance'}
@@ -142,7 +144,7 @@ export default function AppearanceSettings({
                 }
                 label={t('Performance mode')}
               />
-              <Typography variant="body2" color="text.secondary">
+              <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
                 {t(
                   'Turns off the ERP animations and shadows for a faster interface on slow devices. The public website is not affected.',
                 )}
@@ -195,7 +197,7 @@ export default function AppearanceSettings({
                     />
                     <Box sx={{ flex: 1, minWidth: 220 }}>
                       <Typography variant="subtitle1">{color.label}</Typography>
-                      <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+                      <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>
                         {color.description}
                       </Typography>
                       <TextField

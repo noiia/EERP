@@ -15,7 +15,7 @@ export default async function AuthenticationPage() {
     getPasswordPolicySettings(),
   ])
   return (
-    <SettingsPage variant="wide">
+    <SettingsPage variant="column">
       <Stack spacing={3}>
         <Typography variant="h4" component="h1">
           <T text="Authentication" />

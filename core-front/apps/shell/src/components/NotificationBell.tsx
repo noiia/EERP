@@ -233,7 +233,7 @@ export function NotificationBell() {
         size="small"
         aria-label={t('Notifications')}
         onClick={open}
-        sx={{ mr: 3, position: 'relative' }}
+        sx={{ mr: { xs: 1, sm: 2, md: 3 }, position: 'relative' }}
       >
         <Badge
           badgeContent={unread}

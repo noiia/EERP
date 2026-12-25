@@ -16,7 +16,7 @@ export default async function ErpLegalNoticePage() {
   await requireAuth('/legal-notice')
   const legal = await getLegalNotice()
   return (
-    <Container sx={{ px: { xs: 1.5, sm: 2, lg: 3 }, py: { xs: 1.5, sm: 2, lg: 3 } }}>
+    <Container maxWidth={false} disableGutters>
       <Box sx={{ maxWidth: 720, width: '100%', mx: 'auto' }}>
         <Stack spacing={3}>
           <Typography variant="h4" component="h1">

@@ -60,7 +60,20 @@ export default function OutboxTable({ initial }: { initial: OutboxMail[] }) {
         <MenuItem value="sent">{t('sent')}</MenuItem>
         <MenuItem value="failed">{t('failed')}</MenuItem>
       </TextField>
-      <TableContainer sx={{ overflowX: 'auto' }}>
+      <TableContainer
+        sx={(theme) => ({
+          overflowX: 'auto',
+          bgcolor: 'background.paper',
+          border: '1px solid',
+          borderColor: 'divider',
+          borderRadius: '8px',
+          '& .MuiTableHead-root .MuiTableCell-root': {
+            backgroundColor: theme.erp?.subtle ?? theme.palette.action.hover,
+            fontWeight: 600,
+            whiteSpace: 'nowrap',
+          },
+        })}
+      >
         <Table size="small" aria-label={t('Outgoing emails')}>
           <TableHead>
             <TableRow>

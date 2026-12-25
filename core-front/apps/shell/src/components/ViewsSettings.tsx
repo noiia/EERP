@@ -292,7 +292,7 @@ export default function ViewsSettings({
                 return (
                   <Stack
                     key={row.entity}
-                    spacing={1.5}
+                    spacing={2}
                     sx={{
                       pb: 3,
                       borderBottom: 1,
@@ -337,7 +337,20 @@ export default function ViewsSettings({
             // Declared minWidth: the pickers' 140 px floor puts the matrix at
             // 695 px, so 720 px fits the 736 px container at 768 px and
             // wider; anything narrower scrolls inside this region only.
-            <TableContainer sx={{ overflowX: 'auto', maxWidth: '100%' }}>
+            <TableContainer
+              sx={(theme) => ({
+                overflowX: 'auto',
+                maxWidth: '100%',
+                bgcolor: 'background.paper',
+                border: '1px solid',
+                borderColor: 'divider',
+                borderRadius: '8px',
+                '& .MuiTableHead-root .MuiTableCell-root': {
+                  backgroundColor: theme.erp?.subtle ?? theme.palette.action.hover,
+                  fontWeight: 600,
+                },
+              })}
+            >
               <Table size="small" sx={{ minWidth: 720 }}>
                 <TableHead>
                   <TableRow>
@@ -355,7 +368,7 @@ export default function ViewsSettings({
                     return (
                       <TableRow key={row.entity}>
                         <TableCell sx={{ width: 40 }}>{revertButton(row)}</TableCell>
-                        <TableCell sx={{ verticalAlign: 'top' }}>{entityHeading(row)}</TableCell>
+                        <TableCell>{entityHeading(row)}</TableCell>
                         <TableCell>
                           {picker(row, effective, {
                             id: 'kanban',
@@ -375,7 +388,7 @@ export default function ViewsSettings({
                           })}
                         </TableCell>
                         <TableCell>
-                          <Stack spacing={1}>
+                          <Stack spacing={2}>
                             {GANTT_PICKERS.map(({ key, label }) =>
                               picker(row, effective, {
                                 id: key,

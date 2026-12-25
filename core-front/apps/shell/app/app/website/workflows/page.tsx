@@ -20,7 +20,7 @@ export default async function WorkflowsPage() {
   const canEdit = hasPermission(permissions, 'website_page:website_page:write')
   const canArrange = hasPermission(permissions, 'settings:website:write')
   return (
-    <Container maxWidth={false} sx={{ py: { xs: 2, md: 3 } }}>
+    <Container maxWidth={false} disableGutters>
       <Stack spacing={2}>
         <Stack spacing={0.5}>
           <Typography variant="h1" component="h1"><T text="Workflows" /></Typography>

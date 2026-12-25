@@ -52,7 +52,7 @@ export default function CronLimitsSettings() {
   }
 
   return (
-    <Stack spacing={2} sx={{ maxWidth: 560 }}>
+    <Stack spacing={2.5} sx={{ maxWidth: 560 }}>
       <Typography variant="subtitle2" component="h3">{t('Code cron limits')}</Typography>
       <Typography variant="body2" color="text.secondary">
         {t('A code cron that goes past one of these limits is stopped and its run marked failed.')}

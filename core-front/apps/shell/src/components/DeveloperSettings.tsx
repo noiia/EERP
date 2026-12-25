@@ -47,6 +47,16 @@ import CronLimitsSettings from './CronLimitsSettings'
 // NODE_ENV guard (defense in depth — the button disables itself here, but
 // the action refuses the write server-side regardless of what the client
 // sends).
+// Flat work surfaces (DESIGN.md Elevation): matches AppearanceSettings'
+// accordions (one perimeter divider, 8 px radius, no resting shadow).
+const accordionSx = {
+  border: '1px solid',
+  borderColor: 'divider',
+  borderRadius: '8px',
+  boxShadow: 'none',
+  '&:before': { display: 'none' },
+} as const
+
 export default function DeveloperSettings({ isDev }: { isDev: boolean }) {
   const t = useT()
   const [volume, setVolume] = useState<SeedVolume>('light')
@@ -159,7 +169,7 @@ export default function DeveloperSettings({ isDev }: { isDev: boolean }) {
         </Typography>
       </Stack>
 
-      <Accordion defaultExpanded disableGutters>
+      <Accordion defaultExpanded disableGutters sx={accordionSx}>
         <AccordionSummary
           expandIcon={<FontAwesomeIcon icon={byPrefixAndName.fas['chevron-down']} />}
         >
@@ -182,7 +192,7 @@ export default function DeveloperSettings({ isDev }: { isDev: boolean }) {
         </AccordionDetails>
       </Accordion>
 
-      <Accordion defaultExpanded disableGutters>
+      <Accordion defaultExpanded disableGutters sx={accordionSx}>
         <AccordionSummary
           expandIcon={<FontAwesomeIcon icon={byPrefixAndName.fas['chevron-down']} />}
         >
@@ -206,7 +216,7 @@ export default function DeveloperSettings({ isDev }: { isDev: boolean }) {
         </AccordionDetails>
       </Accordion>
 
-      <Accordion defaultExpanded disableGutters>
+      <Accordion defaultExpanded disableGutters sx={accordionSx}>
         <AccordionSummary
           expandIcon={<FontAwesomeIcon icon={byPrefixAndName.fas['chevron-down']} />}
         >
@@ -217,7 +227,7 @@ export default function DeveloperSettings({ isDev }: { isDev: boolean }) {
         </AccordionDetails>
       </Accordion>
 
-      <Accordion disableGutters>
+      <Accordion disableGutters sx={accordionSx}>
         <AccordionSummary
           expandIcon={<FontAwesomeIcon icon={byPrefixAndName.fas['chevron-down']} />}
         >
@@ -228,7 +238,7 @@ export default function DeveloperSettings({ isDev }: { isDev: boolean }) {
         </AccordionDetails>
       </Accordion>
 
-      <Accordion defaultExpanded disableGutters>
+      <Accordion defaultExpanded disableGutters sx={accordionSx}>
         <AccordionSummary
           expandIcon={<FontAwesomeIcon icon={byPrefixAndName.fas['chevron-down']} />}
         >
@@ -239,7 +249,7 @@ export default function DeveloperSettings({ isDev }: { isDev: boolean }) {
         </AccordionDetails>
       </Accordion>
 
-      <Accordion defaultExpanded disableGutters>
+      <Accordion defaultExpanded disableGutters sx={accordionSx}>
         <AccordionSummary
           expandIcon={<FontAwesomeIcon icon={byPrefixAndName.fas['chevron-down']} />}
         >
@@ -251,18 +261,20 @@ export default function DeveloperSettings({ isDev }: { isDev: boolean }) {
         </AccordionSummary>
         <AccordionDetails>
           <Stack spacing={3}>
-            <Stack spacing={1}>
+            <Stack spacing={2}>
               <RadioGroup
                 aria-label={t('Volume')}
                 value={volume}
                 onChange={(e) => setVolume(e.target.value as SeedVolume)}
+                sx={{ gap: 1.5 }}
               >
                 <FormControlLabel
                   value="light"
+                  sx={{ alignItems: 'flex-start', '& .MuiRadio-root': { pt: 0.25 } }}
                   control={<Radio />}
                   label={
-                    <Stack>
-                      <Typography variant="body2">{t('Light')}</Typography>
+                    <Stack spacing={0.25}>
+                      <Typography variant="body2" sx={{ fontWeight: 600 }}>{t('Light')}</Typography>
                       <Typography variant="caption" color="text.secondary">
                         {t(
                           'Creates a batch of fake contacts, CRM opportunities, and tags through the normal entity API, for exercising the UI with realistic-looking data.',
@@ -273,10 +285,11 @@ export default function DeveloperSettings({ isDev }: { isDev: boolean }) {
                 />
                 <FormControlLabel
                   value="full"
+                  sx={{ alignItems: 'flex-start', '& .MuiRadio-root': { pt: 0.25 } }}
                   control={<Radio />}
                   label={
-                    <Stack>
-                      <Typography variant="body2">{t('Full')}</Typography>
+                    <Stack spacing={0.25}>
+                      <Typography variant="body2" sx={{ fontWeight: 600 }}>{t('Full')}</Typography>
                       <Typography variant="caption" color="text.secondary">
                         {t(
                           'About 100,000 rows each of contacts, CRM leads, products, variants, quotes, invoices, rent receipts and event bookings, with lines, several taxes and companies, plus graph views with calculated fields on every list over 10,000 rows. Pick the groups below; each is seeded once per workspace, and all of them take about half a minute.',
