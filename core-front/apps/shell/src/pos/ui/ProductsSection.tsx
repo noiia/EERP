@@ -17,7 +17,7 @@ import TablePagination from '@mui/material/TablePagination'
 import TableRow from '@mui/material/TableRow'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
-import { ApiError, ErrorAlert, formatTotal, T, trackSave, unwrapActionResult, useT } from '@eerp/core-front'
+import { ApiError, ErrorAlert, formatTotal, T, TableSkeleton, trackSave, unwrapActionResult, useT } from '@eerp/core-front'
 import { listRecordsPage } from '@/lib/relation-actions'
 import type { PosClient } from '../client'
 import { TOUCH } from './Collection'
@@ -48,6 +48,7 @@ export function ProductsSection({
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(25)
   const [rows, setRows] = useState<ProductRow[]>([])
+  const [loading, setLoading] = useState(true)
   const [total, setTotal] = useState(0)
   const [totalEstimated, setTotalEstimated] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(new Set())
@@ -57,6 +58,7 @@ export function ProductsSection({
   const [pending, setPending] = useState(false)
   const [confirm, setConfirm] = useState<'show' | 'hide' | null>(null)
   const [reload, setReload] = useState(0)
+  const toggleSeq = useRef<Map<string, number>>(new Map())
 
   const fail = (e: unknown) => setError({ code: 'ERROR', message: e instanceof Error ? e.message : String(e) })
 
@@ -78,6 +80,7 @@ export function ProductsSection({
 
   useEffect(() => {
     let cancelled = false
+    setLoading(true)
     listRecordsPage('product', { order: 'name', page, pageSize, search: q ? { name: q } : undefined })
       .then((res) => {
         if (cancelled) return
@@ -91,16 +94,27 @@ export function ProductsSection({
         if (e instanceof ApiError && e.status === 403) setError({ code: 'FORBIDDEN', message: t("Can't read the product list (permission product read needed)") })
         else fail(e)
       })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
     return () => { cancelled = true }
   }, [page, pageSize, q, reload, t])
 
   async function toggle(p: ProductRow, onTill: boolean) {
+    const nextHidden = !onTill
+    const seq = (toggleSeq.current.get(p.id) ?? 0) + 1
+    toggleSeq.current.set(p.id, seq)
     setError(null)
+    setRows((rs) => rs.map((x) => (x.id === p.id ? { ...x, pos_hidden: nextHidden } : x)))
     try {
-      await trackSave(() => client.setVisibility(p.id, !onTill))
-      setRows((rs) => rs.map((x) => (x.id === p.id ? { ...x, pos_hidden: !onTill } : x)))
-      await refreshCatalog()
-    } catch (e) { fail(e) }
+      await trackSave(() => client.setVisibility(p.id, nextHidden))
+      void refreshCatalog()
+    } catch (e) {
+      if (toggleSeq.current.get(p.id) === seq) {
+        setRows((rs) => rs.map((x) => (x.id === p.id ? { ...x, pos_hidden: p.pos_hidden } : x)))
+      }
+      fail(e)
+    }
   }
 
   const pageIds = rows.map((r) => r.id)
@@ -203,47 +217,51 @@ export function ProductsSection({
         </Stack>
       )}
       <TableContainer>
-        <Table size="small">
-          <TableHead>
-            <TableRow>
-              <TableCell padding="checkbox">
-                <Checkbox
-                  checked={allPageSelected}
-                  indeterminate={somePageSelected && !allPageSelected}
-                  onChange={togglePage}
-                  slotProps={{ input: { 'aria-label': t('Select all') } }}
-                  sx={{ minHeight: TOUCH }}
-                />
-              </TableCell>
-              <TableCell><T text="Name" /></TableCell>
-              <TableCell><T text="Reference" /></TableCell>
-              <TableCell><T text="On the till" /></TableCell>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {rows.map((p) => (
-              <TableRow key={p.id}>
+        {loading && rows.length === 0 ? (
+          <TableSkeleton rows={5} columns={4} label={t('Loading')} />
+        ) : (
+          <Table size="small">
+            <TableHead>
+              <TableRow>
                 <TableCell padding="checkbox">
                   <Checkbox
-                    checked={selected.has(p.id)}
-                    onChange={() => toggleRow(p.id)}
-                    slotProps={{ input: { 'aria-label': `${t('Select')} ${p.name}` } }}
+                    checked={allPageSelected}
+                    indeterminate={somePageSelected && !allPageSelected}
+                    onChange={togglePage}
+                    slotProps={{ input: { 'aria-label': t('Select all') } }}
                     sx={{ minHeight: TOUCH }}
                   />
                 </TableCell>
-                <TableCell>{p.name}</TableCell>
-                <TableCell>{p.reference ?? ''}</TableCell>
-                <TableCell>
-                  <Switch
-                    checked={!p.pos_hidden}
-                    onChange={(e) => void toggle(p, e.target.checked)}
-                    slotProps={{ input: { 'aria-label': p.name } }}
-                  />
-                </TableCell>
+                <TableCell><T text="Name" /></TableCell>
+                <TableCell><T text="Reference" /></TableCell>
+                <TableCell><T text="On the till" /></TableCell>
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+            </TableHead>
+            <TableBody>
+              {rows.map((p) => (
+                <TableRow key={p.id}>
+                  <TableCell padding="checkbox">
+                    <Checkbox
+                      checked={selected.has(p.id)}
+                      onChange={() => toggleRow(p.id)}
+                      slotProps={{ input: { 'aria-label': `${t('Select')} ${p.name}` } }}
+                      sx={{ minHeight: TOUCH }}
+                    />
+                  </TableCell>
+                  <TableCell>{p.name}</TableCell>
+                  <TableCell>{p.reference ?? ''}</TableCell>
+                  <TableCell>
+                    <Switch
+                      checked={!p.pos_hidden}
+                      onChange={(e) => void toggle(p, e.target.checked)}
+                      slotProps={{ input: { 'aria-label': p.name } }}
+                    />
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
       </TableContainer>
       <TablePagination
         component="div"

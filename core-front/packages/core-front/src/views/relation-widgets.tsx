@@ -1274,6 +1274,8 @@ export function RelationTagsWidget({
   const { labelField, options, search, prefill } = useRelationSearch(ops, rel, recordId)
   const [links, setLinks] = useState<TagLink[]>([])
   const [error, setError] = useState<string | null>(null)
+  const cancelledOptimisticRef = useRef<Set<string>>(new Set())
+  const optimisticSeqRef = useRef(0)
   const fieldError = useFieldError(field.name)
   const helperId = useId()
   const [createOpen, setCreateOpen] = useState(false)
@@ -1386,13 +1388,27 @@ export function RelationTagsWidget({
       onChange({ ...pending, toLink: [...pending.toLink, option] })
       return
     }
+    const tempId = `optimistic:${++optimisticSeqRef.current}`
+    setLinks((prev) => [...prev, { junctionId: tempId, related: option }])
     trackSave(() => ops.create(via, { [cols.own]: recordId, [cols.related]: option.id }))
       .then((junction) => {
-        setLinks((prev) => [...prev, { junctionId: junction.id, related: option }])
+        if (cancelledOptimisticRef.current.delete(tempId)) {
+          trackSave(() => ops.remove(via, junction.id)).catch((e: unknown) =>
+            setError(e instanceof Error ? e.message : String(e)),
+          )
+          return
+        }
+        setLinks((prev) =>
+          prev.map((l) => (l.junctionId === tempId ? { ...l, junctionId: junction.id } : l)),
+        )
         setError(null)
         onLinksChange?.()
       })
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
+      .catch((e: unknown) => {
+        cancelledOptimisticRef.current.delete(tempId)
+        setLinks((prev) => prev.filter((l) => l.junctionId !== tempId))
+        setError(e instanceof Error ? e.message : String(e))
+      })
   }
 
   const unlink = (link: TagLink & { staged?: boolean }) => {
@@ -1411,13 +1427,37 @@ export function RelationTagsWidget({
       }
       return
     }
+    if (link.junctionId.startsWith('optimistic:')) {
+      cancelledOptimisticRef.current.add(link.junctionId)
+      setLinks((prev) => prev.filter((l) => l.junctionId !== link.junctionId))
+      return
+    }
+    let removedIndex = -1
+    setLinks((prev) => {
+      const idx = prev.findIndex((l) => l.junctionId === link.junctionId)
+      if (idx === -1) return prev
+      removedIndex = idx
+      return prev.filter((l) => l.junctionId !== link.junctionId)
+    })
     trackSave(() => ops.remove(via, link.junctionId))
       .then(() => {
-        setLinks((prev) => prev.filter((l) => l.junctionId !== link.junctionId))
         setError(null)
         onLinksChange?.()
       })
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
+      .catch((e: unknown) => {
+        setLinks((prev) => {
+          if (
+            prev.some((l) => l.junctionId === link.junctionId || l.related.id === link.related.id)
+          ) {
+            return prev
+          }
+          const next = [...prev]
+          const at = removedIndex >= 0 ? Math.min(removedIndex, next.length) : next.length
+          next.splice(at, 0, link)
+          return next
+        })
+        setError(e instanceof Error ? e.message : String(e))
+      })
   }
 
   return (

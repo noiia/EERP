@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { useSaveFeedbackStore } from '@eerp/core-front'
 import { ProductsSection } from './ProductsSection'
 
 const DEBOUNCE_MS = 300
@@ -58,6 +59,43 @@ describe('ProductsSection', () => {
     fireEvent.mouseDown(screen.getByRole('combobox'))
     await act(async () => { fireEvent.click(await screen.findByRole('option', { name: '10' })) })
     await waitFor(() => expect(listRecordsPage).toHaveBeenLastCalledWith('product', { order: 'name', page: 1, pageSize: 10 }))
+  })
+
+  it('renders a table skeleton while the initial load is pending and replaces it once loaded', async () => {
+    let finish!: (v: { records: Rec[]; total: number }) => void
+    listRecordsPage.mockReturnValueOnce(
+      new Promise<{ records: Rec[]; total: number }>((resolve) => { finish = resolve }),
+    )
+    mount()
+    const status = await screen.findByRole('status', { name: 'Loading' })
+    expect(status).toHaveAttribute('aria-busy', 'true')
+    expect(status.querySelectorAll('.MuiSkeleton-root').length).toBeGreaterThan(0)
+    expect(screen.queryByRole('table')).toBeNull()
+    await act(async () => { finish(page([rec(1, { name: 'Miel' })], 1)) })
+    expect(await screen.findByText('Miel')).toBeInTheDocument()
+    expect(screen.queryByRole('status', { name: 'Loading' })).toBeNull()
+    expect(screen.getByRole('table')).toBeInTheDocument()
+  })
+
+  it('flips the visibility switch immediately before setVisibility resolves and rolls back with error on reject', async () => {
+    let failSet!: (e: Error) => void
+    client.setVisibility.mockReturnValueOnce(
+      new Promise<void>((_resolve, reject) => { failSet = reject }),
+    )
+    mount()
+    const miel = await screen.findByRole('switch', { name: 'Miel' })
+    expect(miel).toBeChecked()
+
+    fireEvent.click(miel)
+    expect(miel).not.toBeChecked()
+    expect(client.setVisibility).toHaveBeenCalledWith('p1', true)
+    expect(useSaveFeedbackStore.getState().pending).toBe(1)
+
+    await act(async () => { failSet(new Error('save failed')) })
+    expect(await screen.findByText('save failed')).toBeInTheDocument()
+    expect(miel).toBeChecked()
+    expect(refreshCatalog).not.toHaveBeenCalled()
+    expect(useSaveFeedbackStore.getState().pending).toBe(0)
   })
 
   it('the per-row switch calls the API, updates optimistically and refreshes the catalog once', async () => {

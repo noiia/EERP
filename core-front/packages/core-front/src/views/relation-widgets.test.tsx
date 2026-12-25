@@ -18,6 +18,7 @@ import { useHasLinksStore } from './required-relation-store'
 import { setViewportWidth } from '../test/viewport'
 import { fieldWidget, type WidgetProps } from './widgets'
 import { ApiError } from '../api/errors'
+import { useSaveFeedbackStore } from './save-feedback'
 
 // Relation widgets against stubbed RelationOps (the bound Server Actions the
 // host provides): search set/unset, wizard select round-trip, tags add/remove
@@ -415,6 +416,120 @@ describe('relation/tags (many2many)', () => {
     await waitFor(() => expect(ops.list).toHaveBeenCalledWith('tag', expect.anything()))
     expect(await screen.findByText('Globex')).toBeInTheDocument()
     expect(screen.queryByText('Acme')).not.toBeInTheDocument()
+  })
+
+  it('optimistic add: renders the chip immediately before ops.create resolves and reconciles junctionId on success', async () => {
+    let finishCreate!: (r: RelationRecord) => void
+    const create = vi.fn(
+      () => new Promise<RelationRecord>((resolve) => { finishCreate = resolve }),
+    )
+    const ops = stubOps({
+      list: vi.fn(async (entity: string) => (entity === 'crm_tag' ? [] : companies)),
+      create,
+    })
+    renderWidget(tagsField, ops)
+
+    const input = screen.getByRole('combobox')
+    fireEvent.click(input)
+    fireEvent.change(input, { target: { value: 'glo' } })
+    fireEvent.click(await screen.findByText('Globex'))
+
+    expect(screen.getByText('Globex')).toBeInTheDocument()
+    expect(create).toHaveBeenCalledWith('crm_tag', { crm_id: 'r1', tag_id: 'c2' })
+    expect(ops.remove).not.toHaveBeenCalled()
+    expect(useSaveFeedbackStore.getState().pending).toBe(1)
+
+    finishCreate({ id: 'j-server', crm_id: 'r1', tag_id: 'c2' })
+    await waitFor(() => expect(useSaveFeedbackStore.getState().pending).toBe(0))
+
+    const tag = screen.getByText('Globex').closest('.MuiChip-root')!
+    fireEvent.click(tag.querySelector('.MuiChip-deleteIcon')!)
+    await waitFor(() => expect(ops.remove).toHaveBeenCalledWith('crm_tag', 'j-server'))
+  })
+
+  it('optimistic add: removes the chip and shows an error if ops.create rejects', async () => {
+    let failCreate!: (e: Error) => void
+    const create = vi.fn(
+      () => new Promise<RelationRecord>((_resolve, reject) => { failCreate = reject }),
+    )
+    const ops = stubOps({
+      list: vi.fn(async (entity: string) => (entity === 'crm_tag' ? [junctions[0]] : companies)),
+      create,
+    })
+    renderWidget(tagsField, ops)
+    expect(await screen.findByText('Acme')).toBeInTheDocument()
+
+    const input = screen.getByRole('combobox')
+    fireEvent.click(input)
+    fireEvent.change(input, { target: { value: 'glo' } })
+    fireEvent.click(await screen.findByText('Globex'))
+
+    expect(screen.getByText('Globex')).toBeInTheDocument()
+    expect(screen.getByText('Acme')).toBeInTheDocument()
+
+    failCreate(new Error('create failed'))
+    await waitFor(() => expect(screen.queryByText('Globex')).not.toBeInTheDocument())
+    expect(screen.getByText('Acme')).toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toHaveTextContent('create failed')
+    expect(useSaveFeedbackStore.getState().pending).toBe(0)
+  })
+
+  it('add-then-immediate-unlink race: keeps chip hidden and removes the orphan junction once ops.create resolves', async () => {
+    let finishCreate!: (r: RelationRecord) => void
+    const create = vi.fn(
+      () => new Promise<RelationRecord>((resolve) => { finishCreate = resolve }),
+    )
+    const ops = stubOps({
+      list: vi.fn(async (entity: string) => (entity === 'crm_tag' ? [] : companies)),
+      create,
+    })
+    renderWidget(tagsField, ops)
+
+    const input = screen.getByRole('combobox')
+    fireEvent.click(input)
+    fireEvent.change(input, { target: { value: 'glo' } })
+    fireEvent.click(await screen.findByText('Globex'))
+
+    const tag = screen.getByText('Globex').closest('.MuiChip-root')!
+    fireEvent.click(tag.querySelector('.MuiChip-deleteIcon')!)
+
+    expect(screen.queryByText('Globex')).not.toBeInTheDocument()
+    expect(ops.remove).not.toHaveBeenCalled()
+
+    finishCreate({ id: 'j-orphan', crm_id: 'r1', tag_id: 'c2' })
+    await waitFor(() => expect(ops.remove).toHaveBeenCalledWith('crm_tag', 'j-orphan'))
+    expect(screen.queryByText('Globex')).not.toBeInTheDocument()
+    await waitFor(() => expect(useSaveFeedbackStore.getState().pending).toBe(0))
+  })
+
+  it('optimistic unlink: removes the chip immediately before ops.remove resolves and restores it in place with error on reject', async () => {
+    let failRemove!: (e: Error) => void
+    const remove = vi.fn(
+      () => new Promise<void>((_resolve, reject) => { failRemove = reject }),
+    )
+    const ops = stubOps({
+      list: vi.fn(async (entity: string) => (entity === 'crm_tag' ? junctions : companies)),
+      remove,
+    })
+    renderWidget(tagsField, ops)
+
+    expect(await screen.findByText('Acme')).toBeInTheDocument()
+    expect(await screen.findByText('Globex')).toBeInTheDocument()
+
+    const tag = screen.getByText('Acme').closest('.MuiChip-root')!
+    fireEvent.click(tag.querySelector('.MuiChip-deleteIcon')!)
+
+    expect(screen.queryByText('Acme')).not.toBeInTheDocument()
+    expect(screen.getByText('Globex')).toBeInTheDocument()
+    expect(remove).toHaveBeenCalledWith('crm_tag', 'j1')
+    expect(useSaveFeedbackStore.getState().pending).toBe(1)
+
+    failRemove(new Error('remove failed'))
+    expect(await screen.findByText('Acme')).toBeInTheDocument()
+    const labels = Array.from(document.querySelectorAll('.MuiChip-label')).map((el) => el.textContent)
+    expect(labels).toEqual(['Acme', 'Globex'])
+    expect(await screen.findByRole('alert')).toHaveTextContent('remove failed')
+    expect(useSaveFeedbackStore.getState().pending).toBe(0)
   })
 
   it('loads junction rows as tags and unlinks by deleting the junction row', async () => {
