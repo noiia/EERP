@@ -61,4 +61,17 @@ describe('Home', () => {
     render(<Home store={store} marketId="m" title="M" onCollect={() => {}} onLock={() => {}} onCloseSession={() => {}} />)
     expect(await screen.findByRole('button', { name: 'Retry close' })).toBeInTheDocument()
   })
+
+  it('centers the action button column at maxWidth 560px while keeping the header bar spanning cleanly', () => {
+    const store = { currentSession: vi.fn().mockResolvedValue(null) } as unknown as PosStore
+    render(<Home store={store} marketId="m" title="Market Hall" onCollect={() => {}} onLock={() => {}} />)
+    const actionColumn = screen.getByRole('button', { name: 'New collection' }).parentElement!
+    const heading = screen.getByRole('heading', { name: 'Market Hall' })
+    const headerRow = heading.parentElement!
+    expect(actionColumn.contains(headerRow)).toBe(false)
+    const colStyle = getComputedStyle(actionColumn)
+    expect(colStyle.maxWidth).toBe('560px')
+    expect(colStyle.marginLeft).toBe('auto')
+    expect(colStyle.marginRight).toBe('auto')
+  })
 })

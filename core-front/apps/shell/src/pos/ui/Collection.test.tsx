@@ -314,4 +314,34 @@ describe('Collection', () => {
     fireEvent.change(search, { target: { value: 'cafeecl' } })
     expect(screen.getByText('No product matches.')).toBeInTheDocument()
   })
+
+  it('locks product tile media frames to 4:3 with flexShrink 0 and shows box-open when no picture_id', () => {
+    render(<Harness />)
+    const mielTile = tile(/^Miel/)
+    const media = within(mielTile).getByTestId('pos-tile-media')
+    const styles = getComputedStyle(media)
+    expect(styles.flexShrink).toBe('0')
+    expect(styles.aspectRatio).toBe('4 / 3')
+    expect(media.querySelector('svg[data-icon="box-open"]')).not.toBeNull()
+  })
+
+  it('shows a variant count badge alongside the price and still opens the variant picker', () => {
+    render(<Harness />)
+    const jamTile = tile(/^Confiture/)
+    expect(within(jamTile).getByTestId('pos-tile-variants')).toHaveTextContent('+2')
+    expect(within(tile(/^Miel/)).queryByTestId('pos-tile-variants')).toBeNull()
+    fireEvent.click(jamTile)
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+  })
+
+  it('uses a breathable auto-fill product grid with gap >= 12px and keeps tiles accessible as buttons', () => {
+    render(<Harness />)
+    const mielTile = tile(/^Miel/)
+    expect(mielTile.tagName).toBe('BUTTON')
+    const grid = mielTile.parentElement!
+    const gridStyles = getComputedStyle(grid)
+    expect(parseFloat(gridStyles.gap)).toBeGreaterThanOrEqual(12)
+    const css = Array.from(document.querySelectorAll('style')).map((el) => el.textContent ?? '').join('\n')
+    expect(css).toMatch(/repeat\(auto-fill,\s*minmax\(164px,\s*1fr\)\)/)
+  })
 })
