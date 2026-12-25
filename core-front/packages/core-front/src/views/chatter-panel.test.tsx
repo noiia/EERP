@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { ChatterOpsProvider, type ChatterMessageRecord } from './chatter-ops'
 import { ChatterPanel } from './chatter-panel'
+import { SaveFeedbackHost, useSaveFeedbackStore } from './save-feedback'
 import { useUiStore } from './ui-store'
 import { CHATTER_REFRESH, useEntityRefreshStore } from './entity-refresh-store'
 import { useSessionStore, type Identity } from './session-store'
@@ -25,6 +26,7 @@ vi.mock('./pdf-thumbnail', () => ({ PdfThumbnail: () => null }))
 
 beforeEach(() => {
   useUiStore.setState({ chatterWidth: 360 })
+  useSaveFeedbackStore.setState({ pending: 0, savedAt: null })
 })
 
 describe('ChatterPanel', () => {
@@ -344,5 +346,215 @@ describe('ChatterPanel', () => {
     )
     await waitFor(() => expect(ops.list).toHaveBeenCalled())
     expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled()
+  })
+
+  it('shows FeedSkeleton while initial ops.list is pending and replaces it with messages or "No activity yet."', async () => {
+    let resolveList!: (items: ChatterMessageRecord[]) => void
+    const ops = {
+      list: vi.fn(() => new Promise<ChatterMessageRecord[]>((resolve) => (resolveList = resolve))),
+      create: vi.fn(),
+    }
+    const { container, unmount } = render(
+      <ChatterOpsProvider ops={ops}>
+        <ChatterPanel entity="crm" recordId="1" />
+      </ChatterOpsProvider>,
+    )
+
+    const skeleton = screen.getByRole('status', { name: 'Loading' })
+    expect(skeleton).toHaveAttribute('aria-busy', 'true')
+    expect(container.querySelectorAll('.MuiSkeleton-root').length).toBeGreaterThan(0)
+
+    resolveList([
+      {
+        id: 'm1',
+        author: 'alice@x.com',
+        authorId: 'u1',
+        kind: 'message',
+        body: 'Loaded message',
+        createdAt: '2026-01-01T00:00:00Z',
+      },
+    ])
+    expect(await screen.findByText('Loaded message')).toBeInTheDocument()
+    expect(screen.queryByRole('status', { name: 'Loading' })).not.toBeInTheDocument()
+    expect(screen.queryByText('No activity yet.')).not.toBeInTheDocument()
+    unmount()
+
+    let resolveEmpty!: (items: ChatterMessageRecord[]) => void
+    const emptyOps = {
+      list: vi.fn(() => new Promise<ChatterMessageRecord[]>((resolve) => (resolveEmpty = resolve))),
+      create: vi.fn(),
+    }
+    const { unmount: unmountEmpty } = render(
+      <ChatterOpsProvider ops={emptyOps}>
+        <ChatterPanel entity="crm" recordId="2" />
+      </ChatterOpsProvider>,
+    )
+    expect(screen.getByRole('status', { name: 'Loading' })).toBeInTheDocument()
+    resolveEmpty([])
+    expect(await screen.findByText('No activity yet.')).toBeInTheDocument()
+    expect(screen.queryByRole('status', { name: 'Loading' })).not.toBeInTheDocument()
+    unmountEmpty()
+
+    let rejectList!: (err: Error) => void
+    const errorOps = {
+      list: vi.fn(() => new Promise<ChatterMessageRecord[]>((_, reject) => (rejectList = reject))),
+      create: vi.fn(),
+    }
+    render(
+      <ChatterOpsProvider ops={errorOps}>
+        <ChatterPanel entity="crm" recordId="3" />
+      </ChatterOpsProvider>,
+    )
+    expect(screen.getByRole('status', { name: 'Loading' })).toBeInTheDocument()
+    rejectList(new Error('Boom'))
+    expect(await screen.findByText('No activity yet.')).toBeInTheDocument()
+    expect(screen.queryByRole('status', { name: 'Loading' })).not.toBeInTheDocument()
+  })
+
+  it('posts optimistically through trackSave and reconciles with the server record', async () => {
+    let resolveCreate!: (m: ChatterMessageRecord) => void
+    const ops = {
+      list: vi.fn(async () => []),
+      create: vi.fn(() => new Promise<ChatterMessageRecord>((resolve) => (resolveCreate = resolve))),
+    }
+    render(
+      <ChatterOpsProvider ops={ops}>
+        <SaveFeedbackHost />
+        <ChatterPanel entity="crm" recordId="1" />
+      </ChatterOpsProvider>,
+    )
+    await screen.findByText('No activity yet.')
+
+    const composer = screen.getByPlaceholderText('Write a message…')
+    fireEvent.change(composer, { target: { value: 'Optimistic note' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+
+    // Immediately visible in the feed and draft cleared before ops.create resolves.
+    expect(screen.getByText('Optimistic note')).toBeInTheDocument()
+    expect(composer).toHaveValue('')
+    expect(screen.queryByText('No activity yet.')).not.toBeInTheDocument()
+    expect(screen.queryByText('me@x.com')).not.toBeInTheDocument()
+    expect(screen.getByText('Saving…')).toBeInTheDocument()
+
+    const createdAt = '2026-01-03T12:00:00Z'
+    resolveCreate({
+      id: 'srv-1',
+      author: 'me@x.com',
+      authorId: 'u3',
+      kind: 'message',
+      body: 'Optimistic note',
+      createdAt,
+    })
+
+    expect(await screen.findByText('me@x.com')).toBeInTheDocument()
+    expect(screen.getAllByText('Optimistic note')).toHaveLength(1)
+    expect(screen.getByText(new Date(createdAt).toLocaleString())).toBeInTheDocument()
+    expect(await screen.findByText('Saved.')).toBeInTheDocument()
+  })
+
+  it('rolls back an optimistic message and restores the draft when untouched on failure', async () => {
+    let rejectCreate!: (err: Error) => void
+    const ops = {
+      list: vi.fn(async () => []),
+      create: vi.fn(() => new Promise<ChatterMessageRecord>((_, reject) => (rejectCreate = reject))),
+    }
+    render(
+      <ChatterOpsProvider ops={ops}>
+        <ChatterPanel entity="crm" recordId="1" />
+      </ChatterOpsProvider>,
+    )
+    await screen.findByText('No activity yet.')
+
+    const composer = screen.getByPlaceholderText('Write a message…')
+    fireEvent.change(composer, { target: { value: 'Unsent optimistic' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+
+    expect(screen.getByText('Unsent optimistic', { selector: 'p' })).toBeInTheDocument()
+    expect(composer).toHaveValue('')
+
+    rejectCreate(new Error('Network down'))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Network down')
+    expect(screen.queryByText('Unsent optimistic', { selector: 'p' })).not.toBeInTheDocument()
+    expect(screen.getByText('No activity yet.')).toBeInTheDocument()
+    expect(composer).toHaveValue('Unsent optimistic')
+    expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled()
+    expect(useSaveFeedbackStore.getState().pending).toBe(0)
+    expect(useSaveFeedbackStore.getState().savedAt).toBeNull()
+  })
+
+  it('rolls back an optimistic message without overwriting a new draft typed while in flight', async () => {
+    let rejectCreate!: (err: Error) => void
+    const ops = {
+      list: vi.fn(async () => []),
+      create: vi.fn(() => new Promise<ChatterMessageRecord>((_, reject) => (rejectCreate = reject))),
+    }
+    render(
+      <ChatterOpsProvider ops={ops}>
+        <ChatterPanel entity="crm" recordId="1" />
+      </ChatterOpsProvider>,
+    )
+    await screen.findByText('No activity yet.')
+
+    const composer = screen.getByPlaceholderText('Write a message…')
+    fireEvent.change(composer, { target: { value: 'First message' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+
+    expect(screen.getByText('First message')).toBeInTheDocument()
+    expect(composer).not.toBeDisabled()
+    fireEvent.change(composer, { target: { value: 'Second draft' } })
+
+    rejectCreate(new Error('Server rejected'))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Server rejected')
+    expect(screen.queryByText('First message')).not.toBeInTheDocument()
+    expect(composer).toHaveValue('Second draft')
+  })
+
+  it('reconciles each concurrent optimistic message without dropping the other', async () => {
+    const resolvers: Array<(m: ChatterMessageRecord) => void> = []
+    const ops = {
+      list: vi.fn(async () => []),
+      create: vi.fn(() => new Promise<ChatterMessageRecord>((resolve) => resolvers.push(resolve))),
+    }
+    render(
+      <ChatterOpsProvider ops={ops}>
+        <ChatterPanel entity="crm" recordId="1" />
+      </ChatterOpsProvider>,
+    )
+    await screen.findByText('No activity yet.')
+
+    const composer = screen.getByPlaceholderText('Write a message…')
+    fireEvent.change(composer, { target: { value: 'First' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+    fireEvent.change(composer, { target: { value: 'Second' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+
+    expect(ops.create).toHaveBeenCalledTimes(2)
+    expect(screen.getByText('First')).toBeInTheDocument()
+    expect(screen.getByText('Second')).toBeInTheDocument()
+
+    resolvers[0]!({
+      id: 'srv-1',
+      author: 'first@x.com',
+      authorId: 'u1',
+      kind: 'message',
+      body: 'First',
+      createdAt: '2026-01-03T12:00:00Z',
+    })
+    expect(await screen.findByText('first@x.com')).toBeInTheDocument()
+    expect(screen.getByText('Second')).toBeInTheDocument()
+
+    resolvers[1]!({
+      id: 'srv-2',
+      author: 'second@x.com',
+      authorId: 'u1',
+      kind: 'message',
+      body: 'Second',
+      createdAt: '2026-01-03T12:01:00Z',
+    })
+    expect(await screen.findByText('second@x.com')).toBeInTheDocument()
+    expect(screen.getByText('First')).toBeInTheDocument()
+    expect(screen.getByText('Second')).toBeInTheDocument()
   })
 })

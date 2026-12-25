@@ -16,6 +16,17 @@ import { useUiStore } from './ui-store'
 import { CHATTER_REFRESH, useEntityRefreshStore } from './entity-refresh-store'
 import { watchRecord } from './presence-store'
 import { ReportChatterEntry } from './report-chatter-entry'
+import { trackSave } from './save-feedback'
+import { useSessionStore } from './session-store'
+import { FeedSkeleton } from './skeletons'
+
+const OPTIMISTIC_PREFIX = 'optimistic:'
+
+interface FeedItem {
+  // Stable React key so reconciling an optimistic message in place never unmounts it or replays .erp-appear.
+  key: string
+  record: ChatterMessageRecord
+}
 
 // The form chatter panel: a per-record activity feed — user-posted messages
 // plus the form's own summary of an edit (renderers.tsx's FormRenderer posts
@@ -162,6 +173,7 @@ function ChatterEntry({ message }: { message: ChatterMessageRecord }) {
 export function ChatterPanel({ entity, recordId }: { entity: string; recordId?: string | null }) {
   const t = useT()
   const ops = useChatterOps()
+  const identity = useSessionStore((s) => s.identity)
   const width = useUiStore((s) => s.chatterWidth)
   const setWidth = useUiStore((s) => s.setChatterWidth)
   const { onMouseDown, onKeyDown } = useHorizontalResize(
@@ -170,29 +182,71 @@ export function ChatterPanel({ entity, recordId }: { entity: string; recordId?: 
     layout.chatterWidthMin,
     layout.chatterWidthMax,
   )
-  const [messages, setMessages] = useState<ChatterMessageRecord[]>([])
+  const recordKey = ops && recordId ? `${entity}\0${recordId}` : null
+  const [loadedKey, setLoadedKey] = useState<string | null>(null)
+  const [messagesState, setMessagesState] = useState<{ key: string | null; items: FeedItem[] }>({
+    key: recordKey,
+    items: [],
+  })
   const [draft, setDraft] = useState('')
-  const [posting, setPosting] = useState(false)
   const [sendError, setSendError] = useState('')
+  const draftRef = useRef('')
+  const optimisticSeq = useRef(0)
+  const recordKeyRef = useRef(recordKey)
+  // Monotonic sequence so a slow ops.list cannot wipe a message created after it started.
+  const feedSeqRef = useRef(0)
+  const recentCreatedRef = useRef<{ key: string; seq: number; record: ChatterMessageRecord }[]>([])
   // Bumped when a report PDF was generated (here, or by anyone: the socket's
   // chatter_refresh frame) or a server step ran: re-read the feed.
   const refresh = useEntityRefreshStore((s) => s.bumps[CHATTER_REFRESH] ?? 0)
 
+  const messages = messagesState.key === recordKey ? messagesState.items : []
+  const loading = recordKey !== null && loadedKey !== recordKey
+
+  function setComposerDraft(value: string) {
+    draftRef.current = value
+    setDraft(value)
+  }
+
   useEffect(() => {
-    if (!ops || !recordId) return
+    recordKeyRef.current = recordKey
+  }, [recordKey])
+
+  useEffect(() => {
+    if (!ops || !recordId || !recordKey) return
     let cancelled = false
+    const startedAt = ++feedSeqRef.current
     ops
       .list(entity, recordId)
       .then((found) => {
-        if (!cancelled) setMessages(found)
+        if (cancelled) return
+        // Preserve in-flight optimistic entries and records created after this list started.
+        const seen = new Set(found.map((m) => m.id))
+        const newer = recentCreatedRef.current
+          .filter((c) => c.key === recordKey && c.seq > startedAt && !seen.has(c.record.id))
+          .map((c) => c.record)
+        recentCreatedRef.current = recentCreatedRef.current.filter((c) => c.key !== recordKey || c.seq > startedAt)
+        setMessagesState((prev) => {
+          const sameKey = prev.key === recordKey ? prev.items : []
+          const existingKeys = new Map(sameKey.map((item) => [item.record.id, item.key]))
+          const pending = sameKey.filter((item) => item.record.id.startsWith(OPTIMISTIC_PREFIX))
+          const merged = [...newer, ...found].map((record) => ({
+            key: existingKeys.get(record.id) ?? record.id,
+            record,
+          }))
+          return { key: recordKey, items: [...pending, ...merged] }
+        })
+        setLoadedKey(recordKey)
       })
       .catch(() => {
-        if (!cancelled) setMessages([])
+        if (cancelled) return
+        setMessagesState((prev) => ({ key: recordKey, items: prev.key === recordKey ? prev.items : [] }))
+        setLoadedKey(recordKey)
       })
     return () => {
       cancelled = true
     }
-  }, [ops, entity, recordId, refresh])
+  }, [ops, entity, recordId, recordKey, refresh])
 
   // Anyone generating a PDF of this record makes Go send this tab a chatter_refresh frame.
   useEffect(() => (ops && recordId ? watchRecord(entity, recordId) : undefined), [ops, entity, recordId])
@@ -200,22 +254,51 @@ export function ChatterPanel({ entity, recordId }: { entity: string; recordId?: 
   if (!ops) return null
 
   async function send() {
-    const body = draft.trim()
-    // A post already in flight owns the composer: a second Ctrl+Enter (or a
-    // Send click racing the first) must not create a duplicate message.
-    if (!ops || !recordId || !body || posting) return
-    setPosting(true)
+    // Read draftRef synchronously so a second Ctrl+Enter in the same tick
+    // after clearing the composer cannot submit the same message twice.
+    const body = draftRef.current.trim()
+    if (!ops || !recordId || !recordKey || !body) return
+    const targetKey = recordKey
+    const tempId = `${OPTIMISTIC_PREFIX}${++optimisticSeq.current}`
+    const optimistic: ChatterMessageRecord = {
+      id: tempId,
+      author: '',
+      authorId: identity?.userId ?? '',
+      kind: 'message',
+      body,
+      createdAt: new Date().toISOString(),
+    }
     setSendError('')
+    setComposerDraft('')
+    setMessagesState((prev) => ({
+      key: targetKey,
+      items: [{ key: tempId, record: optimistic }, ...(prev.key === targetKey ? prev.items : [])],
+    }))
     try {
-      const created = await ops.create(entity, recordId, 'message', body)
-      setMessages((prev) => [created, ...prev])
-      setDraft('')
+      const created = await trackSave(() => ops.create(entity, recordId, 'message', body))
+      recentCreatedRef.current.push({ key: targetKey, seq: ++feedSeqRef.current, record: created })
+      setMessagesState((prev) => {
+        if (prev.key !== targetKey) return prev
+        // Drop any duplicate if a chatter_refresh already fetched the created record.
+        const items = prev.items.flatMap((item) =>
+          item.record.id === tempId
+            ? [{ key: item.key, record: created }]
+            : item.record.id === created.id
+              ? []
+              : [item],
+        )
+        return { key: targetKey, items }
+      })
     } catch (e) {
-      // Keep the draft so the user can retry; surface the failure instead of
-      // dropping the message on an unhandled rejection.
+      setMessagesState((prev) =>
+        prev.key !== targetKey
+          ? prev
+          : { key: targetKey, items: prev.items.filter((item) => item.record.id !== tempId) },
+      )
+      if (recordKeyRef.current !== targetKey) return
+      // Restore the failed draft only if the user hasn't started typing a new one.
+      if (draftRef.current === '') setComposerDraft(body)
       setSendError(e instanceof Error && e.message ? e.message : t('The message could not be sent.'))
-    } finally {
-      setPosting(false)
     }
   }
 
@@ -273,7 +356,7 @@ export function ChatterPanel({ entity, recordId }: { entity: string; recordId?: 
                 type="button"
                 variant="contained"
                 size="small"
-                disabled={!draft.trim() || posting}
+                disabled={!draft.trim()}
                 onClick={() => void send()}
               >
                 {t('Send')}
@@ -295,7 +378,7 @@ export function ChatterPanel({ entity, recordId }: { entity: string; recordId?: 
                 placeholder={t('Write a message…')}
                 value={draft}
                 onChange={(e) => {
-                  setDraft(e.target.value)
+                  setComposerDraft(e.target.value)
                   setSendError('')
                 }}
                 onKeyDown={(e) => {
@@ -304,18 +387,25 @@ export function ChatterPanel({ entity, recordId }: { entity: string; recordId?: 
                     void send()
                   }
                 }}
-                disabled={posting}
               />
               {sendError ? (
                 <Typography variant="body2" color="error" role="alert">
                   {sendError}
                 </Typography>
               ) : null}
-              <Stack spacing={1.5} divider={<Box sx={{ borderTop: 1, borderColor: 'divider' }} />}>
-                {messages.map((m) => (
-                  <ChatterEntry key={m.id} message={m} />
-                ))}
-              </Stack>
+              {loading && messages.length === 0 ? (
+                <FeedSkeleton items={3} label={t('Loading')} />
+              ) : messages.length === 0 ? (
+                <Typography variant="body2" color="text.secondary">
+                  {t('No activity yet.')}
+                </Typography>
+              ) : (
+                <Stack spacing={1.5} divider={<Box sx={{ borderTop: 1, borderColor: 'divider' }} />}>
+                  {messages.map((item) => (
+                    <ChatterEntry key={item.key} message={item.record} />
+                  ))}
+                </Stack>
+              )}
             </Stack>
           )}
         </CardContent>
