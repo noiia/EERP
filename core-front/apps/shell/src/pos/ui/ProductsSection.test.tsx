@@ -98,6 +98,43 @@ describe('ProductsSection', () => {
     expect(useSaveFeedbackStore.getState().pending).toBe(0)
   })
 
+  it('rolls back to the last server-confirmed visibility when rapid double-toggles both fail', async () => {
+    let failFirst!: (e: Error) => void
+    let failSecond!: (e: Error) => void
+    client.setVisibility
+      .mockReturnValueOnce(new Promise<void>((_resolve, reject) => { failFirst = reject }))
+      .mockReturnValueOnce(new Promise<void>((_resolve, reject) => { failSecond = reject }))
+    mount()
+    const miel = await screen.findByRole('switch', { name: 'Miel' })
+    expect(miel).toBeChecked()
+
+    // Click 1 (uncheck) then rapid Click 2 (re-check) before either resolves.
+    fireEvent.click(miel)
+    expect(miel).not.toBeChecked()
+    fireEvent.click(miel)
+    expect(miel).toBeChecked()
+
+    // Even when Click 1 rejects before Click 2, the latest rollback restores the confirmed value (checked).
+    await act(async () => { failFirst(new Error('first failed')) })
+    await act(async () => { failSecond(new Error('second failed')) })
+    expect(miel).toBeChecked()
+    expect(await screen.findByText('second failed')).toBeInTheDocument()
+    expect(screen.queryByText('first failed')).toBeNull()
+    expect(useSaveFeedbackStore.getState().pending).toBe(0)
+  })
+
+  it('surfaces a refreshCatalog rejection without rolling back a committed visibility toggle', async () => {
+    refreshCatalog.mockRejectedValueOnce(new Error('catalog down'))
+    mount()
+    const miel = await screen.findByRole('switch', { name: 'Miel' })
+    expect(miel).toBeChecked()
+
+    await act(async () => { fireEvent.click(miel) })
+    expect(client.setVisibility).toHaveBeenCalledWith('p1', true)
+    expect(await screen.findByText('catalog down')).toBeInTheDocument()
+    expect(miel).not.toBeChecked()
+  })
+
   it('the per-row switch calls the API, updates optimistically and refreshes the catalog once', async () => {
     mount()
     const miel = await screen.findByRole('switch', { name: 'Miel' })

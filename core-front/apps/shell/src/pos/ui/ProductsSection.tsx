@@ -59,6 +59,7 @@ export function ProductsSection({
   const [confirm, setConfirm] = useState<'show' | 'hide' | null>(null)
   const [reload, setReload] = useState(0)
   const toggleSeq = useRef<Map<string, number>>(new Map())
+  const confirmedHiddenRef = useRef<Map<string, boolean | null | undefined>>(new Map())
 
   const fail = (e: unknown) => setError({ code: 'ERROR', message: e instanceof Error ? e.message : String(e) })
 
@@ -85,7 +86,9 @@ export function ProductsSection({
       .then((res) => {
         if (cancelled) return
         const data = unwrapActionResult(res)
-        setRows(data.records as ProductRow[])
+        const records = data.records as ProductRow[]
+        confirmedHiddenRef.current = new Map(records.map((r) => [r.id, r.pos_hidden]))
+        setRows(records)
         setTotal(data.total)
         setTotalEstimated(Boolean(data.totalEstimated))
       })
@@ -102,18 +105,21 @@ export function ProductsSection({
 
   async function toggle(p: ProductRow, onTill: boolean) {
     const nextHidden = !onTill
+    if (!confirmedHiddenRef.current.has(p.id)) confirmedHiddenRef.current.set(p.id, p.pos_hidden)
     const seq = (toggleSeq.current.get(p.id) ?? 0) + 1
     toggleSeq.current.set(p.id, seq)
     setError(null)
     setRows((rs) => rs.map((x) => (x.id === p.id ? { ...x, pos_hidden: nextHidden } : x)))
     try {
       await trackSave(() => client.setVisibility(p.id, nextHidden))
-      void refreshCatalog()
+      confirmedHiddenRef.current.set(p.id, nextHidden)
+      void Promise.resolve(refreshCatalog()).catch(fail)
     } catch (e) {
       if (toggleSeq.current.get(p.id) === seq) {
-        setRows((rs) => rs.map((x) => (x.id === p.id ? { ...x, pos_hidden: p.pos_hidden } : x)))
+        const confirmed = confirmedHiddenRef.current.get(p.id)
+        setRows((rs) => rs.map((x) => (x.id === p.id ? { ...x, pos_hidden: confirmed } : x)))
+        fail(e)
       }
-      fail(e)
     }
   }
 
