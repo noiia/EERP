@@ -47,7 +47,7 @@ export default function RobotsTxtForm({ initial }: { initial: string }) {
   }
 
   return (
-    <Stack spacing={2} sx={{ maxWidth: 720 }}>
+    <Stack spacing={2}>
       <TextField
         inputRef={inputRef}
         label={t('Additional rules')}

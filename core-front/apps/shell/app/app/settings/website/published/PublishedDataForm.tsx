@@ -10,6 +10,7 @@ import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
 import { useT, ViewBanner } from '@eerp/core-front'
 import { savePublished, type PublishedTable } from '@/lib/website-settings'
+import EmptyState from '../EmptyState'
 
 // One card per table the website module declares: which columns the public
 // site may read, and optional "only rows where column = value" filters.
@@ -82,7 +83,7 @@ function TableCard({ table }: { table: PublishedTable }) {
 
 export default function PublishedDataForm({ tables }: { tables: PublishedTable[] }) {
   const t = useT()
-  if (tables.length === 0) return <Typography color="text.secondary">{t('No table is declared for publication.')}</Typography>
+  if (tables.length === 0) return <EmptyState title={t('No table is declared for publication.')} />
   return (
     <Stack spacing={2}>
       {tables.map((tb) => (

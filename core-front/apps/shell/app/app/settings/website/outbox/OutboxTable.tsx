@@ -14,6 +14,7 @@ import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
 import { useT } from '@eerp/core-front'
 import { listOutbox, retryOutbox, type OutboxMail, type OutboxStatus } from '@/lib/website-settings'
+import EmptyState from '../EmptyState'
 
 const COLORS = { pending: 'default', sent: 'success', failed: 'error' } as const
 
@@ -89,8 +90,12 @@ export default function OutboxTable({ initial }: { initial: OutboxMail[] }) {
           <TableBody>
             {mails.length === 0 && (
               <TableRow>
-                <TableCell colSpan={7}>
-                  <Typography color="text.secondary">{t('No outgoing emails.')}</Typography>
+                <TableCell colSpan={7} sx={{ p: 0 }}>
+                  {status ? (
+                    <EmptyState title={t('No matches')} helper={t('Remove the status filter to see more emails.')} />
+                  ) : (
+                    <EmptyState title={t('No outgoing emails.')} />
+                  )}
                 </TableCell>
               </TableRow>
             )}

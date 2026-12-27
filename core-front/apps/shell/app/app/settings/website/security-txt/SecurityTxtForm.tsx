@@ -127,7 +127,7 @@ export default function SecurityTxtForm({ initial }: { initial: SecurityTxt }) {
   )
 
   return (
-    <Stack spacing={2} sx={{ maxWidth: 720 }}>
+    <Stack spacing={2}>
       <TextField
         inputRef={contactsRef}
         label={t('Contacts (one per line)')}

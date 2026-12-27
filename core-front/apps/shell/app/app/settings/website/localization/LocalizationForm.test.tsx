@@ -80,9 +80,10 @@ describe('LocalizationForm', () => {
     expect(saveWebsiteLocalization.mock.calls[0][0]).toMatchObject({ default_currency: '', default_locale: '' })
   })
 
-  it('uses a 720px column, flags a refused currency add, and blocks an invalid rate until cleared', async () => {
-    const { container } = render(<LocalizationForm initial={initial} />)
-    expect(container.firstChild).toHaveStyle({ maxWidth: '720px' })
+  it('flags a refused currency add, and blocks an invalid rate until cleared', async () => {
+    // No width constraint here: the route's SettingsPage variant="column"
+    // owns the 720px column (DESIGN.md: apply page insets once).
+    render(<LocalizationForm initial={initial} />)
     const input = screen.getByLabelText('Add a currency (ISO code)')
     fireEvent.change(input, { target: { value: 'eur' } })
     fireEvent.click(screen.getByRole('button', { name: 'Add' }))

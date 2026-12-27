@@ -91,7 +91,7 @@ export default function LegalForm({ initial }: { initial: LegalNotice }) {
     ))
 
   return (
-    <Stack spacing={2} sx={{ maxWidth: 720 }}>
+    <Stack spacing={2}>
       <Typography variant="h6" component="h2">
         {t('Publisher')}
       </Typography>

@@ -12,6 +12,7 @@ import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
 import { useT } from '@eerp/core-front'
 import { updateWebsiteUser, type WebsiteUser } from '@/lib/website-settings'
+import EmptyState from '../EmptyState'
 
 export default function WebsiteUsersTable({ initial }: { initial: WebsiteUser[] }) {
   const t = useT()
@@ -82,8 +83,8 @@ export default function WebsiteUsersTable({ initial }: { initial: WebsiteUser[] 
         <TableBody>
           {users.length === 0 && (
             <TableRow>
-              <TableCell colSpan={6}>
-                <Typography color="text.secondary">{t('No website users yet.')}</Typography>
+              <TableCell colSpan={6} sx={{ p: 0 }}>
+                <EmptyState title={t('No website users yet.')} />
               </TableCell>
             </TableRow>
           )}

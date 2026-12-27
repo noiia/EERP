@@ -1,7 +1,7 @@
-import Container from '@mui/material/Container'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
 import { T } from '@eerp/core-front'
+import SettingsPage from '@/components/SettingsPage'
 import { requireAuth } from '@/lib/session'
 import { listOutbox } from '@/lib/website-settings'
 import OutboxTable from './OutboxTable'
@@ -12,13 +12,13 @@ export default async function OutboxPage() {
   await requireAuth('/settings/website/outbox')
   const mails = await listOutbox()
   return (
-    <Container maxWidth={false} disableGutters>
+    <SettingsPage variant="wide">
       <Stack spacing={3}>
         <Typography variant="h4" component="h1">
           <T text="Outgoing emails" />
         </Typography>
         <OutboxTable initial={mails} />
       </Stack>
-    </Container>
+    </SettingsPage>
   )
 }

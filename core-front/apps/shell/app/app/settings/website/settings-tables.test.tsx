@@ -188,4 +188,14 @@ describe('OutboxTable', () => {
     await waitFor(() => expect(ws.listOutbox).toHaveBeenCalledWith('sent'))
     await waitFor(() => expect(screen.queryByText('a@x.io')).toBeNull())
   })
+
+  it('says no matches, not no mail, when a status filter empties the table', async () => {
+    ws.listOutbox.mockResolvedValue([])
+    render(<OutboxTable initial={[mail]} />)
+    fireEvent.mouseDown(screen.getByRole('combobox'))
+    fireEvent.click(screen.getByRole('option', { name: 'sent' }))
+    expect(await screen.findByText('No matches')).toBeTruthy()
+    expect(screen.getByText('Remove the status filter to see more emails.')).toBeTruthy()
+    expect(screen.queryByText('No outgoing emails.')).toBeNull()
+  })
 })

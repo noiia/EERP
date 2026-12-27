@@ -77,7 +77,7 @@ export default function RoutingForm({ initial }: { initial: Routing }) {
   )
 
   return (
-    <Stack spacing={2} sx={{ maxWidth: 720 }}>
+    <Stack spacing={2}>
       <RadioGroup value={r.mode} onChange={(e) => { setR({ ...r, mode: e.target.value as Routing['mode'] }); setErrors({}) }}>
         <FormControlLabel value="path" control={<Radio />} label={t('Path — the website lives under the ERP address')} />
         <FormControlLabel value="host" control={<Radio />} label={t('Host — the website has its own domain')} />

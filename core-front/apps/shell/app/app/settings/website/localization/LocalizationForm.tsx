@@ -84,7 +84,7 @@ export default function LocalizationForm({ initial }: { initial: WebsiteLocaliza
   }
 
   return (
-    <Stack spacing={3} sx={{ maxWidth: 720 }}>
+    <Stack spacing={3}>
       <Typography color="text.secondary">
         {t('What a first-time visitor sees. Visitors can change both in the website footer; an account keeps its own choice.')}
       </Typography>
