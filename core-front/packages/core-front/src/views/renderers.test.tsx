@@ -1203,7 +1203,15 @@ describe('EntityView', () => {
       expect(screen.getByRole('link', { name: 'Ada' })).toBeInTheDocument()
     })
 
-    it('row click: a list without formPath never navigates on row click', () => {
+    it('row keyboard: Enter on the focused identifying link does not navigate through onCellKeyDown', () => {
+    render(<EntityView descriptor={crmList} initialData={rows} actions={noopActions as unknown as EntityActions<LeadRow>} />)
+    // The link's own activation (native Enter -> click) is the sole path; the
+    // cell key handler must not also open the record.
+    fireEvent.keyDown(screen.getByRole('link', { name: 'Ada' }), { key: 'Enter' })
+    expect(pushMock).not.toHaveBeenCalled()
+  })
+
+  it('row click: a list without formPath never navigates on row click', () => {
       render(
         <EntityView
           descriptor={{ ...crmList, formPath: undefined }}

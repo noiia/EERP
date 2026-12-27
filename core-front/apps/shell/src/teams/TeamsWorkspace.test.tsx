@@ -210,6 +210,8 @@ describe('TeamsWorkspace', () => {
     })
     await flush()
     expect(await screen.findByRole('heading', { name: 'Groceries' })).toBeInTheDocument()
+    // The successful reload really refetched, rather than serving a cache.
+    expect(listPersonalTodoLists).toHaveBeenCalledTimes(2)
 
     // A later failure keeps the previously loaded list instead of clearing it.
     listPersonalTodoLists.mockRejectedValueOnce(new Error('boom'))
@@ -217,6 +219,8 @@ describe('TeamsWorkspace', () => {
       handleChatFrame({ type: 'todo_list' } as never)
     })
     await flush()
+    // The failing reload was attempted (call count grew), yet the title persists.
+    expect(listPersonalTodoLists).toHaveBeenCalledTimes(3)
     expect(screen.getByRole('heading', { name: 'Groceries' })).toBeInTheDocument()
     expect(screen.queryByText(/this list no longer exists/i)).toBeNull()
   })

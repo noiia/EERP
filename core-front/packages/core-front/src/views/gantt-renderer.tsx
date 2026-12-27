@@ -1735,7 +1735,7 @@ export function GanttRenderer<T extends HasId>({
             <Box
               data-testid="gantt-grid-lines"
               aria-hidden
-              sx={{ gridColumn: 2, gridRow: `2 / span ${Math.max(1, rows.length + msRow)}`, position: 'relative', pointerEvents: 'none', zIndex: 0 }}
+              sx={{ gridColumn: 2, gridRow: `2 / span ${Math.max(1, rows.length + msRow)}`, position: 'relative', pointerEvents: 'none', zIndex: 0, ...(rows.length === 0 ? { minHeight: ROW_H } : {}) }}
             >
               {gridLines(zoom, range.start, totalDays).map((d) => (
                 <Box key={d} sx={{ position: 'absolute', top: 0, bottom: 0, width: '1px', bgcolor: 'divider' }} style={{ left: pct(d) }} />

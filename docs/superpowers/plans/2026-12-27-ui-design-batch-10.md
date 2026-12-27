@@ -431,6 +431,75 @@ Write `.superpowers/sdd/10-batch/progress.md` with per-task commit hashes, repro
 
 Dispatch a fresh reviewer on the base-to-head diff (`5a67569c..HEAD`) against this plan and the spec. Fix any finding, re-run the affected tests, and push again before reporting the batch complete.
 
+## Task 9 audit result
+
+Recorded 2026-12-27 from the final whole-branch review fix wave, so the Task 9
+audit is traceable in git rather than only in the git-ignored ledger. Each
+surface below was inspected against `DESIGN.md` for (a) the `.erp-page` inset
+applied once, (b) 48 px chrome, and (c) page-level overflow, plus bare
+empty/error states. The earlier Task 9 commit (`522dacad`) already routed
+`workflows/page.tsx` through `SettingsPage variant="wide"`, removed the
+redundant inner `maxWidth: 720` from the five website settings forms, and gave
+the published/outbox/users tables shared empty/error states. No further code
+fix was made in this wave: no surface below showed a proven defect of the
+kinds above, and style-only refactors were out of scope.
+
+- `PageEditor` — unchanged. The toolbar explicitly takes no side padding
+  because the ERP layout already insets the page once; the fixed settings
+  panel uses `top: 48` to sit below the dense 48 px top bar, with a spacer so
+  the canvas does not run under it. The `Container maxWidth="lg"` inside
+  `SiteTheme` is the pasteboard mimicking the public site's container width,
+  not a second page inset. Empty layout has a centred hint and error state
+  uses `ViewBanner`; block previews use `Skeleton` / a "Nothing to show yet"
+  empty state. Canvas column uses `minWidth: 0`.
+- `BlockPalette` — unchanged. It is a `Menu` (`width: 340`,
+  `maxHeight: '70vh'`) with dense items; it adds no page padding, fixed
+  height, or page-level width, so there is nothing to duplicate or overflow.
+- `Inspector` (`InspectorHeader` / `InspectorSection`) — unchanged. Panel
+  header is a sticky `px: 2, py: 1.25` row with `minWidth: 0` title and a
+  divider; sections separate with a hairline. No page inset or chrome height
+  of its own.
+- `BlockSettings` — unchanged. Panel content built from `InspectorSection`s
+  and `minmax(0, 1fr)` field grids with `overflowWrap: 'anywhere'` labels.
+  Unpublished-field warnings and publish errors surface through
+  `PublishFields`' `ViewBanner` (warning), not bare text.
+- `FieldDisplaySettings` — unchanged. A `Dialog` (`fullWidth`,
+  `maxWidth="md"`), not a page: no page inset applies. Its grid uses
+  `minmax(0, 1fr) 300px` collapsing to one column below `md`, the icon
+  picker scrolls internally (`maxHeight: 168`, `overflowY: 'auto'`), and its
+  empty/loading states are "No icon matches." and `Skeleton`s; the preview
+  has a "Nothing to show for this field." state.
+- `FormSettings` — unchanged. Panel content in `InspectorSection`s with
+  `p: 1.5` item boxes; rows use `flexWrap: 'wrap'` with `minWidth: 120`
+  controls, so nothing forces page-level overflow.
+- `SearchSettings` — unchanged. Panel content; an empty target list shows
+  "Add a table to search in." and field checkboxes use
+  `repeat(2, minmax(0, 1fr))` with `overflowWrap: 'anywhere'`.
+- `LinkPicker` — unchanged. A stack of `TextField`s only; invalid external
+  URLs get the field's `error` state and helper text. No layout surface.
+- `RecordPicker` — unchanged. A single `Autocomplete` with `loadingText`
+  ("Loading…") and `noOptionsText` ("No records"); a failed fetch stops
+  loading and keeps any previously loaded options instead of clearing them.
+- `WorkflowMap` — unchanged. Rendered inside the already-fixed
+  `SettingsPage variant="wide"` page. The flow canvas is a `Paper` with
+  `minWidth: 0` / `minHeight: 320`, the aside uses
+  `minmax(0, 1fr)` columns at 320 px wide on `md`, save errors use
+  `ViewBanner`, and an empty problem list shows a "No problems found."
+  state with a success icon.
+- `WorkflowDialogs` — unchanged. Standard MUI `Dialog`s (`fullWidth`,
+  `maxWidth="xs"`); busy state disables actions. Dialogs carry no page
+  inset or 48 px page chrome.
+- `workflows/page.tsx` — unchanged in this wave (fixed in `522dacad`).
+  Verified still using `SettingsPage variant="wide"` with a heading, subtitle
+  and `LazyWorkflowMap`; no bare `Container`.
+
+Verification for this audit: the nine existing suites covering these
+surfaces pass (81 tests) — `PageEditor`, `BlockPalette`,
+`FieldDisplaySettings`, `FormSettings`, `SearchSettings`, `LinkPicker`,
+`RecordPicker`, `WorkflowMap`, `WorkflowDialogs`. `Inspector` and
+`BlockSettings` have no dedicated test file; they are exercised through
+`PageEditor.test.tsx` and the settings tests above.
+
 ## Self-review notes
 
 - Spec coverage: items 1–10 map to Tasks 1, 2, 9, 3, 4, 5, 6, 7, 8 respectively; Task 0 preserves the batch-09 plan; Task 10 is the acceptance gate. Non-goals (batch 09 redo, public site, Go beyond `session.go`) are restated in Global Constraints.

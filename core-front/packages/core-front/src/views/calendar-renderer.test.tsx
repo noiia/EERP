@@ -223,9 +223,10 @@ describe('CalendarRenderer', () => {
     // Borderless cells (bg only) blend into the canvas at desktop widths; the
     // divider border is what makes each day tile readable.
     expect(cell).toHaveStyle({ borderWidth: '1px', borderStyle: 'solid' })
-    expect(getComputedStyle(cell).borderColor).not.toBe('rgba(0, 0, 0, 0)')
-    expect(getComputedStyle(cell).backgroundColor).not.toBe('rgba(0, 0, 0, 0)')
-    expect(getComputedStyle(cell).backgroundColor).not.toBe('transparent')
+    // Exact theme tokens as resolved by the theme in effect here: MUI's
+    // default `divider` border and `action.hover` background.
+    expect(getComputedStyle(cell).borderColor).toBe('rgba(0, 0, 0, 0.12)')
+    expect(getComputedStyle(cell).backgroundColor).toBe('rgba(0, 0, 0, 0.04)')
   })
 
   it('clicking a card opens no quick-create dialog (no duplicate creation)', () => {

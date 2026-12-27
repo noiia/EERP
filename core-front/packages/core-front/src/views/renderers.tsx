@@ -1709,6 +1709,15 @@ function TreeRenderer<T extends HasId>({
               formPath
                 ? (params, event) => {
                     if (event.key !== 'Enter') return
+                    // Same guard as onRowClick: Enter on a focused link or
+                    // other interactive element inside the cell activates
+                    // that element itself, so opening here would double-fire.
+                    if (
+                      (event.target as HTMLElement).closest(
+                        'a, button, input, select, textarea, [role="button"], [role="checkbox"], [role="switch"], [role="menuitem"]',
+                      )
+                    )
+                      return
                     event.preventDefault()
                     event.stopPropagation()
                     openRecord(params.id)

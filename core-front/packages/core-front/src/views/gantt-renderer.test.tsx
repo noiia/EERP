@@ -225,6 +225,10 @@ describe('GanttRenderer', () => {
 
   it('draws grid lines with zero rows, in every zoom', () => {
     renderGantt([])
+    // With no rows the overlay's absolutely-positioned children contribute no
+    // height, so the overlay itself must keep one row's height or the lines
+    // collapse to 0 and stay invisible.
+    expect(getComputedStyle(screen.getByTestId('gantt-grid-lines')).minHeight).toBe('32px')
     const lines = () => screen.getByTestId('gantt-grid-lines').children
     expect(lines()).toHaveLength(83)
     fireEvent.click(screen.getByRole('button', { name: 'Day' }))

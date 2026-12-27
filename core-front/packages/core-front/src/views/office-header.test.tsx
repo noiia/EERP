@@ -42,6 +42,15 @@ describe('useAutoHideHeader', () => {
     expect(result.current.shown).toBe(false)
   })
 
+  it('toggle with pinned === true leaves shown true (no visible change)', () => {
+    const { result } = renderHook(() => useAutoHideHeader(true))
+    expect(result.current.shown).toBe(true)
+    act(() => result.current.toggle())
+    expect(result.current.shown).toBe(true)
+    act(() => result.current.toggle())
+    expect(result.current.shown).toBe(true)
+  })
+
   it('toggles from the pull tab', () => {
     const { result } = renderHook(() => useAutoHideHeader(false))
     act(() => result.current.toggle())
