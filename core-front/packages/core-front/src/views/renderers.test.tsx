@@ -1155,22 +1155,65 @@ describe('EntityView', () => {
       expect(pushMock).toHaveBeenCalledWith('/app/crm/c1')
     })
 
-    it('clicking a non-identifying cell does not navigate; clicking the identifying link navigates once', () => {
+    it('row click: clicking a non-identifying cell opens the record', () => {
       render(<EntityView descriptor={crmList} initialData={rows} actions={noopActions as unknown as EntityActions<LeadRow>} />)
-      fireEvent.click(cell('c1', 'status'))
       fireEvent.click(cell('c1', 'total'))
-      expect(pushMock).not.toHaveBeenCalled()
+      expect(pushMock).toHaveBeenCalledTimes(1)
+      expect(pushMock).toHaveBeenCalledWith('/app/crm/c1')
+    })
+
+    it('row click: clicking the identifying link opens the record only once', () => {
+      render(<EntityView descriptor={crmList} initialData={rows} actions={noopActions as unknown as EntityActions<LeadRow>} />)
       fireEvent.click(screen.getByRole('link', { name: 'Ada' }))
       expect(pushMock).toHaveBeenCalledTimes(1)
       expect(pushMock).toHaveBeenCalledWith('/app/crm/c1')
     })
 
-    it('Enter on the status cell does not navigate when the field order is customized', () => {
+    it('row click: clicking the selection checkbox cell does not navigate', () => {
+      render(<EntityView descriptor={crmList} initialData={rows} actions={noopActions as unknown as EntityActions<LeadRow>} />)
+      const row = document.querySelector<HTMLElement>('.MuiDataGrid-row[data-id="c1"]')!
+      fireEvent.click(within(row).getByRole('checkbox'))
+      expect(pushMock).not.toHaveBeenCalled()
+      expect(row.classList.contains('Mui-selected')).toBe(true)
+    })
+
+    it('row click: clicking a nested a or button inside a cell does not navigate', () => {
+      render(<EntityView descriptor={crmList} initialData={rows} actions={noopActions as unknown as EntityActions<LeadRow>} />)
+      const totalCell = cell('c1', 'total')
+      const button = document.createElement('button')
+      button.textContent = 'Nested action'
+      totalCell.appendChild(button)
+      fireEvent.click(button)
+      expect(pushMock).not.toHaveBeenCalled()
+
+      const link = document.createElement('a')
+      link.href = '/nested'
+      link.textContent = 'Nested link'
+      totalCell.appendChild(link)
+      fireEvent.click(link)
+      expect(pushMock).not.toHaveBeenCalled()
+    })
+
+    it('row keyboard: Enter on a non-identifying cell opens the record', () => {
       render(<EntityView descriptor={crmList} initialData={rows} actions={noopActions as unknown as EntityActions<LeadRow>} />)
       fireEvent.keyDown(cell('c1', 'status'), { key: 'Enter' })
-      expect(pushMock).not.toHaveBeenCalled()
+      expect(pushMock).toHaveBeenCalledTimes(1)
+      expect(pushMock).toHaveBeenCalledWith('/app/crm/c1')
       expect(screen.queryByRole('link', { name: 'incoming' })).not.toBeInTheDocument()
       expect(screen.getByRole('link', { name: 'Ada' })).toBeInTheDocument()
+    })
+
+    it('row click: a list without formPath never navigates on row click', () => {
+      render(
+        <EntityView
+          descriptor={{ ...crmList, formPath: undefined }}
+          initialData={rows}
+          actions={noopActions as unknown as EntityActions<LeadRow>}
+        />,
+      )
+      fireEvent.click(cell('c1', 'total'))
+      fireEvent.keyDown(cell('c1', 'total'), { key: 'Enter' })
+      expect(pushMock).not.toHaveBeenCalled()
     })
 
     it('aligns numeric cells and headers to the end with tabular digits and keeps long totals whole', () => {

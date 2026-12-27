@@ -1523,10 +1523,10 @@ function TreeRenderer<T extends HasId>({
       const orderedFields = layoutFieldOrder(normalizeLayout(descriptor))
         .map((name) => fieldsByName.get(name))
         .filter((f): f is FieldDescriptor => f != null && f.type !== 'geo')
-      // Only navigable rows open a record, through the first visible
-      // identifying cell: the layout's title field when one is designated,
-      // else the first visible column. A status (or any other) column that
-      // happens to come first is never the route.
+      // The identifying cell is a visual affordance for the row's route:
+      // the layout's title field when one is designated, else the first
+      // visible column. Activation itself lives on the whole row (onRowClick
+      // below), not on this cell alone.
       const identifyingField =
         orderedFields.find((f) => f.name === titleFieldName(normalizeLayout(descriptor)))?.name ?? orderedFields[0]?.name
       const openRecord = (id: string | number) => {
@@ -1609,11 +1609,13 @@ function TreeRenderer<T extends HasId>({
               )
             }
           }
-          // The identifying cell is the row's keyboard/pointer route: an
+          // The identifying cell marks the row's route visually: an
           // underlined primary link, tabbable through the grid's own cell
           // focus (tabIndex -1, so it adds no second tab stop). Special
-          // renderCells above keep their own presentation; Enter/click on
-          // the cell still open the record via the handlers below.
+          // renderCells above keep their own presentation. Row activation
+          // lives in onRowClick below; this link's own onClick is the sole
+          // handler when it is the click target, because the row handler
+          // skips targets inside an `a`.
           if (isIdentifying && !col.renderCell) {
             col.renderCell = (params) => (
               <Typography
@@ -1688,28 +1690,25 @@ function TreeRenderer<T extends HasId>({
             disableRowSelectionOnClick
             rowSelectionModel={selectionModel}
             onRowSelectionModelChange={setSelectionModel}
-            // Activation lives on the identifying cell only, never the row:
-            // checkbox clicks and Space keep selecting (the selection model
-            // is untouched), and nested controls inside a cell are never
-            // treated as row navigation, so a link click cannot double-fire.
-            onCellClick={
-              formPath
-                ? (params, event) => {
-                    if (params.field !== identifyingField) return
-                    if (
-                      (event.target as HTMLElement).closest(
-                        'a, button, input, select, textarea, [role="button"], [role="checkbox"], [role="switch"], [role="menuitem"]',
-                      )
-                    )
-                      return
-                    openRecord(params.id)
-                  }
-                : undefined
-            }
+            // Activation lives on the whole row: checkbox clicks and Space
+            // keep selecting (the selection model is untouched, via
+            // disableRowSelectionOnClick above), and nested controls inside
+            // a cell are never treated as row navigation, so a link click
+            // cannot double-fire through the row handler.
+            onRowClick={(params, event) => {
+              if (!formPath) return
+              if (
+                (event.target as HTMLElement).closest(
+                  'a, button, input, select, textarea, [role="button"], [role="checkbox"], [role="switch"], [role="menuitem"]',
+                )
+              )
+                return
+              openRecord(params.id)
+            }}
             onCellKeyDown={
               formPath
                 ? (params, event) => {
-                    if (params.field !== identifyingField || event.key !== 'Enter') return
+                    if (event.key !== 'Enter') return
                     event.preventDefault()
                     event.stopPropagation()
                     openRecord(params.id)
