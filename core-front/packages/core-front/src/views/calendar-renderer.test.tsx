@@ -215,6 +215,19 @@ describe('CalendarRenderer', () => {
     expect(groups[groups.length - 1]).toHaveAttribute('aria-label', iso(thisYear, thisMonth, groups.length))
   })
 
+  it('delimits desktop day cells with a divider border over a tinted background', () => {
+    render(
+      <CalendarRenderer descriptor={descriptor} initialData={records} actions={actions} dateField="due_date" />,
+    )
+    const cell = screen.getByRole('group', { name: day15 })
+    // Borderless cells (bg only) blend into the canvas at desktop widths; the
+    // divider border is what makes each day tile readable.
+    expect(cell).toHaveStyle({ borderWidth: '1px', borderStyle: 'solid' })
+    expect(getComputedStyle(cell).borderColor).not.toBe('rgba(0, 0, 0, 0)')
+    expect(getComputedStyle(cell).backgroundColor).not.toBe('rgba(0, 0, 0, 0)')
+    expect(getComputedStyle(cell).backgroundColor).not.toBe('transparent')
+  })
+
   it('clicking a card opens no quick-create dialog (no duplicate creation)', () => {
     quickMock.canCreate = true
     quickMock.open.mockReset()

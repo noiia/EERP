@@ -441,6 +441,8 @@ export function CalendarRenderer<T extends HasId>({
                     minHeight: 72,
                     cursor: quick.canCreate ? 'cell' : undefined,
                     bgcolor: 'action.hover',
+                    border: 1,
+                    borderColor: 'divider',
                     borderRadius: 1,
                     p: 0.5,
                   }}
