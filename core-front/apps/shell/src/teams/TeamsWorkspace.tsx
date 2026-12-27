@@ -89,14 +89,18 @@ export function TeamsWorkspace({ teamId, view }: { teamId?: string; view: Worksp
     setTodosRead((s) => (s.has(scope) ? s : new Set(s).add(scope)))
   const reloadTodos = useCallback(() => {
     listPersonalTodoLists()
-      .then(setMyTodos)
-      .catch(() => setMyTodos([]))
-      .finally(() => markRead('me'))
+      .then((lists) => {
+        setMyTodos(lists)
+        markRead('me')
+      })
+      .catch(() => {})
     if (teamId)
       listTeamTodoLists(teamId)
-        .then(setTeamTodos)
-        .catch(() => setTeamTodos([]))
-        .finally(() => markRead(teamId))
+        .then((lists) => {
+          setTeamTodos(lists)
+          markRead(teamId)
+        })
+        .catch(() => {})
     else setTeamTodos([])
   }, [teamId])
 
@@ -182,8 +186,9 @@ export function TeamsWorkspace({ teamId, view }: { teamId?: string; view: Worksp
   }, [teamId, view.kind, view.id])
 
   const direct = view.kind === 'direct' ? directs.find((d) => d.id === view.id) : undefined
-  const todo =
-    view.kind === 'todo' ? (teamId ? teamTodos : myTodos).find((l) => l.id === view.id) : undefined
+  const todo = (view.kind === 'todo' ? [...myTodos, ...teamTodos] : []).find(
+    (l) => l.id === view.id,
+  )
   const channel = view.kind === 'channel' ? channels.find((c) => c.id === view.id) : undefined
   const candidates = (
     direct

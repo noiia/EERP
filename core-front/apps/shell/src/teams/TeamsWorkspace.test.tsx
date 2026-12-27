@@ -4,6 +4,10 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), prefetch: vi.fn() }) }))
 const listDirect = vi.fn()
 const listMessages = vi.fn()
+const listPersonalTodoLists = vi.fn()
+const listTeamTodoLists = vi.fn()
+const personalTodoList = { id: 'l2', team_id: null, owner_id: 'u1', name: 'Groceries', position: 0 }
+const teamTodoList = { id: 'l1', team_id: 't1', owner_id: 'u1', name: 'Sprint', position: 0 }
 vi.mock('./client', () => ({
   getTeam: () =>
     Promise.resolve({
@@ -22,10 +26,8 @@ vi.mock('./client', () => ({
       { id: 'c2', team_id: 't1', kind: 'channel', name: 'random', unread: 1 },
     ]),
   listDirect: () => listDirect(),
-  listTeamTodoLists: () =>
-    Promise.resolve([{ id: 'l1', team_id: 't1', owner_id: 'u1', name: 'Sprint', position: 0 }]),
-  listPersonalTodoLists: () =>
-    Promise.resolve([{ id: 'l2', team_id: null, owner_id: 'u1', name: 'Groceries', position: 0 }]),
+  listTeamTodoLists: () => listTeamTodoLists(),
+  listPersonalTodoLists: () => listPersonalTodoLists(),
   listTodoItems: () => Promise.resolve([]),
   listShared: () => Promise.reject(Object.assign(new Error(''), { status: 404 })),
   listFiles: (_t: string, folder?: string) =>
@@ -90,6 +92,8 @@ describe('TeamsWorkspace', () => {
     useChatStore.setState({ open: null, messages: {}, hasMore: {}, unread: {} })
     listDirect.mockReset().mockResolvedValue([])
     listMessages.mockReset().mockResolvedValue([])
+    listPersonalTodoLists.mockReset().mockResolvedValue([personalTodoList])
+    listTeamTodoLists.mockReset().mockResolvedValue([teamTodoList])
   })
 
   it('re-reads the sidebar and the open channel when the live socket reconnects', async () => {
@@ -178,6 +182,48 @@ describe('TeamsWorkspace', () => {
   it('opens a personal to-do list', async () => {
     render(<TeamsWorkspace view={{ kind: 'todo', id: 'l2' }} />)
     expect(await screen.findByRole('heading', { name: 'Groceries' })).toBeInTheDocument()
+  })
+
+  it('finds a personal to-do list even when a residual team is set', async () => {
+    render(<TeamsWorkspace teamId="t1" view={{ kind: 'todo', id: 'l2' }} />)
+    expect(await screen.findByRole('heading', { name: 'Groceries' })).toBeInTheDocument()
+    expect(screen.queryByText(/this list no longer exists/i)).toBeNull()
+  })
+
+  it('keeps previously loaded personal lists and stays loading when a reload fails', async () => {
+    const flush = async () =>
+      act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      })
+    listPersonalTodoLists.mockRejectedValueOnce(new Error('boom'))
+    render(<TeamsWorkspace view={{ kind: 'todo', id: 'l2' }} />)
+    await waitFor(() => expect(listPersonalTodoLists).toHaveBeenCalledTimes(1))
+    await flush()
+    // A failed first fetch must not mark the scope read: still loading, not gone.
+    expect(screen.getByText(/loading…/i)).toBeInTheDocument()
+    expect(screen.queryByText(/this list no longer exists/i)).toBeNull()
+
+    // A later successful reload loads the list.
+    listPersonalTodoLists.mockResolvedValue([personalTodoList])
+    await act(async () => {
+      handleChatFrame({ type: 'todo_list' } as never)
+    })
+    await flush()
+    expect(await screen.findByRole('heading', { name: 'Groceries' })).toBeInTheDocument()
+
+    // A later failure keeps the previously loaded list instead of clearing it.
+    listPersonalTodoLists.mockRejectedValueOnce(new Error('boom'))
+    await act(async () => {
+      handleChatFrame({ type: 'todo_list' } as never)
+    })
+    await flush()
+    expect(screen.getByRole('heading', { name: 'Groceries' })).toBeInTheDocument()
+    expect(screen.queryByText(/this list no longer exists/i)).toBeNull()
+  })
+
+  it('still says the list is gone when both fetches succeed and the id is absent everywhere', async () => {
+    render(<TeamsWorkspace teamId="t1" view={{ kind: 'todo', id: 'gone' }} />)
+    expect(await screen.findByText(/this list no longer exists/i)).toBeInTheDocument()
   })
 
   it('names the files page after the team', async () => {
