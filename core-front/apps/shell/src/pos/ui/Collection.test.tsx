@@ -162,6 +162,23 @@ describe('Collection', () => {
     expect(total()).toBe('16,00 €')
   })
 
+  it('renders the quantity field full width with dense margin and top padding in the dialog', () => {
+    render(<Harness />)
+    fireEvent.click(tile(/^Miel/))
+    fireEvent.click(screen.getByRole('button', { name: /Edit quantity.*Miel/ }))
+    const field = screen.getByRole('spinbutton').closest('.MuiTextField-root')
+    expect(field).not.toBeNull()
+    expect(field).toHaveClass('MuiFormControl-fullWidth')
+    expect(field).toHaveClass('MuiFormControl-marginDense')
+    const content = field!.closest('.MuiDialogContent-root')
+    expect(content).not.toBeNull()
+    // jsdom reports 0px for DialogContent padding via getComputedStyle, so check
+    // the generated Emotion rule for the content's css-* class instead.
+    const styles = Array.from(document.querySelectorAll('style')).map((el) => el.textContent ?? '').join('\n')
+    expect([...content!.classList].filter((c) => c.startsWith('css-'))
+      .some((cls) => new RegExp(`\\.${cls}[^{]*\\{[^}]*padding-top:\\s*16px`).test(styles))).toBe(true)
+  })
+
   it('setting a quantity to zero through the accessible edit removes the line', async () => {
     render(<Harness />)
     fireEvent.click(tile(/^Miel/))

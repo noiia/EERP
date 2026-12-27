@@ -102,8 +102,8 @@ function Basket({ boot, basket, onChange, onPay }: { boot: Bootstrap; basket: Ba
       </Stack>
       <Dialog open={editing !== null} onClose={() => setEditing(null)}>
         <DialogTitle><T text="Quantity" /></DialogTitle>
-        <DialogContent>
-          <TextField type="number" label={t('Quantity')} value={qty} autoFocus onChange={(e) => setQty(e.target.value)} slotProps={{ htmlInput: { ref: qtyInput, min: 0, inputMode: 'numeric', style: { fontSize: 28 } } }} />
+        <DialogContent sx={{ pt: 2 }}>
+          <TextField fullWidth margin="dense" type="number" label={t('Quantity')} value={qty} autoFocus onChange={(e) => setQty(e.target.value)} slotProps={{ htmlInput: { ref: qtyInput, min: 0, inputMode: 'numeric', style: { fontSize: 28 } } }} />
         </DialogContent>
         <DialogActions>
           <Button sx={{ minHeight: TOUCH }} onClick={() => setEditing(null)}><T text="Cancel" /></Button>
