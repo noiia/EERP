@@ -219,6 +219,16 @@ describe('OfficeDialog header actions', () => {
   })
 })
 
+describe('OfficeDialog width', () => {
+  it('gives the viewer the full dialog width, uncapped by the sm dialog width', async () => {
+    await session(false)
+    const paper = document.querySelector('.MuiDialog-paper')
+    expect(paper).not.toBeNull()
+    expect(paper!.className).toContain('MuiDialog-paperWidthFalse')
+    expect(paper!.className).not.toContain('MuiDialog-paperWidthSm')
+  })
+})
+
 describe('OfficeDialog auto-hiding bar', () => {
   const bar = () => screen.getByRole('region', { name: 'Document bar' })
 

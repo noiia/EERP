@@ -65,15 +65,38 @@ describe('useAutoHideHeader', () => {
     expect(result.current.shown).toBe(false)
   })
 
-  it('a toggle keeps the bar shown past a pending hide', () => {
+  it('a toggle hides despite a pending hide, and the next toggle re-shows it', () => {
     const { result } = renderHook(() => useAutoHideHeader(false))
     act(() => result.current.reveal())
     act(() => result.current.scheduleHide())
     act(() => result.current.toggle())
+    expect(result.current.shown).toBe(false)
     act(() => vi.advanceTimersByTime(600))
+    expect(result.current.shown).toBe(false)
+    act(() => result.current.toggle())
+    expect(result.current.shown).toBe(true)
+    act(() => vi.advanceTimersByTime(600))
+    expect(result.current.shown).toBe(true)
+  })
+
+  it('hides from the pull tab while the pointer is over the bar', () => {
+    const { result } = renderHook(() => useAutoHideHeader(false))
+    act(() => result.current.reveal())
     expect(result.current.shown).toBe(true)
     act(() => result.current.toggle())
     expect(result.current.shown).toBe(false)
+    act(() => result.current.toggle())
+    expect(result.current.shown).toBe(true)
+  })
+
+  it('hides from the pull tab while the bar holds keyboard focus', () => {
+    const { result } = renderHook(() => useAutoHideHeader(false))
+    act(() => result.current.focusProps.onFocus())
+    expect(result.current.shown).toBe(true)
+    act(() => result.current.toggle())
+    expect(result.current.shown).toBe(false)
+    act(() => result.current.toggle())
+    expect(result.current.shown).toBe(true)
   })
 
   it('leaves no timer behind on unmount', () => {
