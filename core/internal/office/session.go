@@ -47,7 +47,7 @@ func (s *Service) Session(c *echo.Context) error {
 	}
 	editor := map[string]any{"mode": mode, "lang": "en", "user": profile,
 		"coEditing":     map[string]any{"mode": "fast", "change": true},
-		"customization": map[string]any{"autosave": true, "forcesave": false, "compactHeader": true, "help": false, "goback": map[string]bool{"requestClose": true}}}
+		"customization": map[string]any{"autosave": true, "forcesave": false, "compactHeader": true, "help": false, "close": true}}
 	if lang := c.QueryParam("lang"); lang == "fr" || lang == "en" {
 		editor["lang"] = lang
 	}
