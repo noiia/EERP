@@ -195,25 +195,22 @@ describe('GanttRenderer', () => {
     expect(range()).toBe(`${new Date(2026, 3, 1).toLocaleDateString()} – ${new Date(2026, 8, 30).toLocaleDateString()}`)
   })
 
-  it('the slider and a drag on the empty timeline move it by single days', () => {
+  it('a drag on the empty timeline moves it by single days', () => {
     sizeTrack()
     renderGantt()
     fireEvent.click(screen.getByRole('button', { name: 'Day' })) // 100px per day
     // The toolbar range (h6), not a bar's printed dates.
     const range = () => screen.getByText(/–/, { selector: 'h6' }).textContent
-    const slider = screen.getByRole('slider', { name: 'Timeline position' })
-    fireEvent.change(slider, { target: { value: 3 } })
-    expect(range()).toBe(`${new Date(2026, 2, 5).toLocaleDateString()} – ${new Date(2026, 2, 18).toLocaleDateString()}`)
     // Dragging the track 200px right shows two days earlier; no quick create on release.
     drag(screen.getByTestId('gantt-row-track-1'), 200)
-    expect(range()).toBe(`${new Date(2026, 2, 3).toLocaleDateString()} – ${new Date(2026, 2, 16).toLocaleDateString()}`)
+    expect(range()).toBe(`${new Date(2026, 1, 28).toLocaleDateString()} – ${new Date(2026, 2, 13).toLocaleDateString()}`)
     // A drag on a bar moves the bar, not the timeline.
     drag(screen.getByTestId('gantt-bar-1'), 100)
-    expect(range()).toBe(`${new Date(2026, 2, 3).toLocaleDateString()} – ${new Date(2026, 2, 16).toLocaleDateString()}`)
+    expect(range()).toBe(`${new Date(2026, 1, 28).toLocaleDateString()} – ${new Date(2026, 2, 13).toLocaleDateString()}`)
     expect(update).toHaveBeenCalledWith('1', { date_start: '2026-03-03', deadline: '2026-03-09' })
     // Month zoom over a mid-month start still draws its 8 lines per month inside the range.
     fireEvent.click(screen.getByRole('button', { name: 'Month' }))
-    expect(range()).toBe(`${new Date(2026, 2, 1).toLocaleDateString()} – ${new Date(2026, 7, 31).toLocaleDateString()}`)
+    expect(range()).toBe(`${new Date(2026, 1, 1).toLocaleDateString()} – ${new Date(2026, 6, 31).toLocaleDateString()}`)
   })
 
   it('draws a grey line per day, or 8 per month in Month zoom', () => {
@@ -224,6 +221,25 @@ describe('GanttRenderer', () => {
     expect(lines()).toHaveLength(13)
     fireEvent.click(screen.getByRole('button', { name: 'Month' }))
     expect(lines()).toHaveLength(6 * 8 - 1) // the range's left edge draws none
+  })
+
+  it('draws grid lines with zero rows, in every zoom', () => {
+    renderGantt([])
+    const lines = () => screen.getByTestId('gantt-grid-lines').children
+    expect(lines()).toHaveLength(83)
+    fireEvent.click(screen.getByRole('button', { name: 'Day' }))
+    expect(lines()).toHaveLength(13)
+    fireEvent.click(screen.getByRole('button', { name: 'Month' }))
+    expect(lines()).toHaveLength(6 * 8 - 1)
+  })
+
+  it('renders no bottom timeline slider or adjust-dates section, keeping the Previous/Next/Today toolbar', () => {
+    renderGantt()
+    expect(screen.queryByRole('slider', { name: 'Timeline position' })).toBeNull()
+    expect(screen.queryByTestId('gantt-adjust')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Previous period' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Today' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Next period' })).toBeInTheDocument()
   })
 
   it('labels rows with the title field, not the layout\'s first field', () => {
@@ -277,7 +293,7 @@ describe('GanttRenderer', () => {
 
   it('a label click opens the record form', () => {
     renderGantt()
-    // The row label, not the Adjust dates section's record name.
+    // The row label.
     fireEvent.click(within(screen.getByTestId('gantt-row-1')).getByRole('button', { name: 'Alpha' }))
     expect(pushMock).toHaveBeenCalledWith('/app/tasks/1')
   })
@@ -824,56 +840,8 @@ describe('GanttRenderer', () => {
     })
   })
 
-  describe('accessible date controls', () => {
+  describe('drag cancellation and pinned markers', () => {
     const gamma: Task = { id: '3', name: 'Gamma', date_start: '2026-03-09', deadline: '2026-03-10' }
-    const adjust = (id: string, mode: string, dir: string) => screen.getByTestId(`gantt-adjust-${id}-${mode}-${dir}`)
-
-    it('offers 44px move and resize controls outside the drawing, hidden without write permission', () => {
-      renderGantt()
-      const section = screen.getByTestId('gantt-adjust')
-      // Outside the drawing: the section is not inside the grid holding the track.
-      expect(screen.getByTestId('gantt-track').parentElement!.contains(section)).toBe(false)
-      for (const mode of ['move', 'start', 'end']) {
-        for (const dir of ['earlier', 'later']) {
-          const btn = adjust('1', mode, dir)
-          expect(btn).toHaveStyle({ width: '44px', height: '44px' })
-          expect(btn).toHaveAccessibleName(new RegExp(`${mode[0].toUpperCase() + mode.slice(1)} Alpha 1 day ${dir}`))
-        }
-      }
-      expect(screen.getByRole('region', { name: 'Adjust dates' })).toBeInTheDocument()
-      cleanup()
-      grant(false)
-      renderGantt()
-      expect(screen.queryByTestId('gantt-adjust')).toBeNull()
-    })
-
-    it('the controls write the same patches as keyboard and drag, clamped', async () => {
-      renderGantt()
-      fireEvent.click(adjust('1', 'move', 'later'))
-      await waitFor(() => expect(update).toHaveBeenCalledWith('1', { date_start: '2026-03-03', deadline: '2026-03-09' }))
-      fireEvent.click(adjust('1', 'end', 'earlier'))
-      await waitFor(() => expect(update).toHaveBeenLastCalledWith('1', { deadline: '2026-03-08' }))
-      fireEvent.click(adjust('1', 'start', 'later'))
-      await waitFor(() => expect(update).toHaveBeenLastCalledWith('1', { date_start: '2026-03-04' }))
-      // A one-day bar cannot shrink: end earlier than the start writes nothing.
-      cleanup()
-      const before = update.mock.calls.length
-      renderGantt([{ id: '1', name: 'Alpha', date_start: '2026-03-03', deadline: '2026-03-03' }])
-      fireEvent.click(adjust('1', 'end', 'earlier'))
-      fireEvent.click(adjust('1', 'start', 'later'))
-      expect(update.mock.calls.length).toBe(before)
-    })
-
-    it('ignores further control presses while a write for the record is pending', async () => {
-      let resolve!: (v: Task) => void
-      update.mockImplementationOnce(() => new Promise<Task>((res) => { resolve = res }))
-      renderGantt()
-      fireEvent.click(adjust('1', 'move', 'later'))
-      fireEvent.click(adjust('1', 'move', 'later'))
-      expect(update).toHaveBeenCalledTimes(1)
-      resolve({ id: '1', name: 'Alpha', date_start: '2026-03-03', deadline: '2026-03-09' })
-      await waitFor(() => expect(adjust('1', 'move', 'later')).toBeInTheDocument())
-    })
 
     it('a cancelled handle drag and a cancelled place drag write zero times', () => {
       sizeTrack()

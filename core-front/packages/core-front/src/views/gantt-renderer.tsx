@@ -15,7 +15,6 @@ import Menu from '@mui/material/Menu'
 import MenuItem from '@mui/material/MenuItem'
 import Popover from '@mui/material/Popover'
 import Select from '@mui/material/Select'
-import Slider from '@mui/material/Slider'
 import Stack from '@mui/material/Stack'
 import ToggleButton from '@mui/material/ToggleButton'
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup'
@@ -379,13 +378,6 @@ export function GanttRenderer<T extends HasId>({
   const [exportSpan, setExportSpan] = useState<{ first: Date; last: Date } | null>(null)
   const range = exportSpan ? spanRange(zoom, exportSpan.first, exportSpan.last) : viewRange(zoom, anchor, phone)
   const totalDays = dayDiff(range.end, range.start)
-  // The slider spans one view either side of its base; moving out of that (Today, Previous…) recenters it.
-  const [sliderBase, setSliderBase] = useState(range.start)
-  let sliderValue = dayDiff(range.start, sliderBase)
-  if (!exportSpan && Math.abs(sliderValue) > totalDays) {
-    setSliderBase(range.start)
-    sliderValue = 0
-  }
   const fromIso = isoDate(range.start)
   const untilIso = isoDate(range.end)
 
@@ -709,14 +701,6 @@ export function GanttRenderer<T extends HasId>({
     if (mode !== 'end') patch[startField] = shiftValue(String(values[startField]), delta, startDatetime)
     if (mode !== 'start') patch[endField] = shiftValue(String(values[endField]), delta, endDatetime)
     commit(values, row.record.id, patch, mode !== 'start')
-  }
-
-  /** The accessible equivalent of a drag, outside the drawing: the same
-   * guarded `shiftRow` path (pending guard, clamping, commit, history), so a
-   * touch or keyboard user gets the move/resize without the fine handles. */
-  function adjustRow(row: { record: T; s: number; e: number }, mode: DragMode, delta: number) {
-    if (!canWrite || pendingRef.current.has(row.record.id)) return
-    shiftRow(row, mode, delta)
   }
 
   /** Schedules an Unscheduled record from `day`: its end is kept when not
@@ -1748,17 +1732,15 @@ export function GanttRenderer<T extends HasId>({
                 </Box>
               </>
             ) : null}
-            {rows.length > 0 ? (
-              <Box
-                data-testid="gantt-grid-lines"
-                aria-hidden
-                sx={{ gridColumn: 2, gridRow: `2 / span ${rows.length + msRow}`, position: 'relative', pointerEvents: 'none' }}
-              >
-                {gridLines(zoom, range.start, totalDays).map((d) => (
-                  <Box key={d} sx={{ position: 'absolute', top: 0, bottom: 0, width: '1px', bgcolor: 'divider' }} style={{ left: pct(d) }} />
-                ))}
-              </Box>
-            ) : null}
+            <Box
+              data-testid="gantt-grid-lines"
+              aria-hidden
+              sx={{ gridColumn: 2, gridRow: `2 / span ${Math.max(1, rows.length + msRow)}`, position: 'relative', pointerEvents: 'none', zIndex: 0 }}
+            >
+              {gridLines(zoom, range.start, totalDays).map((d) => (
+                <Box key={d} sx={{ position: 'absolute', top: 0, bottom: 0, width: '1px', bgcolor: 'divider' }} style={{ left: pct(d) }} />
+              ))}
+            </Box>
             {rows.map((row, i) => (
               <Box key={row.record.id} data-testid={`gantt-row-${row.record.id}`} sx={{ display: 'contents' }}>
                 <Box sx={{ gridColumn: 1, gridRow: i + 2 + msRow, display: 'flex', alignItems: 'center', minWidth: 0, pl: tree[i].depth * (phone ? 0.75 : 1.5) }}>
@@ -1924,52 +1906,6 @@ export function GanttRenderer<T extends HasId>({
             ) : null}
           </Box>
           </LegendFrame>
-          <Box sx={{ display: 'grid', gridTemplateColumns: phone ? '88px minmax(0, 1fr)' : 'minmax(96px, 200px) minmax(0, 1fr)', px: 1 }}>
-            <Slider
-              size="small"
-              aria-label={t('Timeline position')}
-              min={-totalDays}
-              max={totalDays}
-              value={sliderValue}
-              track={false}
-              valueLabelDisplay="auto"
-              valueLabelFormat={(v) => addDays(sliderBase, v).toLocaleDateString()}
-              onChange={(_e, v) => setAnchor(addDays(sliderBase, v as number))}
-              sx={{ gridColumn: 2 }}
-            />
-          </Box>
-          {/* 44px date/resize controls outside the drawing: the drag handles
-              are a few pixels wide, so the same guarded operations get a
-              touch-sized equivalent here instead of enlarging the bars. */}
-          {canWrite && !exportSpan && rows.length > 0 ? (
-            <Box data-testid="gantt-adjust" role="region" aria-label={t('Adjust dates')} sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, mt: 1 }}>
-              {rows.map((row) => (
-                <Box key={row.record.id} sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
-                  <Typography variant="body2" sx={{ minWidth: 96, maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {label(row.record)}
-                  </Typography>
-                  {(['move', 'start', 'end'] as const).map((mode) => (
-                    <Box key={mode} sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-                      <Typography variant="caption" color="text.secondary" sx={{ fontWeight: 600 }}>
-                        {t(mode === 'move' ? 'Move' : mode === 'start' ? 'Start' : 'End')}
-                      </Typography>
-                      {([-1, 1] as const).map((delta) => (
-                        <IconButton
-                          key={delta}
-                          data-testid={`gantt-adjust-${row.record.id}-${mode}-${delta < 0 ? 'earlier' : 'later'}`}
-                          aria-label={`${t(mode === 'move' ? 'Move' : mode === 'start' ? 'Start' : 'End')} ${label(row.record)} ${t(delta < 0 ? '1 day earlier' : '1 day later')}`}
-                          onClick={() => adjustRow(row, mode, delta)}
-                          sx={{ width: 44, height: 44 }}
-                        >
-                          <FontAwesomeIcon icon={byPrefixAndName.fas[delta < 0 ? 'chevron-left' : 'chevron-right']} />
-                        </IconButton>
-                      ))}
-                    </Box>
-                  ))}
-                </Box>
-              ))}
-            </Box>
-          ) : null}
         </Box>
 
         {wizard?.mode === 'edit' ? (
