@@ -36,10 +36,10 @@ export default function WebsiteHub() {
             <Box
               sx={{
                 display: 'grid',
-                gap: 1,
+                gap: 2,
                 gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
                 [mobileMediaQuery]: {
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
                 },
               }}
             >

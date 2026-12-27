@@ -18,6 +18,17 @@ describe('WebsiteHub', () => {
     )
   })
 
+  it('spaces hub tiles 16px apart with a 300px minimum tile width', () => {
+    render(<WebsiteHub />)
+    const link = screen.getAllByRole('link')[0]
+    const grid = link.parentElement!
+    expect(getComputedStyle(grid).gap).toBe('16px')
+    const cssText = Array.from(document.querySelectorAll('style'))
+      .map((s) => s.textContent ?? '')
+      .join('\n')
+    expect(cssText).toContain('repeat(auto-fit, minmax(300px, 1fr))')
+  })
+
   it('renders link rows, not cards, with a 56px minimum height, FA7 icons, and wrapping labels', () => {
     render(<WebsiteHub />)
     const links = screen.getAllByRole('link')

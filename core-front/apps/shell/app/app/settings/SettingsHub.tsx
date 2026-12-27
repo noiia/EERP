@@ -49,10 +49,10 @@ export default function SettingsHub({
       <Box
         sx={{
           display: 'grid',
-          gap: 1,
+          gap: 2,
           gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
           [mobileMediaQuery]: {
-            gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
           },
         }}
       >
@@ -109,9 +109,6 @@ export default function SettingsHub({
             <Box sx={{ minWidth: 0 }}>
               <Typography variant="subtitle1" sx={{ overflowWrap: 'anywhere' }}>
                 {t(section.title)}
-              </Typography>
-              <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
-                {t(section.description)}
               </Typography>
             </Box>
           </Link>

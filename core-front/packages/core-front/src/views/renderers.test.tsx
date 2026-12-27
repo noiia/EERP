@@ -2915,6 +2915,26 @@ describe('EntityView', () => {
     expect(container?.className).toContain('MuiBox-root')
   })
 
+  it('spaces dashboard tiles 16px apart with a 300px minimum tile width', () => {
+    const dashDescriptor: ViewDescriptor<Contact> = { ...formDescriptor, viewType: 'dashboard' }
+    render(
+      <EntityView
+        descriptor={dashDescriptor}
+        initialData={[]}
+        actions={noopActions}
+        widgets={[{ id: 'w1', title: 'Contacts', href: '/crm/list', count: 12 }]}
+      />,
+    )
+    const link = screen.getByRole('link')
+    const container = link.parentElement?.parentElement
+    expect(container).not.toBeNull()
+    expect(getComputedStyle(container!).gap).toBe('16px')
+    const cssText = Array.from(document.querySelectorAll('style'))
+      .map((s) => s.textContent ?? '')
+      .join('\n')
+    expect(cssText).toContain('repeat(auto-fit, minmax(300px, 1fr))')
+  })
+
   it('renders the descriptor dashboardLinks as tiles after the counts', () => {
     const dashDescriptor: ViewDescriptor<Contact> = {
       ...formDescriptor,

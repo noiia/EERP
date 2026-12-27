@@ -161,6 +161,29 @@ describe('SettingsHub', () => {
     expect(screen.getByTestId('version-core-front')).toHaveTextContent('Frontend build')
   })
 
+  it('spaces hub tiles 16px apart with a 300px minimum tile width', () => {
+    render(<SettingsHub />)
+    const link = screen.getByRole('link', { name: /^account/i })
+    const grid = link.parentElement!
+    expect(getComputedStyle(grid).gap).toBe('16px')
+    const cssText = Array.from(document.querySelectorAll('style'))
+      .map((s) => s.textContent ?? '')
+      .join('\n')
+    expect(cssText).toContain('repeat(auto-fit, minmax(300px, 1fr))')
+  })
+
+  it('renders tile titles only, without the section description', () => {
+    render(
+      <SettingsHub
+        sections={[{ path: '/settings/custom', title: 'Custom', description: 'Custom area.' }]}
+      />,
+    )
+    const link = screen.getByRole('link', { name: /^custom/i })
+    expect(link).toHaveTextContent(/^Custom/)
+    expect(link).not.toHaveTextContent('Custom area.')
+    expect(screen.queryByText('Custom area.')).toBeNull()
+  })
+
   it('ships Website as a section, linked from the hub', () => {
     expect(SETTINGS_SECTIONS.some((s) => s.path === '/settings/website')).toBe(true)
     render(<SettingsHub />)
