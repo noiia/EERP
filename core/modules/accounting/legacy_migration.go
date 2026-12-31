@@ -153,6 +153,10 @@ func MigrateLegacySale(ctx context.Context, db *orm.DB) error {
 			}
 		}
 
+		if err := rekeyLegacyAnchors(ctx, tx); err != nil {
+			return err
+		}
+
 		// Renaming a table a view depends on would fail (or silently drop
 		// the dependency); surface it instead of copying around it.
 		var hasView bool
@@ -182,4 +186,95 @@ func MigrateLegacySale(ctx context.Context, db *orm.DB) error {
 		}
 		return nil
 	})
+}
+
+// rekeyLegacyAnchors rewrites every reference to a renamed legacy sale
+// table so rows keep pointing at the accounting tables that took over.
+// Ids do not change; only the names do. Each anchor table is guarded by an
+// information_schema existence check, so a fresh database without those
+// tables is a no-op. report_archive is never touched.
+func rekeyLegacyAnchors(ctx context.Context, tx *orm.Tx) error {
+	tableExists := func(table string) (bool, error) {
+		var ok bool
+		err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM information_schema.tables
+			WHERE table_schema = current_schema() AND table_name = $1)`, table).Scan(&ok)
+		return ok, err
+	}
+	renames := [][2]string{
+		{"invoice", "account_move"},
+		{"sale_line", "account_move_line"},
+		{"sale_line_tax", "account_move_line_tax"},
+		{"invoice_recipient", "account_move_recipient"},
+		{"sale_tax", "account_tax"},
+		{"product_tax", "account_product_tax"},
+	}
+	// Direct name anchors: table_name in the record-linked tables, entity
+	// in the view/filter tables.
+	for _, anchor := range []struct{ table, column string }{
+		{"picture", "table_name"},
+		{"attachment", "table_name"},
+		{"notebook_page", "table_name"},
+		{"chatter_message", "table_name"},
+		{"saved_filter", "entity"},
+		{"graph_field", "entity"},
+		{"user_view_layout", "entity"},
+		{"role_view_permission", "entity"},
+	} {
+		ok, err := tableExists(anchor.table)
+		if err != nil {
+			return fmt.Errorf("accounting: look for anchor table %s: %w", anchor.table, err)
+		}
+		if !ok {
+			continue
+		}
+		for _, pair := range renames {
+			// #nosec G201 — anchor table/column and pairs are constants above.
+			if _, err := tx.Exec(ctx, fmt.Sprintf("UPDATE %s SET %s = $1 WHERE %s = $2",
+				anchor.table, anchor.column, anchor.column), pair[1], pair[0]); err != nil {
+				return fmt.Errorf("accounting: re-key %s.%s %s -> %s: %w", anchor.table, anchor.column, pair[0], pair[1], err)
+			}
+		}
+	}
+
+	// app_settings view keys: only the three prefixes below rewrite. The
+	// trailing dot keeps views.sale_line. from matching views.sale_line_tax.
+	if ok, err := tableExists("app_settings"); err != nil {
+		return fmt.Errorf("accounting: look for anchor table app_settings: %w", err)
+	} else if ok {
+		for _, prefix := range [][2]string{
+			{"views.invoice.", "views.account_move."},
+			{"views.sale_line.", "views.account_move_line."},
+			{"views.sale_tax.", "views.account_tax."},
+		} {
+			if _, err := tx.Exec(ctx, `UPDATE app_settings SET key = $1 || substring(key from length($2) + 1)
+				WHERE key LIKE $2 || '%'`, prefix[1], prefix[0]); err != nil {
+				return fmt.Errorf("accounting: re-key app_settings %s -> %s: %w", prefix[0], prefix[1], err)
+			}
+		}
+	}
+
+	// permissions codes are old:old:action; rewrite both segments, leaving
+	// every other code (including mixed ones) untouched.
+	if ok, err := tableExists("permissions"); err != nil {
+		return fmt.Errorf("accounting: look for anchor table permissions: %w", err)
+	} else if ok {
+		for _, pair := range renames {
+			if _, err := tx.Exec(ctx, `UPDATE permissions
+				SET code = $1 || ':' || $1 || ':' || substring(code from length($2) * 2 + 3)
+				WHERE code LIKE $2 || ':' || $2 || ':%'`, pair[1], pair[0]); err != nil {
+				return fmt.Errorf("accounting: re-key permissions %s -> %s: %w", pair[0], pair[1], err)
+			}
+		}
+	}
+
+	// mail_template: the invoice-sent key moves to the accounting module.
+	if ok, err := tableExists("mail_template"); err != nil {
+		return fmt.Errorf("accounting: look for anchor table mail_template: %w", err)
+	} else if ok {
+		if _, err := tx.Exec(ctx, `UPDATE mail_template SET key = 'accounting.invoice_sent'
+			WHERE key = 'sale.invoice_sent'`); err != nil {
+			return fmt.Errorf("accounting: re-key mail_template sale.invoice_sent: %w", err)
+		}
+	}
+	return nil
 }

@@ -173,6 +173,64 @@ func dropLegacyTables(t *testing.T, app *orm.App) {
 	}
 }
 
+// anchorDDL creates minimal stand-ins for the tables whose rows point at a
+// legacy sale table by name (table_name / entity / key / code), plus a
+// report_archive row that must never be touched. Only the anchor test uses
+// them; the other tests run without these tables to prove the existence
+// guards make the re-keying a no-op on a fresh database.
+var anchorDDL = []string{
+	`DROP TABLE IF EXISTS picture CASCADE`,
+	`DROP TABLE IF EXISTS attachment CASCADE`,
+	`DROP TABLE IF EXISTS notebook_page CASCADE`,
+	`DROP TABLE IF EXISTS chatter_message CASCADE`,
+	`DROP TABLE IF EXISTS saved_filter CASCADE`,
+	`DROP TABLE IF EXISTS graph_field CASCADE`,
+	`DROP TABLE IF EXISTS user_view_layout CASCADE`,
+	`DROP TABLE IF EXISTS role_view_permission CASCADE`,
+	`DROP TABLE IF EXISTS app_settings CASCADE`,
+	`DROP TABLE IF EXISTS permissions CASCADE`,
+	`DROP TABLE IF EXISTS mail_template CASCADE`,
+	`DROP TABLE IF EXISTS report_archive CASCADE`,
+	`CREATE TABLE picture (id uuid NOT NULL PRIMARY KEY, tenant_id uuid NOT NULL, table_name text NOT NULL DEFAULT '')`,
+	`CREATE TABLE attachment (id uuid NOT NULL PRIMARY KEY, tenant_id uuid NOT NULL, table_name text NOT NULL DEFAULT '')`,
+	`CREATE TABLE notebook_page (id uuid NOT NULL PRIMARY KEY, tenant_id uuid NOT NULL, table_name text NOT NULL DEFAULT '')`,
+	`CREATE TABLE chatter_message (id uuid NOT NULL PRIMARY KEY, tenant_id uuid NOT NULL, table_name text NOT NULL DEFAULT '')`,
+	`CREATE TABLE saved_filter (id uuid NOT NULL PRIMARY KEY, tenant_id uuid NOT NULL, entity text NOT NULL DEFAULT '')`,
+	`CREATE TABLE graph_field (id uuid NOT NULL PRIMARY KEY, tenant_id uuid NOT NULL, entity text NOT NULL DEFAULT '')`,
+	`CREATE TABLE user_view_layout (id uuid NOT NULL PRIMARY KEY, tenant_id uuid NOT NULL, entity text NOT NULL DEFAULT '')`,
+	`CREATE TABLE role_view_permission (id uuid NOT NULL PRIMARY KEY, tenant_id uuid NOT NULL, entity text NOT NULL DEFAULT '')`,
+	`CREATE TABLE app_settings (
+		id uuid NOT NULL PRIMARY KEY,
+		tenant_id uuid NOT NULL,
+		company_id uuid,
+		key text NOT NULL DEFAULT '',
+		value text NOT NULL DEFAULT ''
+	)`,
+	`CREATE TABLE permissions (id uuid NOT NULL PRIMARY KEY, code text NOT NULL DEFAULT '', module text NOT NULL DEFAULT '')`,
+	`CREATE TABLE mail_template (id uuid NOT NULL PRIMARY KEY, tenant_id uuid NOT NULL, key text NOT NULL DEFAULT '', locale text NOT NULL DEFAULT '')`,
+	`CREATE TABLE report_archive (id uuid NOT NULL PRIMARY KEY, tenant_id uuid NOT NULL, table_name text NOT NULL DEFAULT '')`,
+}
+
+func createAnchorTables(t *testing.T, app *orm.App) {
+	t.Helper()
+	for _, ddl := range anchorDDL {
+		execLegacy(t, app, ddl)
+	}
+}
+
+// dropAnchorTables undoes createAnchorTables: only the leading DROP
+// statements of anchorDDL (everything before the first CREATE TABLE).
+func dropAnchorTables(t *testing.T, app *orm.App) {
+	t.Helper()
+	for _, ddl := range anchorDDL {
+		if strings.HasPrefix(ddl, "DROP TABLE") {
+			execLegacy(t, app, ddl)
+			continue
+		}
+		break
+	}
+}
+
 func nullableFloat(v *float64) any {
 	if v == nil {
 		return nil
@@ -562,5 +620,172 @@ func TestMigrateLegacySaleMultiCompanySequences(t *testing.T) {
 	}
 	if n := queryInt(t, app, `SELECT count(*) FROM account_sequence WHERE tenant_id=$1 AND company_id=$2`, tenant, otherID); n != 0 {
 		t.Errorf("non-default company must not receive account_sequence rows, got %d", n)
+	}
+}
+
+func TestMigrateLegacySaleAnchors(t *testing.T) {
+	ctx := context.Background()
+	app := testdb.Open(t)
+	testdb.MigrateModules(t, app, "company", "accounting")
+	createLegacyTables(t, app)
+	defer dropLegacyTables(t, app)
+	createAnchorTables(t, app)
+	defer dropAnchorTables(t, app)
+
+	tenant, companyID := uuid.New(), uuid.UUID{}
+	if err := app.DB.QueryRow(ctx,
+		`INSERT INTO company (tenant_id, name, is_default) VALUES ($1, 'Test Co', true) RETURNING id`, tenant).Scan(&companyID); err != nil {
+		t.Fatalf("insert company: %v", err)
+	}
+	t.Cleanup(func() {
+		for _, table := range []string{"account_move", "company"} {
+			_, _ = app.DB.Exec(ctx, `DELETE FROM `+table+` WHERE tenant_id = $1`, tenant)
+		}
+	})
+
+	f := func(v float64) *float64 { return &v }
+	insertLegacyInvoice(t, app, uuid.New(), tenant, "draft", "INV-2026-anchor", nil, f(100), f(20), f(120), time.Now().UTC())
+
+	renames := [][2]string{
+		{"invoice", "account_move"},
+		{"sale_line", "account_move_line"},
+		{"sale_line_tax", "account_move_line_tax"},
+		{"invoice_recipient", "account_move_recipient"},
+		{"sale_tax", "account_tax"},
+		{"product_tax", "account_product_tax"},
+	}
+	// table_name anchors, one row per renamed table plus an unrelated quote.
+	for _, table := range []string{"picture", "attachment", "notebook_page", "chatter_message"} {
+		for _, pair := range renames {
+			execLegacy(t, app, `INSERT INTO `+table+` (id, tenant_id, table_name) VALUES ($1,$2,$3)`, uuid.New(), tenant, pair[0])
+		}
+		execLegacy(t, app, `INSERT INTO `+table+` (id, tenant_id, table_name) VALUES ($1,$2,'quote')`, uuid.New(), tenant)
+	}
+	// entity anchors, same coverage.
+	for _, table := range []string{"saved_filter", "graph_field", "user_view_layout", "role_view_permission"} {
+		for _, pair := range renames {
+			execLegacy(t, app, `INSERT INTO `+table+` (id, tenant_id, entity) VALUES ($1,$2,$3)`, uuid.New(), tenant, pair[0])
+		}
+		execLegacy(t, app, `INSERT INTO `+table+` (id, tenant_id, entity) VALUES ($1,$2,'quote')`, uuid.New(), tenant)
+	}
+	// app_settings: only the three listed view prefixes rewrite; the
+	// sale_line_tax / invoice_recipient / product_tax prefixes do not.
+	for _, key := range []string{
+		"views.invoice.fields", "views.invoice.graph",
+		"views.sale_line.fields", "views.sale_tax.graph",
+		"views.sale_line_tax.fields", "views.invoice_recipient.fields", "views.product_tax.fields",
+		"views.quote.fields", "sale.quote",
+	} {
+		execLegacy(t, app, `INSERT INTO app_settings (id, tenant_id, company_id, key, value) VALUES ($1,$2,$3,$4,'{}')`, uuid.New(), tenant, companyID, key)
+	}
+	// permissions: exactly old:old:* codes rewrite, both segments.
+	for _, code := range []string{
+		"invoice:invoice:read", "sale_line:sale_line:write",
+		"sale_line_tax:sale_line_tax:read", "sale_tax:sale_tax:read",
+		"invoice_recipient:invoice_recipient:read", "product_tax:product_tax:read",
+		"quote:quote:read", "sale:quote:read",
+	} {
+		execLegacy(t, app, `INSERT INTO permissions (id, code, module) VALUES ($1,$2,'sale')`, uuid.New(), code)
+	}
+	// mail_template: the invoice-sent key moves, other keys stay.
+	execLegacy(t, app, `INSERT INTO mail_template (id, tenant_id, key, locale) VALUES ($1,$2,'sale.invoice_sent','en')`, uuid.New(), tenant)
+	execLegacy(t, app, `INSERT INTO mail_template (id, tenant_id, key, locale) VALUES ($1,$2,'sale.quote_sent','en')`, uuid.New(), tenant)
+	// report_archive is never touched, even though it has a table_name.
+	execLegacy(t, app, `INSERT INTO report_archive (id, tenant_id, table_name) VALUES ($1,$2,'invoice')`, uuid.New(), tenant)
+
+	if err := MigrateLegacySale(ctx, app.DB); err != nil {
+		t.Fatalf("MigrateLegacySale: %v", err)
+	}
+
+	// Every renamed table_name / entity anchor now carries the new name,
+	// no old name survives, and the unrelated quote rows are untouched.
+	for _, table := range []string{"picture", "attachment", "notebook_page", "chatter_message"} {
+		for _, pair := range renames {
+			if n := queryInt(t, app, `SELECT count(*) FROM `+table+` WHERE tenant_id=$1 AND table_name=$2`, tenant, pair[1]); n != 1 {
+				t.Errorf("%s: table_name=%q count = %d, want 1", table, pair[1], n)
+			}
+			if n := queryInt(t, app, `SELECT count(*) FROM `+table+` WHERE tenant_id=$1 AND table_name=$2`, tenant, pair[0]); n != 0 {
+				t.Errorf("%s: stale table_name=%q count = %d, want 0", table, pair[0], n)
+			}
+		}
+		if n := queryInt(t, app, `SELECT count(*) FROM `+table+` WHERE tenant_id=$1 AND table_name='quote'`, tenant); n != 1 {
+			t.Errorf("%s: unrelated table_name='quote' count = %d, want 1", table, n)
+		}
+	}
+	for _, table := range []string{"saved_filter", "graph_field", "user_view_layout", "role_view_permission"} {
+		for _, pair := range renames {
+			if n := queryInt(t, app, `SELECT count(*) FROM `+table+` WHERE tenant_id=$1 AND entity=$2`, tenant, pair[1]); n != 1 {
+				t.Errorf("%s: entity=%q count = %d, want 1", table, pair[1], n)
+			}
+			if n := queryInt(t, app, `SELECT count(*) FROM `+table+` WHERE tenant_id=$1 AND entity=$2`, tenant, pair[0]); n != 0 {
+				t.Errorf("%s: stale entity=%q count = %d, want 0", table, pair[0], n)
+			}
+		}
+		if n := queryInt(t, app, `SELECT count(*) FROM `+table+` WHERE tenant_id=$1 AND entity='quote'`, tenant); n != 1 {
+			t.Errorf("%s: unrelated entity='quote' count = %d, want 1", table, n)
+		}
+	}
+
+	// app_settings keys: three prefixes rewritten, the rest unchanged.
+	for _, want := range []string{
+		"views.account_move.fields", "views.account_move.graph",
+		"views.account_move_line.fields", "views.account_tax.graph",
+	} {
+		if n := queryInt(t, app, `SELECT count(*) FROM app_settings WHERE tenant_id=$1 AND key=$2`, tenant, want); n != 1 {
+			t.Errorf("app_settings key %q count = %d, want 1", want, n)
+		}
+	}
+	for _, stale := range []string{
+		"views.invoice.fields", "views.invoice.graph", "views.sale_line.fields", "views.sale_tax.graph",
+	} {
+		if n := queryInt(t, app, `SELECT count(*) FROM app_settings WHERE tenant_id=$1 AND key=$2`, tenant, stale); n != 0 {
+			t.Errorf("app_settings stale key %q count = %d, want 0", stale, n)
+		}
+	}
+	for _, want := range []string{
+		"views.sale_line_tax.fields", "views.invoice_recipient.fields", "views.product_tax.fields",
+		"views.quote.fields", "sale.quote",
+	} {
+		if n := queryInt(t, app, `SELECT count(*) FROM app_settings WHERE tenant_id=$1 AND key=$2`, tenant, want); n != 1 {
+			t.Errorf("app_settings key %q count = %d, want 1 (unchanged)", want, n)
+		}
+	}
+
+	// permissions codes: both segments rewritten, others unchanged.
+	for _, want := range []string{
+		"account_move:account_move:read", "account_move_line:account_move_line:write",
+		"account_move_line_tax:account_move_line_tax:read", "account_tax:account_tax:read",
+		"account_move_recipient:account_move_recipient:read", "account_product_tax:account_product_tax:read",
+	} {
+		if n := queryInt(t, app, `SELECT count(*) FROM permissions WHERE code=$1`, want); n != 1 {
+			t.Errorf("permissions code %q count = %d, want 1", want, n)
+		}
+	}
+	for _, stale := range []string{
+		"invoice:invoice:read", "sale_line:sale_line:write", "sale_line_tax:sale_line_tax:read",
+		"sale_tax:sale_tax:read", "invoice_recipient:invoice_recipient:read", "product_tax:product_tax:read",
+	} {
+		if n := queryInt(t, app, `SELECT count(*) FROM permissions WHERE code=$1`, stale); n != 0 {
+			t.Errorf("permissions stale code %q count = %d, want 0", stale, n)
+		}
+	}
+	for _, want := range []string{"quote:quote:read", "sale:quote:read"} {
+		if n := queryInt(t, app, `SELECT count(*) FROM permissions WHERE code=$1`, want); n != 1 {
+			t.Errorf("permissions unrelated code %q count = %d, want 1", want, n)
+		}
+	}
+
+	// mail_template and report_archive.
+	if n := queryInt(t, app, `SELECT count(*) FROM mail_template WHERE tenant_id=$1 AND key='accounting.invoice_sent' AND locale='en'`, tenant); n != 1 {
+		t.Errorf("mail_template accounting.invoice_sent count = %d, want 1", n)
+	}
+	if n := queryInt(t, app, `SELECT count(*) FROM mail_template WHERE tenant_id=$1 AND key='sale.invoice_sent'`, tenant); n != 0 {
+		t.Errorf("mail_template stale sale.invoice_sent count = %d, want 0", n)
+	}
+	if n := queryInt(t, app, `SELECT count(*) FROM mail_template WHERE tenant_id=$1 AND key='sale.quote_sent'`, tenant); n != 1 {
+		t.Errorf("mail_template unrelated sale.quote_sent count = %d, want 1", n)
+	}
+	if n := queryInt(t, app, `SELECT count(*) FROM report_archive WHERE tenant_id=$1 AND table_name='invoice'`, tenant); n != 1 {
+		t.Errorf("report_archive table_name='invoice' count = %d, want 1 (never touched)", n)
 	}
 }
