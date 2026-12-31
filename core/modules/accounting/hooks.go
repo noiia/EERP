@@ -3,6 +3,7 @@ package accounting
 import (
 	"context"
 	"sync"
+	"time"
 
 	"core/orm"
 
@@ -23,6 +24,37 @@ func OnLinesChanged(fn func(ctx context.Context, ex orm.Executor, tenant, moveID
 	linesChangedMu.Lock()
 	defer linesChangedMu.Unlock()
 	linesChanged = append(linesChanged, fn)
+}
+
+// LinePricer prices one unlocked line of a draft out-move from the
+// workspace's price lists. The variantID is the line's variant (accounting
+// lines are keyed by variant; the pricer resolves its product and base
+// price), and date is the move's pricing day. ok is false when no price
+// list matches, so the caller falls back to the variant's base price.
+// Accounting deliberately does not import sale: app.go registers sale's
+// pricer, the only implementation.
+type LinePricer interface {
+	PriceLine(ctx context.Context, ex orm.Executor, tenant, variantID uuid.UUID, date time.Time) (unitPrice float64, ok bool)
+}
+
+var (
+	linePricerMu sync.RWMutex
+	linePricer   LinePricer
+)
+
+// RegisterLinePricer installs the pricer consulted by repriceMove before
+// it falls back to the variant base price. Re-registering replaces the
+// previous one; a nil pricer disables price-list pricing.
+func RegisterLinePricer(p LinePricer) {
+	linePricerMu.Lock()
+	defer linePricerMu.Unlock()
+	linePricer = p
+}
+
+func currentLinePricer() LinePricer {
+	linePricerMu.RLock()
+	defer linePricerMu.RUnlock()
+	return linePricer
 }
 
 // notifyLinesChanged runs every registered callback on ex (the caller's

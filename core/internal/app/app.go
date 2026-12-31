@@ -1423,6 +1423,9 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	if reportsHandler != nil {
 		accountingPdfs = reportsHandler
 	}
+	// Sale's price lists price draft out-moves on reprice/post; accounting
+	// must not import sale, so the pricer is registered here instead.
+	accounting.RegisterLinePricer(sale.NewLinePricer())
 	accountingWorkflow := accounting.NewWorkflowHandler(app.DB, companyRepo, settings.NewRepository(app.DB), accountingPdfs)
 	srv.Echo().POST("/api/v1/account_move/:id/post", accountingWorkflow.Post, jwtMw, permMw, gate)
 	srv.Echo().POST("/api/v1/account_move/:id/cancel", accountingWorkflow.Cancel, jwtMw, permMw, gate)

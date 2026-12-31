@@ -152,11 +152,31 @@ func variantBasePrice(ctx context.Context, ex orm.Executor, tenant, variantID uu
 	return product.UnitPrice, true, nil
 }
 
-// repriceMove re-prices every unlocked line of a draft move from its
-// variant's current base price and rolls the move's totals up again.
-// Tax links are kept as they are. A line whose variant or product is gone
-// keeps its price.
+// movePricingDay is the UTC day a move's lines are priced at: its delivery
+// date when it prices on delivery and has one, else its issue date when
+// set, else today.
+func movePricingDay(move AccountMove, now time.Time) time.Time {
+	d := now
+	if move.PricingDate != nil && *move.PricingDate == "delivery" && move.DeliveryDate != nil {
+		d = *move.DeliveryDate
+	} else if move.IssueDate != nil {
+		d = *move.IssueDate
+	}
+	d = d.UTC()
+	return time.Date(d.Year(), d.Month(), d.Day(), 0, 0, 0, 0, time.UTC)
+}
+
+// repriceMove re-prices every unlocked line of a draft move and rolls the
+// move's totals up again: the registered LinePricer (sale's price lists)
+// first, then the variant's current base price. Tax links are kept as
+// they are. A line whose variant or product is gone keeps its price.
 func repriceMove(ctx context.Context, ex orm.Executor, tenant, moveID uuid.UUID, included bool) error {
+	move, err := loadMove(ctx, ex, tenant, moveID)
+	if err != nil {
+		return err
+	}
+	date := movePricingDay(move, time.Now())
+	pricer := currentLinePricer()
 	lines, err := orm.MustRepo[AccountMoveLine](ex).FindAll(ctx,
 		orm.Cond("move_id = $1 AND tenant_id = $2", moveID, tenant))
 	if err != nil {
@@ -166,9 +186,17 @@ func repriceMove(ctx context.Context, ex orm.Executor, tenant, moveID uuid.UUID,
 		if l.PriceLocked != nil && *l.PriceLocked {
 			continue
 		}
-		price, ok, err := variantBasePrice(ctx, ex, tenant, l.VariantID)
-		if err != nil {
-			return err
+		var price float64
+		var ok bool
+		if pricer != nil {
+			price, ok = pricer.PriceLine(ctx, ex, tenant, l.VariantID, date)
+		}
+		if !ok {
+			var err error
+			price, ok, err = variantBasePrice(ctx, ex, tenant, l.VariantID)
+			if err != nil {
+				return err
+			}
 		}
 		if !ok {
 			continue
