@@ -1,0 +1,14 @@
+{
+    "active": true,
+    "type": "go",
+    "name": "accounting",
+    "display_name": "Accounting",
+    "version": "0.0.1",
+    "author": "Edwin Lecomte",
+    "description": "Accounting module — customer invoices, credit notes, vendor bills and payments",
+    "app_mode": true,
+    "menu_icon": "scale-balanced",
+    "depends": ["company", "contact", "warehouse"],
+    "static_files": {},
+    "auto_install": true
+}
