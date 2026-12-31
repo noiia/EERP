@@ -103,7 +103,7 @@ git push -u origin feat/accounting-wave1
 - [ ] **Step 1: Write the failing tests**
 
 - Unit: `TestFormatNumber` asserts `formatNumber("INV", 2026, 1) == "INV-2026-0001"` and `formatNumber("RBILL", 2026, 12345) == "RBILL-2026-12345"`.
-- DB: `TestNextNumberIncrementsPerCompanyYearAndKind` uses the shared fixture helper from Task 4 (write a minimal local fixture in this file if Task 4 does not exist yet: `testdb.Open` + `MigrateModules(t, app, "accounting")`, cleanup `account_sequence` by tenant). Assert: first `out_invoice` call returns `INV-2026-0001`, second returns `INV-2026-0002`; a different kind (`in_invoice`) starts at `BILL-2026-0001`; a different company starts at `INV-2026-0001`; unknown kind errors.
+- DB: `TestNextNumberIncrementsPerCompanyYearAndKind` uses a local helper `newSequenceFixture` defined in this file (`testdb.Open` + `MigrateModules(t, app, "accounting")`, cleanup `account_sequence` by tenant). Do not name it `newAccountingFixture` — Task 4 defines that shared helper. Assert: first `out_invoice` call returns `INV-2026-0001`, second returns `INV-2026-0002`; a different kind (`in_invoice`) starts at `BILL-2026-0001`; a different company starts at `INV-2026-0001`; unknown kind errors.
 
 - [ ] **Step 2: Run tests to verify they fail**
 
