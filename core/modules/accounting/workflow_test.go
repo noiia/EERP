@@ -221,6 +221,88 @@ func TestSendPostedOutMoveOnly(t *testing.T) {
 	}
 }
 
+// postOutMove creates and posts a one-line out-move of the given type.
+func postOutMove(t *testing.T, f accountingFixture, moveType string) AccountMove {
+	t.Helper()
+	w := workflowHandler(f)
+	move := f.move(t, moveType)
+	p := f.product(t, 100)
+	v := f.variant(t, p.ID)
+	addLine(t, f, move.ID, v.ID, 1)
+	if rec := serveAccounting(t, w.Post, http.MethodPost, "", f.identity, move.ID.String()); rec.Code != http.StatusOK {
+		t.Fatalf("Post %s = %d %s", moveType, rec.Code, rec.Body.String())
+	}
+	return move
+}
+
+func TestSendPostedOutRefund(t *testing.T) {
+	f := newAccountingFixture(t)
+	w := workflowHandler(f) // pdfs == nil, as in the other Send tests
+
+	move := postOutMove(t, f, "out_refund")
+	if _, err := f.app.DB.Exec(f.ctx(), `UPDATE account_move SET partner_email = 'customer@example.com', partner_name = 'Customer' WHERE id = $1`, move.ID); err != nil {
+		t.Fatal(err)
+	}
+	rec := serveAccounting(t, w.Send, http.MethodPost, "", f.identity, move.ID.String())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("Send posted out_refund = %d %s, want 200", rec.Code, rec.Body.String())
+	}
+	if got := f.moveByID(t, move.ID); got.IsSent == nil || !*got.IsSent {
+		t.Errorf("IsSent = %v, want true", got.IsSent)
+	}
+}
+
+func TestSendNoRecipient(t *testing.T) {
+	f := newAccountingFixture(t)
+	w := workflowHandler(f)
+
+	move := postOutMove(t, f, "out_invoice") // no partner email, no recipient rows
+	rec := serveAccounting(t, w.Send, http.MethodPost, "", f.identity, move.ID.String())
+	if rec.Code != http.StatusUnprocessableEntity || !contains(rec.Body.String(), "VALIDATION_ERROR") {
+		t.Fatalf("Send with no recipient = %d %s, want 422 VALIDATION_ERROR", rec.Code, rec.Body.String())
+	}
+	if got := f.moveByID(t, move.ID); got.IsSent != nil && *got.IsSent {
+		t.Errorf("IsSent = %v, want not sent", got.IsSent)
+	}
+}
+
+func TestSendUsesRecipientContactEmail(t *testing.T) {
+	f := newAccountingFixture(t)
+	w := workflowHandler(f)
+
+	move := postOutMove(t, f, "out_invoice") // partner email left empty
+	var contactID uuid.UUID
+	if err := f.app.DB.QueryRow(f.ctx(), `INSERT INTO contact (tenant_id, name, email) VALUES ($1, 'Recipient', 'recipient@example.com') RETURNING id`,
+		f.tenant).Scan(&contactID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.app.DB.Exec(f.ctx(), `INSERT INTO account_move_recipient (tenant_id, move_id, contact_id) VALUES ($1, $2, $3)`,
+		f.tenant, move.ID, contactID); err != nil {
+		t.Fatal(err)
+	}
+	rec := serveAccounting(t, w.Send, http.MethodPost, "", f.identity, move.ID.String())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("Send with recipient contact = %d %s, want 200", rec.Code, rec.Body.String())
+	}
+	if got := f.moveByID(t, move.ID); got.IsSent == nil || !*got.IsSent {
+		t.Errorf("IsSent = %v, want true", got.IsSent)
+	}
+	var to string
+	var outbox int
+	if err := f.app.DB.QueryRow(f.ctx(), `SELECT to_address FROM mail_outbox WHERE tenant_id = $1 ORDER BY created_at, id LIMIT 1`, f.tenant).Scan(&to); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.app.DB.QueryRow(f.ctx(), `SELECT count(*) FROM mail_outbox WHERE tenant_id = $1`, f.tenant).Scan(&outbox); err != nil {
+		t.Fatal(err)
+	}
+	if to != "recipient@example.com" {
+		t.Errorf("mail_outbox to_address = %q, want recipient@example.com", to)
+	}
+	if outbox != 1 {
+		t.Errorf("mail_outbox rows = %d, want 1", outbox)
+	}
+}
+
 func TestReversePostedInvoice(t *testing.T) {
 	f := newAccountingFixture(t)
 	w := workflowHandler(f)

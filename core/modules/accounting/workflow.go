@@ -342,7 +342,7 @@ func moveRecipients(ctx context.Context, ex orm.Executor, tenant, id uuid.UUID) 
 
 func moveTemplateAndReport(moveType string) (template, report string) {
 	if moveType == "out_refund" {
-		return TemplateCreditNoteSent, "accounting.credit_note"
+		return TemplateCreditNoteSent, "accounting.invoice"
 	}
 	return TemplateInvoiceSent, "accounting.invoice"
 }
