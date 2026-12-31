@@ -31,6 +31,15 @@ core/orm/query.DeleteBuilder.Returning
 core/orm/query.InsertBuilder.Exec
 core/orm/query.InsertBuilder.OnConflictDoNothing
 core/modules/warehouse.CreateMarketLocation
+# Accounting's public hooks for other modules (purchase, event): first
+# consumed in later waves, so unreachable from core/cmd/app until then.
+# workspaceTaxIncluded is only called from CreateMove/Post in external.go.
+core/modules/accounting.Cancel
+core/modules/accounting.CreateMove
+core/modules/accounting.OnLinesChanged
+core/modules/accounting.Post
+core/modules/accounting.RegisterPayment
+core/modules/accounting.workspaceTaxIncluded
 core/orm.Repo
 core/orm.Select
 core/orm.SelectForUpdate
