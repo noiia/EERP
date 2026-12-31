@@ -1417,6 +1417,18 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	accountMoveLineTaxGroup := srv.Echo().Group("/api/v1/account_move_line_tax", jwtMw, permMw, gate)
 	accountMoveLineTaxGroup.POST("", accountingHandler.CreateMoveLineTax)
 	accountMoveLineTaxGroup.DELETE("/:id", accountingHandler.DeleteMoveLineTax)
+	// Move workflow (modules/accounting/workflow.go): post/cancel/send/
+	// reprice/reverse are server-side steps; numbering happens at post.
+	var accountingPdfs accounting.PDFSource
+	if reportsHandler != nil {
+		accountingPdfs = reportsHandler
+	}
+	accountingWorkflow := accounting.NewWorkflowHandler(app.DB, companyRepo, settings.NewRepository(app.DB), accountingPdfs)
+	srv.Echo().POST("/api/v1/account_move/:id/post", accountingWorkflow.Post, jwtMw, permMw, gate)
+	srv.Echo().POST("/api/v1/account_move/:id/cancel", accountingWorkflow.Cancel, jwtMw, permMw, gate)
+	srv.Echo().POST("/api/v1/account_move/:id/send", accountingWorkflow.Send, jwtMw, permMw, gate)
+	srv.Echo().POST("/api/v1/account_move/:id/reprice", accountingWorkflow.Reprice, jwtMw, permMw, gate)
+	srv.Echo().POST("/api/v1/account_move/:id/reverse", accountingWorkflow.Reverse, jwtMw, permMw, gate)
 
 	// ── propertymanagement: property_management GET + equipment-status
 	// Create + rent-receipt Delete override ──────────────────────────────────

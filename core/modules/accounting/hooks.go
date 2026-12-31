@@ -27,7 +27,7 @@ func OnLinesChanged(fn func(ctx context.Context, ex orm.Executor, tenant, moveID
 
 // notifyLinesChanged runs every registered callback on ex (the caller's
 // executor, typically the open transaction) for the given move.
-func (h *Handler) notifyLinesChanged(ctx context.Context, ex orm.Executor, tenant, moveID uuid.UUID) error {
+func notifyLinesChanged(ctx context.Context, ex orm.Executor, tenant, moveID uuid.UUID) error {
 	linesChangedMu.RLock()
 	callbacks := append([]func(ctx context.Context, ex orm.Executor, tenant, moveID uuid.UUID) error(nil), linesChanged...)
 	linesChangedMu.RUnlock()

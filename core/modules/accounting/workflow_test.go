@@ -1,0 +1,348 @@
+package accounting
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"testing"
+	"time"
+
+	"core/internal/company"
+	"core/internal/settings"
+	"core/orm"
+
+	"github.com/google/uuid"
+)
+
+func workflowHandler(f accountingFixture) *WorkflowHandler {
+	return NewWorkflowHandler(f.app.DB, company.NewRepository(f.app.DB), settings.NewRepository(f.app.DB), nil)
+}
+
+func addLine(t *testing.T, f accountingFixture, moveID, variantID uuid.UUID, qty int) uuid.UUID {
+	t.Helper()
+	body := `{"move_id":"` + moveID.String() + `","variant_id":"` + variantID.String() + `","quantity":` + itoa(qty) + `}`
+	rec := serveAccounting(t, f.handler.CreateMoveLine, http.MethodPost, body, f.identity, "")
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("CreateMoveLine = %d %s", rec.Code, rec.Body.String())
+	}
+	var created map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatalf("decode created line: %v", err)
+	}
+	id, err := uuid.Parse(created["id"].(string))
+	if err != nil {
+		t.Fatalf("created line id: %v", err)
+	}
+	return id
+}
+
+func itoa(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	var digits []byte
+	for n > 0 {
+		digits = append([]byte{byte('0' + n%10)}, digits...)
+		n /= 10
+	}
+	return string(digits)
+}
+
+func TestPostNumbersFromSequenceAndDefaultsIssueDate(t *testing.T) {
+	f := newAccountingFixture(t)
+	w := workflowHandler(f)
+	move := f.move(t, "out_invoice")
+	p := f.product(t, 100)
+	v := f.variant(t, p.ID)
+	addLine(t, f, move.ID, v.ID, 1)
+
+	rec := serveAccounting(t, w.Post, http.MethodPost, "", f.identity, move.ID.String())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("Post = %d %s, want 200", rec.Code, rec.Body.String())
+	}
+	got := f.moveByID(t, move.ID)
+	if got.State != "posted" {
+		t.Errorf("State = %q, want posted", got.State)
+	}
+	if got.Number != "INV-2026-0001" {
+		t.Errorf("Number = %q, want INV-2026-0001", got.Number)
+	}
+	if got.IssueDate == nil || !sameDay(*got.IssueDate, time.Now()) {
+		t.Errorf("IssueDate = %v, want today", got.IssueDate)
+	}
+
+	rec = serveAccounting(t, w.Post, http.MethodPost, "", f.identity, move.ID.String())
+	if rec.Code != http.StatusConflict || !contains(rec.Body.String(), "NOT_DRAFT") {
+		t.Fatalf("second Post = %d %s, want 409 NOT_DRAFT", rec.Code, rec.Body.String())
+	}
+}
+
+func sameDay(a, b time.Time) bool {
+	la, lb := a.Local(), b.Local()
+	return la.Year() == lb.Year() && la.Month() == lb.Month() && la.Day() == lb.Day()
+}
+
+func TestPostNoLines(t *testing.T) {
+	f := newAccountingFixture(t)
+	w := workflowHandler(f)
+	move := f.move(t, "out_invoice")
+	rec := serveAccounting(t, w.Post, http.MethodPost, "", f.identity, move.ID.String())
+	if rec.Code != http.StatusUnprocessableEntity || !contains(rec.Body.String(), "NO_LINES") {
+		t.Fatalf("Post with no lines = %d %s, want 422 NO_LINES", rec.Code, rec.Body.String())
+	}
+}
+
+func TestPostRepricesOutMoves(t *testing.T) {
+	f := newAccountingFixture(t)
+	w := workflowHandler(f)
+	move := f.move(t, "out_invoice")
+	p := f.product(t, 100)
+	v := f.variant(t, p.ID)
+	unlocked := addLine(t, f, move.ID, v.ID, 1)
+	locked := addLine(t, f, move.ID, v.ID, 1)
+	if _, err := f.app.DB.Exec(f.ctx(), `UPDATE product SET unit_price = 150 WHERE id = $1`, p.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.app.DB.Exec(f.ctx(), `UPDATE account_move_line SET price_locked = true WHERE id = $1`, locked); err != nil {
+		t.Fatal(err)
+	}
+
+	rec := serveAccounting(t, w.Post, http.MethodPost, "", f.identity, move.ID.String())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("Post = %d %s, want 200", rec.Code, rec.Body.String())
+	}
+	if got := f.lineByID(t, unlocked); got.UnitPrice != 150 {
+		t.Errorf("unlocked UnitPrice = %v, want 150", got.UnitPrice)
+	}
+	if got := f.lineByID(t, locked); got.UnitPrice != 100 {
+		t.Errorf("locked UnitPrice = %v, want 100 (kept)", got.UnitPrice)
+	}
+}
+
+func TestCancelDraftAndPostedWithoutPayments(t *testing.T) {
+	f := newAccountingFixture(t)
+	w := workflowHandler(f)
+
+	draft := f.move(t, "out_invoice")
+	rec := serveAccounting(t, w.Cancel, http.MethodPost, "", f.identity, draft.ID.String())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("Cancel draft = %d %s, want 200", rec.Code, rec.Body.String())
+	}
+	if got := f.moveByID(t, draft.ID); got.State != "cancelled" {
+		t.Errorf("draft State = %q, want cancelled", got.State)
+	}
+
+	posted := f.move(t, "out_invoice")
+	p := f.product(t, 100)
+	v := f.variant(t, p.ID)
+	addLine(t, f, posted.ID, v.ID, 1)
+	if rec := serveAccounting(t, w.Post, http.MethodPost, "", f.identity, posted.ID.String()); rec.Code != http.StatusOK {
+		t.Fatalf("Post = %d %s", rec.Code, rec.Body.String())
+	}
+	rec = serveAccounting(t, w.Cancel, http.MethodPost, "", f.identity, posted.ID.String())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("Cancel posted without payments = %d %s, want 200", rec.Code, rec.Body.String())
+	}
+	if got := f.moveByID(t, posted.ID); got.State != "cancelled" {
+		t.Errorf("posted State = %q, want cancelled", got.State)
+	}
+
+	rec = serveAccounting(t, w.Cancel, http.MethodPost, "", f.identity, posted.ID.String())
+	if rec.Code != http.StatusConflict || !contains(rec.Body.String(), "NOT_DRAFT") {
+		t.Fatalf("Cancel cancelled = %d %s, want 409 NOT_DRAFT", rec.Code, rec.Body.String())
+	}
+}
+
+func TestCancelPostedWithPaymentRefused(t *testing.T) {
+	f := newAccountingFixture(t)
+	w := workflowHandler(f)
+	move := f.move(t, "out_invoice")
+	p := f.product(t, 100)
+	v := f.variant(t, p.ID)
+	addLine(t, f, move.ID, v.ID, 1)
+	if rec := serveAccounting(t, w.Post, http.MethodPost, "", f.identity, move.ID.String()); rec.Code != http.StatusOK {
+		t.Fatalf("Post = %d %s", rec.Code, rec.Body.String())
+	}
+	amount := 10.0
+	if _, err := orm.MustRepo[AccountPayment](f.app.DB).Create(f.ctx(), AccountPayment{
+		TenantID: f.tenant, MoveID: move.ID, CompanyID: f.company, Amount: amount, Method: "cash",
+	}); err != nil {
+		t.Fatalf("create payment: %v", err)
+	}
+	rec := serveAccounting(t, w.Cancel, http.MethodPost, "", f.identity, move.ID.String())
+	if rec.Code != http.StatusConflict || !contains(rec.Body.String(), "HAS_PAYMENTS") {
+		t.Fatalf("Cancel posted with payment = %d %s, want 409 HAS_PAYMENTS", rec.Code, rec.Body.String())
+	}
+}
+
+func TestSendPostedOutMoveOnly(t *testing.T) {
+	f := newAccountingFixture(t)
+	w := workflowHandler(f)
+
+	draft := f.move(t, "out_invoice")
+	rec := serveAccounting(t, w.Send, http.MethodPost, "", f.identity, draft.ID.String())
+	if rec.Code != http.StatusConflict || !contains(rec.Body.String(), "NOT_DRAFT") {
+		t.Fatalf("Send draft = %d %s, want 409 NOT_DRAFT", rec.Code, rec.Body.String())
+	}
+
+	inMove := f.move(t, "in_invoice")
+	p := f.product(t, 100)
+	v := f.variant(t, p.ID)
+	addLine(t, f, inMove.ID, v.ID, 1)
+	if rec := serveAccounting(t, w.Post, http.MethodPost, "", f.identity, inMove.ID.String()); rec.Code != http.StatusOK {
+		t.Fatalf("Post in_invoice = %d %s", rec.Code, rec.Body.String())
+	}
+	rec = serveAccounting(t, w.Send, http.MethodPost, "", f.identity, inMove.ID.String())
+	if rec.Code != http.StatusConflict || !contains(rec.Body.String(), "NOT_DRAFT") {
+		t.Fatalf("Send posted in_invoice = %d %s, want 409 NOT_DRAFT", rec.Code, rec.Body.String())
+	}
+
+	out := f.move(t, "out_invoice")
+	addLine(t, f, out.ID, v.ID, 1)
+	if rec := serveAccounting(t, w.Post, http.MethodPost, "", f.identity, out.ID.String()); rec.Code != http.StatusOK {
+		t.Fatalf("Post out_invoice = %d %s", rec.Code, rec.Body.String())
+	}
+	if _, err := f.app.DB.Exec(f.ctx(), `UPDATE account_move SET partner_email = 'customer@example.com', partner_name = 'Customer' WHERE id = $1`, out.ID); err != nil {
+		t.Fatal(err)
+	}
+	rec = serveAccounting(t, w.Send, http.MethodPost, "", f.identity, out.ID.String())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("Send posted out_invoice = %d %s, want 200", rec.Code, rec.Body.String())
+	}
+	if got := f.moveByID(t, out.ID); got.IsSent == nil || !*got.IsSent {
+		t.Errorf("IsSent = %v, want true", got.IsSent)
+	}
+	var outbox int
+	if err := f.app.DB.QueryRow(f.ctx(), `SELECT count(*) FROM mail_outbox WHERE tenant_id = $1`, f.tenant).Scan(&outbox); err != nil {
+		t.Fatal(err)
+	}
+	if outbox != 1 {
+		t.Errorf("mail_outbox rows = %d, want 1", outbox)
+	}
+}
+
+func TestReversePostedInvoice(t *testing.T) {
+	f := newAccountingFixture(t)
+	w := workflowHandler(f)
+	move := f.move(t, "out_invoice")
+	p := f.product(t, 100)
+	v := f.variant(t, p.ID)
+	vat := f.tax(t, "VAT 20%", "sale", 0.2)
+	f.linkCustomerTax(t, p.ID, vat.ID)
+	lineID := addLine(t, f, move.ID, v.ID, 2)
+	if rec := serveAccounting(t, w.Post, http.MethodPost, "", f.identity, move.ID.String()); rec.Code != http.StatusOK {
+		t.Fatalf("Post = %d %s", rec.Code, rec.Body.String())
+	}
+
+	rec := serveAccounting(t, w.Reverse, http.MethodPost, "", f.identity, move.ID.String())
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("Reverse = %d %s, want 201", rec.Code, rec.Body.String())
+	}
+	var body map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode reverse response: %v", err)
+	}
+	created, err := uuid.Parse(body["id"].(string))
+	if err != nil {
+		t.Fatalf("reverse response id: %v", err)
+	}
+	got := f.moveByID(t, created)
+	if got.MoveType != "out_refund" || got.State != "draft" {
+		t.Errorf("reversed move = %s/%s, want out_refund/draft", got.MoveType, got.State)
+	}
+	if got.ReversedMoveID == nil || *got.ReversedMoveID != move.ID {
+		t.Errorf("ReversedMoveID = %v, want %v", got.ReversedMoveID, move.ID)
+	}
+	lines, err := orm.MustRepo[AccountMoveLine](f.app.DB).FindAll(f.ctx(),
+		orm.Cond("move_id = $1 AND tenant_id = $2", created, f.tenant))
+	if err != nil {
+		t.Fatalf("read reversed lines: %v", err)
+	}
+	if len(lines) != 1 {
+		t.Fatalf("reversed lines = %d, want 1", len(lines))
+	}
+	if lines[0].PriceLocked == nil || !*lines[0].PriceLocked {
+		t.Errorf("reversed line PriceLocked = %v, want true", lines[0].PriceLocked)
+	}
+	if lines[0].VariantID != v.ID || lines[0].Quantity != 2 || lines[0].UnitPrice != 100 {
+		t.Errorf("reversed line = %+v, want variant %v qty 2 price 100", lines[0], v.ID)
+	}
+	if _ = lineID; len(f.links(t, lines[0].ID)) != 1 || f.links(t, lines[0].ID)[0].TaxID != vat.ID {
+		t.Errorf("reversed line tax links = %+v, want one link to %v", f.links(t, lines[0].ID), vat.ID)
+	}
+}
+
+func TestRepriceOutDraftOnly(t *testing.T) {
+	f := newAccountingFixture(t)
+	w := workflowHandler(f)
+
+	inMove := f.move(t, "in_invoice")
+	rec := serveAccounting(t, w.Reprice, http.MethodPost, "", f.identity, inMove.ID.String())
+	if rec.Code != http.StatusConflict || !contains(rec.Body.String(), "NOT_OUT_MOVE") {
+		t.Fatalf("Reprice in_invoice = %d %s, want 409 NOT_OUT_MOVE", rec.Code, rec.Body.String())
+	}
+
+	move := f.move(t, "out_invoice")
+	p := f.product(t, 100)
+	v := f.variant(t, p.ID)
+	lineID := addLine(t, f, move.ID, v.ID, 1)
+	if _, err := f.app.DB.Exec(f.ctx(), `UPDATE product SET unit_price = 120 WHERE id = $1`, p.ID); err != nil {
+		t.Fatal(err)
+	}
+	rec = serveAccounting(t, w.Reprice, http.MethodPost, "", f.identity, move.ID.String())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("Reprice draft = %d %s, want 200", rec.Code, rec.Body.String())
+	}
+	if got := f.lineByID(t, lineID); got.UnitPrice != 120 {
+		t.Errorf("UnitPrice after Reprice = %v, want 120", got.UnitPrice)
+	}
+
+	if rec := serveAccounting(t, w.Post, http.MethodPost, "", f.identity, move.ID.String()); rec.Code != http.StatusOK {
+		t.Fatalf("Post = %d %s", rec.Code, rec.Body.String())
+	}
+	rec = serveAccounting(t, w.Reprice, http.MethodPost, "", f.identity, move.ID.String())
+	if rec.Code != http.StatusConflict || !contains(rec.Body.String(), "NOT_DRAFT") {
+		t.Fatalf("Reprice posted = %d %s, want 409 NOT_DRAFT", rec.Code, rec.Body.String())
+	}
+}
+
+func TestCreateMoveExported(t *testing.T) {
+	f := newAccountingFixture(t)
+	p := f.product(t, 100)
+	v := f.variant(t, p.ID)
+	vat := f.tax(t, "VAT 20%", "sale", 0.2)
+	f.linkCustomerTax(t, p.ID, vat.ID)
+
+	id, err := CreateMove(context.Background(), f.app.DB, MoveRequest{
+		MoveType: "out_invoice", CompanyID: f.company,
+		PartnerName: "Customer", Subject: "Order 1",
+		Lines: []MoveRequestLine{{VariantID: v.ID, Quantity: 2}},
+	})
+	if err != nil {
+		t.Fatalf("CreateMove: %v", err)
+	}
+	got := f.moveByID(t, id)
+	if got.State != "draft" || got.Number != "" || got.PaymentState != "not_paid" {
+		t.Errorf("move = state %q number %q payment_state %q, want draft/empty/not_paid", got.State, got.Number, got.PaymentState)
+	}
+	if got.MoveType != "out_invoice" || got.CompanyID != f.company || got.PartnerName != "Customer" || got.Subject != "Order 1" {
+		t.Errorf("move header = %+v", got)
+	}
+	if got.AmountUntaxed == nil || !almostEqual(*got.AmountUntaxed, 200) ||
+		got.AmountTax == nil || !almostEqual(*got.AmountTax, 40) ||
+		got.AmountTotal == nil || !almostEqual(*got.AmountTotal, 240) ||
+		got.AmountResidual == nil || !almostEqual(*got.AmountResidual, 240) {
+		t.Errorf("move rollup = %+v, want 200/40/240/240", got)
+	}
+	lines, err := orm.MustRepo[AccountMoveLine](f.app.DB).FindAll(f.ctx(),
+		orm.Cond("move_id = $1 AND tenant_id = $2", id, f.tenant))
+	if err != nil {
+		t.Fatalf("read created lines: %v", err)
+	}
+	if len(lines) != 1 || lines[0].UnitPrice != 100 || lines[0].Quantity != 2 {
+		t.Fatalf("created lines = %+v, want one qty 2 @ 100", lines)
+	}
+	if links := f.links(t, lines[0].ID); len(links) != 1 || links[0].TaxID != vat.ID {
+		t.Errorf("created line tax links = %+v, want one link to %v", links, vat.ID)
+	}
+}

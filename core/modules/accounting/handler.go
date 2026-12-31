@@ -107,7 +107,7 @@ func requireDraftMove(ctx context.Context, ex orm.Executor, tenant, id uuid.UUID
 // and copies Name/Unit/UnitPrice onto the line, returning the product id.
 // Wave 1 prices from the variant base price only (variant override, else
 // product price); no price lists.
-func (h *Handler) snapshotFromVariant(ctx context.Context, ex orm.Executor, tenant uuid.UUID, line *AccountMoveLine) (uuid.UUID, error) {
+func snapshotFromVariant(ctx context.Context, ex orm.Executor, tenant uuid.UUID, line *AccountMoveLine) (uuid.UUID, error) {
 	variant, err := findOwned(ctx, orm.MustRepo[warehouse.ProductVariant](ex), line.VariantID, tenant)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -321,7 +321,7 @@ func (h *Handler) CreateMoveLine(c *echo.Context) error {
 		if err != nil {
 			return err
 		}
-		productID, err := h.snapshotFromVariant(ctx, tx, identity.TenantID, &body)
+		productID, err := snapshotFromVariant(ctx, tx, identity.TenantID, &body)
 		if err != nil {
 			return refuse(http.StatusUnprocessableEntity, "VALIDATION_ERROR", err.Error())
 		}
@@ -345,7 +345,7 @@ func (h *Handler) CreateMoveLine(c *echo.Context) error {
 		if err := recomputeTotals(ctx, tx, identity.TenantID, created.MoveID); err != nil {
 			return err
 		}
-		return h.notifyLinesChanged(ctx, tx, identity.TenantID, created.MoveID)
+		return notifyLinesChanged(ctx, tx, identity.TenantID, created.MoveID)
 	})
 	if err != nil {
 		return reply(c, err)
@@ -392,7 +392,7 @@ func (h *Handler) UpdateMoveLine(c *echo.Context) error {
 		if err != nil {
 			return err
 		}
-		productID, err := h.snapshotFromVariant(ctx, tx, identity.TenantID, &merged)
+		productID, err := snapshotFromVariant(ctx, tx, identity.TenantID, &merged)
 		if err != nil {
 			return refuse(http.StatusUnprocessableEntity, "VALIDATION_ERROR", err.Error())
 		}
@@ -424,7 +424,7 @@ func (h *Handler) UpdateMoveLine(c *echo.Context) error {
 		if err := recomputeTotals(ctx, tx, identity.TenantID, updated.MoveID); err != nil {
 			return err
 		}
-		return h.notifyLinesChanged(ctx, tx, identity.TenantID, updated.MoveID)
+		return notifyLinesChanged(ctx, tx, identity.TenantID, updated.MoveID)
 	})
 	if err != nil {
 		return reply(c, err)
@@ -462,7 +462,7 @@ func (h *Handler) DeleteMoveLine(c *echo.Context) error {
 		if err := recomputeTotals(ctx, tx, identity.TenantID, existing.MoveID); err != nil {
 			return err
 		}
-		return h.notifyLinesChanged(ctx, tx, identity.TenantID, existing.MoveID)
+		return notifyLinesChanged(ctx, tx, identity.TenantID, existing.MoveID)
 	})
 	if err != nil {
 		return reply(c, err)
@@ -506,7 +506,7 @@ func (h *Handler) CreateMoveLineTax(c *echo.Context) error {
 		if err := h.recomputeLineAndMove(ctx, tx, identity.TenantID, created.MoveLineID, identity); err != nil {
 			return err
 		}
-		return h.notifyLinesChanged(ctx, tx, identity.TenantID, line.MoveID)
+		return notifyLinesChanged(ctx, tx, identity.TenantID, line.MoveID)
 	})
 	if err != nil {
 		return reply(c, err)
@@ -548,7 +548,7 @@ func (h *Handler) DeleteMoveLineTax(c *echo.Context) error {
 		if err := h.recomputeLineAndMove(ctx, tx, identity.TenantID, existing.MoveLineID, identity); err != nil {
 			return err
 		}
-		return h.notifyLinesChanged(ctx, tx, identity.TenantID, line.MoveID)
+		return notifyLinesChanged(ctx, tx, identity.TenantID, line.MoveID)
 	})
 	if err != nil {
 		return reply(c, err)
