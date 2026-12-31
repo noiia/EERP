@@ -47,6 +47,7 @@ import (
 	"core/internal/types"
 	"core/internal/version"
 	"core/internal/website"
+	"core/modules/accounting"
 	_ "core/modules/all"
 	authmodule "core/modules/auth"
 	contactmodule "core/modules/contact"
@@ -1396,6 +1397,26 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	quoteLineTaxGroup := srv.Echo().Group("/api/v1/quote_line_tax", jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
 	quoteLineTaxGroup.POST("", quoteLineHandler.CreateLineTax)
 	quoteLineTaxGroup.DELETE("/:id", quoteLineHandler.DeleteLineTax)
+
+	// ── accounting: account_move guards + account_move_line(_tax) overrides ──
+	// Move create/update go through the generic CRUD wrapped by
+	// InitializeOnCreate/GuardOnUpdate (server-owned fields, draft start,
+	// active company); delete is draft-only. Line mutations resolve the
+	// variant snapshot, inherit product taxes by move direction and roll the
+	// move's amount_* totals up, in one transaction. account_move_recipient,
+	// account_tax, account_product_tax and account_product_supplier_tax stay
+	// generic. See modules/accounting/handler.go.
+	accountingHandler := accounting.NewHandler(app.DB, settings.NewRepository(app.DB), companyRepo)
+	srv.Echo().POST("/api/v1/account_move", handlers["account_move"].Create, jwtMw, permMw, gate, accountingHandler.InitializeOnCreate)
+	srv.Echo().PUT("/api/v1/account_move/:id", handlers["account_move"].Update, jwtMw, permMw, gate, accountingHandler.GuardOnUpdate)
+	srv.Echo().DELETE("/api/v1/account_move/:id", accountingHandler.DeleteMove, jwtMw, permMw, gate)
+	accountMoveLineGroup := srv.Echo().Group("/api/v1/account_move_line", jwtMw, permMw, gate)
+	accountMoveLineGroup.POST("", accountingHandler.CreateMoveLine)
+	accountMoveLineGroup.PUT("/:id", accountingHandler.UpdateMoveLine)
+	accountMoveLineGroup.DELETE("/:id", accountingHandler.DeleteMoveLine)
+	accountMoveLineTaxGroup := srv.Echo().Group("/api/v1/account_move_line_tax", jwtMw, permMw, gate)
+	accountMoveLineTaxGroup.POST("", accountingHandler.CreateMoveLineTax)
+	accountMoveLineTaxGroup.DELETE("/:id", accountingHandler.DeleteMoveLineTax)
 
 	// ── propertymanagement: property_management GET + equipment-status
 	// Create + rent-receipt Delete override ──────────────────────────────────
