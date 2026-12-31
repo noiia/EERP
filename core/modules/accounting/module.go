@@ -216,8 +216,13 @@ func (m *accountingModule) Register() error {
 }
 
 // Migrate adds the DDL the auto-migration cannot derive: the sequence
-// table's composite primary key, the live-pair unique indexes, and the
-// column defaults auto-migration creates without.
+// table's unique index backing the ON CONFLICT upsert, the live-pair
+// unique indexes, and the column defaults auto-migration creates without.
+//
+// Boot runs ensureTable/ensureColumns before Migrate, so on a fresh
+// database account_sequence is already created with an `id` primary key
+// and the CREATE TABLE below is a no-op; the unique index is what
+// constrains (tenant_id, company_id, kind, year) there.
 func (m *accountingModule) Migrate(ctx context.Context, db *orm.DB) error {
 	for _, ddl := range []string{
 		`CREATE TABLE IF NOT EXISTS account_sequence (
@@ -228,6 +233,8 @@ func (m *accountingModule) Migrate(ctx context.Context, db *orm.DB) error {
 			last       integer NOT NULL,
 			PRIMARY KEY (tenant_id, company_id, kind, year)
 		)`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_account_sequence_unique
+			ON account_sequence (tenant_id, company_id, kind, year)`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_account_move_recipient_unique
 			ON account_move_recipient (move_id, contact_id) WHERE deleted_at IS NULL`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_account_product_tax_unique
