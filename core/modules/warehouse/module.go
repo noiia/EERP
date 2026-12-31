@@ -17,10 +17,11 @@ func init() {
 }
 
 // Product is the sellable catalog entry: name, reference, price excl. tax,
-// picture. Its taxes are sale's product_tax links (sale.ProductTax — the
-// sale module owns the tax catalog), which a sale line copies from when it is
-// created. It is never referenced directly by a sale line — see
-// ProductVariant. The unit and tax_rate columns are gone from the model (the
+// picture. Its taxes are accounting's account_product_tax links
+// (accounting.AccountProductTax — the accounting module owns the tax
+// catalog), which a sale line copies from when it is created. It is never
+// referenced directly by a sale line — see ProductVariant. The unit and
+// tax_rate columns are gone from the model (the
 // DB keeps them, defaulted, since migrations never drop a column).
 // json tags mirror the db tags exactly: Echo's default Bind uses
 // encoding/json, which without an explicit `json` tag matches a JSON key to

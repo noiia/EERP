@@ -296,7 +296,7 @@ func TestApp_PropertyManagementFlow(t *testing.T) {
 		t.Errorf("equipment current_state = %v, want the latest status (broken)", got)
 	}
 
-	tax := f.create("sale_tax", map[string]any{"name": "VAT", "kind": "fixed", "amount": 5})
+	tax := f.create("account_tax", map[string]any{"name": "VAT", "kind": "fixed", "amount": 5})
 	line := f.create("property_management_billing_line", map[string]any{"property_management_id": property, "name": "Rent", "unit_price": 500})
 	lineTax := f.create("property_management_billing_line_tax", map[string]any{"property_management_billing_line_id": line, "sale_tax_id": tax})
 	f.expect(http.MethodPut, "/api/v1/property_management_billing_line/"+line, map[string]any{"unit_price": 600}, http.StatusOK)

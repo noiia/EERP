@@ -109,8 +109,9 @@ func (s *Service) charge(ctx context.Context, tx *orm.Tx, ev Event, b *EventBook
 	return strings.TrimSpace(fmt.Sprintf("%.2f %s", total, currency)), nil
 }
 
-// releaseInvoice cancels a cancelled booking's move — never a paid one
-// (accounting.Cancel refuses a posted move with live payments anyway).
+// releaseInvoice cancels a cancelled booking's unpaid move — never a
+// partially-paid or paid one (accounting.Cancel refuses a posted move with
+// live payments anyway, and a partial move must keep its payment).
 func releaseInvoice(ctx context.Context, tx *orm.Tx, tenant uuid.UUID, invoiceID *uuid.UUID) error {
 	if invoiceID == nil {
 		return nil
@@ -123,7 +124,7 @@ func releaseInvoice(ctx context.Context, tx *orm.Tx, tenant uuid.UUID, invoiceID
 	if err != nil {
 		return err
 	}
-	if state == "cancelled" || paymentState == "paid" {
+	if state == "cancelled" || paymentState != "not_paid" {
 		return nil
 	}
 	return accounting.Cancel(ctx, tx, tenant, *invoiceID)

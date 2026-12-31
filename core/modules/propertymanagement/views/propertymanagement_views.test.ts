@@ -640,13 +640,13 @@ describe("propertymanagement — billing line form", () => {
     ).toBeUndefined();
   });
 
-  it("taxes is a many2many over the shared sale_tax catalog, via property_management_billing_line_tax", () => {
+  it("taxes is a many2many over the shared account_tax catalog, via property_management_billing_line_tax", () => {
     const taxes = billingLineForm().descriptor.fields.find(
       (f) => f.name === "taxes",
     );
     expect(taxes?.type).toBe("relation");
     expect(taxes?.relation).toEqual({
-      entity: "sale_tax",
+      entity: "account_tax",
       kind: "many2many",
       via: "property_management_billing_line_tax",
       labelField: "name",

@@ -1415,12 +1415,13 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	// snapshot field on a receipt is meant to stay editable after the fact.
 	// See modules/propertymanagement/handler.go.
 	propertyManagementHandler := propertymanagement.NewHandler(
+		app.DB,
 		orm.MustRepo[propertymanagement.PropertyManagement](app.DB),
 		orm.MustRepo[propertymanagement.PropertyManagementEquipment](app.DB),
 		orm.MustRepo[propertymanagement.PropertyManagementEquipmentStatus](app.DB),
 		orm.MustRepo[propertymanagement.PropertyManagementBillingLine](app.DB),
 		orm.MustRepo[propertymanagement.PropertyManagementBillingLineTax](app.DB),
-		orm.MustRepo[sale.SaleTax](app.DB),
+		orm.MustRepo[accounting.AccountTax](app.DB),
 		orm.MustRepo[propertymanagement.PropertyManagementRentReceipt](app.DB),
 		orm.MustRepo[propertymanagement.PropertyManagementRentReceiptLine](app.DB),
 		orm.MustRepo[warehouse.ProductUoms](app.DB),

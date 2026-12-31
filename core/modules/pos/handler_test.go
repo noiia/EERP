@@ -417,7 +417,7 @@ func TestBootstrap_MapsCatalogAndIssuer(t *testing.T) {
 	}
 	co, uom, pid, vid, t1, t2 := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	t.Cleanup(func() {
-		for _, tbl := range []string{"picture", "app_settings", "product_tax", "variant_tax", "sale_tax", "product_variant", "product", "product_uoms", "company"} {
+		for _, tbl := range []string{"picture", "app_settings", "account_product_tax", "variant_tax", "account_tax", "product_variant", "product", "product_uoms", "company"} {
 			_, _ = app.DB.Exec(ctx, `DELETE FROM `+tbl+` WHERE tenant_id=$1`, tenant)
 		}
 	})
@@ -430,10 +430,10 @@ func TestBootstrap_MapsCatalogAndIssuer(t *testing.T) {
 	exec(`INSERT INTO product_uoms (id, tenant_id, name, type, symbol) VALUES ($1,$2,'Kilogram','weight','kg')`, uom, tenant)
 	exec(`INSERT INTO product (id, tenant_id, name, reference, unit_price, uom_id) VALUES ($1,$2,'Apple','PRD-1',2.5,$3)`, pid, tenant, uom)
 	exec(`INSERT INTO product_variant (id, tenant_id, product_id, name, unit_price) VALUES ($1,$2,$3,'Big',3.5)`, vid, tenant, pid)
-	exec(`INSERT INTO sale_tax (id, tenant_id, name, kind, rate, amount) VALUES ($1,$3,'VAT','percentage',0.2,0),($2,$3,'Eco','fixed',0,0.05)`, t1, t2, tenant)
-	exec(`INSERT INTO product_tax (tenant_id, product_id, sale_tax_id) VALUES ($1,$2,$3),($1,$2,$4)`, tenant, pid, t1, t2)
+	exec(`INSERT INTO account_tax (id, tenant_id, name, kind, rate, amount) VALUES ($1,$3,'VAT','percentage',0.2,0),($2,$3,'Eco','fixed',0,0.05)`, t1, t2, tenant)
+	exec(`INSERT INTO account_product_tax (tenant_id, product_id, tax_id) VALUES ($1,$2,$3),($1,$2,$4)`, tenant, pid, t1, t2)
 	t3 := uuid.New()
-	exec(`INSERT INTO sale_tax (id, tenant_id, name, kind, rate, amount) VALUES ($1,$2,'Extra','percentage',0.1,0)`, t3, tenant)
+	exec(`INSERT INTO account_tax (id, tenant_id, name, kind, rate, amount) VALUES ($1,$2,'Extra','percentage',0.1,0)`, t3, tenant)
 	exec(`INSERT INTO variant_tax (tenant_id, variant_id, sale_tax_id) VALUES ($1,$2,$3)`, tenant, vid, t3)
 	m := seedMarket(t, app, tenant)
 	call(t, app, tenant, "PUT", "/api/v1/pos/markets/"+m.String()+"/password", `{"password":"1234"}`)
@@ -487,7 +487,7 @@ func TestBootstrap_Since(t *testing.T) {
 	m := seedMarket(t, app, tenant)
 	call(t, app, tenant, "PUT", "/api/v1/pos/markets/"+m.String()+"/password", `{"password":"1234"}`)
 	t.Cleanup(func() {
-		for _, tbl := range []string{"picture", "product_tax", "variant_tax", "sale_tax", "product_variant", "product", "product_uoms", "company"} {
+		for _, tbl := range []string{"picture", "account_product_tax", "variant_tax", "account_tax", "product_variant", "product", "product_uoms", "company"} {
 			_, _ = app.DB.Exec(ctx, `DELETE FROM `+tbl+` WHERE tenant_id=$1`, tenant)
 		}
 	})
@@ -503,11 +503,11 @@ func TestBootstrap_Since(t *testing.T) {
 	tax, uom := uuid.New().String(), uuid.New().String()
 	extraTax, variant := uuid.New().String(), uuid.New().String()
 	for _, sql := range []string{
-		`INSERT INTO sale_tax (id, tenant_id, name, kind, rate, amount) VALUES ('` + tax + `','` + tenant.String() + `','VAT','percentage',0.2,0)`,
-		`INSERT INTO product_tax (tenant_id, product_id, sale_tax_id) VALUES ('` + tenant.String() + `','` + taxed.String() + `','` + tax + `')`,
+		`INSERT INTO account_tax (id, tenant_id, name, kind, rate, amount) VALUES ('` + tax + `','` + tenant.String() + `','VAT','percentage',0.2,0)`,
+		`INSERT INTO account_product_tax (tenant_id, product_id, tax_id) VALUES ('` + tenant.String() + `','` + taxed.String() + `','` + tax + `')`,
 		`INSERT INTO product_uoms (id, tenant_id, name, type, symbol) VALUES ('` + uom + `','` + tenant.String() + `','Kilogram','weight','kg')`,
 		`UPDATE product SET uom_id='` + uom + `' WHERE id='` + measured.String() + `'`,
-		`INSERT INTO sale_tax (id, tenant_id, name, kind, rate, amount) VALUES ('` + extraTax + `','` + tenant.String() + `','Extra','percentage',0.1,0)`,
+		`INSERT INTO account_tax (id, tenant_id, name, kind, rate, amount) VALUES ('` + extraTax + `','` + tenant.String() + `','Extra','percentage',0.1,0)`,
 		`INSERT INTO product_variant (id, tenant_id, product_id, name) VALUES ('` + variant + `','` + tenant.String() + `','` + extra.String() + `','Big')`,
 		`INSERT INTO variant_tax (tenant_id, variant_id, sale_tax_id) VALUES ('` + tenant.String() + `','` + variant + `','` + extraTax + `')`,
 	} {
@@ -551,8 +551,8 @@ func TestBootstrap_Since(t *testing.T) {
 		`UPDATE product SET picture=true WHERE id='` + pictured.String() + `'`,
 		`INSERT INTO picture (id, tenant_id, table_name, record_id, field, object_key, mime, size)
 			VALUES ('` + pic.String() + `','` + tenant.String() + `','product','` + pictured.String() + `','picture','k','image/png',1)`,
-		`UPDATE sale_tax SET rate=0.1, updated_at=now() WHERE id='` + tax + `'`,
-		`UPDATE sale_tax SET rate=0.05, updated_at=now() WHERE id='` + extraTax + `'`,
+		`UPDATE account_tax SET rate=0.1, updated_at=now() WHERE id='` + tax + `'`,
+		`UPDATE account_tax SET rate=0.05, updated_at=now() WHERE id='` + extraTax + `'`,
 		`UPDATE product_uoms SET symbol='kilo', updated_at=now() WHERE id='` + uom + `'`,
 	} {
 		// The setup above ran in an earlier statement, so its timestamps are before synced_at.

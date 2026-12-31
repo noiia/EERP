@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"core/internal/settings"
-	"core/modules/sale"
+	"core/modules/accounting"
 	"core/modules/warehouse"
 
 	"github.com/google/uuid"
@@ -132,30 +132,30 @@ func TestEquipmentStatus_JSONUnmarshalsIDFields(t *testing.T) {
 	}
 }
 
-// computeBillingLineTotal delegates to sale.ComputeLineTotal — base is just
+// computeBillingLineTotal delegates to accounting.ComputeLineTotal — base is just
 // UnitPrice here (no quantity concept).
 func TestComputeBillingLineTotal(t *testing.T) {
-	vat := sale.SaleTax{Kind: "percentage", Rate: 0.2}
+	vat := accounting.AccountTax{Kind: "percentage", Rate: 0.2}
 	tests := []struct {
 		name         string
 		base         float64
-		taxes        []sale.SaleTax
+		taxes        []accounting.AccountTax
 		included     bool
 		wantSubtotal float64
 		wantTotal    float64
 	}{
 		{"no tax at all", 1000, nil, false, 1000, 1000},
-		{"one VAT rate", 1000, []sale.SaleTax{vat}, false, 1000, 1200},
-		{"one fixed tag", 100, []sale.SaleTax{{Kind: "fixed", Amount: 5}}, false, 100, 105},
+		{"one VAT rate", 1000, []accounting.AccountTax{vat}, false, 1000, 1200},
+		{"one fixed tag", 100, []accounting.AccountTax{{Kind: "fixed", Amount: 5}}, false, 100, 105},
 		{
 			"percentages and a fixed tag at one rank",
 			1000,
-			[]sale.SaleTax{vat, {Kind: "percentage", Rate: 0.1}, {Kind: "fixed", Amount: 50}},
+			[]accounting.AccountTax{vat, {Kind: "percentage", Rate: 0.1}, {Kind: "fixed", Amount: 50}},
 			false,
 			1000, 1350,
 		},
 		// included: base is itself the final, tax-inclusive price.
-		{"included, 20% tax baked in", 1200, []sale.SaleTax{vat}, true, 1000, 1200},
+		{"included, 20% tax baked in", 1200, []accounting.AccountTax{vat}, true, 1000, 1200},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

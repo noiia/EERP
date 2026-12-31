@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	_ "core/modules/accounting"
 	_ "core/modules/auth"
 	_ "core/modules/company"
 	_ "core/modules/pictures"
@@ -26,7 +27,7 @@ var allTables = []string{"pos_market", "pos_market_secret", "pos_device", "pos_s
 func setup(t *testing.T) (*orm.App, uuid.UUID) {
 	t.Helper()
 	app := testdb.Open(t)
-	testdb.MigrateModules(t, app, "auth", "company", "settings", "warehouse", "sale", "pictures", "pos")
+	testdb.MigrateModules(t, app, "auth", "company", "settings", "warehouse", "accounting", "sale", "pictures", "pos")
 	tenant := uuid.New()
 	// The immutability trigger blocks DELETE; replica role is the documented
 	// maintenance path that skips it.
