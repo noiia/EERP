@@ -332,12 +332,31 @@ var issuerColumns = []string{
 	"issuer_address_country", "issuer_phone", "issuer_email",
 }
 
+func saleTableExists(ctx context.Context, db *orm.DB, name string) (bool, error) {
+	var ok bool
+	err := db.QueryRow(ctx, `SELECT to_regclass($1) IS NOT NULL`, name).Scan(&ok)
+	return ok, err
+}
+
 // Migrate drops the NOT NULL a pre-existing invoice/quote table kept on its
 // Issuer* columns: auto-migration is purely additive and never relaxes a
 // constraint (same reasoning as propertymanagement's Migrate). A no-op on a
 // fresh database, which creates them nullable already.
+//
+// A table accounting's legacy-sale migration has renamed away (invoice,
+// sale_line, ...) is skipped, not an error: its data now lives in the
+// account_* tables and there is nothing left to relax or index. Boot runs
+// accounting before sale, and a second Boot in one process may already
+// have "ensured" these tables before the rename, so absence is expected.
 func (m *saleModule) Migrate(ctx context.Context, db *orm.DB) error {
 	for _, table := range []string{"invoice", "quote"} {
+		ok, err := saleTableExists(ctx, db, table)
+		if err != nil {
+			return fmt.Errorf("sale: look for %s: %w", table, err)
+		}
+		if !ok {
+			continue
+		}
 		for _, col := range issuerColumns {
 			// #nosec G201 — table/column names are the constants above.
 			if _, err := db.Exec(ctx, fmt.Sprintf("ALTER TABLE %s ALTER COLUMN %s DROP NOT NULL", table, col)); err != nil {
@@ -345,31 +364,40 @@ func (m *saleModule) Migrate(ctx context.Context, db *orm.DB) error {
 			}
 		}
 	}
-	for _, ddl := range []string{
+	for _, ddl := range []struct{ table, sql string }{
 		// The quote/invoice number sequences (sequence.go): one row per
-		// tenant, company, kind and year.
-		`CREATE TABLE IF NOT EXISTS sale_sequence (
+		// tenant, company, kind and year. Never renamed, always created.
+		{"", `CREATE TABLE IF NOT EXISTS sale_sequence (
 			tenant_id  uuid    NOT NULL,
 			company_id uuid    NOT NULL,
 			kind       text    NOT NULL,
 			year       integer NOT NULL,
 			last       integer NOT NULL,
 			PRIMARY KEY (tenant_id, company_id, kind, year)
-		)`,
-		`CREATE UNIQUE INDEX IF NOT EXISTS idx_quote_recipient_unique
-			ON quote_recipient (quote_id, contact_id) WHERE deleted_at IS NULL`,
-		`CREATE UNIQUE INDEX IF NOT EXISTS idx_invoice_recipient_unique
-			ON invoice_recipient (invoice_id, contact_id) WHERE deleted_at IS NULL`,
-		`CREATE UNIQUE INDEX IF NOT EXISTS idx_variant_tax_unique
-			ON variant_tax (variant_id, sale_tax_id) WHERE deleted_at IS NULL`,
-		`CREATE UNIQUE INDEX IF NOT EXISTS idx_quote_line_tax_unique
-			ON quote_line_tax (quote_line_id, sale_tax_id) WHERE deleted_at IS NULL`,
-		`CREATE UNIQUE INDEX IF NOT EXISTS idx_product_tax_unique
-			ON product_tax (product_id, sale_tax_id) WHERE deleted_at IS NULL`,
-		`CREATE UNIQUE INDEX IF NOT EXISTS idx_price_list_client_unique
-			ON price_list_client (price_list_id, contact_id) WHERE deleted_at IS NULL`,
+		)`},
+		{"quote_recipient", `CREATE UNIQUE INDEX IF NOT EXISTS idx_quote_recipient_unique
+			ON quote_recipient (quote_id, contact_id) WHERE deleted_at IS NULL`},
+		{"invoice_recipient", `CREATE UNIQUE INDEX IF NOT EXISTS idx_invoice_recipient_unique
+			ON invoice_recipient (invoice_id, contact_id) WHERE deleted_at IS NULL`},
+		{"variant_tax", `CREATE UNIQUE INDEX IF NOT EXISTS idx_variant_tax_unique
+			ON variant_tax (variant_id, sale_tax_id) WHERE deleted_at IS NULL`},
+		{"quote_line_tax", `CREATE UNIQUE INDEX IF NOT EXISTS idx_quote_line_tax_unique
+			ON quote_line_tax (quote_line_id, sale_tax_id) WHERE deleted_at IS NULL`},
+		{"product_tax", `CREATE UNIQUE INDEX IF NOT EXISTS idx_product_tax_unique
+			ON product_tax (product_id, sale_tax_id) WHERE deleted_at IS NULL`},
+		{"price_list_client", `CREATE UNIQUE INDEX IF NOT EXISTS idx_price_list_client_unique
+			ON price_list_client (price_list_id, contact_id) WHERE deleted_at IS NULL`},
 	} {
-		if _, err := db.Exec(ctx, ddl); err != nil {
+		if ddl.table != "" {
+			ok, err := saleTableExists(ctx, db, ddl.table)
+			if err != nil {
+				return fmt.Errorf("sale: look for %s: %w", ddl.table, err)
+			}
+			if !ok {
+				continue
+			}
+		}
+		if _, err := db.Exec(ctx, ddl.sql); err != nil {
 			return fmt.Errorf("sale: migrate: %w", err)
 		}
 	}
