@@ -3,9 +3,9 @@
 // constraint old rows may violate, or removes a one-time backfill adds one here.
 package steps
 
-import "core/tools/eerp-upgrade/internal/domain"
+import (
+	"core/modules/accounting"
+	"core/tools/eerp-upgrade/internal/domain"
+)
 
-// All is empty so far. Example:
-//
-//	var All = []domain.Step{{Release: "0.180.0", Pre: true, Name: "rename x to y", Run: renameXToY}}
-var All []domain.Step
+var All = []domain.Step{{Release: "0.254.0", Name: "accounting: move sale invoices", Run: accounting.MigrateLegacySale}}

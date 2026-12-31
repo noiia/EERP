@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"core/internal/module"
+	"core/internal/reports"
 	"core/orm"
 	"core/orm/model"
 
@@ -181,6 +182,8 @@ type accountingModule struct{}
 func (m *accountingModule) Name() string { return "accounting" }
 
 func (m *accountingModule) Register() error {
+	// Generated PDFs show in the migrated move's chatter (ids preserved).
+	reports.RegisterTarget("accounting.invoice", reports.Target{Table: "account_move"})
 	// Number, State, IsSent, PaymentState and the Amount* rollups are
 	// server-owned — clients never write them; their DB defaults (Migrate)
 	// cover the values ValidateRequest drops. MoveType and CompanyID are
