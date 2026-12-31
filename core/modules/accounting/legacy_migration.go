@@ -3,6 +3,7 @@ package accounting
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"core/orm"
 
@@ -34,6 +35,9 @@ func defaultCompany(alias string) string {
 // uom_id/price_list_id/price_locked). accounting may Migrate before sale
 // has ensured those, so a missing column defers to the next run (the
 // eerp-upgrade Post step, after the full Migrate) instead of failing.
+// Legacy tables that exist but hold no rows (a fresh database, whose
+// permissions are already seeded with the accounting codes) are also a
+// no-op: only a database carrying legacy data migrates.
 func MigrateLegacySale(ctx context.Context, db *orm.DB) error {
 	return orm.Transact(ctx, db, func(tx *orm.Tx) error {
 		tableExists := func(table string) (bool, error) {
@@ -86,6 +90,32 @@ func MigrateLegacySale(ctx context.Context, db *orm.DB) error {
 			if !ok {
 				return nil
 			}
+		}
+
+		// No legacy data at all means a fresh database, not an upgrade:
+		// its permissions are already seeded with the accounting codes,
+		// so leave the tables and permissions untouched.
+		hasLegacyData := false
+		for _, table := range []string{"invoice", "sale_tax", "sale_line", "sale_line_tax", "invoice_recipient", "product_tax"} {
+			ok, err := tableExists(table)
+			if err != nil {
+				return fmt.Errorf("accounting: look for legacy table %s: %w", table, err)
+			}
+			if !ok {
+				continue
+			}
+			var has bool
+			// #nosec G201 — table names are constants above.
+			if err := tx.QueryRow(ctx, fmt.Sprintf("SELECT EXISTS (SELECT 1 FROM %s)", table)).Scan(&has); err != nil {
+				return fmt.Errorf("accounting: check legacy table %s for data: %w", table, err)
+			}
+			if has {
+				hasLegacyData = true
+				break
+			}
+		}
+		if !hasLegacyData {
+			return nil
 		}
 
 		// Every invoice tenant needs a default company: moves and payments
@@ -296,10 +326,53 @@ func rekeyLegacyAnchors(ctx context.Context, tx *orm.Tx) error {
 		return fmt.Errorf("accounting: look for anchor table permissions: %w", err)
 	} else if ok {
 		for _, pair := range renames {
-			if _, err := tx.Exec(ctx, `UPDATE permissions
-				SET code = $1 || ':' || $1 || ':' || substring(code from length($2) * 2 + 3)
-				WHERE code LIKE $2 || ':' || $2 || ':%'`, pair[1], pair[0]); err != nil {
-				return fmt.Errorf("accounting: re-key permissions %s -> %s: %w", pair[0], pair[1], err)
+			// Collect first: updating while the SELECT is open would
+			// interleave statements on the same transaction.
+			rows, err := tx.Query(ctx, `SELECT id, code FROM permissions
+				WHERE code LIKE $1 || ':' || $1 || ':%' ORDER BY code`, pair[0])
+			if err != nil {
+				return fmt.Errorf("accounting: look for permissions %s: %w", pair[0], err)
+			}
+			type legacyPermission struct {
+				id   uuid.UUID
+				code string
+			}
+			var matched []legacyPermission
+			for rows.Next() {
+				var row legacyPermission
+				if err := rows.Scan(&row.id, &row.code); err != nil {
+					rows.Close()
+					return fmt.Errorf("accounting: scan permissions %s: %w", pair[0], err)
+				}
+				matched = append(matched, row)
+			}
+			if err := rows.Err(); err != nil {
+				rows.Close()
+				return fmt.Errorf("accounting: scan permissions %s: %w", pair[0], err)
+			}
+			rows.Close()
+
+			for _, row := range matched {
+				parts := strings.SplitN(row.code, ":", 3)
+				if len(parts) != 3 {
+					continue
+				}
+				target := pair[1] + ":" + pair[1] + ":" + parts[2]
+				// Skip rows whose target already exists (a fresh seed
+				// may have created it): keep the legacy row and leave
+				// role_permissions alone rather than violating the
+				// unique index on permissions.code.
+				var exists bool
+				if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM permissions
+					WHERE code = $1 AND id <> $2)`, target, row.id).Scan(&exists); err != nil {
+					return fmt.Errorf("accounting: look for permission %s: %w", target, err)
+				}
+				if exists {
+					continue
+				}
+				if _, err := tx.Exec(ctx, `UPDATE permissions SET code = $1 WHERE id = $2`, target, row.id); err != nil {
+					return fmt.Errorf("accounting: re-key permissions %s -> %s: %w", pair[0], pair[1], err)
+				}
 			}
 		}
 	}

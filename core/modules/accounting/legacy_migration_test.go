@@ -789,3 +789,80 @@ func TestMigrateLegacySaleAnchors(t *testing.T) {
 		t.Errorf("report_archive table_name='invoice' count = %d, want 1 (never touched)", n)
 	}
 }
+
+func TestMigrateLegacySaleEmptyLegacyTables(t *testing.T) {
+	ctx := context.Background()
+	app := testdb.Open(t)
+	testdb.MigrateModules(t, app, "company", "accounting")
+	createLegacyTables(t, app)
+	defer dropLegacyTables(t, app)
+	createAnchorTables(t, app)
+	defer dropAnchorTables(t, app)
+
+	// Fresh database: legacy tables exist but hold no rows, and the
+	// permissions catalog already carries both the legacy and the
+	// accounting codes.
+	for _, code := range []string{"invoice:invoice:read", "account_move:account_move:read"} {
+		execLegacy(t, app, `INSERT INTO permissions (id, code, module) VALUES ($1,$2,'sale')`, uuid.New(), code)
+	}
+
+	if err := MigrateLegacySale(ctx, app.DB); err != nil {
+		t.Fatalf("MigrateLegacySale: %v", err)
+	}
+	if !tableExists(t, app, "invoice") || tableExists(t, app, "legacy_invoice") {
+		t.Error("empty legacy tables must be left untouched: invoice should still exist, legacy_invoice should not")
+	}
+	for _, code := range []string{"invoice:invoice:read", "account_move:account_move:read"} {
+		if n := queryInt(t, app, `SELECT count(*) FROM permissions WHERE code=$1`, code); n != 1 {
+			t.Errorf("permissions code %q count = %d, want 1 (untouched)", code, n)
+		}
+	}
+}
+
+func TestMigrateLegacySalePermissionTargetAlreadyExists(t *testing.T) {
+	ctx := context.Background()
+	app := testdb.Open(t)
+	testdb.MigrateModules(t, app, "company", "accounting")
+	createLegacyTables(t, app)
+	defer dropLegacyTables(t, app)
+	createAnchorTables(t, app)
+	defer dropAnchorTables(t, app)
+	// Mirror idx_permissions_code so a colliding re-key would fail.
+	execLegacy(t, app, `CREATE UNIQUE INDEX idx_permissions_code_test ON permissions (code)`)
+
+	tenant, companyID := uuid.New(), uuid.UUID{}
+	if err := app.DB.QueryRow(ctx,
+		`INSERT INTO company (tenant_id, name, is_default) VALUES ($1, 'Test Co', true) RETURNING id`, tenant).Scan(&companyID); err != nil {
+		t.Fatalf("insert company: %v", err)
+	}
+	t.Cleanup(func() {
+		for _, table := range []string{"account_move", "company"} {
+			_, _ = app.DB.Exec(ctx, `DELETE FROM `+table+` WHERE tenant_id = $1`, tenant)
+		}
+	})
+
+	f := func(v float64) *float64 { return &v }
+	invoiceID := uuid.New()
+	insertLegacyInvoice(t, app, invoiceID, tenant, "draft", "INV-2026-collision", nil, f(100), f(20), f(120), time.Now().UTC())
+	for _, code := range []string{"invoice:invoice:read", "account_move:account_move:read"} {
+		execLegacy(t, app, `INSERT INTO permissions (id, code, module) VALUES ($1,$2,'sale')`, uuid.New(), code)
+	}
+
+	if err := MigrateLegacySale(ctx, app.DB); err != nil {
+		t.Fatalf("MigrateLegacySale: %v", err)
+	}
+	if n := queryInt(t, app, `SELECT count(*) FROM account_move WHERE id=$1`, invoiceID); n != 1 {
+		t.Errorf("account_move row missing after migration")
+	}
+	if !tableExists(t, app, "legacy_invoice") || tableExists(t, app, "invoice") {
+		t.Error("migration should have renamed invoice to legacy_invoice")
+	}
+	// The pre-seeded target survives exactly once; the legacy row is
+	// kept rather than deleted or re-keyed onto the duplicate.
+	if n := queryInt(t, app, `SELECT count(*) FROM permissions WHERE code='account_move:account_move:read'`); n != 1 {
+		t.Errorf("target code count = %d, want exactly 1", n)
+	}
+	if n := queryInt(t, app, `SELECT count(*) FROM permissions WHERE code='invoice:invoice:read'`); n != 1 {
+		t.Errorf("legacy code count = %d, want 1 (kept, not deleted)", n)
+	}
+}
