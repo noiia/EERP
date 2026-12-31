@@ -199,12 +199,21 @@ func MigrateLegacySale(ctx context.Context, db *orm.DB) error {
 			// several legacy companies would otherwise target the same
 			// account_sequence row and trip Postgres' "cannot affect row
 			// a second time" on the ON CONFLICT upsert.
-			fmt.Sprintf(`INSERT INTO account_sequence (tenant_id, company_id, kind, year, last)
-			 SELECT s.tenant_id, %s, 'out_invoice', s.year, MAX(s.last)
-			   FROM sale_sequence s WHERE s.kind = 'invoice'
-			  GROUP BY s.tenant_id, s.year
+			// Tenants with a sequence but no company are skipped, not
+			// fatal: unlike moves, a numbering seed can restart, and a
+			// stray legacy row must not brick every later boot.
+			`INSERT INTO account_sequence (tenant_id, company_id, kind, year, last)
+			 SELECT s.tenant_id, c.id, 'out_invoice', s.year, MAX(s.last)
+			   FROM sale_sequence s
+			   JOIN LATERAL (
+			     SELECT id FROM company
+			      WHERE tenant_id = s.tenant_id AND deleted_at IS NULL
+			      ORDER BY is_default DESC, created_at LIMIT 1
+			   ) c ON true
+			  WHERE s.kind = 'invoice'
+			  GROUP BY s.tenant_id, c.id, s.year
 			 ON CONFLICT (tenant_id, company_id, kind, year)
-			 DO UPDATE SET last = GREATEST(account_sequence.last, EXCLUDED.last)`, defaultCompany("s")),
+			 DO UPDATE SET last = GREATEST(account_sequence.last, EXCLUDED.last)`,
 			// One synthetic payment per paid invoice, soft-deleted ones
 			// included: a historical payment stays a historical payment.
 			fmt.Sprintf(`INSERT INTO account_payment (id, tenant_id, created_at, updated_at, deleted_at,

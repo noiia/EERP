@@ -2,6 +2,8 @@ package accounting
 
 import (
 	"context"
+	"fmt"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +13,7 @@ import (
 	"core/orm"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 var legacyDDL = []string{
@@ -146,6 +149,47 @@ var legacyDDL = []string{
 	)`,
 }
 
+// openIsolatedTestDB returns an orm.App on a fresh, throwaway database.
+// The legacy-migration tests DROP and CREATE the legacy and anchor tables
+// and rename tables globally, so they must not share testdb's database:
+// other packages run concurrently against it (go test ./...) and would see
+// their tables vanish mid-test. The database is dropped when t ends.
+func openIsolatedTestDB(t *testing.T) *orm.App {
+	t.Helper()
+	ctx := context.Background()
+	u, err := url.Parse(testdb.DSN(t))
+	if err != nil {
+		t.Fatalf("legacy test: parse TEST_DSN: %v", err)
+	}
+	name := fmt.Sprintf("eerp_legacy_%s", uuid.NewString()[:12])
+	maintURL := *u
+	maintURL.Path = "/postgres"
+	maint, err := pgx.Connect(ctx, maintURL.String())
+	if err != nil {
+		t.Fatalf("legacy test: maintenance connection: %v", err)
+	}
+	defer func() { _ = maint.Close(ctx) }()
+	// #nosec G201 — name is generated from a UUID hex prefix, never user input.
+	if _, err := maint.Exec(ctx, fmt.Sprintf(`CREATE DATABASE %s`, pgx.Identifier{name}.Sanitize())); err != nil {
+		t.Fatalf("legacy test: create database %s: %v", name, err)
+	}
+	// Registered first so it runs after the app's own cleanup below.
+	t.Cleanup(func() {
+		if maint, err := pgx.Connect(ctx, maintURL.String()); err == nil {
+			defer func() { _ = maint.Close(ctx) }()
+			_, _ = maint.Exec(ctx, `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = $1 AND pid <> pg_backend_pid()`, name)
+			_, _ = maint.Exec(ctx, fmt.Sprintf(`DROP DATABASE IF EXISTS %s`, pgx.Identifier{name}.Sanitize()))
+		}
+	})
+	u.Path = "/" + name
+	app, err := orm.New(orm.Config{DSN: u.String()}, nil)
+	if err != nil {
+		t.Fatalf("legacy test: open: %v", err)
+	}
+	t.Cleanup(func() { _ = app.Close() })
+	return app
+}
+
 func execLegacy(t *testing.T, app *orm.App, sql string, args ...any) {
 	t.Helper()
 	if _, err := app.DB.Exec(context.Background(), sql, args...); err != nil {
@@ -279,7 +323,7 @@ func tableExists(t *testing.T, app *orm.App, table string) bool {
 
 func TestMigrateLegacySale(t *testing.T) {
 	ctx := context.Background()
-	app := testdb.Open(t)
+	app := openIsolatedTestDB(t)
 	testdb.MigrateModules(t, app, "company", "accounting")
 	createLegacyTables(t, app)
 	defer dropLegacyTables(t, app)
@@ -485,7 +529,7 @@ func TestMigrateLegacySale(t *testing.T) {
 
 func TestMigrateLegacySaleTenantWithoutCompany(t *testing.T) {
 	ctx := context.Background()
-	app := testdb.Open(t)
+	app := openIsolatedTestDB(t)
 	testdb.MigrateModules(t, app, "company", "accounting")
 	createLegacyTables(t, app)
 	defer dropLegacyTables(t, app)
@@ -505,7 +549,7 @@ func TestMigrateLegacySaleTenantWithoutCompany(t *testing.T) {
 
 func TestMigrateLegacySaleSoftDeletedPaid(t *testing.T) {
 	ctx := context.Background()
-	app := testdb.Open(t)
+	app := openIsolatedTestDB(t)
 	testdb.MigrateModules(t, app, "company", "accounting")
 	createLegacyTables(t, app)
 	defer dropLegacyTables(t, app)
@@ -566,7 +610,7 @@ func TestMigrateLegacySaleSoftDeletedPaid(t *testing.T) {
 
 func TestMigrateLegacySaleMultiCompanySequences(t *testing.T) {
 	ctx := context.Background()
-	app := testdb.Open(t)
+	app := openIsolatedTestDB(t)
 	testdb.MigrateModules(t, app, "company", "accounting")
 	createLegacyTables(t, app)
 	defer dropLegacyTables(t, app)
@@ -623,9 +667,42 @@ func TestMigrateLegacySaleMultiCompanySequences(t *testing.T) {
 	}
 }
 
+// A sale_sequence row for a tenant with no company must not fail the
+// migration (and with it every later boot): its numbering seed is
+// skipped, the tenants that do have a company migrate normally.
+func TestMigrateLegacySaleSequenceForCompanyLessTenant(t *testing.T) {
+	ctx := context.Background()
+	app := openIsolatedTestDB(t)
+	testdb.MigrateModules(t, app, "company", "accounting")
+	createLegacyTables(t, app)
+	defer dropLegacyTables(t, app)
+
+	tenant, companyID := uuid.New(), uuid.UUID{}
+	if err := app.DB.QueryRow(ctx,
+		`INSERT INTO company (tenant_id, name, is_default) VALUES ($1, 'Test Co', true) RETURNING id`, tenant).Scan(&companyID); err != nil {
+		t.Fatalf("insert company: %v", err)
+	}
+	orphanTenant := uuid.New()
+
+	f := func(v float64) *float64 { return &v }
+	insertLegacyInvoice(t, app, uuid.New(), tenant, "draft", "INV-2026-seqorphan", nil, f(100), f(20), f(120), time.Now().UTC())
+	execLegacy(t, app, `INSERT INTO sale_sequence (tenant_id, company_id, kind, year, last) VALUES ($1,$2,'invoice',2026,7)`, tenant, companyID)
+	execLegacy(t, app, `INSERT INTO sale_sequence (tenant_id, company_id, kind, year, last) VALUES ($1,$2,'invoice',2026,42)`, orphanTenant, uuid.New())
+
+	if err := MigrateLegacySale(ctx, app.DB); err != nil {
+		t.Fatalf("MigrateLegacySale: %v", err)
+	}
+	if n := queryInt(t, app, `SELECT count(*) FROM account_sequence WHERE tenant_id=$1 AND company_id=$2 AND kind='out_invoice' AND year=2026 AND last=7`, tenant, companyID); n != 1 {
+		t.Errorf("account_sequence for company tenant: %d rows, want 1", n)
+	}
+	if n := queryInt(t, app, `SELECT count(*) FROM account_sequence WHERE tenant_id=$1`, orphanTenant); n != 0 {
+		t.Errorf("account_sequence for company-less tenant: %d rows, want 0", n)
+	}
+}
+
 func TestMigrateLegacySaleAnchors(t *testing.T) {
 	ctx := context.Background()
-	app := testdb.Open(t)
+	app := openIsolatedTestDB(t)
 	testdb.MigrateModules(t, app, "company", "accounting")
 	createLegacyTables(t, app)
 	defer dropLegacyTables(t, app)
@@ -792,7 +869,7 @@ func TestMigrateLegacySaleAnchors(t *testing.T) {
 
 func TestMigrateLegacySaleEmptyLegacyTables(t *testing.T) {
 	ctx := context.Background()
-	app := testdb.Open(t)
+	app := openIsolatedTestDB(t)
 	testdb.MigrateModules(t, app, "company", "accounting")
 	createLegacyTables(t, app)
 	defer dropLegacyTables(t, app)
@@ -821,7 +898,7 @@ func TestMigrateLegacySaleEmptyLegacyTables(t *testing.T) {
 
 func TestMigrateLegacySalePermissionTargetAlreadyExists(t *testing.T) {
 	ctx := context.Background()
-	app := testdb.Open(t)
+	app := openIsolatedTestDB(t)
 	testdb.MigrateModules(t, app, "company", "accounting")
 	createLegacyTables(t, app)
 	defer dropLegacyTables(t, app)
