@@ -53,11 +53,13 @@ func migrateLegacyTaxRates(ctx context.Context, db *orm.DB) error {
 // ensureRateTaxes creates the "VAT n%" percentage taxes the rates of the rows
 // `source` selects (tenant_id, rate) need, where the tenant has none.
 func ensureRateTaxes(ctx context.Context, tx *orm.Tx, source string) error {
-	// The legacy tax catalog is gone once accounting has migrated it;
-	// there is nothing left to convert into.
+	// The legacy tax catalog is gone once accounting has migrated it,
+	// and a pre-accounting dump may not carry the rank column the
+	// queries below read (no SaleTax model left to add it). Either way
+	// there is nothing safe to convert into.
 	var ok bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM information_schema.tables
-		WHERE table_schema = current_schema() AND table_name = 'sale_tax')`).Scan(&ok); err != nil || !ok {
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM information_schema.columns
+		WHERE table_schema = current_schema() AND table_name = 'sale_tax' AND column_name = 'rank')`).Scan(&ok); err != nil || !ok {
 		return err
 	}
 	// #nosec G201 — source is one of this file's constant queries.
@@ -67,13 +69,13 @@ func ensureRateTaxes(ctx context.Context, tx *orm.Tx, source string) error {
 		       'percentage', s.rate, 0
 		  FROM (%s) s
 		 WHERE NOT EXISTS (SELECT 1 FROM sale_tax t WHERE t.tenant_id = s.tenant_id AND t.kind = 'percentage'
-		                     AND t.rate = s.rate AND t.rank = 0 AND t.deleted_at IS NULL)`, source))
+		                     AND t.rate = s.rate AND t."rank" = 0 AND t.deleted_at IS NULL)`, source))
 	return err
 }
 
 // rateTax is the SQL picking the tax ensureRateTaxes made for (tenant, rate).
 const rateTax = `(SELECT t.id FROM sale_tax t WHERE t.tenant_id = %[1]s.tenant_id AND t.kind = 'percentage'
-	AND t.rate = %[1]s.tax_rate AND t.rank = 0 AND t.deleted_at IS NULL ORDER BY t.created_at, t.id LIMIT 1)`
+	AND t.rate = %[1]s.tax_rate AND t."rank" = 0 AND t.deleted_at IS NULL ORDER BY t.created_at, t.id LIMIT 1)`
 
 func migrateVariantRates(ctx context.Context, tx *orm.Tx) error {
 	if err := ensureRateTaxes(ctx, tx, `SELECT tenant_id, tax_rate AS rate FROM product_variant

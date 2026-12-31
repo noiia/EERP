@@ -170,6 +170,28 @@ func (m *saleModule) Migrate(ctx context.Context, db *orm.DB) error {
 			return fmt.Errorf("sale: migrate: %w", err)
 		}
 	}
+	// Legacy tables restored from a pre-accounting dump may lack columns
+	// the tax conversions and accounting's migration read; the models
+	// that used to add them are gone, so add them here.
+	for _, ddl := range []struct{ table, sql string }{
+		{"sale_tax", `ALTER TABLE sale_tax ADD COLUMN IF NOT EXISTS "rank" integer NOT NULL DEFAULT 0`},
+		{"invoice", `ALTER TABLE invoice ADD COLUMN IF NOT EXISTS delivery_date timestamptz`},
+		{"invoice", `ALTER TABLE invoice ADD COLUMN IF NOT EXISTS pricing_date text`},
+		{"sale_line", `ALTER TABLE sale_line ADD COLUMN IF NOT EXISTS uom_id uuid`},
+		{"sale_line", `ALTER TABLE sale_line ADD COLUMN IF NOT EXISTS price_list_id uuid`},
+		{"sale_line", `ALTER TABLE sale_line ADD COLUMN IF NOT EXISTS price_locked boolean`},
+	} {
+		ok, err := saleTableExists(ctx, db, ddl.table)
+		if err != nil {
+			return fmt.Errorf("sale: look for %s: %w", ddl.table, err)
+		}
+		if !ok {
+			continue
+		}
+		if _, err := db.Exec(ctx, ddl.sql); err != nil {
+			return fmt.Errorf("sale: legacy column %s: %w", ddl.table, err)
+		}
+	}
 	if err := migrateProductTaxRates(ctx, db); err != nil {
 		return err
 	}
