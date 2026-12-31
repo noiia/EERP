@@ -1430,12 +1430,14 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	srv.Echo().POST("/api/v1/account_move/:id/reprice", accountingWorkflow.Reprice, jwtMw, permMw, gate)
 	srv.Echo().POST("/api/v1/account_move/:id/reverse", accountingWorkflow.Reverse, jwtMw, permMw, gate)
 	// Payments (modules/accounting/payment.go): create checks the move is
-	// posted and the amount fits the residual; PUT is refused (405) and
-	// DELETE recomputes the move. GET stays generic.
+	// posted and the amount fits the residual; PUT and restore are
+	// refused (405 IMMUTABLE) and DELETE recomputes the move, refused on
+	// a cancelled move. GET stays generic.
 	accountPaymentGroup := srv.Echo().Group("/api/v1/account_payment", jwtMw, permMw, gate)
 	accountPaymentGroup.POST("", accountingHandler.CreatePayment)
 	accountPaymentGroup.PUT("/:id", accountingHandler.RejectPaymentUpdate)
 	accountPaymentGroup.DELETE("/:id", accountingHandler.DeletePayment)
+	accountPaymentGroup.POST("/:id/restore", accountingHandler.RejectPaymentRestore)
 
 	// ── propertymanagement: property_management GET + equipment-status
 	// Create + rent-receipt Delete override ──────────────────────────────────

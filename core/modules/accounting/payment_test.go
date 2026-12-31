@@ -236,12 +236,49 @@ func TestConcurrentPaymentsDoNotOverpay(t *testing.T) {
 	}
 }
 
+func TestDeletePayment_OnCancelledMove(t *testing.T) {
+	f := newAccountingFixture(t)
+	move := postedMove(t, f, "out_invoice", 120, 1)
+	rec := createPayment(t, f, move.ID, 120, "")
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("CreatePayment = %d %s, want 201", rec.Code, rec.Body.String())
+	}
+	paymentID := paymentIDFrom(t, rec)
+	// A posted move with a live payment cannot be cancelled through the
+	// workflow, so flip the state directly to seed the guarded case.
+	if _, err := f.app.DB.Exec(f.ctx(), `UPDATE account_move SET state = 'cancelled' WHERE id = $1`, move.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	rec = serveAccounting(t, f.handler.DeletePayment, http.MethodDelete, "", f.identity, paymentID.String())
+	if rec.Code != http.StatusConflict || !contains(rec.Body.String(), "NOT_POSTED") {
+		t.Fatalf("DeletePayment on cancelled move = %d %s, want 409 NOT_POSTED", rec.Code, rec.Body.String())
+	}
+	if _, err := orm.MustRepo[AccountPayment](f.app.DB).FindOne(f.ctx(),
+		orm.Cond("id = $1 AND tenant_id = $2", paymentID, f.tenant)); err != nil {
+		t.Errorf("payment was deleted on a cancelled move: %v", err)
+	}
+	if got := f.moveByID(t, move.ID); got.PaymentState != "paid" ||
+		got.AmountPaid == nil || !almostEqual(*got.AmountPaid, 120) {
+		t.Errorf("move after refused delete = %+v, want paid/120", got)
+	}
+}
+
 func TestPaymentUpdateRejected(t *testing.T) {
 	f := newAccountingFixture(t)
 	rec := serveAccounting(t, f.handler.RejectPaymentUpdate, http.MethodPut,
 		`{"amount": 1}`, f.identity, uuid.NewString())
-	if rec.Code != http.StatusMethodNotAllowed {
-		t.Fatalf("PUT account_payment = %d %s, want 405", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusMethodNotAllowed || !contains(rec.Body.String(), "IMMUTABLE") {
+		t.Fatalf("PUT account_payment = %d %s, want 405 IMMUTABLE", rec.Code, rec.Body.String())
+	}
+}
+
+func TestPaymentRestore_Refused(t *testing.T) {
+	f := newAccountingFixture(t)
+	rec := serveAccounting(t, f.handler.RejectPaymentRestore, http.MethodPost,
+		"", f.identity, uuid.NewString())
+	if rec.Code != http.StatusMethodNotAllowed || !contains(rec.Body.String(), "IMMUTABLE") {
+		t.Fatalf("POST account_payment/:id/restore = %d %s, want 405 IMMUTABLE", rec.Code, rec.Body.String())
 	}
 }
 

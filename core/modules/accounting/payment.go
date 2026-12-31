@@ -18,10 +18,11 @@ import (
 )
 
 // Payments against posted moves. POST /api/v1/account_payment is hand-mounted
-// (the generic create would skip the posted/residual checks); PUT is always
-// refused and DELETE soft-deletes and recomputes the move in the same
-// transaction. RegisterPayment is the exported twin for other modules, run
-// on the caller's executor/transaction.
+// (the generic create would skip the posted/residual checks); PUT and
+// restore are always refused as immutable, and DELETE soft-deletes and
+// recomputes the move in the same transaction, refused on a cancelled
+// move. RegisterPayment is the exported twin for other modules, run on the
+// caller's executor/transaction.
 
 var paymentMethods = map[string]bool{
 	"cash": true, "card": true, "transfer": true, "cheque": true, "online": true,
@@ -228,6 +229,13 @@ func (h *Handler) DeletePayment(c *echo.Context) error {
 		if err := lockMoveRow(ctx, tx, identity.TenantID, existing.MoveID); err != nil {
 			return err
 		}
+		move, err := loadMove(ctx, tx, identity.TenantID, existing.MoveID)
+		if err != nil {
+			return err
+		}
+		if move.State == "cancelled" {
+			return refuse(http.StatusConflict, "NOT_POSTED", "Payments on a cancelled move cannot be deleted.")
+		}
 		if _, err := orm.MustRepo[AccountPayment](tx).Delete(ctx, id); err != nil {
 			return err
 		}
@@ -242,5 +250,12 @@ func (h *Handler) DeletePayment(c *echo.Context) error {
 // RejectPaymentUpdate handles PUT /api/v1/account_payment/:id: payments are
 // immutable once recorded; remove and re-record instead.
 func (h *Handler) RejectPaymentUpdate(c *echo.Context) error {
-	return httperr.Write(c, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Payments cannot be updated; delete and re-record the payment instead.")
+	return httperr.Write(c, http.StatusMethodNotAllowed, "IMMUTABLE", "Payments cannot be updated; delete and re-record the payment instead.")
+}
+
+// RejectPaymentRestore handles POST /api/v1/account_payment/:id/restore:
+// payments are immutable once recorded, so a deleted payment is never
+// restored; record it again instead.
+func (h *Handler) RejectPaymentRestore(c *echo.Context) error {
+	return httperr.Write(c, http.StatusMethodNotAllowed, "IMMUTABLE", "Payments cannot be restored; delete and re-record the payment instead.")
 }
