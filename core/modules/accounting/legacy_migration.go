@@ -1,0 +1,178 @@
+package accounting
+
+import (
+	"context"
+	"fmt"
+
+	"core/orm"
+
+	"github.com/google/uuid"
+)
+
+// defaultCompany picks a tenant's default company, mirroring the ruling in
+// the wave 2 plan: is_default first, then oldest. Written as a scalar
+// subquery on the row's tenant so each INSERT ... SELECT stays one statement.
+func defaultCompany(alias string) string {
+	return fmt.Sprintf(`(SELECT c.id FROM company c WHERE c.tenant_id = %s.tenant_id AND c.deleted_at IS NULL
+		ORDER BY c.is_default DESC, c.created_at LIMIT 1)`, alias)
+}
+
+// MigrateLegacySale copies the pre-accounting sale tables into the
+// accounting tables, preserving ids, then renames the legacy tables to
+// legacy_*. It is a no-op unless `invoice` exists and `legacy_invoice`
+// does not, so a second run (or a later Migrate) changes nothing. All
+// copies, the company check, the synthetic payments and the renames run
+// in one transaction: any error rolls the whole migration back.
+//
+// Status mapping: draft stays draft; confirmed, overdue, sent and paid
+// become posted (sent/paid also set is_sent); paid rows gain exactly one
+// synthetic payment and payment_state 'paid'; cancelled stays cancelled.
+// Legacy numbers are copied verbatim, including for drafts.
+func MigrateLegacySale(ctx context.Context, db *orm.DB) error {
+	return orm.Transact(ctx, db, func(tx *orm.Tx) error {
+		tableExists := func(table string) (bool, error) {
+			var ok bool
+			err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM information_schema.tables
+				WHERE table_schema = current_schema() AND table_name = $1)`, table).Scan(&ok)
+			return ok, err
+		}
+		invoice, err := tableExists("invoice")
+		if err != nil {
+			return fmt.Errorf("accounting: look for invoice: %w", err)
+		}
+		if !invoice {
+			return nil
+		}
+		legacy, err := tableExists("legacy_invoice")
+		if err != nil {
+			return fmt.Errorf("accounting: look for legacy_invoice: %w", err)
+		}
+		if legacy {
+			return nil
+		}
+
+		// Every invoice tenant needs a default company: moves and payments
+		// cannot carry a null company_id, so fail before copying anything.
+		rows, err := tx.Query(ctx, `SELECT DISTINCT i.tenant_id FROM invoice i
+			WHERE NOT EXISTS (SELECT 1 FROM company c WHERE c.tenant_id = i.tenant_id AND c.deleted_at IS NULL)`)
+		if err != nil {
+			return fmt.Errorf("accounting: check invoice tenants for a company: %w", err)
+		}
+		for rows.Next() {
+			var tenant uuid.UUID
+			if err := rows.Scan(&tenant); err != nil {
+				rows.Close()
+				return err
+			}
+			rows.Close()
+			return fmt.Errorf("accounting: tenant %s has invoices but no company", tenant)
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		rows.Close()
+
+		company := defaultCompany("i")
+		statements := []string{
+			// sale_tax -> account_tax.
+			`INSERT INTO account_tax (id, tenant_id, created_at, updated_at, deleted_at, name, kind, rate, amount, rank, type_tax_use)
+			 SELECT id, tenant_id, created_at, updated_at, deleted_at, name, kind, rate, amount, rank, 'sale'
+			   FROM sale_tax`,
+			// invoice -> account_move.
+			fmt.Sprintf(`INSERT INTO account_move (id, tenant_id, created_at, updated_at, deleted_at,
+				move_type, company_id, number, state, is_sent, payment_state,
+				partner_id, partner_name, partner_email,
+				partner_address_number, partner_address_complement, partner_address_street,
+				partner_address_zip_code, partner_address_city, partner_address_state, partner_address_country,
+				issue_date, due_date, delivery_date, pricing_date, subject, reference, vendor_reference,
+				origin_table, origin_id, origin_ref,
+				amount_untaxed, amount_tax, amount_total, amount_paid, amount_residual,
+				payment_method, payment_terms, legal_notice, logo,
+				issuer_name, issuer_address_number, issuer_address_complement, issuer_address_street,
+				issuer_address_zip_code, issuer_address_city, issuer_address_state, issuer_address_country,
+				issuer_phone, issuer_email)
+			 SELECT i.id, i.tenant_id, i.created_at, i.updated_at, i.deleted_at,
+				'out_invoice', %s, i.number,
+				CASE WHEN i.status = 'draft' THEN 'draft'
+				     WHEN i.status = 'cancelled' THEN 'cancelled'
+				     ELSE 'posted' END,
+				CASE WHEN i.status IN ('sent', 'paid') THEN true ELSE false END,
+				CASE WHEN i.status = 'paid' THEN 'paid' ELSE 'not_paid' END,
+				i.customer_id, i.customer_name, i.customer_email,
+				i.customer_address_number, i.customer_address_complement, i.customer_address_street,
+				i.customer_address_zip_code, i.customer_address_city, i.customer_address_state, i.customer_address_country,
+				i.issue_date, i.due_date, i.delivery_date, i.pricing_date, i.subject, i.reference, '',
+				CASE WHEN i.quote_id IS NOT NULL THEN 'quote' ELSE '' END, i.quote_id, COALESCE(q.number, ''),
+				COALESCE(i.subtotal, 0), COALESCE(i.tax_amount, 0), COALESCE(i.total, 0),
+				CASE WHEN i.status = 'paid' THEN COALESCE(i.total, 0) ELSE 0 END,
+				CASE WHEN i.status = 'paid' THEN 0 ELSE COALESCE(i.total, 0) END,
+				i.payment_method, i.payment_terms, i.legal_notice, i.logo,
+				i.issuer_name, i.issuer_address_number, i.issuer_address_complement, i.issuer_address_street,
+				i.issuer_address_zip_code, i.issuer_address_city, i.issuer_address_state, i.issuer_address_country,
+				i.issuer_phone, i.issuer_email
+			   FROM invoice i LEFT JOIN quote q ON q.id = i.quote_id`, company),
+			// sale_line -> account_move_line: variant_name -> name, no legacy tax_rate -> 0.
+			`INSERT INTO account_move_line (id, tenant_id, created_at, updated_at, deleted_at,
+				move_id, variant_id, name, quantity, uom_id, unit, unit_price, tax_rate, subtotal, total, price_list_id, price_locked)
+			 SELECT id, tenant_id, created_at, updated_at, deleted_at,
+				invoice_id, variant_id, variant_name, quantity, uom_id, unit, unit_price, 0, subtotal, total, price_list_id, price_locked
+			   FROM sale_line`,
+			`INSERT INTO account_move_line_tax (id, tenant_id, created_at, updated_at, deleted_at, move_line_id, tax_id)
+			 SELECT id, tenant_id, created_at, updated_at, deleted_at, sale_line_id, sale_tax_id
+			   FROM sale_line_tax`,
+			`INSERT INTO account_move_recipient (id, tenant_id, created_at, updated_at, deleted_at, move_id, contact_id)
+			 SELECT id, tenant_id, created_at, updated_at, deleted_at, invoice_id, contact_id
+			   FROM invoice_recipient`,
+			`INSERT INTO account_product_tax (id, tenant_id, created_at, updated_at, deleted_at, product_id, tax_id)
+			 SELECT id, tenant_id, created_at, updated_at, deleted_at, product_id, sale_tax_id
+			   FROM product_tax`,
+			// sale_sequence invoice rows -> account_sequence out_invoice.
+			fmt.Sprintf(`INSERT INTO account_sequence (tenant_id, company_id, kind, year, last)
+			 SELECT s.tenant_id, %s, 'out_invoice', s.year, s.last
+			   FROM sale_sequence s WHERE s.kind = 'invoice'
+			 ON CONFLICT (tenant_id, company_id, kind, year)
+			 DO UPDATE SET last = GREATEST(account_sequence.last, EXCLUDED.last)`, defaultCompany("s")),
+			// One synthetic payment per live paid invoice.
+			fmt.Sprintf(`INSERT INTO account_payment (id, tenant_id, created_at, updated_at, deleted_at,
+				move_id, company_id, date, amount, method, reference, provider)
+			 SELECT uuidv7(), i.tenant_id, i.updated_at, i.updated_at, NULL,
+				i.id, %s, i.updated_at, COALESCE(i.total, 0), 'transfer', 'migrated', NULL
+			   FROM invoice i WHERE i.status = 'paid' AND i.deleted_at IS NULL`, company),
+		}
+		for _, stmt := range statements {
+			// #nosec G201 — statements are built from this file's constants.
+			if _, err := tx.Exec(ctx, stmt); err != nil {
+				return fmt.Errorf("accounting: migrate legacy sale: %w", err)
+			}
+		}
+
+		// Renaming a table a view depends on would fail (or silently drop
+		// the dependency); surface it instead of copying around it.
+		var hasView bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (
+			SELECT 1 FROM pg_depend d
+			JOIN pg_class v ON v.oid = d.objid
+			JOIN pg_class t ON t.oid = d.refobjid
+			WHERE d.deptype = 'n' AND v.relkind = 'v'
+			  AND t.relname IN ('invoice', 'sale_line', 'sale_line_tax', 'invoice_recipient', 'sale_tax', 'product_tax'))`).Scan(&hasView); err != nil {
+			return fmt.Errorf("accounting: check for views on legacy tables: %w", err)
+		}
+		if hasView {
+			return fmt.Errorf("accounting: a view depends on a legacy sale table; refusing to rename it")
+		}
+		for _, rename := range [][2]string{
+			{"invoice", "legacy_invoice"},
+			{"sale_line", "legacy_sale_line"},
+			{"sale_line_tax", "legacy_sale_line_tax"},
+			{"invoice_recipient", "legacy_invoice_recipient"},
+			{"sale_tax", "legacy_sale_tax"},
+			{"product_tax", "legacy_product_tax"},
+		} {
+			// #nosec G201 — rename pairs are constants above.
+			if _, err := tx.Exec(ctx, fmt.Sprintf("ALTER TABLE %s RENAME TO %s", rename[0], rename[1])); err != nil {
+				return fmt.Errorf("accounting: rename %s to %s: %w", rename[0], rename[1], err)
+			}
+		}
+		return nil
+	})
+}

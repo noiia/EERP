@@ -264,5 +264,8 @@ func (m *accountingModule) Migrate(ctx context.Context, db *orm.DB) error {
 			return fmt.Errorf("accounting: migrate: %w", err)
 		}
 	}
+	if err := MigrateLegacySale(ctx, db); err != nil {
+		return fmt.Errorf("accounting: migrate legacy sale: %w", err)
+	}
 	return nil
 }
