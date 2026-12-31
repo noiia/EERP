@@ -38,7 +38,7 @@ var AllGroups = []Group{
 	{Key: "contacts", Label: "Contacts", Start: "contact"},
 	{Key: "crm", Label: "CRM leads & tags", Deps: []string{"contacts"}, Start: "crm"},
 	{Key: "quotes", Label: "Quotes", Deps: []string{"base", "contacts", "products"}, Start: "quote"},
-	{Key: "invoices", Label: "Invoices", Deps: []string{"base", "contacts", "products"}, Uses: []string{"quotes"}, Start: "invoice"},
+	{Key: "invoices", Label: "Invoices", Deps: []string{"base", "contacts", "products"}, Uses: []string{"quotes"}, Start: "account_move"},
 	{Key: "property", Label: "Property management", Deps: []string{"contacts"}, Start: "property_management"},
 	{Key: "events", Label: "Events & bookings", Deps: []string{"contacts"}, Start: "event"},
 }

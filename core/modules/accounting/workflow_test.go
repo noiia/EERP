@@ -3,6 +3,7 @@ package accounting
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -65,8 +66,8 @@ func TestPostNumbersFromSequenceAndDefaultsIssueDate(t *testing.T) {
 	if got.State != "posted" {
 		t.Errorf("State = %q, want posted", got.State)
 	}
-	if got.Number != "INV-2026-0001" {
-		t.Errorf("Number = %q, want INV-2026-0001", got.Number)
+	if want := fmt.Sprintf("INV-%d-0001", time.Now().Year()); got.Number != want {
+		t.Errorf("Number = %q, want %s", got.Number, want)
 	}
 	if got.IssueDate == nil || !sameDay(*got.IssueDate, time.Now()) {
 		t.Errorf("IssueDate = %v, want today", got.IssueDate)

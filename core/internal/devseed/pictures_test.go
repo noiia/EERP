@@ -13,6 +13,7 @@ import (
 	"core/internal/pictures"
 	"core/internal/testdb"
 
+	_ "core/modules/accounting"
 	_ "core/modules/pictures"
 
 	"github.com/google/uuid"
@@ -35,7 +36,7 @@ func (m *memStore) Put(_ context.Context, key, _ string, _ int64, body io.Reader
 // a shared sample (valid PNGs under the tenant's _samples dir) and its flag.
 func TestSeedPictures(t *testing.T) {
 	app := testdb.Open(t)
-	testdb.MigrateModules(t, app, "auth", "company", "settings", "graphfield", "contact", "crm", "warehouse", "sale", "propertymanagement", "event", "pictures")
+	testdb.MigrateModules(t, app, "auth", "company", "settings", "graphfield", "contact", "crm", "warehouse", "sale", "accounting", "propertymanagement", "event", "pictures")
 	ctx := context.Background()
 	tenant := uuid.New()
 	t.Cleanup(func() {
@@ -82,7 +83,7 @@ func TestSeedPictures(t *testing.T) {
 	if got, want := count(`SELECT count(*) FROM picture WHERE tenant_id = $1 AND table_name = 'property_management_photo'`), 3*count(`SELECT count(*) FROM property_management WHERE tenant_id = $1`); got != want || got == 0 {
 		t.Errorf("property photos with a picture = %d, want %d", got, want)
 	}
-	if got := count(`SELECT count(*) FROM picture WHERE tenant_id = $1 AND table_name IN ('product', 'invoice', 'event')`); got != 0 {
+	if got := count(`SELECT count(*) FROM picture WHERE tenant_id = $1 AND table_name IN ('product', 'account_move', 'event')`); got != 0 {
 		t.Errorf("%d pictures on groups not seeded", got)
 	}
 }

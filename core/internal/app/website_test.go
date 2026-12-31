@@ -777,17 +777,17 @@ func TestBookingFlow(t *testing.T) {
 		}
 		productID := decode(t, body)["id"].(string)
 		// Its 20% tax, linked the way the product form's Taxes field does.
-		taxID := mustCreate("/api/v1/sale_tax", map[string]any{"name": prefix + " VAT 20%", "kind": "percentage", "rate": 0.2, "amount": 0})
-		mustCreate("/api/v1/product_tax", map[string]any{"product_id": productID, "sale_tax_id": taxID})
+		taxID := mustCreate("/api/v1/account_tax", map[string]any{"name": prefix + " VAT 20%", "kind": "percentage", "rate": 0.2, "amount": 0})
+		mustCreate("/api/v1/account_product_tax", map[string]any{"product_id": productID, "tax_id": taxID})
 		t.Cleanup(func() {
-			_, _ = c.a.db.DB.Exec(ctx, `DELETE FROM sale_line_tax WHERE sale_tax_id = $1`, taxID)
-			_, _ = c.a.db.DB.Exec(ctx, `DELETE FROM product_tax WHERE product_id = $1`, productID)
-			_, _ = c.a.db.DB.Exec(ctx, `DELETE FROM sale_tax WHERE id = $1`, taxID)
+			_, _ = c.a.db.DB.Exec(ctx, `DELETE FROM account_move_line_tax WHERE tax_id = $1`, taxID)
+			_, _ = c.a.db.DB.Exec(ctx, `DELETE FROM account_product_tax WHERE product_id = $1`, productID)
+			_, _ = c.a.db.DB.Exec(ctx, `DELETE FROM account_tax WHERE id = $1`, taxID)
 		})
 		variantID := mustCreate("/api/v1/product_variant", map[string]any{"product_id": productID, "name": "Ticket"})
 		t.Cleanup(func() {
-			_, _ = c.a.db.DB.Exec(ctx, `DELETE FROM sale_line WHERE variant_id = $1`, variantID)
-			_, _ = c.a.db.DB.Exec(ctx, `DELETE FROM invoice WHERE customer_email LIKE $1`, prefix+"%")
+			_, _ = c.a.db.DB.Exec(ctx, `DELETE FROM account_move_line WHERE variant_id = $1`, variantID)
+			_, _ = c.a.db.DB.Exec(ctx, `DELETE FROM account_move WHERE partner_email LIKE $1`, prefix+"%")
 			_, _ = c.a.db.DB.Exec(ctx, `DELETE FROM product_variant WHERE id = $1`, variantID)
 			_, _ = c.a.db.DB.Exec(ctx, `DELETE FROM product WHERE id = $1`, productID)
 		})
@@ -807,19 +807,20 @@ func TestBookingFlow(t *testing.T) {
 		booking := decode(t, body)
 		invoiceID, _ := booking["invoice_id"].(string)
 		var total float64
-		var status string
-		_ = c.a.db.DB.QueryRow(ctx, `SELECT total, status FROM invoice WHERE id = $1`, invoiceID).Scan(&total, &status)
-		if total != 30 || status != "sent" {
-			t.Errorf("invoice %q: total %v status %q, want 30 sent", invoiceID, total, status)
+		var state string
+		_ = c.a.db.DB.QueryRow(ctx, `SELECT COALESCE(amount_total, 0), state FROM account_move WHERE id = $1`, invoiceID).Scan(&total, &state)
+		if total != 30 || state != "posted" {
+			t.Errorf("invoice %q: total %v state %q, want 30 posted", invoiceID, total, state)
 		}
 		// "Mark paid": the form PUTs its draft with paid_at set.
 		booking["paid_at"] = time.Now().UTC().Format(time.RFC3339)
 		if code, body := c.do(http.MethodPut, "/api/v1/event_booking/"+booking["id"].(string), booking); code != http.StatusOK || decode(t, body)["paid_at"] == nil {
 			t.Errorf("mark paid: %d %s", code, body)
 		}
-		_ = c.a.db.DB.QueryRow(ctx, `SELECT status FROM invoice WHERE id = $1`, invoiceID).Scan(&status)
-		if status != "paid" {
-			t.Errorf("invoice after mark paid = %q", status)
+		var paymentState string
+		_ = c.a.db.DB.QueryRow(ctx, `SELECT payment_state FROM account_move WHERE id = $1`, invoiceID).Scan(&paymentState)
+		if paymentState != "paid" {
+			t.Errorf("invoice after mark paid = %q", paymentState)
 		}
 	})
 

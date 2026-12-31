@@ -363,14 +363,14 @@ func TestApp_MCPPriceLists(t *testing.T) {
 			t.Errorf("quote.%s missing", f)
 		}
 	}
-	line := call(`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"eerp_describe_model","arguments":{"model":"sale_line"}}}`)
+	line := call(`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"eerp_describe_model","arguments":{"model":"account_move_line"}}}`)
 	for _, f := range []string{"price_list_id", "price_locked"} {
 		if !regexp.MustCompile(`\\"name\\":\\"` + f + `\\"[^}]*\\"read_only\\":true`).MatchString(line) {
-			t.Errorf("sale_line.%s is not read-only in the MCP schema", f)
+			t.Errorf("account_move_line.%s is not read-only in the MCP schema", f)
 		}
 	}
 	ops := call(`{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"eerp_list_operations","arguments":{"search":"reprice","limit":20}}}`)
-	for _, op := range []string{"POST /api/v1/quote/:id/reprice", "POST /api/v1/invoice/:id/reprice"} {
+	for _, op := range []string{"POST /api/v1/quote/:id/reprice", "POST /api/v1/account_move/:id/reprice"} {
 		if !strings.Contains(ops, op) {
 			t.Errorf("%s is not an MCP operation", op)
 		}

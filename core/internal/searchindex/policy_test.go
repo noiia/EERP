@@ -92,10 +92,10 @@ func TestIndexName(t *testing.T) {
 		}
 	})
 	t.Run("underscore-ambiguous pairs get different names", func(t *testing.T) {
-		a := searchindex.IndexName(searchindex.Candidate{Table: "sale_line", Column: "tax"})
-		b := searchindex.IndexName(searchindex.Candidate{Table: "sale", Column: "line_tax"})
+		a := searchindex.IndexName(searchindex.Candidate{Table: "account_move_line", Column: "tax"})
+		b := searchindex.IndexName(searchindex.Candidate{Table: "account_move", Column: "line_tax"})
 		if a == b {
-			t.Errorf("(sale_line, tax) and (sale, line_tax) both named %q", a)
+			t.Errorf("(account_move_line, tax) and (account_move, line_tax) both named %q", a)
 		}
 	})
 	t.Run("the same candidate always gets the same name", func(t *testing.T) {

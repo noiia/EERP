@@ -3,9 +3,11 @@ package accounting
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"core/orm"
 	ormserver "core/orm/server"
@@ -162,8 +164,9 @@ func TestPostNumbersFromStoredCompany(t *testing.T) {
 	if rec := serveAccounting(t, w.Post, http.MethodPost, "", f.identity, first.ID.String()); rec.Code != http.StatusOK {
 		t.Fatalf("Post active-company move = %d %s", rec.Code, rec.Body.String())
 	}
-	if got := f.moveByID(t, first.ID); got.Number != "INV-2026-0001" {
-		t.Fatalf("first Number = %q, want INV-2026-0001", got.Number)
+	wantNumber := fmt.Sprintf("INV-%d-0001", time.Now().Year())
+	if got := f.moveByID(t, first.ID); got.Number != wantNumber {
+		t.Fatalf("first Number = %q, want %s", got.Number, wantNumber)
 	}
 
 	// A move belonging to the second company must take its own sequence's
@@ -183,7 +186,7 @@ func TestPostNumbersFromStoredCompany(t *testing.T) {
 	if rec := serveAccounting(t, w.Post, http.MethodPost, "", f.identity, secondMove.ID.String()); rec.Code != http.StatusOK {
 		t.Fatalf("Post second-company move = %d %s", rec.Code, rec.Body.String())
 	}
-	if got := f.moveByID(t, secondMove.ID); got.Number != "INV-2026-0001" {
-		t.Errorf("second-company Number = %q, want INV-2026-0001 (its own sequence)", got.Number)
+	if got := f.moveByID(t, secondMove.ID); got.Number != wantNumber {
+		t.Errorf("second-company Number = %q, want %s (its own sequence)", got.Number, wantNumber)
 	}
 }

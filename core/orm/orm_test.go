@@ -19,7 +19,7 @@ import (
 
 // ── fixtures ──────────────────────────────────────────────────────────────────
 
-type invoice struct {
+type accountMove struct {
 	model.BaseModel
 	Amount     int `db:"amount"`
 	CustomerID int `db:"customer_id"`
@@ -102,7 +102,7 @@ func TestNewNoopLogger_NeverPanics(t *testing.T) {
 
 func TestRepo_ValidEntity_NoError(t *testing.T) {
 	ex := &mockExec{}
-	r, err := orm.Repo[invoice](ex)
+	r, err := orm.Repo[accountMove](ex)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -118,7 +118,7 @@ func TestMustRepo_ValidEntity_DoesNotPanic(t *testing.T) {
 		}
 	}()
 	ex := &mockExec{}
-	r := orm.MustRepo[invoice](ex)
+	r := orm.MustRepo[accountMove](ex)
 	if r == nil {
 		t.Fatal("expected non-nil repository")
 	}
@@ -128,7 +128,7 @@ func TestMustRepo_ValidEntity_DoesNotPanic(t *testing.T) {
 
 func TestCond_IsEquivalentToNewCondition(t *testing.T) {
 	ex := &mockExec{}
-	r := orm.MustRepo[invoice](ex)
+	r := orm.MustRepo[accountMove](ex)
 
 	// Both orm.Cond and query.NewCondition must produce identical SQL.
 	r.FindAll(context.Background(), orm.Cond("amount > $1", 100)) //nolint:errcheck
@@ -143,7 +143,7 @@ func TestCond_IsEquivalentToNewCondition(t *testing.T) {
 
 func TestCond_MultiArg(t *testing.T) {
 	ex := &mockExec{}
-	r := orm.MustRepo[invoice](ex)
+	r := orm.MustRepo[accountMove](ex)
 
 	r.FindAll(context.Background(), //nolint:errcheck
 		orm.Cond("amount BETWEEN $1 AND $2", 100, 500),
@@ -158,7 +158,7 @@ func TestCond_MultiArg(t *testing.T) {
 
 func TestIn_BuildsAnyEqualsCondition(t *testing.T) {
 	ex := &mockExec{}
-	r := orm.MustRepo[invoice](ex)
+	r := orm.MustRepo[accountMove](ex)
 
 	r.FindAll(context.Background(), orm.In("customer_id", []int{1, 2, 3})) //nolint:errcheck
 
@@ -176,7 +176,7 @@ func TestIn_BuildsAnyEqualsCondition(t *testing.T) {
 
 func TestIn_ComposesWithOtherConditions(t *testing.T) {
 	ex := &mockExec{}
-	r := orm.MustRepo[invoice](ex)
+	r := orm.MustRepo[accountMove](ex)
 
 	r.FindAll(context.Background(), //nolint:errcheck
 		orm.Cond("amount > $1", 100),
@@ -196,7 +196,7 @@ func TestIn_ComposesWithOtherConditions(t *testing.T) {
 func TestWithTx_ScopesExecutorToTx(t *testing.T) {
 	// Original executor.
 	original := &mockExec{}
-	r := orm.MustRepo[invoice](original)
+	r := orm.MustRepo[accountMove](original)
 
 	// Tx-scoped executor.
 	txExec := &mockExec{}
@@ -215,7 +215,7 @@ func TestWithTx_ScopesExecutorToTx(t *testing.T) {
 
 func TestWithTx_OriginalUnaffected(t *testing.T) {
 	ex := &mockExec{}
-	r := orm.MustRepo[invoice](ex)
+	r := orm.MustRepo[accountMove](ex)
 	txExec := &mockExec{}
 
 	_ = r.WithTx(txExec) // derive tx-scoped repo
@@ -235,28 +235,28 @@ func TestWithTx_OriginalUnaffected(t *testing.T) {
 
 func TestMeta_TableName(t *testing.T) {
 	ex := &mockExec{}
-	r := orm.MustRepo[invoice](ex)
+	r := orm.MustRepo[accountMove](ex)
 	meta := r.Meta()
 
-	if meta.Table != "invoice" {
-		t.Errorf("Table = %q, want %q", meta.Table, "invoice")
+	if meta.Table != "account_move" {
+		t.Errorf("Table = %q, want %q", meta.Table, "account_move")
 	}
 }
 
 func TestMeta_UsableWithSelectBuilder(t *testing.T) {
 	ex := &mockExec{}
-	r := orm.MustRepo[invoice](ex)
+	r := orm.MustRepo[accountMove](ex)
 
 	// Drop to builder using Meta() — the canonical pattern from the doc comment.
-	query.Select[invoice](r.Meta()).
+	query.Select[accountMove](r.Meta()).
 		Where(orm.Cond("amount > $1", 0)).
 		All(context.Background(), ex) //nolint:errcheck
 
 	if !strings.Contains(ex.lastSQL, "SELECT") {
 		t.Errorf("expected SELECT query, got: %s", ex.lastSQL)
 	}
-	if !strings.Contains(ex.lastSQL, "FROM invoice") {
-		t.Errorf("expected FROM invoice, got: %s", ex.lastSQL)
+	if !strings.Contains(ex.lastSQL, "FROM account_move") {
+		t.Errorf("expected FROM account_move, got: %s", ex.lastSQL)
 	}
 }
 
@@ -290,7 +290,7 @@ func TestTransact_FnErrorPropagated(t *testing.T) {
 
 func TestRepo_FindByID_SQL(t *testing.T) {
 	ex := &mockExec{}
-	r := orm.MustRepo[invoice](ex)
+	r := orm.MustRepo[accountMove](ex)
 	id := uuid.New()
 
 	r.FindByID(context.Background(), id) //nolint:errcheck
