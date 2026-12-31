@@ -444,3 +444,123 @@ func TestMigrateLegacySaleTenantWithoutCompany(t *testing.T) {
 		t.Errorf("rolled-back migration left %d account_move rows", n)
 	}
 }
+
+func TestMigrateLegacySaleSoftDeletedPaid(t *testing.T) {
+	ctx := context.Background()
+	app := testdb.Open(t)
+	testdb.MigrateModules(t, app, "company", "accounting")
+	createLegacyTables(t, app)
+	defer dropLegacyTables(t, app)
+
+	tenant, companyID := uuid.New(), uuid.UUID{}
+	if err := app.DB.QueryRow(ctx,
+		`INSERT INTO company (tenant_id, name, is_default) VALUES ($1, 'Test Co', true) RETURNING id`, tenant).Scan(&companyID); err != nil {
+		t.Fatalf("insert company: %v", err)
+	}
+	t.Cleanup(func() {
+		for _, table := range []string{"account_move", "account_payment", "company"} {
+			_, _ = app.DB.Exec(ctx, `DELETE FROM `+table+` WHERE tenant_id = $1`, tenant)
+		}
+	})
+
+	f := func(v float64) *float64 { return &v }
+	paidUpdated := time.Date(2026, 2, 10, 9, 30, 0, 0, time.UTC)
+	invoiceID := uuid.New()
+	insertLegacyInvoice(t, app, invoiceID, tenant, "paid", "INV-2026-deleted", nil, f(100), f(20), f(120), paidUpdated)
+	execLegacy(t, app, `UPDATE invoice SET deleted_at = $2 WHERE id = $1`, invoiceID, paidUpdated)
+
+	if err := MigrateLegacySale(ctx, app.DB); err != nil {
+		t.Fatalf("MigrateLegacySale: %v", err)
+	}
+
+	// The soft-deleted move is copied like any other paid row.
+	var state, paymentState string
+	var isSent bool
+	var paid, residual float64
+	var deletedAt time.Time
+	if err := app.DB.QueryRow(ctx, `SELECT state, payment_state, is_sent, amount_paid, amount_residual, deleted_at
+		FROM account_move WHERE id = $1`, invoiceID).Scan(&state, &paymentState, &isSent, &paid, &residual, &deletedAt); err != nil {
+		t.Fatalf("account_move for soft-deleted paid: %v", err)
+	}
+	if state != "posted" || paymentState != "paid" || !isSent || paid != 120 || residual != 0 || !deletedAt.Equal(paidUpdated) {
+		t.Errorf("soft-deleted paid move: state=%q payment_state=%q is_sent=%v paid=%v residual=%v deleted_at=%v",
+			state, paymentState, isSent, paid, residual, deletedAt)
+	}
+
+	// ... and it still gets exactly one synthetic payment.
+	var count int
+	var amount float64
+	var method, reference string
+	var date time.Time
+	var comp uuid.UUID
+	if err := app.DB.QueryRow(ctx, `SELECT count(*), coalesce(max(amount),0), coalesce(max(method),''), coalesce(max(reference),''), max(date), coalesce(max(company_id::text),'')::uuid
+		FROM account_payment WHERE move_id=$1 GROUP BY move_id`, invoiceID).Scan(&count, &amount, &method, &reference, &date, &comp); err != nil {
+		t.Fatalf("payments for soft-deleted paid: %v", err)
+	}
+	if count != 1 || amount != 120 || method != "transfer" || reference != "migrated" || !date.Equal(paidUpdated) || comp != companyID {
+		t.Errorf("soft-deleted paid payment: count=%d amount=%v method=%q ref=%q date=%v company=%v",
+			count, amount, method, reference, date, comp)
+	}
+	if n := queryInt(t, app, `SELECT count(*) FROM account_payment WHERE tenant_id=$1`, tenant); n != 1 {
+		t.Errorf("account_payment count = %d, want 1", n)
+	}
+}
+
+func TestMigrateLegacySaleMultiCompanySequences(t *testing.T) {
+	ctx := context.Background()
+	app := testdb.Open(t)
+	testdb.MigrateModules(t, app, "company", "accounting")
+	createLegacyTables(t, app)
+	defer dropLegacyTables(t, app)
+
+	tenant, defaultID, otherID := uuid.New(), uuid.UUID{}, uuid.UUID{}
+	if err := app.DB.QueryRow(ctx,
+		`INSERT INTO company (tenant_id, name, is_default) VALUES ($1, 'Default Co', true) RETURNING id`, tenant).Scan(&defaultID); err != nil {
+		t.Fatalf("insert default company: %v", err)
+	}
+	if err := app.DB.QueryRow(ctx,
+		`INSERT INTO company (tenant_id, name, is_default) VALUES ($1, 'Other Co', false) RETURNING id`, tenant).Scan(&otherID); err != nil {
+		t.Fatalf("insert other company: %v", err)
+	}
+	t.Cleanup(func() {
+		for _, table := range []string{"account_move", "account_sequence", "company"} {
+			_, _ = app.DB.Exec(ctx, `DELETE FROM `+table+` WHERE tenant_id = $1`, tenant)
+		}
+	})
+
+	f := func(v float64) *float64 { return &v }
+	insertLegacyInvoice(t, app, uuid.New(), tenant, "draft", "INV-2026-seq", nil, f(100), f(20), f(120), time.Now().UTC())
+
+	// Two legacy companies, same tenant/year/kind: both rewrite to the
+	// default company, so the copy must aggregate to one target row.
+	execLegacy(t, app, `INSERT INTO sale_sequence (tenant_id, company_id, kind, year, last) VALUES ($1,$2,'invoice',2026,7)`, tenant, defaultID)
+	execLegacy(t, app, `INSERT INTO sale_sequence (tenant_id, company_id, kind, year, last) VALUES ($1,$2,'invoice',2026,9)`, tenant, otherID)
+	execLegacy(t, app, `INSERT INTO sale_sequence (tenant_id, company_id, kind, year, last) VALUES ($1,$2,'invoice',2025,4)`, tenant, defaultID)
+	execLegacy(t, app, `INSERT INTO sale_sequence (tenant_id, company_id, kind, year, last) VALUES ($1,$2,'invoice',2025,6)`, tenant, otherID)
+
+	// Pre-existing target rows exercise the ON CONFLICT DO UPDATE branch:
+	// 2026 keeps the larger pre-existing value, 2025 takes the larger
+	// aggregated legacy value.
+	execLegacy(t, app, `INSERT INTO account_sequence (tenant_id, company_id, kind, year, last) VALUES ($1,$2,'out_invoice',2026,10)`, tenant, defaultID)
+	execLegacy(t, app, `INSERT INTO account_sequence (tenant_id, company_id, kind, year, last) VALUES ($1,$2,'out_invoice',2025,2)`, tenant, defaultID)
+
+	if err := MigrateLegacySale(ctx, app.DB); err != nil {
+		t.Fatalf("MigrateLegacySale: %v", err)
+	}
+
+	for _, want := range []struct {
+		year int
+		last int
+	}{{2026, 10}, {2025, 6}} {
+		if n := queryInt(t, app, `SELECT count(*) FROM account_sequence
+			WHERE tenant_id=$1 AND company_id=$2 AND kind='out_invoice' AND year=$3 AND last=$4`, tenant, defaultID, want.year, want.last); n != 1 {
+			t.Errorf("account_sequence year=%d last=%d: %d rows, want exactly 1", want.year, want.last, n)
+		}
+	}
+	if n := queryInt(t, app, `SELECT count(*) FROM account_sequence WHERE tenant_id=$1 AND kind='out_invoice'`, tenant); n != 2 {
+		t.Errorf("account_sequence out_invoice rows = %d, want 2 (one per year, default company only)", n)
+	}
+	if n := queryInt(t, app, `SELECT count(*) FROM account_sequence WHERE tenant_id=$1 AND company_id=$2`, tenant, otherID); n != 0 {
+		t.Errorf("non-default company must not receive account_sequence rows, got %d", n)
+	}
+}
