@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 
+	"core/modules/accounting"
 	"core/orm"
 
 	"github.com/google/uuid"
@@ -45,7 +46,7 @@ type taxOption struct {
 	Name string    `json:"name"`
 }
 
-func taxOptions(taxes []SaleTax) []taxOption {
+func taxOptions(taxes []accounting.AccountTax) []taxOption {
 	out := make([]taxOption, len(taxes))
 	for i, t := range taxes {
 		out[i] = taxOption{t.ID, t.Name}
@@ -74,7 +75,7 @@ func bindLine(c *echo.Context, line any) (*[]taxRef, error) {
 }
 
 // chosenTaxes resolves tax_ids, each once; an unknown or foreign tax is errUnknownTax.
-func chosenTaxes(ctx context.Context, ex orm.Executor, tenant uuid.UUID, refs []taxRef) ([]SaleTax, error) {
+func chosenTaxes(ctx context.Context, ex orm.Executor, tenant uuid.UUID, refs []taxRef) ([]accounting.AccountTax, error) {
 	seen := map[uuid.UUID]bool{}
 	ids := make([]uuid.UUID, 0, len(refs))
 	for _, r := range refs {
@@ -83,7 +84,7 @@ func chosenTaxes(ctx context.Context, ex orm.Executor, tenant uuid.UUID, refs []
 			ids = append(ids, id)
 		}
 	}
-	taxes, err := ResolveTaxes(ctx, orm.MustRepo[SaleTax](ex), tenant, ids)
+	taxes, err := accounting.ResolveTaxes(ctx, ex, tenant, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -94,7 +95,7 @@ func chosenTaxes(ctx context.Context, ex orm.Executor, tenant uuid.UUID, refs []
 }
 
 // lineStartTaxes: the chosen taxes when tax_ids was sent, else the variant's.
-func lineStartTaxes(ctx context.Context, ex orm.Executor, tenant uuid.UUID, chosen *[]taxRef, productID, variantID uuid.UUID) ([]SaleTax, error) {
+func lineStartTaxes(ctx context.Context, ex orm.Executor, tenant uuid.UUID, chosen *[]taxRef, productID, variantID uuid.UUID) ([]accounting.AccountTax, error) {
 	if chosen != nil {
 		return chosenTaxes(ctx, ex, tenant, *chosen)
 	}

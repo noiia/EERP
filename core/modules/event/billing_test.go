@@ -21,9 +21,9 @@ func (f fixture) variant(t *testing.T, price, rate float64) uuid.UUID {
 		t.Fatal(err)
 	}
 	if rate > 0 {
-		if _, err := f.db.Exec(ctx, `WITH t AS (INSERT INTO sale_tax (tenant_id, name, kind, rate, amount)
+		if _, err := f.db.Exec(ctx, `WITH t AS (INSERT INTO account_tax (tenant_id, name, kind, rate, amount)
 			VALUES ($1, 'VAT', 'percentage', $3, 0) RETURNING id)
-			INSERT INTO product_tax (tenant_id, product_id, sale_tax_id) SELECT $1, $2, id FROM t`, f.tenant, product, rate); err != nil {
+			INSERT INTO account_product_tax (tenant_id, product_id, tax_id) SELECT $1, $2, id FROM t`, f.tenant, product, rate); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -41,8 +41,12 @@ func invoiceOf(t *testing.T, f fixture, bookingID uuid.UUID) (id *uuid.UUID, tot
 		t.Fatal(err)
 	}
 	if id != nil {
-		if err := f.db.QueryRow(ctx, `SELECT total, status FROM invoice WHERE id = $1`, *id).Scan(&total, &status); err != nil {
+		var paymentState string
+		if err := f.db.QueryRow(ctx, `SELECT amount_total, state, payment_state FROM account_move WHERE id = $1`, *id).Scan(&total, &status, &paymentState); err != nil {
 			t.Fatal(err)
+		}
+		if paymentState == "paid" {
+			status = "paid"
 		}
 	}
 	return id, total, status
@@ -59,8 +63,8 @@ func TestBooking_Invoicing(t *testing.T) {
 		t.Fatal(err)
 	}
 	id, total, status := invoiceOf(t, f, b.ID)
-	if id == nil || math.Abs(total-48) > 1e-9 || status != "sent" {
-		t.Fatalf("invoice = %v total %v status %q, want 2 × 20 + 20%% tax = 48, sent", id, total, status)
+	if id == nil || math.Abs(total-48) > 1e-9 || status != "posted" {
+		t.Fatalf("invoice = %v total %v status %q, want 2 × 20 + 20%% tax = 48, posted", id, total, status)
 	}
 	var html string
 	_ = f.db.QueryRow(ctx, `SELECT body_html FROM mail_outbox WHERE to_address = 'pay@x.io'`).Scan(&html)

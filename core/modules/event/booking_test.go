@@ -11,6 +11,7 @@ import (
 	"core/internal/auth"
 	"core/internal/chatter"
 	"core/internal/testdb"
+	_ "core/modules/accounting"
 	_ "core/modules/auth"
 	_ "core/modules/chatter"
 	_ "core/modules/company"
@@ -36,7 +37,7 @@ func newFixture(t *testing.T) fixture {
 	// company before settings: settings' Migrate backfills company_id through
 	// company's partial unique index, which company's own Migrate creates (on a
 	// fresh database nothing else has created it yet).
-	testdb.MigrateModules(t, app, "auth", "chatter", "contact", "mail", "company", "settings", "warehouse", "sale", "event")
+	testdb.MigrateModules(t, app, "auth", "chatter", "contact", "mail", "company", "settings", "warehouse", "accounting", "sale", "event")
 	tenant := uuid.New()
 	t.Cleanup(func() {
 		ctx := context.Background()
@@ -44,6 +45,9 @@ func newFixture(t *testing.T) fixture {
 			_, _ = app.DB.Exec(ctx, `DELETE FROM `+table+` WHERE tenant_id = $1`, tenant)
 		}
 	})
+	if _, err := app.DB.Exec(context.Background(), `INSERT INTO company (tenant_id, name, currency, is_default) VALUES ($1, 'Co', 'EUR', true)`, tenant); err != nil {
+		t.Fatal(err)
+	}
 	return fixture{svc: NewService(app.DB, chatter.NewRepository(app.DB), "https://site.test"), db: app.DB, tenant: tenant}
 }
 

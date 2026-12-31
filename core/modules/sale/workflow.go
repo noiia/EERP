@@ -17,6 +17,7 @@ import (
 	"core/internal/company"
 	eerpmail "core/internal/mail"
 	"core/internal/settings"
+	"core/modules/accounting"
 	"core/orm"
 
 	"github.com/google/uuid"
@@ -41,12 +42,7 @@ import (
 // document with no line stays a draft.
 
 // Mail templates (ADR-027) sent by Send.
-const (
-	TemplateQuoteSent   = "sale.quote_sent"
-	TemplateInvoiceSent = "sale.invoice_sent"
-)
-
-var documentVars = []string{"name", "number", "subject", "total", "company"}
+const TemplateQuoteSent = "sale.quote_sent"
 
 // A quote has no subject (its form doesn't show one), so its template doesn't
 // offer the variable.
@@ -61,17 +57,6 @@ func init() {
 				`<p>Best regards,<br>{{company}}</p>`},
 			"fr": {Subject: "Devis {{number}} de {{company}}", HTML: `<p>Bonjour {{name}},</p>` +
 				`<p>Veuillez trouver ci-joint notre devis {{number}}.</p><p>Total : {{total}}</p>` +
-				`<p>Cordialement,<br>{{company}}</p>`},
-		},
-	})
-	eerpmail.RegisterTemplate(eerpmail.TemplateDef{
-		Key: TemplateInvoiceSent, Label: "Invoice sent to a customer", Vars: documentVars,
-		Defaults: map[string]eerpmail.Content{
-			"en": {Subject: "Invoice {{number}} from {{company}}", HTML: `<p>Hello {{name}},</p>` +
-				`<p>Please find attached our invoice {{number}}: {{subject}}.</p><p>Total: {{total}}</p>` +
-				`<p>Best regards,<br>{{company}}</p>`},
-			"fr": {Subject: "Facture {{number}} de {{company}}", HTML: `<p>Bonjour {{name}},</p>` +
-				`<p>Veuillez trouver ci-jointe notre facture {{number}} : {{subject}}.</p><p>Total : {{total}}</p>` +
 				`<p>Cordialement,<br>{{company}}</p>`},
 		},
 	})
@@ -103,20 +88,12 @@ type docKind struct {
 	needsLines map[string]bool
 }
 
-var (
-	quoteKind = docKind{
-		kind: sequenceQuote, table: "quote", lineTable: "quote_line", lineFK: "quote_id",
-		recipientTable: "quote_recipient", recipientFK: "quote_id",
-		report: "sale.quote", template: TemplateQuoteSent, label: "quote",
-		needsLines: map[string]bool{"confirmed": true, "sent": true, "accepted": true},
-	}
-	invoiceKind = docKind{
-		kind: sequenceInvoice, table: "invoice", lineTable: "sale_line", lineFK: "invoice_id",
-		recipientTable: "invoice_recipient", recipientFK: "invoice_id",
-		report: "sale.invoice", template: TemplateInvoiceSent, label: "invoice",
-		needsLines: map[string]bool{"confirmed": true, "sent": true, "paid": true, "overdue": true},
-	}
-)
+var quoteKind = docKind{
+	kind: sequenceQuote, table: "quote", lineTable: "quote_line", lineFK: "quote_id",
+	recipientTable: "quote_recipient", recipientFK: "quote_id",
+	report: "sale.quote", template: TemplateQuoteSent, label: "quote",
+	needsLines: map[string]bool{"confirmed": true, "sent": true, "accepted": true},
+}
 
 // WorkflowHandler serves the workflow routes and the numbering/guard
 // middlewares in front of the generic quote/invoice writes.
@@ -126,13 +103,12 @@ type WorkflowHandler struct {
 	settingsStore *settings.Repository
 	pdfs          PDFSource
 	quotes        *orm.Repository[Quote]
-	invoices      *orm.Repository[Invoice]
 }
 
 func NewWorkflowHandler(db *orm.DB, companies *company.Repository, settingsStore *settings.Repository, pdfs PDFSource) *WorkflowHandler {
 	return &WorkflowHandler{
 		db: db, companies: companies, settingsStore: settingsStore, pdfs: pdfs,
-		quotes: orm.MustRepo[Quote](db), invoices: orm.MustRepo[Invoice](db),
+		quotes: orm.MustRepo[Quote](db),
 	}
 }
 
@@ -213,18 +189,11 @@ func requireStatus(ctx context.Context, ex orm.Executor, k docKind, tenant, id u
 }
 
 func (h *WorkflowHandler) record(ctx context.Context, k docKind, tenant, id uuid.UUID) (map[string]any, error) {
-	if k.table == "quote" {
-		q, err := findOwned(ctx, h.quotes, id, tenant)
-		if err != nil {
-			return nil, err
-		}
-		return toColumnMap(h.quotes, q), nil
-	}
-	inv, err := findOwned(ctx, h.invoices, id, tenant)
+	q, err := findOwned(ctx, h.quotes, id, tenant)
 	if err != nil {
 		return nil, err
 	}
-	return toColumnMap(h.invoices, inv), nil
+	return toColumnMap(h.quotes, q), nil
 }
 
 func (h *WorkflowHandler) answer(c *echo.Context, k docKind, tenant, id uuid.UUID, extra map[string]any) error {
@@ -264,7 +233,7 @@ func (h *WorkflowHandler) confirm(c *echo.Context, k docKind) error {
 		}
 		// "Now" pricing means the confirmation day: the draft's prices were
 		// provisional until here.
-		if err := repriceDocument(ctx, tx, k, identity.TenantID, id, time.Now(), included); err != nil {
+		if err := repriceQuote(ctx, tx, identity.TenantID, id, time.Now(), included); err != nil {
 			return err
 		}
 		return move(ctx, tx, k, identity.TenantID, id, "draft", "confirmed")
@@ -277,9 +246,6 @@ func (h *WorkflowHandler) confirm(c *echo.Context, k docKind) error {
 
 // ConfirmQuote handles POST /api/v1/quote/:id/confirm.
 func (h *WorkflowHandler) ConfirmQuote(c *echo.Context) error { return h.confirm(c, quoteKind) }
-
-// ConfirmInvoice handles POST /api/v1/invoice/:id/confirm.
-func (h *WorkflowHandler) ConfirmInvoice(c *echo.Context) error { return h.confirm(c, invoiceKind) }
 
 // ── Send ─────────────────────────────────────────────────────────────────────
 
@@ -433,13 +399,10 @@ func formatTotal(total *float64, currency string, decimals int) string {
 // SendQuote handles POST /api/v1/quote/:id/send.
 func (h *WorkflowHandler) SendQuote(c *echo.Context) error { return h.send(c, quoteKind) }
 
-// SendInvoice handles POST /api/v1/invoice/:id/send.
-func (h *WorkflowHandler) SendInvoice(c *echo.Context) error { return h.send(c, invoiceKind) }
-
 // ── Accept ───────────────────────────────────────────────────────────────────
 
 // AcceptQuote handles POST /api/v1/quote/:id/accept: the sent quote becomes
-// accepted and is converted into a draft invoice, in one transaction.
+// accepted and is converted into a draft account_move, in one transaction.
 func (h *WorkflowHandler) AcceptQuote(c *echo.Context) error {
 	ctx := c.Request().Context()
 	identity := auth.MustIdentity(ctx)
@@ -456,11 +419,6 @@ func (h *WorkflowHandler) AcceptQuote(c *echo.Context) error {
 	if err != nil {
 		return fmt.Errorf("sale: resolve active company: %w", err)
 	}
-	included, err := settings.ResolveTaxIncluded(ctx, h.settingsStore, h.companies, identity.TenantID, identity.UserID)
-	if err != nil {
-		return fmt.Errorf("sale: resolve tax mode: %w", err)
-	}
-
 	var invoiceID uuid.UUID
 	err = orm.Transact(ctx, h.db, func(tx *orm.Tx) error {
 		if err := requireStatus(ctx, tx, quoteKind, identity.TenantID, id, "sent", "accepted"); err != nil {
@@ -478,7 +436,7 @@ func (h *WorkflowHandler) AcceptQuote(c *echo.Context) error {
 		if len(lines) == 0 {
 			return noLines(quoteKind)
 		}
-		invoiceID, err = convertQuote(ctx, tx, quote, lines, co.ID, included, identity.UserID)
+		invoiceID, err = convertQuote(ctx, tx, quote, lines, co.ID)
 		if err != nil {
 			return err
 		}
@@ -490,83 +448,47 @@ func (h *WorkflowHandler) AcceptQuote(c *echo.Context) error {
 	return h.answer(c, quoteKind, identity.TenantID, id, map[string]any{"invoice_id": invoiceID})
 }
 
-// convertQuote inserts the quote's draft invoice: the invoice sequence's next
-// number, today's issue date, the quote's parties and terms, its lines at the
-// prices and taxes the customer accepted (not today's catalog ones), its
-// recipients. Lines whose product taxes changed since are named in a chatter
-// log on the invoice, written as `author`.
-func convertQuote(ctx context.Context, tx *orm.Tx, q Quote, lines []QuoteLine, companyID uuid.UUID, taxIncluded bool, author uuid.UUID) (uuid.UUID, error) {
-	now := time.Now()
-	number, err := nextNumber(ctx, tx, q.TenantID, companyID, sequenceInvoice, now)
-	if err != nil {
-		return uuid.Nil, err
+// convertQuote creates the quote's draft out_invoice move through
+// accounting: the quote's lines at the prices the customer accepted (locked,
+// never re-priced), taxed from the products' current account_product_tax
+// links, and its recipients. Numbering happens at post, not here.
+func convertQuote(ctx context.Context, tx *orm.Tx, q Quote, lines []QuoteLine, companyID uuid.UUID) (uuid.UUID, error) {
+	reqLines := make([]accounting.MoveRequestLine, len(lines))
+	for i, l := range lines {
+		price := l.UnitPrice
+		reqLines[i] = accounting.MoveRequestLine{
+			VariantID: l.VariantID, Quantity: l.Quantity, UomID: l.UomID, UnitPrice: &price,
+		}
 	}
 	quoteID := q.ID
-	inv := Invoice{
-		Logo: q.Logo, IssuerName: q.IssuerName,
-		IssuerAddressNumber: q.IssuerAddressNumber, IssuerAddressComplement: q.IssuerAddressComplement,
-		IssuerAddressStreet: q.IssuerAddressStreet, IssuerAddressZipCode: q.IssuerAddressZipCode,
-		IssuerAddressCity: q.IssuerAddressCity, IssuerAddressState: q.IssuerAddressState,
-		IssuerAddressCountry: q.IssuerAddressCountry, IssuerPhone: q.IssuerPhone, IssuerEmail: q.IssuerEmail,
-		Number: number, IssueDate: &now, Subject: q.Subject,
-		CustomerID: q.CustomerID, CustomerName: q.CustomerName, CustomerEmail: q.CustomerEmail,
-		CustomerAddressNumber: q.CustomerAddressNumber, CustomerAddressComplement: q.CustomerAddressComplement,
-		CustomerAddressStreet: q.CustomerAddressStreet, CustomerAddressZipCode: q.CustomerAddressZipCode,
-		CustomerAddressCity: q.CustomerAddressCity, CustomerAddressState: q.CustomerAddressState,
-		CustomerAddressCountry: q.CustomerAddressCountry,
-		Status:                 "draft", QuoteID: &quoteID,
-		DeliveryDate: q.DeliveryDate, PricingDate: q.PricingDate,
-		PaymentMethod: q.PaymentMethod, PaymentTerms: q.PaymentTerms, LegalNotice: q.LegalNotice,
-
-		TenantID: q.TenantID}
-
+	moveID, err := accounting.CreateMove(ctx, tx, accounting.MoveRequest{
+		MoveType: "out_invoice", CompanyID: companyID,
+		PartnerID: q.CustomerID, PartnerName: q.CustomerName, PartnerEmail: q.CustomerEmail,
+		Subject: q.Subject, OriginTable: "quote", OriginID: &quoteID, OriginRef: q.Number,
+		Lines: reqLines,
+	})
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("sale: create move from quote: %w", err)
+	}
 	locked := true
-	saleLines := make([]SaleLine, len(lines))
-	changed, lineTaxes, err := changedLines(ctx, tx, q.TenantID, lines)
+	moveLines, err := orm.MustRepo[accounting.AccountMoveLine](tx).FindAll(ctx,
+		orm.Cond("move_id = $1 AND tenant_id = $2", moveID, q.TenantID))
 	if err != nil {
 		return uuid.Nil, err
 	}
-	for i, l := range lines {
-		sl := SaleLine{
-			VariantID: l.VariantID, VariantName: l.VariantName, Quantity: l.Quantity,
-			Unit: l.Unit, UomID: l.UomID, UnitPrice: l.UnitPrice,
-			// The customer accepted these prices: never re-priced.
-			PriceListID: l.PriceListID, PriceLocked: &locked,
-
-			TenantID: q.TenantID}
-		sl.Subtotal, sl.Total = ComputeLineTotal(l.Quantity*l.UnitPrice, lineTaxes[l.ID], taxIncluded)
-		saleLines[i] = sl
-	}
-	subtotal, taxAmount, total := sumLines(saleLines)
-	inv.Subtotal, inv.TaxAmount, inv.Total = &subtotal, &taxAmount, &total
-
-	created, err := orm.MustRepo[Invoice](tx).Create(ctx, inv)
-	if err != nil {
-		return uuid.Nil, fmt.Errorf("sale: create invoice from quote: %w", err)
-	}
-	lineRepo := orm.MustRepo[SaleLine](tx)
-	for i, sl := range saleLines {
-		sl.InvoiceID = created.ID
-		line, err := lineRepo.Create(ctx, sl)
-		if err != nil {
-			return uuid.Nil, fmt.Errorf("sale: create invoice line from quote: %w", err)
-		}
-		if err := linkLineTaxes(ctx, orm.MustRepo[SaleLineTax](tx), q.TenantID, line.ID, lineTaxes[lines[i].ID]); err != nil {
-			return uuid.Nil, err
-		}
-	}
-	if len(changed) > 0 {
-		if err := logTaxChange(ctx, tx, q.TenantID, created.ID, author, changed); err != nil {
-			return uuid.Nil, err
+	for _, ml := range moveLines {
+		ml.PriceLocked = &locked
+		if _, err := orm.MustRepo[accounting.AccountMoveLine](tx).Update(ctx, ml, ml.ID); err != nil {
+			return uuid.Nil, fmt.Errorf("sale: lock move line from quote: %w", err)
 		}
 	}
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO invoice_recipient (tenant_id, invoice_id, contact_id)
+		INSERT INTO account_move_recipient (tenant_id, move_id, contact_id)
 		SELECT tenant_id, $3, contact_id FROM quote_recipient
-		 WHERE quote_id = $1 AND tenant_id = $2 AND deleted_at IS NULL`, q.ID, q.TenantID, created.ID); err != nil {
+		 WHERE quote_id = $1 AND tenant_id = $2 AND deleted_at IS NULL`, q.ID, q.TenantID, moveID); err != nil {
 		return uuid.Nil, fmt.Errorf("sale: copy recipients: %w", err)
 	}
-	return created.ID, nil
+	return moveID, nil
 }
 
 // ── Numbering and the line rule on the generic writes ────────────────────────
@@ -599,10 +521,6 @@ func writeBody(c *echo.Context, body map[string]any) error {
 // can't have yet).
 func (h *WorkflowHandler) NumberQuote(next echo.HandlerFunc) echo.HandlerFunc {
 	return h.numberOnCreate(quoteKind, next)
-}
-
-func (h *WorkflowHandler) NumberInvoice(next echo.HandlerFunc) echo.HandlerFunc {
-	return h.numberOnCreate(invoiceKind, next)
 }
 
 func (h *WorkflowHandler) numberOnCreate(k docKind, next echo.HandlerFunc) echo.HandlerFunc {
@@ -647,10 +565,6 @@ func (h *WorkflowHandler) numberOnCreate(k docKind, next echo.HandlerFunc) echo.
 // the document has none.
 func (h *WorkflowHandler) GuardQuote(next echo.HandlerFunc) echo.HandlerFunc {
 	return h.guardOnUpdate(quoteKind, next)
-}
-
-func (h *WorkflowHandler) GuardInvoice(next echo.HandlerFunc) echo.HandlerFunc {
-	return h.guardOnUpdate(invoiceKind, next)
 }
 
 func (h *WorkflowHandler) guardOnUpdate(k docKind, next echo.HandlerFunc) echo.HandlerFunc {
@@ -699,7 +613,7 @@ func (h *WorkflowHandler) guardOnUpdate(k docKind, next echo.HandlerFunc) echo.H
 				return reply(c, noLines(k))
 			}
 		}
-		before, err := pricingSnapshot(ctx, h.db, k, identity.TenantID, id)
+		before, err := pricingSnapshot(ctx, h.db, identity.TenantID, id)
 		if err != nil {
 			return err
 		}
@@ -722,7 +636,7 @@ func (h *WorkflowHandler) repriceAfterUpdate(c *echo.Context, k docKind, identit
 		return nil
 	}
 	ctx := c.Request().Context()
-	after, err := pricingSnapshot(ctx, h.db, k, identity.TenantID, id)
+	after, err := pricingSnapshot(ctx, h.db, identity.TenantID, id)
 	if err != nil || after == before {
 		return err
 	}
@@ -731,6 +645,6 @@ func (h *WorkflowHandler) repriceAfterUpdate(c *echo.Context, k docKind, identit
 		return err
 	}
 	return orm.Transact(ctx, h.db, func(tx *orm.Tx) error {
-		return repriceDocument(ctx, tx, k, identity.TenantID, id, time.Now(), included)
+		return repriceQuote(ctx, tx, identity.TenantID, id, time.Now(), included)
 	})
 }

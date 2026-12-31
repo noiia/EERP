@@ -35,14 +35,8 @@ func documentGraphPreset(prefix string, excluded []string) []presetTile {
 	}
 }
 
-var (
-	quoteGraphPreset   = documentGraphPreset("quote", []string{"draft", "declined", "expired"})
-	invoiceGraphPreset = documentGraphPreset("invoice", []string{"draft", "cancelled"})
-)
+var quoteGraphPreset = documentGraphPreset("quote", []string{"draft", "declined", "expired"})
 
 func registerGraphPresets() error {
-	if err := settings.RegisterGraphPreset("quote", quoteGraphPreset); err != nil {
-		return err
-	}
-	return settings.RegisterGraphPreset("invoice", invoiceGraphPreset)
+	return settings.RegisterGraphPreset("quote", quoteGraphPreset)
 }

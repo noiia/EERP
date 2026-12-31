@@ -1,11 +1,11 @@
 package sale
 
 import (
-	"context"
 	"net/http"
 	"sort"
 
 	"core/internal/auth"
+	"core/modules/accounting"
 	"core/orm"
 
 	"github.com/google/uuid"
@@ -33,8 +33,8 @@ type TaxDetail struct {
 
 // lineTaxDetails is what one line's taxes add, rank by rank: each rank on the
 // subtotal plus the previous ranks' taxes, a rank's taxes sharing their base.
-func lineTaxDetails(subtotal float64, taxes []SaleTax) []TaxDetail {
-	sorted := append([]SaleTax(nil), taxes...)
+func lineTaxDetails(subtotal float64, taxes []accounting.AccountTax) []TaxDetail {
+	sorted := append([]accounting.AccountTax(nil), taxes...)
 	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Rank < sorted[j].Rank })
 	out := make([]TaxDetail, 0, len(sorted))
 	acc := subtotal
@@ -86,33 +86,17 @@ func sumTaxDetails(lines [][]TaxDetail) []TaxDetail {
 	return res
 }
 
-// saleLineTaxes resolves an invoice line's own tax links.
-func saleLineTaxes(ctx context.Context, ex orm.Executor, tenant, lineID uuid.UUID) ([]SaleTax, error) {
-	links, err := orm.MustRepo[SaleLineTax](ex).FindAll(ctx, orm.Cond("sale_line_id = $1 AND tenant_id = $2", lineID, tenant))
-	if err != nil {
-		return nil, err
-	}
-	ids := make([]uuid.UUID, len(links))
-	for i, l := range links {
-		ids[i] = l.SaleTaxID
-	}
-	return ResolveTaxes(ctx, orm.MustRepo[SaleTax](ex), tenant, ids)
-}
-
 // TaxesQuote handles GET /api/v1/quote/:id/taxes.
-func (h *WorkflowHandler) TaxesQuote(c *echo.Context) error { return h.taxes(c, quoteKind) }
+func (h *WorkflowHandler) TaxesQuote(c *echo.Context) error { return h.taxes(c) }
 
-// TaxesInvoice handles GET /api/v1/invoice/:id/taxes.
-func (h *WorkflowHandler) TaxesInvoice(c *echo.Context) error { return h.taxes(c, invoiceKind) }
-
-func (h *WorkflowHandler) taxes(c *echo.Context, k docKind) error {
+func (h *WorkflowHandler) taxes(c *echo.Context) error {
 	ctx := c.Request().Context()
 	identity := auth.MustIdentity(ctx)
 	id, err := pathID(c)
 	if err != nil {
 		return reply(c, err)
 	}
-	if _, err := status(ctx, h.db, k, identity.TenantID, id); err != nil {
+	if _, err := status(ctx, h.db, quoteKind, identity.TenantID, id); err != nil {
 		return reply(c, err)
 	}
 	type line struct {
@@ -120,29 +104,17 @@ func (h *WorkflowHandler) taxes(c *echo.Context, k docKind) error {
 		subtotal, total float64
 	}
 	var lines []line
-	resolve := saleLineTaxes
-	if k.table == "quote" {
-		resolve = quoteLineTaxes
-		found, err := orm.MustRepo[QuoteLine](h.db).FindAll(ctx, orm.Cond("quote_id = $1 AND tenant_id = $2", id, identity.TenantID))
-		if err != nil {
-			return reply(c, err)
-		}
-		for _, l := range found {
-			lines = append(lines, line{l.ID, l.Subtotal, l.Total})
-		}
-	} else {
-		found, err := orm.MustRepo[SaleLine](h.db).FindAll(ctx, orm.Cond("invoice_id = $1 AND tenant_id = $2", id, identity.TenantID))
-		if err != nil {
-			return reply(c, err)
-		}
-		for _, l := range found {
-			lines = append(lines, line{l.ID, l.Subtotal, l.Total})
-		}
+	found, err := orm.MustRepo[QuoteLine](h.db).FindAll(ctx, orm.Cond("quote_id = $1 AND tenant_id = $2", id, identity.TenantID))
+	if err != nil {
+		return reply(c, err)
+	}
+	for _, l := range found {
+		lines = append(lines, line{l.ID, l.Subtotal, l.Total})
 	}
 	var subtotal, total float64
 	details := make([][]TaxDetail, 0, len(lines))
 	for _, l := range lines {
-		taxes, err := resolve(ctx, h.db, identity.TenantID, l.id)
+		taxes, err := quoteLineTaxes(ctx, h.db, identity.TenantID, l.id)
 		if err != nil {
 			return reply(c, err)
 		}

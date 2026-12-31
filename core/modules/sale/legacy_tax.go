@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 
+	"core/modules/accounting"
+
 	"core/orm"
 
 	"github.com/google/uuid"
@@ -51,6 +53,13 @@ func migrateLegacyTaxRates(ctx context.Context, db *orm.DB) error {
 // ensureRateTaxes creates the "VAT n%" percentage taxes the rates of the rows
 // `source` selects (tenant_id, rate) need, where the tenant has none.
 func ensureRateTaxes(ctx context.Context, tx *orm.Tx, source string) error {
+	// The legacy tax catalog is gone once accounting has migrated it;
+	// there is nothing left to convert into.
+	var ok bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM information_schema.tables
+		WHERE table_schema = current_schema() AND table_name = 'sale_tax')`).Scan(&ok); err != nil || !ok {
+		return err
+	}
 	// #nosec G201 — source is one of this file's constant queries.
 	_, err := tx.Exec(ctx, fmt.Sprintf(`
 		INSERT INTO sale_tax (tenant_id, name, kind, rate, amount)
@@ -129,19 +138,22 @@ func retaxDrafts(ctx context.Context, tx *orm.Tx, lines []legacyLine, quote bool
 			}
 			included[l.tenant] = inc
 		}
-		var taxes []SaleTax
+		var taxes []accounting.AccountTax
 		if l.product != nil {
 			var err error
 			if quote {
 				taxes, err = relinkQuoteLineTaxes(ctx, tx, l.tenant, l.id, *l.product, l.variant)
 			} else {
-				taxes, err = relinkSaleLineTaxes(ctx, tx, l.tenant, l.id, *l.product, l.variant)
+				// Legacy sale_line only: read the variant's current taxes;
+				// the line's links are rewritten by the accounting
+				// migration, not here.
+				taxes, err = variantLineTaxes(ctx, tx, l.tenant, *l.product, l.variant)
 			}
 			if err != nil {
 				return err
 			}
 		}
-		subtotal, total := ComputeLineTotal(l.base, taxes, inc)
+		subtotal, total := accounting.ComputeLineTotal(l.base, taxes, inc)
 		// #nosec G201 — table is one of two constants.
 		if _, err := tx.Exec(ctx, fmt.Sprintf(`UPDATE %s SET subtotal = $2, total = $3, tax_rate = 0 WHERE id = $1`, table),
 			l.id, subtotal, total); err != nil {
@@ -186,6 +198,11 @@ func migrateSaleLineRates(ctx context.Context, tx *orm.Tx) error {
 // then zeroes the column — totals are unchanged. Idempotent; a no-op once the
 // column is gone or all zero. Shared with propertymanagement's billing lines.
 func ConvertRateColumn(ctx context.Context, tx *orm.Tx, table, linkTable, linkFK string) error {
+	var linkOK bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM information_schema.tables
+		WHERE table_schema = current_schema() AND table_name = $1)`, linkTable).Scan(&linkOK); err != nil || !linkOK {
+		return err
+	}
 	var ok bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM information_schema.columns
 		WHERE table_schema = current_schema() AND table_name = $1 AND column_name = 'tax_rate')`, table).Scan(&ok); err != nil || !ok {

@@ -3,34 +3,20 @@ package sale
 import (
 	"context"
 	"errors"
-	"fmt"
-	"time"
 
 	"core/internal/settings"
+	"core/modules/accounting"
 	"core/modules/warehouse"
 	"core/orm"
 
 	"github.com/google/uuid"
 )
 
-// Invoices raised by other modules (event bookings) inside their own
-// transaction, with no logged-in user: one line on one product variant,
-// priced and taxed exactly like a line typed in the invoice form.
+// Helpers for other modules (event bookings, the line pricer) that price a
+// product variant without writing a document themselves. Invoices are
+// accounting.CreateMove calls; this file only reads variant prices.
 
-// InvoiceRequest describes a one-line invoice.
-type InvoiceRequest struct {
-	TenantID      uuid.UUID
-	CustomerID    *uuid.UUID // a contact, when the customer has one
-	CustomerName  string
-	CustomerEmail string
-	Subject       string
-	VariantID     uuid.UUID
-	Quantity      float64
-	// UnitPrice overrides the variant's price (e.g. an event session's own price).
-	UnitPrice *float64
-}
-
-// ErrNoVariant: the request's variant (or its product) doesn't exist in the tenant.
+// ErrNoVariant: the variant (or its product) doesn't exist in the tenant.
 var ErrNoVariant = errors.New("sale: no such product variant")
 
 // VariantPrice is the price a line on variantID would carry: the variant's
@@ -80,82 +66,14 @@ func WorkspaceCurrency(ctx context.Context, ex orm.Executor, tenant uuid.UUID) (
 	return cur, err
 }
 
-// CreateInvoice inserts a "sent" invoice with one line through ex (the
-// caller's transaction), totals computed like the invoice form's.
-func CreateInvoice(ctx context.Context, ex orm.Executor, req InvoiceRequest) (Invoice, error) {
-	name, product, variant, err := loadVariant(ctx, ex, req.TenantID, req.VariantID)
-	if err != nil {
-		return Invoice{}, err
-	}
-	included, err := workspaceTaxIncluded(ctx, ex, req.TenantID)
-	if err != nil {
-		return Invoice{}, err
-	}
-	// No user here: the workspace's default company's invoice sequence.
-	var companyID uuid.UUID
-	err = ex.QueryRow(ctx, `SELECT id FROM company WHERE tenant_id = $1 AND deleted_at IS NULL
-		ORDER BY is_default DESC, created_at LIMIT 1`, req.TenantID).Scan(&companyID)
-	if err != nil && !errors.Is(err, orm.ErrNotFound) {
-		return Invoice{}, err
-	}
-	now := time.Now()
-	number, err := nextNumber(ctx, ex, req.TenantID, companyID, sequenceInvoice, now)
-	if err != nil {
-		return Invoice{}, err
-	}
-	price := resolveUnitPrice(product, variant)
-	if req.UnitPrice != nil {
-		price = *req.UnitPrice
-	}
-	// Same taxes as an invoice line typed in the form (linked below).
-	taxes, err := variantLineTaxes(ctx, ex, req.TenantID, product.ID, variant.ID)
-	if err != nil {
-		return Invoice{}, err
-	}
-	uomID, unit, err := resolveLineUnit(ctx, orm.MustRepo[warehouse.ProductUoms](ex), req.TenantID, nil, product.UomID)
-	if err != nil {
-		return Invoice{}, err
-	}
-	subtotal, total := ComputeLineTotal(req.Quantity*price, taxes, included)
-	tax := total - subtotal
-	inv := Invoice{Number: number, IssueDate: &now, Subject: req.Subject, CustomerID: req.CustomerID,
-		CustomerName: req.CustomerName, CustomerEmail: req.CustomerEmail, Status: "sent",
-		Subtotal: &subtotal, TaxAmount: &tax, Total: &total,
-		TenantID: req.TenantID}
-	if inv, err = orm.MustRepo[Invoice](ex).Create(ctx, inv); err != nil {
-		return Invoice{}, fmt.Errorf("sale: create invoice: %w", err)
-	}
-	line := SaleLine{InvoiceID: inv.ID, VariantID: req.VariantID, VariantName: name, Quantity: req.Quantity,
-		Unit: unit, UomID: uomID, UnitPrice: price, Subtotal: subtotal, Total: total,
-		TenantID: req.TenantID}
-	created, err := orm.MustRepo[SaleLine](ex).Create(ctx, line)
-	if err != nil {
-		return Invoice{}, fmt.Errorf("sale: create invoice line: %w", err)
-	}
-	if err := linkLineTaxes(ctx, orm.MustRepo[SaleLineTax](ex), req.TenantID, created.ID, taxes); err != nil {
-		return Invoice{}, err
-	}
-	return inv, nil
-}
-
-// SetInvoiceStatus moves an invoice to status unless it is already in one of
-// keep (e.g. never cancel a paid invoice). Reports whether it changed.
-func SetInvoiceStatus(ctx context.Context, ex orm.Executor, tenant, id uuid.UUID, status string, keep ...string) (bool, error) {
-	tag, err := ex.Exec(ctx, `UPDATE invoice SET status = $3, updated_at = now()
-		WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL AND status <> ALL($4)`, id, tenant, status, append(keep, status))
-	if err != nil {
-		return false, err
-	}
-	return tag.RowsAffected() > 0, nil
-}
-
 // PriceDisplay converts a unit price (as stored: excl. tax unless the workspace
 // prices tax-included) into what a customer pays per unit, tax included.
 type PriceDisplay func(unit float64) float64
 
 // VariantPricing returns variantID's own unit price and the function turning
 // any unit price on it (the variant's, or an override) into a tax-included
-// amount for display.
+// amount for display. Taxes fold from the product's account_product_tax
+// links plus the variant's extra taxes.
 func VariantPricing(ctx context.Context, ex orm.Executor, tenant, variantID uuid.UUID) (float64, PriceDisplay, error) {
 	_, product, variant, err := loadVariant(ctx, ex, tenant, variantID)
 	if err != nil {
@@ -170,7 +88,7 @@ func VariantPricing(ctx context.Context, ex orm.Executor, tenant, variantID uuid
 		return 0, nil, err
 	}
 	return resolveUnitPrice(product, variant), func(unit float64) float64 {
-		_, total := ComputeLineTotal(unit, taxes, included)
+		_, total := accounting.ComputeLineTotal(unit, taxes, included)
 		return total
 	}, nil
 }
