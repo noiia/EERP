@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"time"
 
@@ -26,6 +27,30 @@ var paymentMethods = map[string]bool{
 	"cash": true, "card": true, "transfer": true, "cheque": true, "online": true,
 }
 
+// paymentTolerance is the slack allowed around a move's residual: a payment
+// up to residual+paymentTolerance is accepted, and a residual at or below
+// paymentTolerance counts as paid.
+const paymentTolerance = 0.005
+
+// Sentinels returned by RegisterPayment; the HTTP handler maps them onto
+// workflowError statuses/codes.
+var (
+	ErrNotPosted     = errors.New("accounting: only a posted move can be paid")
+	ErrOverpayment   = errors.New("accounting: payment exceeds the move's remaining amount")
+	ErrBadMethod     = errors.New("accounting: method must be one of cash, card, transfer, cheque, online")
+	ErrInvalidAmount = errors.New("accounting: payment amount must be greater than zero")
+)
+
+// Payment is one payment to record against a posted move. A zero Date
+// defaults to today; Provider (e.g. "payment_stripe") is stored as-is.
+type Payment struct {
+	Date      time.Time
+	Amount    float64
+	Method    string
+	Reference string
+	Provider  *string
+}
+
 // lockMoveRow takes a row lock on the move (id + tenant) for the duration
 // of the caller's transaction, serializing payment creation/deletion
 // against each other. A missing move is not an error here: loadMove
@@ -42,59 +67,77 @@ func lockMoveRow(ctx context.Context, ex orm.Executor, tenant, moveID uuid.UUID)
 
 // registerPayment inserts one payment on a posted move and recomputes the
 // move's payment rollup, on ex. company_id is copied from the move, never
-// taken from the caller; a nil date defaults to today.
-func registerPayment(ctx context.Context, ex orm.Executor, tenant, moveID uuid.UUID, amount float64, method, reference string, date *time.Time) (AccountPayment, error) {
+// taken from the caller; a zero date defaults to today.
+func registerPayment(ctx context.Context, ex orm.Executor, tenant, moveID uuid.UUID, p Payment) (uuid.UUID, error) {
 	if err := lockMoveRow(ctx, ex, tenant, moveID); err != nil {
-		return AccountPayment{}, err
+		return uuid.Nil, err
 	}
 	move, err := loadMove(ctx, ex, tenant, moveID)
 	if err != nil {
-		return AccountPayment{}, err
+		return uuid.Nil, err
 	}
 	if move.State != "posted" {
-		return AccountPayment{}, refuse(http.StatusConflict, "NOT_POSTED", "Only a posted move can be paid.")
+		return uuid.Nil, ErrNotPosted
 	}
-	if !paymentMethods[method] {
-		return AccountPayment{}, refuse(http.StatusUnprocessableEntity, "VALIDATION_ERROR", "method must be one of cash, card, transfer, cheque, online.")
+	if !paymentMethods[p.Method] {
+		return uuid.Nil, ErrBadMethod
 	}
-	if amount <= 0 {
-		return AccountPayment{}, refuse(http.StatusUnprocessableEntity, "VALIDATION_ERROR", "Payment amount must be greater than zero.")
+	if p.Amount <= 0 {
+		return uuid.Nil, ErrInvalidAmount
 	}
 	residual := 0.0
 	if move.AmountResidual != nil {
 		residual = *move.AmountResidual
 	}
-	if amount > residual {
-		return AccountPayment{}, refuse(http.StatusUnprocessableEntity, "OVERPAYMENT", "Payment exceeds the move's remaining amount.")
+	if p.Amount > residual+paymentTolerance {
+		return uuid.Nil, ErrOverpayment
 	}
-	if date == nil {
-		now := time.Now()
-		date = &now
+	date := p.Date
+	if date.IsZero() {
+		date = time.Now()
 	}
 	created, err := orm.MustRepo[AccountPayment](ex).Create(ctx, AccountPayment{
 		MoveID:    moveID,
 		CompanyID: move.CompanyID,
-		Date:      date,
-		Amount:    amount,
-		Method:    method,
-		Reference: reference,
+		Date:      &date,
+		Amount:    p.Amount,
+		Method:    p.Method,
+		Reference: p.Reference,
+		Provider:  p.Provider,
 		TenantID:  tenant,
 	})
 	if err != nil {
-		return AccountPayment{}, fmt.Errorf("accounting: create payment: %w", err)
+		return uuid.Nil, fmt.Errorf("accounting: create payment: %w", err)
 	}
 	if err := recomputePaymentState(ctx, ex, tenant, moveID); err != nil {
-		return AccountPayment{}, err
+		return uuid.Nil, err
 	}
-	return created, nil
+	return created.ID, nil
 }
 
-// RegisterPayment records a payment against a posted move through ex (the
+// RegisterPayment records a payment against a posted move inside tx (the
 // caller's transaction), recomputing amount_paid, amount_residual and
-// payment_state. method must be cash, card, transfer, cheque or online; a
-// nil date defaults to today.
-func RegisterPayment(ctx context.Context, ex orm.Executor, tenant, moveID uuid.UUID, amount float64, method, reference string, date *time.Time) error {
-	_, err := registerPayment(ctx, ex, tenant, moveID, amount, method, reference, date)
+// payment_state, and returns the new payment's id. Method must be cash,
+// card, transfer, cheque or online; a zero Date defaults to today. A
+// payment up to paymentTolerance over the residual is accepted. Refusals
+// answer ErrNotPosted, ErrBadMethod, ErrInvalidAmount or ErrOverpayment.
+func RegisterPayment(ctx context.Context, tx *orm.Tx, tenant, moveID uuid.UUID, p Payment) (uuid.UUID, error) {
+	return registerPayment(ctx, tx, tenant, moveID, p)
+}
+
+// paymentRefusal maps RegisterPayment's sentinels onto the HTTP
+// statuses/codes CreatePayment answers; any other error passes through.
+func paymentRefusal(err error) error {
+	switch {
+	case errors.Is(err, ErrNotPosted):
+		return refuse(http.StatusConflict, "NOT_POSTED", "Only a posted move can be paid.")
+	case errors.Is(err, ErrOverpayment):
+		return refuse(http.StatusUnprocessableEntity, "OVERPAYMENT", "Payment exceeds the move's remaining amount.")
+	case errors.Is(err, ErrBadMethod):
+		return refuse(http.StatusUnprocessableEntity, "VALIDATION_ERROR", "method must be one of cash, card, transfer, cheque, online.")
+	case errors.Is(err, ErrInvalidAmount):
+		return refuse(http.StatusUnprocessableEntity, "VALIDATION_ERROR", "Payment amount must be greater than zero.")
+	}
 	return err
 }
 
@@ -115,10 +158,10 @@ func recomputePaymentState(ctx context.Context, ex orm.Executor, tenant, moveID 
 	if move.AmountTotal != nil {
 		total = *move.AmountTotal
 	}
-	residual := total - paid
+	residual := math.Round((total-paid)*100) / 100
 	state := "not_paid"
 	switch {
-	case paid > 0 && residual > 1e-9:
+	case paid > 0 && residual > paymentTolerance:
 		state = "partial"
 	case paid > 0:
 		state = "paid"
@@ -142,8 +185,19 @@ func (h *Handler) CreatePayment(c *echo.Context) error {
 
 	var created AccountPayment
 	err := orm.Transact(ctx, h.db, func(tx *orm.Tx) error {
-		var err error
-		created, err = registerPayment(ctx, tx, identity.TenantID, body.MoveID, body.Amount, body.Method, body.Reference, body.Date)
+		date := time.Time{}
+		if body.Date != nil {
+			date = *body.Date
+		}
+		id, err := RegisterPayment(ctx, tx, identity.TenantID, body.MoveID, Payment{
+			Date: date, Amount: body.Amount, Method: body.Method,
+			Reference: body.Reference, Provider: body.Provider,
+		})
+		if err != nil {
+			return paymentRefusal(err)
+		}
+		created, err = orm.MustRepo[AccountPayment](tx).FindOne(ctx,
+			orm.Cond("id = $1 AND tenant_id = $2", id, identity.TenantID))
 		return err
 	})
 	if err != nil {

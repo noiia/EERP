@@ -1,14 +1,15 @@
 package accounting
 
 import (
-	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"core/internal/auth"
 	"core/orm/access"
@@ -244,30 +245,187 @@ func TestPaymentUpdateRejected(t *testing.T) {
 	}
 }
 
+// registerPaymentTx runs RegisterPayment inside its own transaction, the
+// way other modules call it, and returns the new payment id or the error.
+func registerPaymentTx(t *testing.T, f accountingFixture, moveID uuid.UUID, p Payment) (uuid.UUID, error) {
+	t.Helper()
+	var id uuid.UUID
+	err := orm.Transact(f.ctx(), f.app.DB, func(tx *orm.Tx) error {
+		var err error
+		id, err = RegisterPayment(f.ctx(), tx, f.tenant, moveID, p)
+		return err
+	})
+	return id, err
+}
+
 func TestRegisterPaymentExported(t *testing.T) {
 	f := newAccountingFixture(t)
 	move := postedMove(t, f, "out_invoice", 120, 1)
 
-	if err := RegisterPayment(context.Background(), f.app.DB, f.tenant, move.ID, 10, "bogus", "", nil); err == nil {
-		t.Fatal("RegisterPayment with invalid method = nil error, want validation error")
+	if _, err := registerPaymentTx(t, f, move.ID, Payment{Amount: 10, Method: "bogus"}); !errors.Is(err, ErrBadMethod) {
+		t.Fatalf("RegisterPayment with invalid method = %v, want ErrBadMethod", err)
 	}
-	if err := RegisterPayment(context.Background(), f.app.DB, f.tenant, move.ID, 130, "card", "", nil); err == nil {
-		t.Fatal("RegisterPayment over residual = nil error, want overpayment error")
+	if _, err := registerPaymentTx(t, f, move.ID, Payment{Amount: 130, Method: "card"}); !errors.Is(err, ErrOverpayment) {
+		t.Fatalf("RegisterPayment over residual = %v, want ErrOverpayment", err)
 	}
-	if err := RegisterPayment(context.Background(), f.app.DB, f.tenant, move.ID, 40, "card", "ref-1", nil); err != nil {
+	id, err := registerPaymentTx(t, f, move.ID, Payment{Amount: 40, Method: "card", Reference: "ref-1"})
+	if err != nil {
 		t.Fatalf("RegisterPayment = %v", err)
+	}
+	if id == uuid.Nil {
+		t.Fatal("RegisterPayment returned uuid.Nil, want the new payment id")
 	}
 	got := f.moveByID(t, move.ID)
 	if got.PaymentState != "partial" || got.AmountResidual == nil || !almostEqual(*got.AmountResidual, 80) {
 		t.Errorf("move after RegisterPayment = %+v, want partial/residual 80", got)
 	}
-	payments, err := orm.MustRepo[AccountPayment](f.app.DB).FindAll(f.ctx(),
-		orm.Cond("move_id = $1 AND tenant_id = $2", move.ID, f.tenant))
-	if err != nil || len(payments) != 1 {
-		t.Fatalf("payments = %+v, err %v, want exactly 1", payments, err)
+	payment := f.paymentByID(t, id)
+	if payment.Date == nil || payment.Method != "card" || payment.Reference != "ref-1" ||
+		payment.CompanyID != f.company {
+		t.Errorf("payment = %+v, want date defaulted, card/ref-1, move's company", payment)
 	}
-	if payments[0].Date == nil || payments[0].Method != "card" || payments[0].Reference != "ref-1" ||
-		payments[0].CompanyID != f.company {
-		t.Errorf("payment = %+v, want date defaulted, card/ref-1, move's company", payments[0])
+}
+
+func TestRegisterPayment(t *testing.T) {
+	strPtr := func(s string) *string { return &s }
+	tests := []struct {
+		name      string
+		setup     string // "posted", "draft" or "cancelled"
+		payments  []Payment
+		wantErr   error // error expected from the last payment, if any
+		wantState string
+		wantPaid  float64
+		wantResid float64
+		wantCount int // live payments on the move after the payments
+		checkRow  func(t *testing.T, payment AccountPayment)
+	}{
+		{
+			name:      "partial then full",
+			setup:     "posted",
+			payments:  []Payment{{Amount: 50, Method: "cash"}, {Amount: 70, Method: "cash"}},
+			wantState: "paid", wantPaid: 120, wantResid: 0, wantCount: 2,
+		},
+		{
+			name:      "overpayment beyond tolerance refused",
+			setup:     "posted",
+			payments:  []Payment{{Amount: 120.01, Method: "cash"}},
+			wantErr:   ErrOverpayment,
+			wantState: "not_paid", wantPaid: 0, wantResid: 120, wantCount: 0,
+		},
+		{
+			name:      "overpayment within tolerance accepted",
+			setup:     "posted",
+			payments:  []Payment{{Amount: 120.004, Method: "cash"}},
+			wantState: "paid", wantPaid: 120.004, wantResid: 0, wantCount: 1,
+		},
+		{
+			name:      "draft move refused",
+			setup:     "draft",
+			payments:  []Payment{{Amount: 10, Method: "cash"}},
+			wantErr:   ErrNotPosted,
+			wantState: "not_paid", wantPaid: 0, wantResid: 0, wantCount: 0,
+		},
+		{
+			name:      "cancelled move refused",
+			setup:     "cancelled",
+			payments:  []Payment{{Amount: 10, Method: "cash"}},
+			wantErr:   ErrNotPosted,
+			wantState: "not_paid", wantPaid: 0, wantResid: 120, wantCount: 0,
+		},
+		{
+			name:      "bad method refused",
+			setup:     "posted",
+			payments:  []Payment{{Amount: 10, Method: "bogus"}},
+			wantErr:   ErrBadMethod,
+			wantState: "not_paid", wantPaid: 0, wantResid: 120, wantCount: 0,
+		},
+		{
+			name:      "non-positive amount refused",
+			setup:     "posted",
+			payments:  []Payment{{Amount: 0, Method: "cash"}},
+			wantErr:   ErrInvalidAmount,
+			wantState: "not_paid", wantPaid: 0, wantResid: 120, wantCount: 0,
+		},
+		{
+			name:      "provider stored on the row",
+			setup:     "posted",
+			payments:  []Payment{{Amount: 120, Method: "online", Provider: strPtr("payment_stripe")}},
+			wantState: "paid", wantPaid: 120, wantResid: 0, wantCount: 1,
+			checkRow: func(t *testing.T, payment AccountPayment) {
+				if payment.Provider == nil || *payment.Provider != "payment_stripe" {
+					t.Errorf("Provider = %v, want payment_stripe", payment.Provider)
+				}
+				if payment.Method != "online" {
+					t.Errorf("Method = %q, want online", payment.Method)
+				}
+			},
+		},
+		{
+			name:      "explicit date kept",
+			setup:     "posted",
+			payments:  []Payment{{Date: time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC), Amount: 120, Method: "transfer"}},
+			wantState: "paid", wantPaid: 120, wantResid: 0, wantCount: 1,
+			checkRow: func(t *testing.T, payment AccountPayment) {
+				if payment.Date == nil || !payment.Date.Equal(time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC)) {
+					t.Errorf("Date = %v, want 2026-12-31", payment.Date)
+				}
+			},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newAccountingFixture(t)
+			var move AccountMove
+			switch tc.setup {
+			case "draft":
+				move = f.move(t, "out_invoice")
+			case "cancelled":
+				move = postedMove(t, f, "out_invoice", 120, 1)
+				if err := orm.Transact(f.ctx(), f.app.DB, func(tx *orm.Tx) error {
+					return Cancel(f.ctx(), tx, f.tenant, move.ID)
+				}); err != nil {
+					t.Fatalf("Cancel posted move: %v", err)
+				}
+				move = f.moveByID(t, move.ID)
+			default:
+				move = postedMove(t, f, "out_invoice", 120, 1)
+			}
+
+			var lastID uuid.UUID
+			for i, p := range tc.payments {
+				id, err := registerPaymentTx(t, f, move.ID, p)
+				if i == len(tc.payments)-1 && tc.wantErr != nil {
+					if !errors.Is(err, tc.wantErr) {
+						t.Fatalf("payment %d = id %v err %v, want error %v", i, id, err, tc.wantErr)
+					}
+					continue
+				}
+				if err != nil {
+					t.Fatalf("payment %d = %v, want success", i, err)
+				}
+				lastID = id
+			}
+			got := f.moveByID(t, move.ID)
+			if got.PaymentState != tc.wantState {
+				t.Errorf("PaymentState = %q, want %q", got.PaymentState, tc.wantState)
+			}
+			if got.AmountPaid == nil || !almostEqual(*got.AmountPaid, tc.wantPaid) {
+				t.Errorf("AmountPaid = %v, want %v", got.AmountPaid, tc.wantPaid)
+			}
+			if got.AmountResidual == nil || !almostEqual(*got.AmountResidual, tc.wantResid) {
+				t.Errorf("AmountResidual = %v, want %v", got.AmountResidual, tc.wantResid)
+			}
+			payments, err := orm.MustRepo[AccountPayment](f.app.DB).FindAll(f.ctx(),
+				orm.Cond("move_id = $1 AND tenant_id = $2", move.ID, f.tenant))
+			if err != nil || len(payments) != tc.wantCount {
+				t.Fatalf("payments = %+v, err %v, want %d live", payments, err, tc.wantCount)
+			}
+			if tc.checkRow != nil && tc.wantCount == 1 {
+				tc.checkRow(t, payments[0])
+			}
+			if tc.wantCount == 1 && lastID != uuid.Nil && payments[0].ID != lastID {
+				t.Errorf("stored payment id = %v, want returned id %v", payments[0].ID, lastID)
+			}
+		})
 	}
 }
