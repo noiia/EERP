@@ -28,6 +28,12 @@ func defaultCompany(alias string) string {
 // become posted (sent/paid also set is_sent); paid rows gain exactly one
 // synthetic payment and payment_state 'paid'; cancelled stays cancelled.
 // Legacy numbers are copied verbatim, including for drafts.
+//
+// The copies also read columns sale's own auto-migration adds to the legacy
+// tables (sale_tax.rank, invoice.delivery_date/pricing_date, sale_line's
+// uom_id/price_list_id/price_locked). accounting may Migrate before sale
+// has ensured those, so a missing column defers to the next run (the
+// eerp-upgrade Post step, after the full Migrate) instead of failing.
 func MigrateLegacySale(ctx context.Context, db *orm.DB) error {
 	return orm.Transact(ctx, db, func(tx *orm.Tx) error {
 		tableExists := func(table string) (bool, error) {
@@ -49,6 +55,37 @@ func MigrateLegacySale(ctx context.Context, db *orm.DB) error {
 		}
 		if legacy {
 			return nil
+		}
+
+		// Defer until every source table the copies read exists and sale's
+		// auto-migration has added the columns they read; see the function
+		// doc comment. sale_sequence is created by sale.Migrate, so this
+		// also defers a first boot where accounting runs before sale.
+		for _, table := range []string{"sale_tax", "sale_line", "sale_line_tax", "invoice_recipient", "product_tax", "sale_sequence", "quote"} {
+			ok, err := tableExists(table)
+			if err != nil {
+				return fmt.Errorf("accounting: look for legacy table %s: %w", table, err)
+			}
+			if !ok {
+				return nil
+			}
+		}
+		for _, want := range [][2]string{
+			{"sale_tax", "rank"},
+			{"invoice", "delivery_date"},
+			{"invoice", "pricing_date"},
+			{"sale_line", "uom_id"},
+			{"sale_line", "price_list_id"},
+			{"sale_line", "price_locked"},
+		} {
+			var ok bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM information_schema.columns
+				WHERE table_schema = current_schema() AND table_name = $1 AND column_name = $2)`, want[0], want[1]).Scan(&ok); err != nil {
+				return fmt.Errorf("accounting: look for legacy column %s.%s: %w", want[0], want[1], err)
+			}
+			if !ok {
+				return nil
+			}
 		}
 
 		// Every invoice tenant needs a default company: moves and payments

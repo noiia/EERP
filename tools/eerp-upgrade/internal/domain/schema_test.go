@@ -20,3 +20,26 @@ func TestDiffSchemas(t *testing.T) {
 		t.Errorf("not valid marker: %+v", nv)
 	}
 }
+
+func TestDiffSchemas_LegacyRenames(t *testing.T) {
+	ref := Schema{
+		"column:invoice.id":           "uuid|null||",
+		"column:sale_tax.rank":        "integer|not null||0|",
+		"index:idx_invoice_tenant_id": "CREATE INDEX idx_invoice_tenant_id ON invoice USING btree (tenant_id)",
+		"constraint:invoice.check":    "CHECK ((number <> ''::text))",
+	}
+	got := Schema{
+		"column:legacy_invoice.id":        "uuid|null||",
+		"column:legacy_sale_tax.rank":     "integer|not null||0|",
+		"index:idx_invoice_tenant_id":     "CREATE INDEX idx_invoice_tenant_id ON legacy_invoice USING btree (tenant_id)",
+		"constraint:legacy_invoice.check": "CHECK ((number <> ''::text))",
+	}
+	if d := DiffSchemas(ref, got); d.Failed() || len(d.Extra) > 0 {
+		t.Errorf("legacy renames must match the fresh schema, got %+v", d)
+	}
+	// A real drift under a renamed table still fails.
+	got["column:legacy_invoice.id"] = "text|null||"
+	if d := DiffSchemas(ref, got); !d.Failed() {
+		t.Errorf("changed column under legacy_invoice must fail, got %+v", d)
+	}
+}
