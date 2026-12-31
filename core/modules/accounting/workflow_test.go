@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -189,6 +190,9 @@ func TestSendPostedOutMoveOnly(t *testing.T) {
 	p := f.product(t, 100)
 	v := f.variant(t, p.ID)
 	addLine(t, f, inMove.ID, v.ID, 1)
+	if _, err := f.app.DB.Exec(f.ctx(), `UPDATE account_move SET partner_id = $2 WHERE id = $1`, inMove.ID, uuid.New()); err != nil {
+		t.Fatal(err)
+	}
 	if rec := serveAccounting(t, w.Post, http.MethodPost, "", f.identity, inMove.ID.String()); rec.Code != http.StatusOK {
 		t.Fatalf("Post in_invoice = %d %s", rec.Code, rec.Body.String())
 	}
@@ -385,6 +389,219 @@ func TestRepriceOutDraftOnly(t *testing.T) {
 	rec = serveAccounting(t, w.Reprice, http.MethodPost, "", f.identity, move.ID.String())
 	if rec.Code != http.StatusConflict || !contains(rec.Body.String(), "NOT_DRAFT") {
 		t.Fatalf("Reprice posted = %d %s, want 409 NOT_DRAFT", rec.Code, rec.Body.String())
+	}
+}
+
+// billMove creates a draft in_* move with one line, the given partner and
+// vendor reference, ready to post.
+func billMove(t *testing.T, f accountingFixture, moveType string, partner uuid.UUID, vendorRef string) AccountMove {
+	t.Helper()
+	move := f.move(t, moveType)
+	p := f.product(t, 100)
+	v := f.variant(t, p.ID)
+	addLine(t, f, move.ID, v.ID, 1)
+	if _, err := f.app.DB.Exec(f.ctx(),
+		`UPDATE account_move SET partner_id = $2, vendor_reference = $3 WHERE id = $1`,
+		move.ID, partner, vendorRef); err != nil {
+		t.Fatal(err)
+	}
+	return f.moveByID(t, move.ID)
+}
+
+func errorCodeAndFields(t *testing.T, rec *httptest.ResponseRecorder) (string, []string) {
+	t.Helper()
+	var body struct {
+		Error struct {
+			Code   string   `json:"code"`
+			Fields []string `json:"fields"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode error envelope: %v (body %s)", err, rec.Body.String())
+	}
+	return body.Error.Code, body.Error.Fields
+}
+
+func TestReverse_Bill(t *testing.T) {
+	f := newAccountingFixture(t)
+	w := workflowHandler(f)
+	partner := uuid.New()
+	move := billMove(t, f, "in_invoice", partner, "SUP-42")
+	if rec := serveAccounting(t, w.Post, http.MethodPost, "", f.identity, move.ID.String()); rec.Code != http.StatusOK {
+		t.Fatalf("Post in_invoice = %d %s", rec.Code, rec.Body.String())
+	}
+
+	rec := serveAccounting(t, w.Reverse, http.MethodPost, "", f.identity, move.ID.String())
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("Reverse = %d %s, want 201", rec.Code, rec.Body.String())
+	}
+	var body map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode reverse response: %v", err)
+	}
+	created, err := uuid.Parse(body["id"].(string))
+	if err != nil {
+		t.Fatalf("reverse response id: %v", err)
+	}
+	got := f.moveByID(t, created)
+	if got.MoveType != "in_refund" || got.State != "draft" {
+		t.Errorf("reversed move = %s/%s, want in_refund/draft", got.MoveType, got.State)
+	}
+	if got.ReversedMoveID == nil || *got.ReversedMoveID != move.ID {
+		t.Errorf("ReversedMoveID = %v, want %v", got.ReversedMoveID, move.ID)
+	}
+	if got.PartnerID == nil || *got.PartnerID != partner {
+		t.Errorf("reversed PartnerID = %v, want %v", got.PartnerID, partner)
+	}
+	lines, err := orm.MustRepo[AccountMoveLine](f.app.DB).FindAll(f.ctx(),
+		orm.Cond("move_id = $1 AND tenant_id = $2", created, f.tenant))
+	if err != nil {
+		t.Fatalf("read reversed lines: %v", err)
+	}
+	if len(lines) != 1 || lines[0].PriceLocked == nil || !*lines[0].PriceLocked {
+		t.Errorf("reversed lines = %+v, want one price-locked line", lines)
+	}
+}
+
+func TestReverse_RefusesDraftAndRefund(t *testing.T) {
+	f := newAccountingFixture(t)
+	w := workflowHandler(f)
+
+	draft := f.move(t, "out_invoice")
+	rec := serveAccounting(t, w.Reverse, http.MethodPost, "", f.identity, draft.ID.String())
+	if rec.Code != http.StatusConflict || !contains(rec.Body.String(), "NOT_REVERSIBLE") {
+		t.Fatalf("Reverse draft = %d %s, want 409 NOT_REVERSIBLE", rec.Code, rec.Body.String())
+	}
+
+	refund := postOutMove(t, f, "out_refund")
+	rec = serveAccounting(t, w.Reverse, http.MethodPost, "", f.identity, refund.ID.String())
+	if rec.Code != http.StatusConflict || !contains(rec.Body.String(), "NOT_REVERSIBLE") {
+		t.Fatalf("Reverse posted refund = %d %s, want 409 NOT_REVERSIBLE", rec.Code, rec.Body.String())
+	}
+}
+
+func TestPostBill_RequiresPartner(t *testing.T) {
+	f := newAccountingFixture(t)
+	w := workflowHandler(f)
+
+	for _, moveType := range []string{"in_invoice", "in_refund"} {
+		move := f.move(t, moveType)
+		p := f.product(t, 100)
+		v := f.variant(t, p.ID)
+		addLine(t, f, move.ID, v.ID, 1)
+		rec := serveAccounting(t, w.Post, http.MethodPost, "", f.identity, move.ID.String())
+		if rec.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("Post %s without partner = %d %s, want 422", moveType, rec.Code, rec.Body.String())
+		}
+		code, fields := errorCodeAndFields(t, rec)
+		if code != "VALIDATION_ERROR" {
+			t.Errorf("Post %s without partner code = %q, want VALIDATION_ERROR", moveType, code)
+		}
+		if len(fields) != 1 || fields[0] != "partner_id" {
+			t.Errorf("Post %s without partner fields = %v, want [partner_id]", moveType, fields)
+		}
+		if got := f.moveByID(t, move.ID); got.State != "draft" {
+			t.Errorf("Post %s without partner State = %q, want draft (unchanged)", moveType, got.State)
+		}
+	}
+
+	// The same bill posts once a partner is set.
+	move := f.move(t, "in_invoice")
+	p := f.product(t, 100)
+	v := f.variant(t, p.ID)
+	addLine(t, f, move.ID, v.ID, 1)
+	partner := uuid.New()
+	if _, err := f.app.DB.Exec(f.ctx(), `UPDATE account_move SET partner_id = $2 WHERE id = $1`, move.ID, partner); err != nil {
+		t.Fatal(err)
+	}
+	if rec := serveAccounting(t, w.Post, http.MethodPost, "", f.identity, move.ID.String()); rec.Code != http.StatusOK {
+		t.Fatalf("Post in_invoice with partner = %d %s, want 200", rec.Code, rec.Body.String())
+	}
+}
+
+func TestPostBill_DuplicateVendorReference(t *testing.T) {
+	f := newAccountingFixture(t)
+	w := workflowHandler(f)
+	partner := uuid.New()
+
+	first := billMove(t, f, "in_invoice", partner, "SUP-1")
+	if rec := serveAccounting(t, w.Post, http.MethodPost, "", f.identity, first.ID.String()); rec.Code != http.StatusOK {
+		t.Fatalf("Post first bill = %d %s", rec.Code, rec.Body.String())
+	}
+
+	second := billMove(t, f, "in_invoice", partner, "SUP-1")
+	rec := serveAccounting(t, w.Post, http.MethodPost, "", f.identity, second.ID.String())
+	if rec.Code != http.StatusConflict || !contains(rec.Body.String(), "DUPLICATE_VENDOR_REFERENCE") {
+		t.Fatalf("Post duplicate vendor_reference = %d %s, want 409 DUPLICATE_VENDOR_REFERENCE", rec.Code, rec.Body.String())
+	}
+	if got := f.moveByID(t, second.ID); got.State != "draft" {
+		t.Errorf("duplicate State = %q, want draft (unchanged)", got.State)
+	}
+
+	// The same reference for a different partner, and a different reference
+	// for the same partner, both post.
+	otherPartner := billMove(t, f, "in_invoice", uuid.New(), "SUP-1")
+	if rec := serveAccounting(t, w.Post, http.MethodPost, "", f.identity, otherPartner.ID.String()); rec.Code != http.StatusOK {
+		t.Fatalf("Post same reference, other partner = %d %s, want 200", rec.Code, rec.Body.String())
+	}
+	otherRef := billMove(t, f, "in_invoice", partner, "SUP-2")
+	if rec := serveAccounting(t, w.Post, http.MethodPost, "", f.identity, otherRef.ID.String()); rec.Code != http.StatusOK {
+		t.Fatalf("Post other reference, same partner = %d %s, want 200", rec.Code, rec.Body.String())
+	}
+
+	// A still-draft bill with the reference blocks a second posting too:
+	// the rule covers every non-cancelled move, not only posted ones.
+	draftPartner := uuid.New()
+	_ = billMove(t, f, "in_invoice", draftPartner, "SUP-DRAFT")
+	draftSecond := billMove(t, f, "in_invoice", draftPartner, "SUP-DRAFT")
+	if rec := serveAccounting(t, w.Post, http.MethodPost, "", f.identity, draftSecond.ID.String()); rec.Code != http.StatusConflict || !contains(rec.Body.String(), "DUPLICATE_VENDOR_REFERENCE") {
+		t.Fatalf("Post duplicate of draft bill = %d %s, want 409 DUPLICATE_VENDOR_REFERENCE", rec.Code, rec.Body.String())
+	}
+
+	// An empty vendor_reference never collides.
+	empty1 := billMove(t, f, "in_invoice", partner, "")
+	if rec := serveAccounting(t, w.Post, http.MethodPost, "", f.identity, empty1.ID.String()); rec.Code != http.StatusOK {
+		t.Fatalf("Post empty vendor_reference = %d %s, want 200", rec.Code, rec.Body.String())
+	}
+
+	// Cancelling the first bill frees its reference.
+	if rec := serveAccounting(t, w.Cancel, http.MethodPost, "", f.identity, first.ID.String()); rec.Code != http.StatusOK {
+		t.Fatalf("Cancel first bill = %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := serveAccounting(t, w.Post, http.MethodPost, "", f.identity, second.ID.String()); rec.Code != http.StatusOK {
+		t.Fatalf("Post duplicate after cancel = %d %s, want 200", rec.Code, rec.Body.String())
+	}
+}
+
+func TestPostBill_DefaultsDueDateToIssueDate(t *testing.T) {
+	f := newAccountingFixture(t)
+	w := workflowHandler(f)
+	partner := uuid.New()
+
+	issue := time.Date(2026, 1, 15, 10, 30, 0, 0, time.UTC)
+	move := billMove(t, f, "in_invoice", partner, "SUP-9")
+	if _, err := f.app.DB.Exec(f.ctx(), `UPDATE account_move SET issue_date = $2, due_date = NULL WHERE id = $1`, move.ID, issue); err != nil {
+		t.Fatal(err)
+	}
+	if rec := serveAccounting(t, w.Post, http.MethodPost, "", f.identity, move.ID.String()); rec.Code != http.StatusOK {
+		t.Fatalf("Post bill = %d %s", rec.Code, rec.Body.String())
+	}
+	got := f.moveByID(t, move.ID)
+	if got.DueDate == nil || !sameDay(*got.DueDate, issue) {
+		t.Errorf("DueDate = %v, want issue date %v", got.DueDate, issue)
+	}
+
+	// An explicit due_date is kept.
+	due := time.Date(2026, 2, 15, 10, 30, 0, 0, time.UTC)
+	second := billMove(t, f, "in_invoice", partner, "SUP-10")
+	if _, err := f.app.DB.Exec(f.ctx(), `UPDATE account_move SET issue_date = $2, due_date = $3 WHERE id = $1`, second.ID, issue, due); err != nil {
+		t.Fatal(err)
+	}
+	if rec := serveAccounting(t, w.Post, http.MethodPost, "", f.identity, second.ID.String()); rec.Code != http.StatusOK {
+		t.Fatalf("Post bill with due date = %d %s", rec.Code, rec.Body.String())
+	}
+	if got := f.moveByID(t, second.ID); got.DueDate == nil || !sameDay(*got.DueDate, due) {
+		t.Errorf("explicit DueDate = %v, want %v", got.DueDate, due)
 	}
 }
 

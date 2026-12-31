@@ -208,6 +208,23 @@ func doPost(ctx context.Context, ex orm.Executor, tenant, id uuid.UUID, included
 	if n == 0 {
 		return refuse(http.StatusUnprocessableEntity, "NO_LINES", "Add at least one line before posting the move.")
 	}
+	if strings.HasPrefix(move.MoveType, "in_") && (move.PartnerID == nil || *move.PartnerID == uuid.Nil) {
+		return refuseFields(http.StatusUnprocessableEntity, "VALIDATION_ERROR",
+			"Select a partner before posting the bill.", []string{"partner_id"})
+	}
+	if move.MoveType == "in_invoice" && strings.TrimSpace(move.VendorReference) != "" {
+		var dup int
+		if err := ex.QueryRow(ctx, `SELECT count(*) FROM account_move
+			WHERE tenant_id = $1 AND partner_id = $2 AND move_type = 'in_invoice'
+			  AND vendor_reference = $3 AND state <> 'cancelled' AND deleted_at IS NULL AND id <> $4`,
+			tenant, *move.PartnerID, move.VendorReference, id).Scan(&dup); err != nil {
+			return err
+		}
+		if dup > 0 {
+			return refuse(http.StatusConflict, "DUPLICATE_VENDOR_REFERENCE",
+				"This vendor reference is already used by another bill for this partner.")
+		}
+	}
 	if strings.HasPrefix(move.MoveType, "out_") {
 		if err := repriceMove(ctx, ex, tenant, id, included); err != nil {
 			return err
@@ -218,7 +235,8 @@ func doPost(ctx context.Context, ex orm.Executor, tenant, id uuid.UUID, included
 		return err
 	}
 	tag, err := ex.Exec(ctx, `UPDATE account_move
-		SET state = 'posted', number = $3, issue_date = COALESCE(issue_date, now()), updated_at = now()
+		SET state = 'posted', number = $3, issue_date = COALESCE(issue_date, now()),
+		    due_date = COALESCE(due_date, COALESCE(issue_date, now())), updated_at = now()
 		WHERE id = $1 AND tenant_id = $2 AND state = 'draft' AND deleted_at IS NULL`, id, tenant, number)
 	if err != nil {
 		return err
@@ -524,7 +542,7 @@ func reverseMove(ctx context.Context, ex orm.Executor, tenant, id uuid.UUID, inc
 	}
 	reversedType, ok := reversalKinds[original.MoveType]
 	if original.State != "posted" || !ok {
-		return uuid.Nil, refuse(http.StatusConflict, "NOT_DRAFT", "Only a posted invoice or bill can be reversed.")
+		return uuid.Nil, refuse(http.StatusConflict, "NOT_REVERSIBLE", "Only a posted invoice or bill can be reversed.")
 	}
 	lines, err := orm.MustRepo[AccountMoveLine](ex).FindAll(ctx,
 		orm.Cond("move_id = $1 AND tenant_id = $2", id, tenant))

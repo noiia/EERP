@@ -49,15 +49,26 @@ type workflowError struct {
 	status int
 	code   string
 	msg    string
+	fields []string
 }
 
 func (e *workflowError) Error() string { return e.msg }
 
-func refuse(status int, code, msg string) error { return &workflowError{status, code, msg} }
+func refuse(status int, code, msg string) error {
+	return &workflowError{status: status, code: code, msg: msg}
+}
+
+// refuseFields is refuse with the offending field names for the envelope.
+func refuseFields(status int, code, msg string, fields []string) error {
+	return &workflowError{status: status, code: code, msg: msg, fields: fields}
+}
 
 // reply turns a workflow error into its envelope; any other error propagates.
 func reply(c *echo.Context, err error) error {
 	if we, ok := errors.AsType[*workflowError](err); ok {
+		if len(we.fields) > 0 {
+			return httperr.WriteFields(c, we.status, we.code, we.msg, we.fields)
+		}
 		return httperr.Write(c, we.status, we.code, we.msg)
 	}
 	return err
