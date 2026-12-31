@@ -62,6 +62,9 @@ func workspaceTaxIncluded(ctx context.Context, ex orm.Executor, tenant uuid.UUID
 // CreateMove inserts a draft move with one line per MoveRequestLine through
 // ex (the caller's transaction) and returns the new move's id.
 func CreateMove(ctx context.Context, ex orm.Executor, req MoveRequest) (uuid.UUID, error) {
+	if !moveTypes[req.MoveType] {
+		return uuid.Nil, fmt.Errorf("accounting: invalid move_type %q", req.MoveType)
+	}
 	var tenant uuid.UUID
 	err := ex.QueryRow(ctx, `SELECT tenant_id FROM company WHERE id = $1 AND deleted_at IS NULL`, req.CompanyID).Scan(&tenant)
 	if err != nil {
@@ -122,18 +125,14 @@ func CreateMove(ctx context.Context, ex orm.Executor, req MoveRequest) (uuid.UUI
 }
 
 // Post posts a draft move through ex (the caller's transaction), numbering
-// it from its stored company's sequence — the exported twin of the HTTP
-// Post route, which numbers from the caller's active company.
+// it from the move's stored company's sequence — the exported twin of the
+// HTTP Post route, which does the same.
 func Post(ctx context.Context, ex orm.Executor, tenant, id uuid.UUID) error {
-	move, err := loadMove(ctx, ex, tenant, id)
-	if err != nil {
-		return err
-	}
 	included, err := workspaceTaxIncluded(ctx, ex, tenant)
 	if err != nil {
 		return err
 	}
-	return doPost(ctx, ex, tenant, id, move.CompanyID, included)
+	return doPost(ctx, ex, tenant, id, included)
 }
 
 // Cancel cancels a draft move, or a posted move with no live payment,

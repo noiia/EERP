@@ -18,6 +18,7 @@ import (
 	_ "core/modules/settings"
 	"core/modules/warehouse"
 	"core/orm"
+	"core/orm/access"
 
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v5"
@@ -75,7 +76,7 @@ func serveAccounting(t *testing.T, h echo.HandlerFunc, method, body string, iden
 	e := echo.New()
 	req := httptest.NewRequest(method, "/", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
-	req = req.WithContext(auth.SetIdentity(req.Context(), identity))
+	req = req.WithContext(access.WithTenant(auth.SetIdentity(req.Context(), identity), identity.TenantID))
 	rec := httptest.NewRecorder()
 	c := e.NewContext(req, rec)
 	if id != "" {

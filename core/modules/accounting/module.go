@@ -181,10 +181,13 @@ type accountingModule struct{}
 func (m *accountingModule) Name() string { return "accounting" }
 
 func (m *accountingModule) Register() error {
-	// MoveType, CompanyID, Number, State, IsSent, PaymentState and the
-	// Amount* rollups are server-owned — clients never write them.
+	// Number, State, IsSent, PaymentState and the Amount* rollups are
+	// server-owned — clients never write them; their DB defaults (Migrate)
+	// cover the values ValidateRequest drops. MoveType and CompanyID are
+	// NOT read-only: InitializeOnCreate/GuardOnUpdate own them and the
+	// generic handler must be able to insert/restore them.
 	if err := orm.Register[AccountMove](orm.WithReadOnlyFields(
-		"move_type", "company_id", "number", "state", "is_sent", "payment_state",
+		"number", "state", "is_sent", "payment_state",
 		"amount_untaxed", "amount_tax", "amount_total", "amount_paid", "amount_residual",
 	)); err != nil {
 		return err
@@ -245,6 +248,17 @@ func (m *accountingModule) Migrate(ctx context.Context, db *orm.DB) error {
 		// statements are no-op-safe on repeat.
 		`ALTER TABLE account_tax ALTER COLUMN rank SET DEFAULT 0`,
 		`ALTER TABLE account_tax ALTER COLUMN type_tax_use SET DEFAULT 'sale'`,
+		// Read-only move columns dropped by ValidateRequest get their
+		// draft-start values from the DB on a generic create.
+		`ALTER TABLE account_move ALTER COLUMN state SET DEFAULT 'draft'`,
+		`ALTER TABLE account_move ALTER COLUMN payment_state SET DEFAULT 'not_paid'`,
+		`ALTER TABLE account_move ALTER COLUMN number SET DEFAULT ''`,
+		`ALTER TABLE account_move ALTER COLUMN is_sent SET DEFAULT false`,
+		`ALTER TABLE account_move ALTER COLUMN amount_untaxed SET DEFAULT 0`,
+		`ALTER TABLE account_move ALTER COLUMN amount_tax SET DEFAULT 0`,
+		`ALTER TABLE account_move ALTER COLUMN amount_total SET DEFAULT 0`,
+		`ALTER TABLE account_move ALTER COLUMN amount_paid SET DEFAULT 0`,
+		`ALTER TABLE account_move ALTER COLUMN amount_residual SET DEFAULT 0`,
 	} {
 		if _, err := db.Exec(ctx, ddl); err != nil {
 			return fmt.Errorf("accounting: migrate: %w", err)

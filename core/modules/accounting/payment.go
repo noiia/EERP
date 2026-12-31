@@ -26,10 +26,27 @@ var paymentMethods = map[string]bool{
 	"cash": true, "card": true, "transfer": true, "cheque": true, "online": true,
 }
 
+// lockMoveRow takes a row lock on the move (id + tenant) for the duration
+// of the caller's transaction, serializing payment creation/deletion
+// against each other. A missing move is not an error here: loadMove
+// answers the 404 right after.
+func lockMoveRow(ctx context.Context, ex orm.Executor, tenant, moveID uuid.UUID) error {
+	var id uuid.UUID
+	err := ex.QueryRow(ctx, `SELECT id FROM account_move
+		WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL FOR UPDATE`, moveID, tenant).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	return err
+}
+
 // registerPayment inserts one payment on a posted move and recomputes the
 // move's payment rollup, on ex. company_id is copied from the move, never
 // taken from the caller; a nil date defaults to today.
 func registerPayment(ctx context.Context, ex orm.Executor, tenant, moveID uuid.UUID, amount float64, method, reference string, date *time.Time) (AccountPayment, error) {
+	if err := lockMoveRow(ctx, ex, tenant, moveID); err != nil {
+		return AccountPayment{}, err
+	}
 	move, err := loadMove(ctx, ex, tenant, moveID)
 	if err != nil {
 		return AccountPayment{}, err
@@ -154,6 +171,9 @@ func (h *Handler) DeletePayment(c *echo.Context) error {
 	}
 
 	err = orm.Transact(ctx, h.db, func(tx *orm.Tx) error {
+		if err := lockMoveRow(ctx, tx, identity.TenantID, existing.MoveID); err != nil {
+			return err
+		}
 		if _, err := orm.MustRepo[AccountPayment](tx).Delete(ctx, id); err != nil {
 			return err
 		}

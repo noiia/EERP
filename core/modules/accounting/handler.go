@@ -372,7 +372,8 @@ func (h *Handler) UpdateMoveLine(c *echo.Context) error {
 	}
 
 	var body AccountMoveLine
-	if err := c.Bind(&body); err != nil {
+	chosen, err := bindLine(c, &body)
+	if err != nil {
 		return httperr.Write(c, http.StatusBadRequest, "VALIDATION_ERROR", "Malformed request body.")
 	}
 	merged := existing
@@ -398,7 +399,19 @@ func (h *Handler) UpdateMoveLine(c *echo.Context) error {
 		}
 		variantChanged := merged.VariantID != existing.VariantID
 		var taxes []AccountTax
-		if variantChanged {
+		if chosen != nil {
+			// Explicit tax_ids win (empty list = no taxes), like create.
+			taxes, err = resolveLineTaxes(ctx, tx, identity.TenantID, productID, move.MoveType, chosen)
+			if err != nil {
+				return err
+			}
+			if err := softDeleteLineTaxes(ctx, tx, identity.TenantID, id); err != nil {
+				return err
+			}
+			if err := linkLineTaxes(ctx, tx, identity.TenantID, id, taxes); err != nil {
+				return err
+			}
+		} else if variantChanged {
 			taxes, err = ProductTaxes(ctx, tx, identity.TenantID, productID, move.MoveType)
 			if err != nil {
 				return err
@@ -556,7 +569,9 @@ func (h *Handler) DeleteMoveLineTax(c *echo.Context) error {
 	return c.NoContent(http.StatusNoContent)
 }
 
-// DeleteMove handles DELETE /api/v1/account_move/:id — draft-only.
+// DeleteMove handles DELETE /api/v1/account_move/:id — draft-only. The
+// draft check and the soft-delete run in one transaction with the delete
+// guarded by state = 'draft', so a concurrent post cannot be deleted.
 func (h *Handler) DeleteMove(c *echo.Context) error {
 	ctx := c.Request().Context()
 	identity := auth.MustIdentity(ctx)
@@ -565,18 +580,29 @@ func (h *Handler) DeleteMove(c *echo.Context) error {
 	if err != nil {
 		return reply(c, err)
 	}
-	move, err := findOwned(ctx, orm.MustRepo[AccountMove](h.db), id, identity.TenantID)
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "Move not found.")
+	err = orm.Transact(ctx, h.db, func(tx *orm.Tx) error {
+		move, err := findOwned(ctx, orm.MustRepo[AccountMove](tx), id, identity.TenantID)
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return refuse(http.StatusNotFound, "NOT_FOUND", "Move not found.")
+			}
+			return err
 		}
-		return err
-	}
-	if move.State != "draft" {
-		return httperr.Write(c, http.StatusConflict, "NOT_DRAFT", "Only a draft move can be deleted.")
-	}
-	if _, err := orm.MustRepo[AccountMove](h.db).Delete(ctx, id); err != nil {
-		return err
+		if move.State != "draft" {
+			return refuse(http.StatusConflict, "NOT_DRAFT", "Only a draft move can be deleted.")
+		}
+		tag, err := tx.Exec(ctx, `UPDATE account_move SET deleted_at = now(), updated_at = now()
+			WHERE id = $1 AND tenant_id = $2 AND state = 'draft' AND deleted_at IS NULL`, id, identity.TenantID)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return refuse(http.StatusConflict, "NOT_DRAFT", "The move changed meanwhile; reload it.")
+		}
+		return nil
+	})
+	if err != nil {
+		return reply(c, err)
 	}
 	return c.NoContent(http.StatusNoContent)
 }

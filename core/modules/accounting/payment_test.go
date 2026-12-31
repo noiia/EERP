@@ -6,11 +6,17 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync"
 	"testing"
+
+	"core/internal/auth"
+	"core/orm/access"
 
 	"core/orm"
 
 	"github.com/google/uuid"
+	"github.com/labstack/echo/v5"
 )
 
 // postedMove builds a move of the given type with one line priced at price
@@ -172,6 +178,60 @@ func TestDeletePaymentRecomputes(t *testing.T) {
 	if _, err := orm.MustRepo[AccountPayment](f.app.DB).FindOne(f.ctx(),
 		orm.Cond("id = $1 AND tenant_id = $2", paymentID, f.tenant)); err == nil {
 		t.Error("payment still readable after delete (soft-delete expected)")
+	}
+}
+
+// Two payments for the full residual racing each other: the move row lock
+// serializes them, so exactly one succeeds and the residual never goes
+// negative.
+func TestConcurrentPaymentsDoNotOverpay(t *testing.T) {
+	f := newAccountingFixture(t)
+	move := postedMove(t, f, "out_invoice", 120, 1)
+
+	body := fmt.Sprintf(`{"move_id":%q,"amount":120,"method":"cash"}`, move.ID)
+	codes := make([]int, 2)
+	var wg sync.WaitGroup
+	for i := range codes {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			e := echo.New()
+			req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			req = req.WithContext(access.WithTenant(auth.SetIdentity(req.Context(), f.identity), f.identity.TenantID))
+			rec := httptest.NewRecorder()
+			c := e.NewContext(req, rec)
+			if err := f.handler.CreatePayment(c); err != nil {
+				e.HTTPErrorHandler(c, err)
+			}
+			codes[i] = rec.Code
+		}()
+	}
+	wg.Wait()
+
+	created, refused := 0, 0
+	for _, code := range codes {
+		switch code {
+		case http.StatusCreated:
+			created++
+		case http.StatusUnprocessableEntity:
+			refused++
+		default:
+			t.Errorf("concurrent CreatePayment = %d, want 201 or 422", code)
+		}
+	}
+	if created != 1 || refused != 1 {
+		t.Fatalf("concurrent payments: %d created, %d refused, want 1/1 (codes %v)", created, refused, codes)
+	}
+	got := f.moveByID(t, move.ID)
+	if got.PaymentState != "paid" || got.AmountPaid == nil || !almostEqual(*got.AmountPaid, 120) ||
+		got.AmountResidual == nil || !almostEqual(*got.AmountResidual, 0) {
+		t.Errorf("move after race = %+v, want paid/120/0", got)
+	}
+	payments, err := orm.MustRepo[AccountPayment](f.app.DB).FindAll(f.ctx(),
+		orm.Cond("move_id = $1 AND tenant_id = $2", move.ID, f.tenant))
+	if err != nil || len(payments) != 1 {
+		t.Fatalf("payments = %+v, err %v, want exactly 1", payments, err)
 	}
 }
 

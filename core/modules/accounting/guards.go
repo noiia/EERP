@@ -56,6 +56,10 @@ func boolPtr(v *bool) any {
 	return *v
 }
 
+var moveTypes = map[string]bool{
+	"out_invoice": true, "out_refund": true, "in_invoice": true, "in_refund": true,
+}
+
 // InitializeOnCreate wraps the generic POST /api/v1/account_move.
 func (h *Handler) InitializeOnCreate(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(c *echo.Context) error {
@@ -64,6 +68,11 @@ func (h *Handler) InitializeOnCreate(next echo.HandlerFunc) echo.HandlerFunc {
 		body, err := readBody(c)
 		if err != nil {
 			return reply(c, err)
+		}
+		mt, _ := body["move_type"].(string)
+		if !moveTypes[mt] {
+			return reply(c, refuse(http.StatusUnprocessableEntity, "VALIDATION_ERROR",
+				"move_type must be one of out_invoice, out_refund, in_invoice, in_refund."))
 		}
 		co, err := h.companies.ResolveActive(ctx, identity.TenantID, identity.UserID)
 		if err != nil {

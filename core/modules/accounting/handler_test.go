@@ -84,6 +84,57 @@ func TestCreateMoveLineUsesVendorTaxesForInMoves(t *testing.T) {
 	}
 }
 
+func TestUpdateMoveLineHonoursExplicitTaxIDs(t *testing.T) {
+	f := newAccountingFixture(t)
+	move := f.move(t, "out_invoice")
+	p := f.product(t, 100)
+	v := f.variant(t, p.ID)
+	vat := f.tax(t, "VAT 20%", "sale", 0.2)
+	other := f.tax(t, "Other 10%", "sale", 0.1)
+	f.linkCustomerTax(t, p.ID, vat.ID)
+
+	lineID := addLine(t, f, move.ID, v.ID, 1)
+	if links := f.links(t, lineID); len(links) != 1 || links[0].TaxID != vat.ID {
+		t.Fatalf("initial links = %+v, want product tax %v", links, vat.ID)
+	}
+
+	// Explicit tax_ids replace the product taxes, same variant.
+	body := `{"variant_id":"` + v.ID.String() + `","quantity":1,"tax_ids":["` + other.ID.String() + `"]}`
+	rec := serveAccounting(t, f.handler.UpdateMoveLine, http.MethodPut, body, f.identity, lineID.String())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("UpdateMoveLine tax_ids = %d %s, want 200", rec.Code, rec.Body.String())
+	}
+	if links := f.links(t, lineID); len(links) != 1 || links[0].TaxID != other.ID {
+		t.Fatalf("links after tax_ids = %+v, want only %v", links, other.ID)
+	}
+	if line := f.lineByID(t, lineID); !almostEqual(line.Total, 110) {
+		t.Errorf("Total = %v, want 110", line.Total)
+	}
+
+	// An explicit empty list detaches all taxes.
+	rec = serveAccounting(t, f.handler.UpdateMoveLine, http.MethodPut,
+		`{"variant_id":"`+v.ID.String()+`","quantity":1,"tax_ids":[]}`, f.identity, lineID.String())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("UpdateMoveLine empty tax_ids = %d %s, want 200", rec.Code, rec.Body.String())
+	}
+	if links := f.links(t, lineID); len(links) != 0 {
+		t.Fatalf("links after empty tax_ids = %+v, want none", links)
+	}
+	if line := f.lineByID(t, lineID); !almostEqual(line.Total, 100) {
+		t.Errorf("Total = %v, want 100", line.Total)
+	}
+
+	// An unknown tax id is a 422 and leaves the links alone.
+	rec = serveAccounting(t, f.handler.UpdateMoveLine, http.MethodPut,
+		`{"variant_id":"`+v.ID.String()+`","quantity":1,"tax_ids":["`+uuid.NewString()+`"]}`, f.identity, lineID.String())
+	if rec.Code != http.StatusUnprocessableEntity || !contains(rec.Body.String(), "VALIDATION_ERROR") {
+		t.Fatalf("UpdateMoveLine unknown tax = %d %s, want 422 VALIDATION_ERROR", rec.Code, rec.Body.String())
+	}
+	if links := f.links(t, lineID); len(links) != 0 {
+		t.Fatalf("links after refused update = %+v, want none", links)
+	}
+}
+
 func TestMoveLineWriteOnPostedMoveRefused(t *testing.T) {
 	f := newAccountingFixture(t)
 	move := f.move(t, "out_invoice")

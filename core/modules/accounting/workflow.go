@@ -189,9 +189,10 @@ func repriceMove(ctx context.Context, ex orm.Executor, tenant, moveID uuid.UUID,
 // doPost posts a draft move on ex: at least one live line, out-moves
 // re-priced from current variant prices, the next sequence number minted,
 // and the state flipped — the guarded UPDATE refuses a concurrent post.
-// companyID is the numbering company (the caller's active company for the
-// HTTP route, the move's stored company for exported callers).
-func doPost(ctx context.Context, ex orm.Executor, tenant, id, companyID uuid.UUID, included bool) error {
+// The numbering company is the move's stored CompanyID, never the caller's
+// active company, so switching company between create and post cannot
+// mint the number from the wrong sequence.
+func doPost(ctx context.Context, ex orm.Executor, tenant, id uuid.UUID, included bool) error {
 	move, err := loadMove(ctx, ex, tenant, id)
 	if err != nil {
 		return err
@@ -212,7 +213,7 @@ func doPost(ctx context.Context, ex orm.Executor, tenant, id, companyID uuid.UUI
 			return err
 		}
 	}
-	number, err := NextNumber(ctx, ex, tenant, companyID, move.MoveType, time.Now())
+	number, err := NextNumber(ctx, ex, tenant, move.CompanyID, move.MoveType, time.Now())
 	if err != nil {
 		return err
 	}
@@ -236,16 +237,12 @@ func (h *WorkflowHandler) Post(c *echo.Context) error {
 	if err != nil {
 		return reply(c, err)
 	}
-	co, err := h.companies.ResolveActive(ctx, identity.TenantID, identity.UserID)
-	if err != nil {
-		return fmt.Errorf("accounting: resolve active company: %w", err)
-	}
 	included, err := h.taxIncluded(ctx, identity)
 	if err != nil {
 		return err
 	}
 	if err := orm.Transact(ctx, h.db, func(tx *orm.Tx) error {
-		return doPost(ctx, tx, identity.TenantID, id, co.ID, included)
+		return doPost(ctx, tx, identity.TenantID, id, included)
 	}); err != nil {
 		return reply(c, err)
 	}
