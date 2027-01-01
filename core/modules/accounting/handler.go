@@ -213,7 +213,8 @@ func bindLine(c *echo.Context, line any) (*[]taxRef, error) {
 
 // resolveLineTaxes resolves explicit tax_ids, else the product's taxes for
 // the move's type (out_* customer taxes, in_* vendor taxes). Explicit ids
-// keep their order and duplicates; an unknown or foreign id is a 422.
+// keep their order and duplicates; an unknown or foreign id is a 422, as is
+// a tax whose type_tax_use does not match the move's direction.
 func resolveLineTaxes(ctx context.Context, ex orm.Executor, tenant, productID uuid.UUID, moveType string, chosen *[]taxRef) ([]AccountTax, error) {
 	if chosen != nil {
 		ids := make([]uuid.UUID, 0, len(*chosen))
@@ -226,6 +227,16 @@ func resolveLineTaxes(ctx context.Context, ex orm.Executor, tenant, productID uu
 		}
 		if len(taxes) != len(ids) {
 			return nil, refuse(http.StatusUnprocessableEntity, "VALIDATION_ERROR", "tax_ids must reference existing taxes")
+		}
+		expected, ok := expectedTaxUse(moveType)
+		if !ok {
+			return nil, fmt.Errorf("accounting: unknown move type %q", moveType)
+		}
+		for _, tax := range taxes {
+			if tax.TypeTaxUse != expected {
+				return nil, refuse(http.StatusUnprocessableEntity, "VALIDATION_ERROR",
+					fmt.Sprintf("tax_ids must reference %q taxes for %s moves", expected, moveType))
+			}
 		}
 		return taxes, nil
 	}
@@ -514,14 +525,24 @@ func (h *Handler) CreateMoveLineTax(c *echo.Context) error {
 			}
 			return err
 		}
-		if _, err := requireDraftMove(ctx, tx, identity.TenantID, line.MoveID); err != nil {
+		move, err := requireDraftMove(ctx, tx, identity.TenantID, line.MoveID)
+		if err != nil {
 			return err
 		}
-		if _, err := findOwned(ctx, orm.MustRepo[AccountTax](tx), body.TaxID, identity.TenantID); err != nil {
+		tax, err := findOwned(ctx, orm.MustRepo[AccountTax](tx), body.TaxID, identity.TenantID)
+		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return refuse(http.StatusNotFound, "NOT_FOUND", "Tax not found.")
 			}
 			return err
+		}
+		expected, ok := expectedTaxUse(move.MoveType)
+		if !ok {
+			return fmt.Errorf("accounting: unknown move type %q", move.MoveType)
+		}
+		if tax.TypeTaxUse != expected {
+			return refuse(http.StatusUnprocessableEntity, "VALIDATION_ERROR",
+				fmt.Sprintf("tax type_tax_use %q does not match %s moves (expected %q)", tax.TypeTaxUse, move.MoveType, expected))
 		}
 		created, err = orm.MustRepo[AccountMoveLineTax](tx).Create(ctx, body)
 		if err != nil {

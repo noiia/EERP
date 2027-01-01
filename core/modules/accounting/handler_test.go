@@ -200,6 +200,93 @@ func TestOnLinesChangedCalledOnLineWrite(t *testing.T) {
 	}
 }
 
+func TestCreateMoveLineRejectsWrongDirectionTaxIDs(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		moveType string
+		wrongUse string
+	}{
+		{name: "purchase tax on out move", moveType: "out_invoice", wrongUse: "purchase"},
+		{name: "sale tax on in move", moveType: "in_invoice", wrongUse: "sale"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newAccountingFixture(t)
+			move := f.move(t, tc.moveType)
+			p := f.product(t, 100)
+			v := f.variant(t, p.ID)
+			wrong := f.tax(t, "Wrong direction", tc.wrongUse, 0.2)
+
+			body := `{"move_id":"` + move.ID.String() + `","variant_id":"` + v.ID.String() +
+				`","quantity":1,"tax_ids":["` + wrong.ID.String() + `"]}`
+			rec := serveAccounting(t, f.handler.CreateMoveLine, http.MethodPost, body, f.identity, "")
+			if rec.Code != http.StatusUnprocessableEntity || !contains(rec.Body.String(), "VALIDATION_ERROR") {
+				t.Fatalf("CreateMoveLine wrong-direction tax_ids = %d %s, want 422 VALIDATION_ERROR", rec.Code, rec.Body.String())
+			}
+		})
+	}
+
+	// Positive control: a tax of the move's own direction is accepted.
+	f := newAccountingFixture(t)
+	move := f.move(t, "out_invoice")
+	p := f.product(t, 100)
+	v := f.variant(t, p.ID)
+	sale := f.tax(t, "Sale 20%", "sale", 0.2)
+	body := `{"move_id":"` + move.ID.String() + `","variant_id":"` + v.ID.String() +
+		`","quantity":1,"tax_ids":["` + sale.ID.String() + `"]}`
+	rec := serveAccounting(t, f.handler.CreateMoveLine, http.MethodPost, body, f.identity, "")
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("CreateMoveLine correct-direction tax_ids = %d %s, want 201", rec.Code, rec.Body.String())
+	}
+	var created map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	lineID, _ := uuid.Parse(created["id"].(string))
+	if links := f.links(t, lineID); len(links) != 1 || links[0].TaxID != sale.ID {
+		t.Fatalf("tax links = %+v, want one link to %v", links, sale.ID)
+	}
+}
+
+func TestCreateMoveLineTaxRejectsWrongDirection(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		moveType   string
+		wrongUse   string
+		correctUse string
+	}{
+		{name: "purchase tax on out move", moveType: "out_invoice", wrongUse: "purchase", correctUse: "sale"},
+		{name: "sale tax on in move", moveType: "in_invoice", wrongUse: "sale", correctUse: "purchase"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newAccountingFixture(t)
+			move := f.move(t, tc.moveType)
+			p := f.product(t, 100)
+			v := f.variant(t, p.ID)
+			lineID := addLine(t, f, move.ID, v.ID, 1)
+			wrong := f.tax(t, "Wrong direction", tc.wrongUse, 0.2)
+			correct := f.tax(t, "Correct direction", tc.correctUse, 0.1)
+
+			body := `{"move_line_id":"` + lineID.String() + `","tax_id":"` + wrong.ID.String() + `"}`
+			rec := serveAccounting(t, f.handler.CreateMoveLineTax, http.MethodPost, body, f.identity, "")
+			if rec.Code != http.StatusUnprocessableEntity || !contains(rec.Body.String(), "VALIDATION_ERROR") {
+				t.Fatalf("CreateMoveLineTax wrong-direction tax = %d %s, want 422 VALIDATION_ERROR", rec.Code, rec.Body.String())
+			}
+			if links := f.links(t, lineID); len(links) != 0 {
+				t.Fatalf("links after refused CreateMoveLineTax = %+v, want none", links)
+			}
+
+			body = `{"move_line_id":"` + lineID.String() + `","tax_id":"` + correct.ID.String() + `"}`
+			rec = serveAccounting(t, f.handler.CreateMoveLineTax, http.MethodPost, body, f.identity, "")
+			if rec.Code != http.StatusCreated {
+				t.Fatalf("CreateMoveLineTax correct-direction tax = %d %s, want 201", rec.Code, rec.Body.String())
+			}
+			if links := f.links(t, lineID); len(links) != 1 || links[0].TaxID != correct.ID {
+				t.Fatalf("links after CreateMoveLineTax = %+v, want one link to %v", links, correct.ID)
+			}
+		})
+	}
+}
+
 func contains(s, sub string) bool {
 	for i := 0; i+len(sub) <= len(s); i++ {
 		if s[i:i+len(sub)] == sub {

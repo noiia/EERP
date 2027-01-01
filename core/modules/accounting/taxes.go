@@ -97,6 +97,20 @@ func ComputeLineTotal(base float64, taxes []AccountTax, included bool) (subtotal
 	return base, acc
 }
 
+// expectedTaxUse maps a move type to the type_tax_use its line taxes must
+// carry: customer ("sale") taxes on out_* moves, vendor ("purchase") taxes
+// on in_* moves. The second return is false for an unknown move type.
+func expectedTaxUse(moveType string) (string, bool) {
+	switch moveType {
+	case "out_invoice", "out_refund":
+		return "sale", true
+	case "in_invoice", "in_refund":
+		return "purchase", true
+	default:
+		return "", false
+	}
+}
+
 // ProductTaxes returns a product's taxes for a move type: customer taxes
 // (account_product_tax) for out_* moves, vendor taxes
 // (account_product_supplier_tax) for in_* moves, in junction-row order.
