@@ -3,12 +3,9 @@ package sale
 import (
 	"context"
 	"core/modules/accounting"
-	"errors"
 	"fmt"
 	"slices"
-	"strings"
 
-	"core/internal/chatter"
 	"core/modules/warehouse"
 	"core/orm"
 	"core/orm/model"
@@ -196,23 +193,4 @@ func sameTaxes(a, b []accounting.AccountTax) bool {
 		seen[t.ID] = true
 	}
 	return len(seen) == len(set)
-}
-
-// logTaxChange posts the accept's warning on the new invoice's chatter.
-func logTaxChange(ctx context.Context, tx *orm.Tx, tenant, invoiceID, author uuid.UUID, lines []string) error {
-	var email string
-	err := tx.QueryRow(ctx, `SELECT email FROM users WHERE id = $1 AND tenant_id = $2`, author, tenant).Scan(&email)
-	if err != nil && !errors.Is(err, orm.ErrNotFound) {
-		return err
-	}
-	_, err = orm.MustRepo[chatter.ChatterMessage](tx).Create(ctx, chatter.ChatterMessage{
-		BaseModel:   model.BaseModel{TenantID: tenant},
-		TableName:   "account_move",
-		RecordID:    invoiceID,
-		AuthorID:    author,
-		AuthorEmail: email,
-		Kind:        "log",
-		Body:        "Taxes kept from the quote differ from the products' current taxes: " + strings.Join(lines, ", "),
-	})
-	return err
 }
