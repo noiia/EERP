@@ -9,6 +9,10 @@
     "app_mode": true,
     "menu_icon": "scale-balanced",
     "depends": ["company", "contact", "warehouse"],
-    "static_files": {},
+    "static_files": {
+        "views": [
+            "accounting_views.ts"
+        ]
+    },
     "auto_install": true
 }

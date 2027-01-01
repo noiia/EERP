@@ -198,12 +198,10 @@ describe('sale FrontModule', () => {
     expect(totals?.relation).toEqual({ entity: 'sale_line', kind: 'one2many', inverseField: 'invoice_id' })
   })
 
-  it('ships one printable report over the invoice entity, and one over the quote entity', () => {
-    expect(sale.reports).toHaveLength(2)
-    expect(sale.reports?.[0].name).toBe('sale.invoice')
-    expect(sale.reports?.[0].entity).toBe('invoice')
-    expect(sale.reports?.[1].name).toBe('sale.quote')
-    expect(sale.reports?.[1].entity).toBe('quote')
+  it('ships one printable report, over the quote entity (invoices print via accounting.invoice)', () => {
+    expect(sale.reports).toHaveLength(1)
+    expect(sale.reports?.[0].name).toBe('sale.quote')
+    expect(sale.reports?.[0].entity).toBe('quote')
   })
 
   it('prints the line items as a relation-backed table node', () => {
@@ -259,9 +257,9 @@ describe('sale FrontModule', () => {
     })
   })
 
-  it('resolves the printed line items from sale_line, scoped by invoice_id', () => {
+  it('resolves the printed line items from quote_line, scoped by quote_id', () => {
     expect(reportTableRelations(sale.reports![0])).toEqual([
-      { source: 'lines', entity: 'sale_line', inverseField: 'invoice_id' },
+      { source: 'lines', entity: 'quote_line', inverseField: 'quote_id' },
     ])
   })
 
@@ -622,16 +620,16 @@ describe('sale — invoice.quote_id (provenance link)', () => {
   })
 })
 
-describe('sale — quote and invoice reports', () => {
+describe('sale — quote report', () => {
   const registry = () => new ModuleRegistry().register(warehouse).register(sale, { depends: ['warehouse'] })
   const report = (name: string) => registry().buildReportRegistry().get(name)!
 
-  it.each(['sale.quote', 'sale.invoice'])('%s extends the default report: letterhead header + footer', (name) => {
+  it.each(['sale.quote'])('%s extends the default report: letterhead header + footer', (name) => {
     expect(sale.reports?.find((r) => r.name === name)?.extends).toBe(DEFAULT_REPORT_NAME)
     expect(report(name).chrome).toEqual({ header: true, footer: true })
   })
 
-  it.each(['sale.quote', 'sale.invoice'])(
+  it.each(['sale.quote'])(
     '%s prints the Customer in the rent receipt\'s address block, no own logo or issuer block',
     (name) => {
       const layout = report(name).layout
@@ -646,14 +644,10 @@ describe('sale — quote and invoice reports', () => {
     },
   )
 
-  it('the quote lists quote_line rows and "Valid until", the invoice sale_line rows and "Due date"', () => {
+  it('the quote lists quote_line rows and "Valid until", and prints no reference', () => {
     expect(reportTableRelations(report('sale.quote'))).toEqual([{ source: 'lines', entity: 'quote_line', inverseField: 'quote_id' }])
-    expect(reportTableRelations(report('sale.invoice'))).toEqual([{ source: 'lines', entity: 'sale_line', inverseField: 'invoice_id' }])
     expect(JSON.stringify(report('sale.quote').layout)).toContain('Valid until:')
-    expect(JSON.stringify(report('sale.invoice').layout)).toContain('Due date:')
-    // The quote PDF prints no reference; the invoice PDF prints a stored one.
     expect(JSON.stringify(report('sale.quote').layout)).not.toContain('"reference"')
-    expect(JSON.stringify(report('sale.invoice').layout)).toContain('"reference"')
   })
 })
 

@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
+	"core/internal/auth"
 	"core/internal/company"
 	"core/internal/settings"
 	"core/orm"
@@ -18,6 +20,30 @@ import (
 
 func workflowHandler(f accountingFixture) *WorkflowHandler {
 	return NewWorkflowHandler(f.app.DB, company.NewRepository(f.app.DB), settings.NewRepository(f.app.DB), nil)
+}
+
+// fakePDFs stands in for *reports.Handler: Render returns a fixed PDF and
+// Record keeps the archive entry (report/record/sent-to) in memory, the
+// accounting counterpart of sale's fakePDFs.
+type fakePDFs struct {
+	pdf       []byte
+	recorded  []string // "name/id -> sent to"
+	announced int
+}
+
+func (f *fakePDFs) Announce(context.Context, auth.Identity, string, string) { f.announced++ }
+
+func (f *fakePDFs) Record(_ context.Context, _ orm.Executor, _ auth.Identity, name, id string, _ []byte, sentTo []string) (string, error) {
+	f.recorded = append(f.recorded, name+"/"+id+" -> "+strings.Join(sentTo, ","))
+	return "key", nil
+}
+
+func (f *fakePDFs) Render(_ context.Context, _ auth.Identity, name, id string) ([]byte, error) {
+	return f.pdf, nil
+}
+
+func workflowHandlerWithPDFs(f accountingFixture, pdfs *fakePDFs) *WorkflowHandler {
+	return NewWorkflowHandler(f.app.DB, company.NewRepository(f.app.DB), settings.NewRepository(f.app.DB), pdfs)
 }
 
 func addLine(t *testing.T, f accountingFixture, moveID, variantID uuid.UUID, qty int) uuid.UUID {
@@ -183,8 +209,8 @@ func TestSendPostedOutMoveOnly(t *testing.T) {
 
 	draft := f.move(t, "out_invoice")
 	rec := serveAccounting(t, w.Send, http.MethodPost, "", f.identity, draft.ID.String())
-	if rec.Code != http.StatusConflict || !contains(rec.Body.String(), "NOT_DRAFT") {
-		t.Fatalf("Send draft = %d %s, want 409 NOT_DRAFT", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusConflict || !contains(rec.Body.String(), "NOT_SENDABLE") {
+		t.Fatalf("Send draft = %d %s, want 409 NOT_SENDABLE", rec.Code, rec.Body.String())
 	}
 
 	inMove := f.move(t, "in_invoice")
@@ -198,8 +224,8 @@ func TestSendPostedOutMoveOnly(t *testing.T) {
 		t.Fatalf("Post in_invoice = %d %s", rec.Code, rec.Body.String())
 	}
 	rec = serveAccounting(t, w.Send, http.MethodPost, "", f.identity, inMove.ID.String())
-	if rec.Code != http.StatusConflict || !contains(rec.Body.String(), "NOT_DRAFT") {
-		t.Fatalf("Send posted in_invoice = %d %s, want 409 NOT_DRAFT", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusConflict || !contains(rec.Body.String(), "NOT_SENDABLE") {
+		t.Fatalf("Send posted in_invoice = %d %s, want 409 NOT_SENDABLE", rec.Code, rec.Body.String())
 	}
 
 	out := f.move(t, "out_invoice")
@@ -305,6 +331,86 @@ func TestSendUsesRecipientContactEmail(t *testing.T) {
 	}
 	if outbox != 1 {
 		t.Errorf("mail_outbox rows = %d, want 1", outbox)
+	}
+}
+
+func TestSend_PostedInvoice(t *testing.T) {
+	f := newAccountingFixture(t)
+	pdfs := &fakePDFs{pdf: []byte("%PDF-fake")}
+	w := workflowHandlerWithPDFs(f, pdfs)
+
+	move := postOutMove(t, f, "out_invoice")
+	if _, err := f.app.DB.Exec(f.ctx(), `UPDATE account_move SET partner_email = 'customer@example.com', partner_name = 'Customer' WHERE id = $1`, move.ID); err != nil {
+		t.Fatal(err)
+	}
+	rec := serveAccounting(t, w.Send, http.MethodPost, "", f.identity, move.ID.String())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("Send posted out_invoice = %d %s, want 200", rec.Code, rec.Body.String())
+	}
+	if got := f.moveByID(t, move.ID); got.IsSent == nil || !*got.IsSent {
+		t.Errorf("IsSent = %v, want true", got.IsSent)
+	}
+	var outbox int
+	var to string
+	if err := f.app.DB.QueryRow(f.ctx(), `SELECT count(*), coalesce(max(to_address), '') FROM mail_outbox WHERE tenant_id = $1`, f.tenant).Scan(&outbox, &to); err != nil {
+		t.Fatal(err)
+	}
+	if outbox != 1 || to != "customer@example.com" {
+		t.Errorf("mail_outbox = %d rows to %q, want 1 to customer@example.com", outbox, to)
+	}
+	// The sent PDF is archived (Record) and announced after the commit.
+	want := "accounting.invoice/" + move.ID.String() + " -> customer@example.com"
+	if len(pdfs.recorded) != 1 || pdfs.recorded[0] != want {
+		t.Errorf("recorded archive entries = %v, want [%s]", pdfs.recorded, want)
+	}
+	if pdfs.announced != 1 {
+		t.Errorf("announced = %d, want 1", pdfs.announced)
+	}
+}
+
+func TestSend_RefusesDraftAndBill(t *testing.T) {
+	f := newAccountingFixture(t)
+	w := workflowHandler(f)
+
+	draft := f.move(t, "out_invoice")
+	rec := serveAccounting(t, w.Send, http.MethodPost, "", f.identity, draft.ID.String())
+	if rec.Code != http.StatusConflict || !contains(rec.Body.String(), "NOT_SENDABLE") {
+		t.Fatalf("Send draft out_invoice = %d %s, want 409 NOT_SENDABLE", rec.Code, rec.Body.String())
+	}
+
+	bill := billMove(t, f, "in_invoice", uuid.New(), "SUP-1") // posted below, but not an out-move
+	if rec := serveAccounting(t, w.Post, http.MethodPost, "", f.identity, bill.ID.String()); rec.Code != http.StatusOK {
+		t.Fatalf("Post in_invoice = %d %s", rec.Code, rec.Body.String())
+	}
+	rec = serveAccounting(t, w.Send, http.MethodPost, "", f.identity, bill.ID.String())
+	if rec.Code != http.StatusConflict || !contains(rec.Body.String(), "NOT_SENDABLE") {
+		t.Fatalf("Send posted in_invoice = %d %s, want 409 NOT_SENDABLE", rec.Code, rec.Body.String())
+	}
+}
+
+func TestSend_FallsBackToPartnerContactEmail(t *testing.T) {
+	f := newAccountingFixture(t)
+	w := workflowHandler(f)
+
+	var partnerID uuid.UUID
+	if err := f.app.DB.QueryRow(f.ctx(), `INSERT INTO contact (tenant_id, name, email) VALUES ($1, 'Partner Contact', 'partner-contact@example.com') RETURNING id`,
+		f.tenant).Scan(&partnerID); err != nil {
+		t.Fatal(err)
+	}
+	move := postOutMove(t, f, "out_invoice") // partner_email left empty
+	if _, err := f.app.DB.Exec(f.ctx(), `UPDATE account_move SET partner_id = $2, partner_name = 'Partner' WHERE id = $1`, move.ID, partnerID); err != nil {
+		t.Fatal(err)
+	}
+	rec := serveAccounting(t, w.Send, http.MethodPost, "", f.identity, move.ID.String())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("Send with partner contact email fallback = %d %s, want 200", rec.Code, rec.Body.String())
+	}
+	var to string
+	if err := f.app.DB.QueryRow(f.ctx(), `SELECT to_address FROM mail_outbox WHERE tenant_id = $1 ORDER BY created_at, id LIMIT 1`, f.tenant).Scan(&to); err != nil {
+		t.Fatal(err)
+	}
+	if to != "partner-contact@example.com" {
+		t.Errorf("mail_outbox to_address = %q, want partner-contact@example.com", to)
 	}
 }
 

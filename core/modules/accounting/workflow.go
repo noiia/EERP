@@ -347,7 +347,8 @@ func (h *WorkflowHandler) Cancel(c *echo.Context) error {
 
 type moveRecipient struct{ name, email string }
 
-// moveRecipients are the partner (its snapshot email) then every
+// moveRecipients are the partner (its snapshot email, or the linked
+// contact's email when the snapshot has none) then every
 // AccountMoveRecipient contact, deduplicated by email case-insensitively;
 // contacts without an email are skipped.
 func moveRecipients(ctx context.Context, ex orm.Executor, tenant, id uuid.UUID) ([]moveRecipient, error) {
@@ -366,7 +367,23 @@ func moveRecipients(ctx context.Context, ex orm.Executor, tenant, id uuid.UUID) 
 	if err != nil {
 		return nil, err
 	}
-	add(move.PartnerName, move.PartnerEmail)
+	if strings.TrimSpace(move.PartnerEmail) == "" && move.PartnerID != nil && *move.PartnerID != uuid.Nil {
+		// The partner snapshot carries no email: fall back to the linked
+		// contact's email, keeping the snapshot name when it has one.
+		var contactName, contactEmail string
+		err := ex.QueryRow(ctx, `SELECT name, email FROM contact WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`,
+			*move.PartnerID, tenant).Scan(&contactName, &contactEmail)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return nil, err
+		}
+		name := move.PartnerName
+		if strings.TrimSpace(name) == "" {
+			name = contactName
+		}
+		add(name, contactEmail)
+	} else {
+		add(move.PartnerName, move.PartnerEmail)
+	}
 	rows, err := ex.Query(ctx, `
 		SELECT c.name, c.email FROM account_move_recipient r
 		  JOIN contact c ON c.id = r.contact_id AND c.tenant_id = r.tenant_id AND c.deleted_at IS NULL
@@ -408,7 +425,7 @@ func (h *WorkflowHandler) Send(c *echo.Context) error {
 		return reply(c, err)
 	}
 	if move.State != "posted" || !strings.HasPrefix(move.MoveType, "out_") {
-		return reply(c, refuse(http.StatusConflict, "NOT_DRAFT", "Only a posted out-move can be sent."))
+		return reply(c, refuse(http.StatusConflict, "NOT_SENDABLE", "Only a posted out-move can be sent."))
 	}
 	to, err := moveRecipients(ctx, h.db, identity.TenantID, id)
 	if err != nil {
@@ -453,7 +470,7 @@ func (h *WorkflowHandler) Send(c *echo.Context) error {
 			return err
 		}
 		if tag.RowsAffected() == 0 {
-			return refuse(http.StatusConflict, "NOT_DRAFT", "Only a posted out-move can be sent.")
+			return refuse(http.StatusConflict, "NOT_SENDABLE", "Only a posted out-move can be sent.")
 		}
 		locale, err := eerpmail.ResolveLocale(ctx, tx, identity.TenantID, nil)
 		if err != nil {

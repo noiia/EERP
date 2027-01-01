@@ -8,7 +8,6 @@ import { priceListRoutes } from './price_list_views'
 import { productTaxesOperations, variantTaxesOperations } from './product_tax_views'
 import './line_onchange'
 import './customer_onchange'
-import { invoiceReport } from '../reports/invoice_report'
 import { quoteReport } from '../reports/quote_report'
 
 // Sale frontend — DESCRIPTORS ONLY (same discipline as core/modules/crm's
@@ -40,7 +39,9 @@ const sale: FrontModule = {
     ...saleTaxRoutes,
     ...priceListRoutes,
   ],
-  reports: [invoiceReport, quoteReport],
+  // Invoices print through accounting.invoice (account_move); sale keeps
+  // only the quote report.
+  reports: [quoteReport],
   extends: [
     { path: '/sale/:id', operations: [...orderLinesPageOperations, ...invoicePartiesOperations] },
     { path: '/sale/quote/:id', operations: [...quoteLinesPageOperations, ...quotePartiesOperations] },
