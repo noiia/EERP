@@ -1198,7 +1198,6 @@ export function RelationTagsWidget({
     return () => {
       cancelled = true
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- scopeConfig is derived from the (stable) field descriptor; its primitives are the deps.
   }, [ops, scopeConfig?.entity, scopeConfig?.fkField, scopeConfig?.field, scopeConfig?.targetField, JSON.stringify(scopeConfig?.values), fkValue, targetValue])
   const effectiveDraft =
     scopeConfig && parentScopeValue && (targetValue == null || targetValue === '')
