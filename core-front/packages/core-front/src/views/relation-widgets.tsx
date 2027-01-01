@@ -819,7 +819,7 @@ export function RelationSearchWidget({
     }
   }, [ops, selectedId, rel.entity, labelField])
 
-  if (!ops) return <MissingOpsHint label={field.hideLabel ? null : t(fieldLabel(field))} />
+  if (!ops) return <MissingOpsHint label={field.hideLabel ? null : t(fieldLabel(field, draft))} />
 
   // widgetOptions.fillFields (opt-in, e.g. sale's invoice/quote customer_id
   // picking a contact): a plain { sourceColumn: targetFieldName } map,
@@ -856,7 +856,7 @@ export function RelationSearchWidget({
     <Box sx={outlinedFieldSx}>
       {!field.hideLabel && (
         <Typography variant="caption" color="text.secondary" sx={floatingLabelSx}>
-          {t(fieldLabel(field))}
+          {t(fieldLabel(field, draft))}
         </Typography>
       )}
       <Stack direction="row" spacing={1} sx={{ alignItems: 'center', width: '100%' }}>
@@ -1123,7 +1123,9 @@ export function RelationTagsWidget({
 }: WidgetProps & { colors?: boolean; onLinksChange?: () => void }) {
   const t = useT()
   const ops = useRelationOps()
-  const rel = relationOf(field)
+  // filterFields scope many2many reads by a sibling draft field, same as
+  // the many2one search widget (e.g. a line's taxes by its tax_use).
+  const rel = useScopedRelation(relationOf(field), draft)
   const router = useRouter()
   const formPath = moduleRegistry.formPathFor(rel.entity)
   const via = rel.via as string // registration validated presence
@@ -1438,6 +1440,18 @@ export function RelationListWidget({ field, disabled, entity, recordId, draft }:
   const insideRef =
     rel.inside && entity && recordId ? `${entity}:${recordId}:${rel.inside.zone}` : null
   const labelField = rel.labelField ?? 'name'
+  // widgetOptions.presetFromDraft (opt-in): parent-draft fields carried into
+  // a new child's draft (e.g. a move line's direction, for its tax filter).
+  // Child fields receiving them are store:false — context, never persisted.
+  const presetFromDraft = Array.isArray(field.widgetOptions?.presetFromDraft)
+    ? (field.widgetOptions.presetFromDraft as unknown as string[])
+    : []
+  const createPreset: Record<string, unknown> = {
+    ...(inverseField ? { [inverseField]: recordId } : {}),
+    ...Object.fromEntries(
+      presetFromDraft.flatMap((name) => (draft?.[name] != null ? [[name, draft[name]]] : [])),
+    ),
+  }
   const [rows, setRows] = useState<RelationRecord[]>([])
   const [createOpen, setCreateOpen] = useState(false)
   // The row being edited in the wizard (double-click), null when none.
@@ -1794,7 +1808,7 @@ export function RelationListWidget({ field, disabled, entity, recordId, draft }:
               targetField={multiCreate.field}
               groupByModule={multiCreate.groupByModule === true}
               ops={ops}
-              preset={{ [inverseField as string]: recordId }}
+              preset={createPreset}
               excludeIds={rows.map((r) => r[multiCreate.field])}
               onClose={() => setCreateOpen(false)}
               onCreated={(records) => setRows((prev) => [...prev, ...records])}
@@ -1805,7 +1819,7 @@ export function RelationListWidget({ field, disabled, entity, recordId, draft }:
               rel={rel}
               ops={ops}
               // The context decides the link: preset the inverse FK, never ask for it.
-              preset={{ [inverseField as string]: recordId }}
+              preset={createPreset}
               hidden={[inverseField as string]}
               onClose={() => setCreateOpen(false)}
               onCreated={(record) => {

@@ -144,9 +144,9 @@ export interface PaymentBody {
 
 /**
  * Register payment defaults: the whole residual, today, `transfer`.
- * HeaderButtonContext has no dialog primitive (only `confirm`), so the
- * handler posts the defaulted body through relationOps.create — the same
- * Server-Action POST path the relation widgets use for POST /api/v1/<entity>.
+ * The handler opens the engine's `promptForm` dialog pre-filled with these
+ * defaults and posts only on Confirm — the same Server-Action POST path
+ * the relation widgets use for POST /api/v1/<entity>.
  */
 export function buildPaymentBody(
   draft: Record<string, unknown>,
@@ -166,8 +166,31 @@ registerHeaderButtonAction({
   entity: 'account_move',
   name: 'accounting.registerPayment',
   handler: async (ctx) => {
-    if (!ctx.relationOps) return
-    await ctx.relationOps.create('account_payment', { ...buildPaymentBody(ctx.draft, ctx.recordId) })
+    if (!ctx.promptForm) throw new Error('payment dialog is not available here')
+    if (!ctx.relationOps) throw new Error('payment creation is not available here')
+    const picked = await ctx.promptForm({
+      title: 'Register payment',
+      initial: {
+        date: new Date().toISOString().slice(0, 10),
+        amount: Number(ctx.draft.amount_residual ?? 0),
+        method: 'transfer',
+        reference: '',
+      },
+      fields: [
+        { name: 'date', label: 'Date', type: 'date', required: true },
+        { name: 'amount', label: 'Amount', type: 'number', required: true },
+        { name: 'method', label: 'Method', type: 'selection', options: ['cash', 'card', 'transfer', 'cheque', 'online'], required: true },
+        { name: 'reference', label: 'Reference', type: 'text' },
+      ],
+    })
+    // Cancel: nothing is posted.
+    if (!picked) return
+    const overrides: Partial<Omit<PaymentBody, 'move_id'>> = {}
+    if (typeof picked.date === 'string' && picked.date !== '') overrides.date = picked.date
+    if (typeof picked.amount === 'number' && Number.isFinite(picked.amount)) overrides.amount = picked.amount
+    if (typeof picked.method === 'string' && picked.method !== '') overrides.method = picked.method
+    if (typeof picked.reference === 'string') overrides.reference = picked.reference
+    await ctx.relationOps.create('account_payment', { ...buildPaymentBody(ctx.draft, ctx.recordId, overrides) })
   },
 })
 
@@ -260,10 +283,11 @@ const moveFields: ViewDescriptor['fields'] = [
   { name: 'amount_total', label: 'Total', type: 'number', widget: 'monetary', readOnly: true },
 ]
 
-// Everything below renders on the FORM only. `partnerLabel` / `moveTypeDefault`
-// differ by entry point: Invoices default to out_invoice with a Customer,
-// Bills to in_invoice with a Vendor (the two forms share every other field).
-function moveFormFields(partnerLabel: 'Customer' | 'Vendor', moveTypeDefault: string): ViewDescriptor['fields'] {
+// Everything below renders on the FORM only. `moveTypeDefault` differs by
+// entry point: Invoices default to out_invoice, Bills to in_invoice (the two
+// forms share every other field). The partner label follows `move_type`
+// itself (labelBy), so switching type in the form relabels it.
+function moveFormFields(moveTypeDefault: string): ViewDescriptor['fields'] {
   return [
     { name: 'logo', hideLabel: true, label: 'Company logo', type: 'boolean', widget: 'picture' },
     { name: 'number', label: 'Number', type: 'text', readOnly: true },
@@ -292,7 +316,11 @@ function moveFormFields(partnerLabel: 'Customer' | 'Vendor', moveTypeDefault: st
     { name: 'due_date', label: 'Due date', type: 'date' },
     {
       name: 'partner_id',
-      label: partnerLabel,
+      label: 'Partner',
+      labelBy: {
+        field: 'move_type',
+        values: { out_invoice: 'Customer', out_refund: 'Customer', in_invoice: 'Vendor', in_refund: 'Vendor' },
+      },
       type: 'relation',
       required: true,
       relation: { entity: 'contact', kind: 'many2one', labelField: 'name' },
@@ -352,6 +380,9 @@ function moveFormFields(partnerLabel: 'Customer' | 'Vendor', moveTypeDefault: st
       relation: { entity: 'account_move_line', kind: 'one2many', inverseField: 'move_id', labelField: 'name' },
       widgetOptions: {
         deletable: true,
+        // Carry the move's direction into a new line's draft so its Taxes
+        // tags can filter account_tax by type_tax_use (move_line_views).
+        presetFromDraft: ['move_type'],
         relatedRelationField: 'taxes',
         columns: [
           { key: 'name', label: 'Product' },
@@ -409,11 +440,11 @@ function moveListView(types: string[], formPath: string): ViewDescriptor {
   }
 }
 
-function moveFormView(partnerLabel: 'Customer' | 'Vendor', moveTypeDefault: string): ViewDescriptor {
+function moveFormView(moveTypeDefault: string): ViewDescriptor {
   return {
     entity: 'account_move',
     viewType: 'form',
-    fields: moveFormFields(partnerLabel, moveTypeDefault),
+    fields: moveFormFields(moveTypeDefault),
     permissions: ['account_move:account_move:read'],
     statusBar: { field: 'state' },
     headerButtons: moveHeaderButtons,
@@ -443,7 +474,7 @@ export const invoiceRoutes: FrontRoute[] = [
   },
   {
     path: '/accounting/invoices/:id',
-    descriptor: moveFormView('Customer', 'out_invoice'),
+    descriptor: moveFormView('out_invoice'),
     permission: 'account_move:account_move:read',
   },
 ]
@@ -456,7 +487,7 @@ export const billRoutes: FrontRoute[] = [
   },
   {
     path: '/accounting/bills/:id',
-    descriptor: moveFormView('Vendor', 'in_invoice'),
+    descriptor: moveFormView('in_invoice'),
     permission: 'account_move:account_move:read',
   },
 ]

@@ -2,6 +2,8 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   FORM_NOTEBOOK_ID,
   ModuleRegistry,
+  behaviorRegistry,
+  fieldLabel,
   headerButtonRegistry,
   headerMenuRegistry,
   normalizeLayout,
@@ -84,16 +86,27 @@ describe('accounting FrontModule', () => {
     expect(bills.descriptor.entity).toBe('account_move')
   })
 
-  it('labels the partner Customer on Invoices and Vendor on Bills', () => {
-    const invoices = accounting.routes.find((r) => r.path === '/accounting/invoices/:id')!
-    const bills = accounting.routes.find((r) => r.path === '/accounting/bills/:id')!
-    expect(invoices.descriptor.fields.find((f) => f.name === 'partner_id')).toMatchObject({
-      label: 'Customer',
-      type: 'relation',
-      required: true,
-      relation: { entity: 'contact', kind: 'many2one', labelField: 'name' },
-    })
-    expect(bills.descriptor.fields.find((f) => f.name === 'partner_id')).toMatchObject({ label: 'Vendor' })
+  it('labels the partner by move_type (Customer for out_*, Vendor for in_*), on both forms', () => {
+    for (const path of ['/accounting/invoices/:id', '/accounting/bills/:id']) {
+      const form = accounting.routes.find((r) => r.path === path)!
+      const partner = form.descriptor.fields.find((f) => f.name === 'partner_id')!
+      expect(partner).toMatchObject({
+        label: 'Partner',
+        labelBy: {
+          field: 'move_type',
+          values: { out_invoice: 'Customer', out_refund: 'Customer', in_invoice: 'Vendor', in_refund: 'Vendor' },
+        },
+        type: 'relation',
+        required: true,
+        relation: { entity: 'contact', kind: 'many2one', labelField: 'name' },
+      })
+      // One shared declaration: the label follows the live draft, not the entry point.
+      expect(fieldLabel(partner, { move_type: 'out_invoice' })).toBe('Customer')
+      expect(fieldLabel(partner, { move_type: 'out_refund' })).toBe('Customer')
+      expect(fieldLabel(partner, { move_type: 'in_invoice' })).toBe('Vendor')
+      expect(fieldLabel(partner, { move_type: 'in_refund' })).toBe('Vendor')
+      expect(fieldLabel(partner, {})).toBe('Partner')
+    }
   })
 
   it('shows vendor_reference only on in_* moves and keeps the server-owned fields read-only', () => {
@@ -320,8 +333,14 @@ describe('accounting — Register payment', () => {
     ).toEqual({ move_id: 'm1', date: '2026-12-01', amount: 10, method: 'cash', reference: 'PO-1' })
   })
 
-  it('POSTs the payment through relationOps.create against account_payment (POST /api/v1/account_payment)', async () => {
+  it('opens the dialog defaulted to the residual / today / transfer, then POSTs the confirmed values', async () => {
     const create = vi.fn(async () => ({ id: 'p1' }))
+    const promptForm = vi.fn(async (config: { initial?: Record<string, unknown> }) => ({
+      date: '2026-12-01',
+      amount: 75,
+      method: 'cash',
+      reference: 'PO-9',
+    }))
     const ctx: HeaderButtonContext = {
       entity: 'account_move',
       recordId: 'm1',
@@ -330,28 +349,66 @@ describe('accounting — Register payment', () => {
       relationOps: { list: vi.fn(), get: vi.fn(), create, remove: vi.fn() },
       runAction: vi.fn(),
       navigate: vi.fn(),
+      promptForm,
     }
     await headerButtonRegistry.get('accounting.registerPayment')!.handler(ctx)
+    expect(promptForm).toHaveBeenCalledWith(
+      expect.objectContaining({
+        title: 'Register payment',
+        initial: {
+          date: new Date().toISOString().slice(0, 10),
+          amount: 120,
+          method: 'transfer',
+          reference: '',
+        },
+        fields: expect.arrayContaining([
+          expect.objectContaining({ name: 'amount', type: 'number' }),
+          expect.objectContaining({ name: 'method', type: 'selection' }),
+          expect.objectContaining({ name: 'reference', type: 'text' }),
+        ]),
+      }),
+    )
     expect(create).toHaveBeenCalledWith('account_payment', {
       move_id: 'm1',
-      date: new Date().toISOString().slice(0, 10),
-      amount: 120,
-      method: 'transfer',
-      reference: '',
+      date: '2026-12-01',
+      amount: 75,
+      method: 'cash',
+      reference: 'PO-9',
     })
     expect(ctx.runAction).not.toHaveBeenCalled()
   })
 
-  it('does nothing without relationOps', async () => {
+  it('posts nothing when the dialog is cancelled', async () => {
+    const create = vi.fn(async () => ({ id: 'p1' }))
     const ctx: HeaderButtonContext = {
+      entity: 'account_move',
+      recordId: 'm1',
+      draft: { state: 'posted', move_type: 'out_invoice', amount_residual: 120 },
+      setFieldAndCommit: vi.fn(),
+      relationOps: { list: vi.fn(), get: vi.fn(), create, remove: vi.fn() },
+      runAction: vi.fn(),
+      promptForm: vi.fn(async () => null),
+    }
+    await headerButtonRegistry.get('accounting.registerPayment')!.handler(ctx)
+    expect(create).not.toHaveBeenCalled()
+  })
+
+  it('fails loudly without a dialog primitive or relationOps', async () => {
+    const base: HeaderButtonContext = {
       entity: 'account_move',
       recordId: 'm1',
       draft: { amount_residual: 120 },
       setFieldAndCommit: vi.fn(),
-      relationOps: null,
+      relationOps: { list: vi.fn(), get: vi.fn(), create: vi.fn(), remove: vi.fn() },
       runAction: vi.fn(),
+      promptForm: vi.fn(async () => ({ amount: 1 })),
     }
-    await expect(headerButtonRegistry.get('accounting.registerPayment')!.handler(ctx)).resolves.toBeUndefined()
+    await expect(
+      headerButtonRegistry.get('accounting.registerPayment')!.handler({ ...base, promptForm: undefined }),
+    ).rejects.toThrow(/dialog/)
+    await expect(
+      headerButtonRegistry.get('accounting.registerPayment')!.handler({ ...base, relationOps: null }),
+    ).rejects.toThrow(/payment creation/)
   })
 })
 
@@ -377,11 +434,40 @@ describe('accounting — move lines', () => {
     const taxes = lineForm.descriptor.fields.find((f) => f.name === 'taxes')
     expect(taxes?.type).toBe('relation')
     expect(taxes?.relation).toMatchObject({ entity: 'account_tax', kind: 'many2many', via: 'account_move_line_tax' })
+    // Direction-filtered: the tags resolve tax_use from the draft and filter
+    // account_tax by type_tax_use (out_* -> sale, in_* -> purchase).
+    expect(taxes?.relation?.filterFields).toEqual({ type_tax_use: 'tax_use' })
+    expect(lineForm.descriptor.fields.find((f) => f.name === 'tax_use')).toMatchObject({
+      type: 'selection',
+      selection: { options: ['sale', 'purchase'] },
+      invisible: true,
+      store: false,
+      compute: 'accounting.lineTaxUse',
+    })
+    expect(lineForm.descriptor.fields.find((f) => f.name === 'move_type')).toMatchObject({
+      invisible: true,
+      store: false,
+    })
+    // The move form presets its move_type into a new line's draft.
+    const moveForm = accounting.routes.find((r) => r.path === '/accounting/invoices/:id')!
+    expect(moveForm.descriptor.fields.find((f) => f.name === 'move_lines')?.widgetOptions?.presetFromDraft).toEqual([
+      'move_type',
+    ])
     expect(taxes?.widgetOptions?.unsavedField).toBe('tax_ids')
     expect(lineForm.descriptor.fields.find((f) => f.name === 'tax_ids')?.invisible).toBe(true)
     for (const name of ['subtotal', 'total', 'unit_price']) {
       expect(lineForm.descriptor.fields.find((f) => f.name === name)?.readOnly, name).toBe(true)
     }
+  })
+
+  it('derives tax_use from the preset move_type (out_* -> sale, in_* -> purchase)', () => {
+    const fn = behaviorRegistry.fieldFunction('accounting.lineTaxUse')!
+    expect(fn.depends).toEqual(['move_type'])
+    expect(fn.handler({ move_type: 'out_invoice' })).toBe('sale')
+    expect(fn.handler({ move_type: 'out_refund' })).toBe('sale')
+    expect(fn.handler({ move_type: 'in_invoice' })).toBe('purchase')
+    expect(fn.handler({ move_type: 'in_refund' })).toBe('purchase')
+    expect(fn.handler({})).toBeNull()
   })
 })
 

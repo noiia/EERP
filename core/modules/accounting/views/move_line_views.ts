@@ -1,4 +1,29 @@
-import { FORM_NOTEBOOK_ID, type FrontRoute, type Operation, type ViewDescriptor } from '@eerp/core-front'
+import {
+  FORM_NOTEBOOK_ID,
+  registerFieldFunction,
+  type FrontRoute,
+  type Operation,
+  type ViewDescriptor,
+} from '@eerp/core-front'
+
+// A line has no move_type of its own: the parent move presets it into the
+// draft when the line is created from the move form (widgetOptions
+// .presetFromDraft on move_lines), and this compute translates it into the
+// account_tax direction the Taxes tags filter on. Both fields are
+// store:false — context for the filter, never persisted. Editing a saved
+// line outside the move form leaves them unset and the tags unscoped
+// (Go still validates explicit tax_ids).
+registerFieldFunction({
+  entity: 'account_move_line',
+  name: 'accounting.lineTaxUse',
+  depends: ['move_type'],
+  handler: (draft) => {
+    const moveType = String(draft.move_type ?? '')
+    if (moveType.startsWith('out_')) return 'sale'
+    if (moveType.startsWith('in_')) return 'purchase'
+    return null
+  },
+})
 
 // account_move_line — one row of a move's item table, snapshotted from a
 // product variant (core/modules/accounting/module.go's AccountMoveLine).
@@ -47,11 +72,23 @@ const moveLineFields: ViewDescriptor['fields'] = [
   },
   { name: 'unit', label: 'Unit', type: 'text', readOnly: true },
   { name: 'unit_price', label: 'Unit price', type: 'number', widget: 'float', readOnly: true },
-  // The line's taxes as tags. When no tax_ids are chosen, Go resolves the
-  // product's taxes by the parent move's direction (out_* customer taxes,
-  // in_* vendor taxes — handler.go's resolveLineTaxes/ProductTaxes); the
-  // tags widget itself offers the whole account_tax catalog and Go
-  // validates any explicit tax_ids.
+  // Parent move's direction, preset from the move form's draft when the
+  // line is created there (see the compute above); form-only.
+  { name: 'move_type', label: 'Move type', type: 'text', invisible: true, store: false, default: null },
+  {
+    name: 'tax_use',
+    label: 'Tax use',
+    type: 'selection',
+    selection: { options: ['sale', 'purchase'] },
+    invisible: true,
+    store: false,
+    compute: 'accounting.lineTaxUse',
+  },
+  // The line's taxes as tags, scoped to the parent move's direction:
+  // filterFields resolves tax_use from the draft into filter[type_tax_use],
+  // so out_* lines offer only sale taxes and in_* only purchase ones.
+  // When no tax_ids are chosen, Go resolves the product's taxes by the
+  // parent move's direction (handler.go's resolveLineTaxes/ProductTaxes).
   {
     name: 'taxes',
     label: 'Taxes',
@@ -63,6 +100,7 @@ const moveLineFields: ViewDescriptor['fields'] = [
       via: 'account_move_line_tax',
       viaFields: { own: 'move_line_id', related: 'tax_id' },
       labelField: 'name',
+      filterFields: { type_tax_use: 'tax_use' },
     },
   },
   // A new line's chosen taxes ({id, name} records), sent with the create.
