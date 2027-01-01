@@ -61,7 +61,9 @@ stateDiagram-v2
     draft --> cancelled: POST /api/v1/account_move/:id/cancel
     posted --> cancelled: POST /api/v1/account_move/:id/cancel<br/>(no live payment)
     posted --> posted: POST /api/v1/account_payment<br/>(partial or full)
-    posted --> draft: POST /api/v1/account_move/:id/reverse<br/>(new credit note)
+    state "new draft credit note<br/>(new move)" as newCreditNote
+    posted --> newCreditNote: POST /api/v1/account_move/:id/reverse<br/>(creates a new draft;<br/>original stays posted)
+    newCreditNote --> posted: POST /api/v1/account_move/:id/post
 ```
 
 - **Post** (`POST /api/v1/account_move/:id/post`): a draft with at least
@@ -95,8 +97,12 @@ Numbers are never typed and are minted at post, not at create:
 
 One atomic upsert per (tenant, company, kind, year), restarting at 1
 each January; concurrent posts never get the same number. Drafts have
-no number, so deleting a draft leaves no gap. Other modules may take
-their own kind through `accounting.NextNumber`.
+no number, so deleting a draft leaves no gap. `accounting.NextNumber`
+only accepts the four `move_type` kinds above: any other kind is
+rejected with an `unknown sequence` error. A custom kind first needs an
+entry in the closed `sequenceKinds` map in
+`core/modules/accounting/sequence.go` (in the accounting package),
+assigning it a number prefix.
 
 ## Payments
 
@@ -137,18 +143,33 @@ func Cancel(ctx context.Context, ex orm.Executor, tenant, id uuid.UUID) error
 func RegisterPayment(ctx context.Context, tx *orm.Tx, tenant, moveID uuid.UUID, p Payment) (uuid.UUID, error)
 
 // NextNumber takes the next number of kind's sequence for (tenant, company).
+// kind must be one of the four registered move_type kinds; see Numbering.
 func NextNumber(ctx context.Context, ex orm.Executor, tenant, company uuid.UUID, kind string, at time.Time) (string, error)
 
 // ResolveTaxes resolves tax ids to their AccountTax rows.
 func ResolveTaxes(ctx context.Context, ex orm.Executor, tenant uuid.UUID, ids []uuid.UUID) ([]AccountTax, error)
 
 // OnLinesChanged registers fn, called in the same transaction after any
-// line write, post, cancel or reverse.
+// line write, post, cancel or reverse. Register once at startup (init/boot
+// level); there is no unregistration, so calling it per creation would
+// accumulate duplicate callbacks.
 func OnLinesChanged(fn func(ctx context.Context, ex orm.Executor, tenant, moveID uuid.UUID) error)
 ```
 
-Example: a booking that creates and posts a move, then reacts when its
-lines change (purchase recomputes billed quantities this way):
+Registration happens once, at startup, separately from any creation
+flow (purchase recomputes billed quantities this way):
+
+```go
+// init / boot: register the callback exactly once.
+accounting.OnLinesChanged(func(ctx context.Context, ex orm.Executor, tenant, moveID uuid.UUID) error {
+    // Recompute downstream state from the move's current lines.
+    return nil
+})
+```
+
+Example: a booking that creates and posts a move inside a transaction.
+The callback registered above fires on its own after the line write and
+the post; do not register it here:
 
 ```go
 moveID, err := accounting.CreateMove(ctx, tx, accounting.MoveRequest{
@@ -167,11 +188,6 @@ if err != nil {
 if err := accounting.Post(ctx, tx, tenant, moveID); err != nil {
     return err
 }
-
-accounting.OnLinesChanged(func(ctx context.Context, ex orm.Executor, tenant, moveID uuid.UUID) error {
-    // Recompute downstream state from the move's current lines.
-    return nil
-})
 ```
 
 `MoveRequestLine.UnitPrice`, when set, overrides the variant's base
