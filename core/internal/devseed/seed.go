@@ -87,9 +87,10 @@ func Validate(ctx context.Context, db *orm.DB, tenantID uuid.UUID, groups []stri
 }
 
 // SeedWithProgress writes the full volume for tenantID: n rows each of contacts, CRM
-// leads, products, variants, quotes, invoices, rent receipts and event
-// bookings (quote and invoice lines at 2 per document, move-line tax tags on
-// a share of them), plus extra companies, the tax catalog, tags, 1 property
+// leads, products, variants, quotes, invoices and bills (with payments for
+// the paid ones), rent receipts and event bookings (quote and move lines at
+// 2 per document, move-line tax tags on a share of them), plus extra
+// companies, the tax catalog, tags, 1 property
 // per 100 receipts, and n/100 events with n/10 sessions — restricted to the
 // selected groups (nil = all) and their dependencies, skipping groups this
 // tenant already seeded (groups.go). Then Graph views and calculated fields
@@ -221,13 +222,17 @@ FROM company WHERE tenant_id = $1 AND deleted_at IS NULL AND $2::int IS NOT NULL
 
 	// Seeded taxes stay at rank 0 (the insert names no rank column): all
 	// taxes share one rank, so the seed's rate-sum formulas below stay exact.
+	// The purchase taxes carry distinct names so the product-tax picks by
+	// name below never match two rows.
 	{"account_tax", `
 INSERT INTO account_tax (tenant_id, name, kind, rate, amount, type_tax_use)
-SELECT $1, v.name, v.kind, v.rate, v.amount, 'sale'
+SELECT $1, v.name, v.kind, v.rate, v.amount, v.use
 FROM (VALUES
-  ('VAT 20%', 'percentage', 0.2, 0), ('VAT 10%', 'percentage', 0.1, 0), ('VAT 5.5%', 'percentage', 0.055, 0),
-  ('VAT 2.1%', 'percentage', 0.021, 0), ('Local levy 1%', 'percentage', 0.01, 0), ('Eco-participation', 'fixed', 0, 0.5)
-) AS v(name, kind, rate, amount)
+  ('VAT 20%', 'percentage', 0.2, 0, 'sale'), ('VAT 10%', 'percentage', 0.1, 0, 'sale'),
+  ('VAT 5.5%', 'percentage', 0.055, 0, 'sale'), ('VAT 2.1%', 'percentage', 0.021, 0, 'sale'),
+  ('Local levy 1%', 'percentage', 0.01, 0, 'sale'), ('Eco-participation', 'fixed', 0, 0.5, 'sale'),
+  ('Purchase VAT 20%', 'percentage', 0.2, 0, 'purchase'), ('Purchase VAT 10%', 'percentage', 0.1, 0, 'purchase')
+) AS v(name, kind, rate, amount, use)
 WHERE $2::int IS NOT NULL`},
 
 	{"product", `
@@ -252,6 +257,17 @@ JOIN account_tax t ON t.tenant_id = p.tenant_id AND t.kind = 'percentage' AND t.
   AND t.name = CASE WHEN substring(p.reference from 6)::int % 10 < 6 THEN 'VAT 20%'
                     WHEN substring(p.reference from 6)::int % 10 < 8 THEN 'VAT 10%'
                     WHEN substring(p.reference from 6)::int % 10 < 9 THEN 'VAT 5.5%' ELSE 'VAT 2.1%' END
+WHERE p.tenant_id = $1 AND p.reference LIKE 'SEED-%' AND $2::int IS NOT NULL`},
+
+	// Each product's vendor tax, picked from its seed number like the
+	// customer one above (6 in 10 at 20%, the rest at 10%), so bills can
+	// be taxed from account_product_supplier_tax.
+	{"account_product_supplier_tax", `
+INSERT INTO account_product_supplier_tax (tenant_id, product_id, tax_id)
+SELECT p.tenant_id, p.id, t.id
+FROM product p
+JOIN account_tax t ON t.tenant_id = p.tenant_id AND t.kind = 'percentage' AND t.deleted_at IS NULL
+  AND t.name = CASE WHEN substring(p.reference from 6)::int % 10 < 6 THEN 'Purchase VAT 20%' ELSE 'Purchase VAT 10%' END
 WHERE p.tenant_id = $1 AND p.reference LIKE 'SEED-%' AND $2::int IS NOT NULL`},
 
 	{"product_variant", `
@@ -462,6 +478,87 @@ UPDATE account_move m SET amount_untaxed = s.sub, amount_tax = round((s.tot - s.
 FROM (SELECT l.move_id, sum(l.subtotal) AS sub, sum(l.total) AS tot
       FROM account_move_line l JOIN seed_moves si ON si.id = l.move_id GROUP BY l.move_id) s
 WHERE m.id = s.move_id AND m.tenant_id = $1 AND $2::int IS NOT NULL`},
+
+	// Bills: the vendor twin of the invoices above — n posted in_invoice
+	// moves (BILL-), 2 lines each taxed from the product's vendor taxes.
+	// Older ones are paid or half-paid; recent ones are not paid.
+	{"account_move", `
+INSERT INTO account_move (tenant_id, move_type, company_id, number, state, is_sent, payment_state,
+  partner_id, partner_name, partner_email, partner_address_city, partner_address_country,
+  issue_date, due_date, subject, reference, origin_table, origin_id, origin_ref,
+  amount_untaxed, amount_tax, amount_total, amount_paid, amount_residual,
+  issuer_name, issuer_address_number, issuer_address_street, issuer_address_zip_code, issuer_address_city, issuer_address_country, issuer_phone, issuer_email,
+  payment_method, payment_terms, created_at)
+SELECT $1, 'in_invoice', co.id, 'BILL-' || lpad(i::text, 6, '0'), 'posted',
+  CASE WHEN d.issued > now() - interval '30 days' THEN i % 2 = 1 ELSE i % 6 < 4 END,
+  CASE WHEN d.issued > now() - interval '30 days' THEN 'not_paid'
+       WHEN i % 6 < 2 THEN 'paid' WHEN i % 6 = 2 THEN 'partial' ELSE 'not_paid' END,
+  c.id, c.name, c.email,
+  (ARRAY['Paris','London','New York','Berlin','Madrid','Montreal'])[1 + i % 6], (ARRAY['France','United Kingdom','United States','Germany','Spain','Canada'])[1 + i % 6],
+  d.issued, d.issued + interval '30 days',
+  (ARRAY['Supplier delivery','Raw materials restock','Cloud hosting','Freight','Maintenance contract','Office supplies'])[1 + i % 6],
+  'SUP-' || (300000 + i),
+  '', NULL, '',
+  0, 0, 0, 0, 0,
+  co.name, co.address_number, co.address_street, co.address_zip_code, co.address_city, co.address_country, co.phone, co.email,
+  (ARRAY['Bank transfer','Credit card','Check'])[1 + i % 3], (ARRAY['Net 30','Net 15','Due on receipt'])[1 + i % 3],
+  d.issued
+FROM generate_series(1, $2) AS i
+CROSS JOIN LATERAL (SELECT date_trunc('day', now()) - ((i::bigint * 40503) % 730) * interval '1 day' AS issued) d
+JOIN seed_contacts c ON c.idx = 1 + (i::bigint * 104729) % $2
+JOIN seed_companies co ON co.idx = 1 + i % (SELECT count(*) FROM seed_companies)`},
+
+	{"", `
+CREATE TEMP TABLE seed_bills ON COMMIT DROP AS
+SELECT row_number() OVER (ORDER BY number) AS idx, id FROM account_move WHERE tenant_id = $1 AND number LIKE 'BILL-%' AND $2::int IS NOT NULL`},
+	{"", `CREATE UNIQUE INDEX ON seed_bills (idx)`},
+	{"", `ANALYZE seed_bills`},
+	{"", `ANALYZE account_move`},
+
+	{"account_move_line", `
+INSERT INTO account_move_line (tenant_id, move_id, variant_id, name, quantity, unit, unit_price, subtotal, total)
+SELECT $1, inv.id, v.id, v.name, l.qty, v.unit, v.price,
+  round((l.qty * v.price)::numeric, 2), round((l.qty * v.price)::numeric, 2)
+FROM seed_bills inv CROSS JOIN generate_series(1, 2) AS k
+JOIN seed_variants v ON v.idx = 1 + (inv.idx * 23 + k * 7919) % $2
+CROSS JOIN LATERAL (SELECT 1 + (inv.idx * 11 + k * 5) % 10 AS qty) l`},
+
+	{"account_move_line_tax", `
+INSERT INTO account_move_line_tax (tenant_id, move_line_id, tax_id)
+SELECT $1, l.id, x.tax_id
+FROM account_move_line l JOIN seed_bills si ON si.id = l.move_id JOIN seed_variants v ON v.id = l.variant_id
+JOIN LATERAL (SELECT tax_id FROM account_product_supplier_tax WHERE product_id = v.product_id AND deleted_at IS NULL) x ON true
+WHERE $2::int IS NOT NULL`},
+
+	{"", `
+UPDATE account_move_line l SET total = round((l.subtotal * (1 + x.rate) + x.fixed)::numeric, 2)
+FROM (SELECT ml.move_line_id,
+             sum(CASE WHEN t.kind = 'fixed' THEN 0 ELSE t.rate END) AS rate,
+             sum(CASE WHEN t.kind = 'fixed' THEN t.amount ELSE 0 END) AS fixed
+      FROM account_move_line_tax ml JOIN account_tax t ON t.id = ml.tax_id
+      WHERE ml.tenant_id = $1 GROUP BY ml.move_line_id) x
+WHERE l.id = x.move_line_id AND l.move_id IN (SELECT id FROM seed_bills) AND $2::int IS NOT NULL`},
+
+	{"", `
+UPDATE account_move m SET amount_untaxed = s.sub, amount_tax = round((s.tot - s.sub)::numeric, 2), amount_total = s.tot,
+  amount_paid = CASE WHEN m.payment_state = 'paid' THEN s.tot
+                     WHEN m.payment_state = 'partial' THEN round((s.tot * 0.5)::numeric, 2) ELSE 0 END,
+  amount_residual = s.tot - CASE WHEN m.payment_state = 'paid' THEN s.tot
+                     WHEN m.payment_state = 'partial' THEN round((s.tot * 0.5)::numeric, 2) ELSE 0 END
+FROM (SELECT l.move_id, sum(l.subtotal) AS sub, sum(l.total) AS tot
+      FROM account_move_line l JOIN seed_bills si ON si.id = l.move_id GROUP BY l.move_id) s
+WHERE m.id = s.move_id AND m.tenant_id = $1 AND $2::int IS NOT NULL`},
+
+	// One payment per move that has been paid, in full or half — the
+	// amount_paid the totals above recorded, dated a week after issue.
+	{"account_payment", `
+INSERT INTO account_payment (tenant_id, move_id, company_id, date, amount, method, reference)
+SELECT $1, m.id, m.company_id, m.issue_date + interval '7 days', m.amount_paid,
+  (ARRAY['transfer','card','cheque'])[1 + abs(hashtext(m.id::text)) % 3],
+  'PAY-' || lpad((row_number() OVER (ORDER BY m.number))::text, 6, '0')
+FROM account_move m
+WHERE m.tenant_id = $1 AND m.amount_paid > 0 AND (m.number LIKE 'INV-%' OR m.number LIKE 'BILL-%') AND m.deleted_at IS NULL
+  AND $2::int IS NOT NULL`},
 
 	{"property_management", `
 INSERT INTO property_management (tenant_id, name, address_number, address_street, address_zip_code, address_city, address_country, floor_area, loan_amount, rent_price, created_at)
