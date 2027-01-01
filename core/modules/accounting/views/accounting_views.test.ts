@@ -10,6 +10,7 @@ import {
   type HeaderButtonContext,
 } from '@eerp/core-front'
 import accounting from './accounting_views'
+import warehouse from '../../warehouse/views/warehouse_views'
 import { buildPaymentBody } from './move_views'
 
 // The module's contribution is descriptors + route wiring; assert it stays correct.
@@ -151,7 +152,8 @@ describe('accounting FrontModule', () => {
 
   it('puts the lines on their own first "Lines" notebook page (registry-level)', () => {
     const registry = new ModuleRegistry()
-    registry.register(accounting)
+    registry.register(warehouse) // accounting extends the warehouse product form
+    registry.register(accounting, { depends: ['warehouse'] })
     for (const path of ['/accounting/invoices/:id', '/accounting/bills/:id']) {
       const nodes = normalizeLayout(registry.buildRegistry().get(path)!.descriptor)
       const notebook = nodes.find((n) => n.kind !== 'field' && n.id === FORM_NOTEBOOK_ID)!
@@ -527,5 +529,37 @@ describe('accounting — taxes', () => {
       op: 'eq',
       value: 'fixed',
     })
+  })
+})
+
+describe('accounting — product tax fields (extends the warehouse product form)', () => {
+  it('adds Customer taxes and Vendor taxes over the accounting product tax tables, next to the price', () => {
+    const registry = new ModuleRegistry().register(warehouse).register(accounting, { depends: ['warehouse'] })
+    const form = registry.buildRegistry().get('/warehouse/products/:id')!.descriptor
+    expect(form.fields.find((f) => f.name === 'customer_taxes')).toMatchObject({
+      label: 'Customer taxes',
+      relation: {
+        entity: 'account_tax',
+        kind: 'many2many',
+        via: 'account_product_tax',
+        viaFields: { own: 'product_id', related: 'tax_id' },
+        labelField: 'name',
+        filter: { type_tax_use: 'sale' },
+      },
+    })
+    expect(form.fields.find((f) => f.name === 'vendor_taxes')).toMatchObject({
+      label: 'Vendor taxes',
+      relation: {
+        entity: 'account_tax',
+        kind: 'many2many',
+        via: 'account_product_supplier_tax',
+        viaFields: { own: 'product_id', related: 'tax_id' },
+        labelField: 'name',
+        filter: { type_tax_use: 'purchase' },
+      },
+    })
+    const body = normalizeLayout(form).find((n) => n.kind !== 'field' && n.id === '__form_columns')
+    const names = body && body.kind !== 'field' ? body.children.map((c) => (c.kind === 'field' ? c.name : c.kind)) : []
+    expect(names).toEqual(['reference', 'unit_price', 'customer_taxes', 'vendor_taxes', 'type', 'uom_id', 'companies'])
   })
 })

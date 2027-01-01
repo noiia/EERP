@@ -1,7 +1,7 @@
 import { linePriceListField } from './price_list_views'
 import { type FrontRoute, type ViewDescriptor } from '@eerp/core-front'
 
-// quote_line — mirrors sale_line (sale_line_views.ts), scoped to a Quote.
+// quote_line — a line item scoped to a Quote (see quote_views.ts).
 
 /** One quote_line row — mirrors SaleLine, scoped to a Quote. */
 export interface QuoteLine {
@@ -18,7 +18,7 @@ export interface QuoteLine {
 }
 
 // quote_line's own descriptor — needed for the quote form's one2many
-// create-wizard, same reasoning as sale_line_views.ts's own descriptor.
+// create-wizard.
 const quoteLineFields: ViewDescriptor['fields'] = [
   {
     name: 'quote_id',

@@ -526,7 +526,7 @@ const formView: ViewDescriptor = {
 
 // Moves photos/equipment/rent_receipts off the default two-column body into
 // their own notebook pages — same self-extension shape
-// core/modules/sale/views/invoice_views.ts's orderLinesPageOperations uses.
+// sale's quoteLinesPageOperations uses.
 export const propertyExtendOperations: Operation[] = [
   // Left column: wrap the bare address field into its own titled "Address"
   // group with the map point it locates — the SAME plain-group-with-title

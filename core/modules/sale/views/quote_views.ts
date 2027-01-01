@@ -17,7 +17,7 @@ import {
 } from '@eerp/core-front'
 
 // quote — the pre-invoice proposal (module.go's doc comment on Quote), the
-// same one2many master-detail shape as invoice/sale_line.
+// same one2many master-detail shape as its quote_line.
 
 /** The Quote record as served by Go's /quote endpoints — same shape as Invoice. */
 export interface Quote {
@@ -25,7 +25,7 @@ export interface Quote {
   logo?: boolean | null
   issuer_name?: string
   // issuer_address_*/customer_address_* mirror Invoice's own composite
-  // shape (invoice_views.ts).
+  // shape (accounting's move_views.ts).
   issuer_address_number?: number | null
   issuer_address_complement?: string
   issuer_address_street?: string
@@ -60,7 +60,7 @@ export interface Quote {
 }
 
 // Function names are globally unique (behaviors.ts), so quote gets its own
-// name even though the handler body is identical to invoice_views.ts's own.
+// name even though the handler body mirrors the move's default issue date.
 registerFieldFunction({
   entity: 'quote',
   name: 'sale.defaultQuoteIssueDate',
@@ -126,12 +126,11 @@ registerHeaderButtonAction({
   },
 })
 
-// Accept converts the quote into a draft invoice, server-side and atomically
-// (workflow.go's AcceptQuote): the invoice's own sequence number, the quote's
-// lines at their QUOTED prices, its recipients, invoice.quote_id pointing
-// back — then opens that invoice. The lines whose product taxes changed since
-// the quote keep the quoted ones: asked first (tax_check), and logged on the
-// invoice's chatter by Go.
+// Accept converts the quote into a draft account_move, server-side and
+// atomically (workflow.go's AcceptQuote): the quote's lines at their QUOTED
+// prices, its recipients — then opens that move. The lines whose product
+// taxes changed since the quote keep the quoted ones: asked first
+// (tax_check), and logged on the move's chatter by Go.
 registerHeaderButtonAction({
   entity: 'quote',
   name: 'sale.acceptQuote',
@@ -142,8 +141,8 @@ registerHeaderButtonAction({
       const message = `${translate(useI18nStore.getState().locale, "These lines' product taxes changed since the quote; the invoice keeps the quoted taxes:")}\n${changed.join(', ')}`
       if (!(await ctx.confirm(message))) return
     }
-    const res = await runAction(ctx, 'accept', ['invoice', 'sale_line', 'invoice_recipient'])
-    if (typeof res.invoice_id === 'string') ctx.navigate?.(`/sale/${res.invoice_id}`)
+    const res = await runAction(ctx, 'accept', ['account_move', 'account_move_line', 'account_move_recipient'])
+    if (typeof res.invoice_id === 'string') ctx.navigate?.(`/accounting/invoices/${res.invoice_id}`)
   },
 })
 
@@ -198,17 +197,14 @@ const quoteHeaderButtons: HeaderButtonDescriptor[] = [
   },
 ]
 
-// quote's own field set — same shape as invoice's (invoice_views.ts), entity
-// + status options swapped for the quote flow: draft -> confirmed -> sent ->
-// accepted/declined, or expired at any point past due_date (see
-// quoteHeaderButtons above and handler.go's expiry check) — instead of
-// invoice's draft/sent/paid/overdue/cancelled.
+// quote's own field set — entity + status options for the quote flow:
+// draft -> confirmed -> sent -> accepted/declined, or expired at any point
+// past due_date (see quoteHeaderButtons above and handler.go's expiry check).
 const quoteFields: ViewDescriptor['fields'] = [
   // Never typed: Go gives every new quote the next number of the company's
   // yearly quote sequence (Q-2026-0001 — modules/sale/sequence.go).
   { name: 'number', label: 'Number', type: 'text', readOnly: true },
-  // See invoice_views.ts's own fields' identical field for the full
-  // rationale — kept in the compact/list set (a many2one's raw FK id isn't
+  // Kept in the compact/list set (a many2one's raw FK id isn't
   // list-renderable); customer_id below (form-only) is the primary way to
   // fill it now, auto-filling this via widgetOptions.fillFields.
   { name: 'customer_name', label: 'Customer name', type: 'text', required: true },
@@ -237,8 +233,7 @@ const quoteFormFields: ViewDescriptor['fields'] = [
   // field declared — plus the workflow buttons show and move the status.
   ...quoteFields.map((f) => (f.name === 'customer_name' || f.name === 'status' ? { ...f, invisible: true } : f)),
   {
-    // See invoice_views.ts's own customer_id field for the full rationale —
-    // identical fillFields contract.
+    // The fillFields contract: picking a contact fills the snapshot fields.
     name: 'customer_id',
     label: 'Customer',
     type: 'relation',
@@ -249,10 +244,10 @@ const quoteFormFields: ViewDescriptor['fields'] = [
   { name: 'customer_email', label: 'Customer email', type: 'text', invisible: true },
   { name: 'customer_address', label: 'Billing address', type: 'address', widget: 'form' },
   ...orderPricingFields,
-  // No currency field — same as invoice's formFields (invoice_views.ts):
+  // No currency field:
   // it's the issuing company's own property now (Settings -> Company).
   // Who else Send emails the quote to, beside the Customer — contacts linked
-  // through the quote_recipient junction; Accept copies them to the invoice.
+  // through the quote_recipient junction; Accept copies them to the move.
   {
     name: 'recipients',
     label: 'Recipients',
@@ -270,7 +265,7 @@ const quoteFormFields: ViewDescriptor['fields'] = [
     label: 'Line items',
     type: 'relation',
     relation: { entity: 'quote_line', kind: 'one2many', inverseField: 'quote_id', labelField: 'variant_name' },
-    // Explicit columns, as on the invoice: the line's Taxes tags, the unit Go
+    // Explicit columns: the line's Taxes tags, the unit Go
     // prints from the line's UoM and no raw ids.
     widgetOptions: {
       deletable: true,
@@ -285,8 +280,7 @@ const quoteFormFields: ViewDescriptor['fields'] = [
       ],
     },
   },
-  // Same totals recap as invoice's sale_totals, scoped to this quote's own
-  // lines — see invoice_views.ts's formFields for the full doc comment.
+  // Same totals recap shape as the move's, scoped to this quote's own lines.
   {
     name: 'quote_totals',
     label: 'Totals',
@@ -313,6 +307,17 @@ const quoteListView: ViewDescriptor = {
   listFilter: { order: '-number,-created_at' },
 }
 
+// Sale's landing dashboard, over the quote entity (invoices live in the
+// Accounting app): the engine rolls this module's tree routes into tiles
+// in registration order, so quoteRoutes staying first keeps Quote the
+// first tile.
+const dashboardView: ViewDescriptor = {
+  entity: 'quote',
+  viewType: 'dashboard',
+  fields: quoteFields,
+  permissions: ['quote:quote:read'],
+}
+
 const quoteFormView: ViewDescriptor = {
   entity: 'quote',
   viewType: 'form',
@@ -324,8 +329,7 @@ const quoteFormView: ViewDescriptor = {
 }
 
 // Moves quote_lines (+ its totals recap) into its own first-position
-// notebook page, same self-extension shape as invoice_views.ts's
-// orderLinesPageOperations. removeField('total') first: 'total' is still
+// notebook page. removeField('total') first: 'total' is still
 // part of quoteFields (spread into quoteFormFields for the compact
 // tree/dashboard columns) and would otherwise land in the default
 // two-column body as a bare field — quote_totals now shows it as part of
@@ -374,12 +378,20 @@ export const quotePartiesOperations: Operation[] = [
   },
 ]
 
-// Routes this file contributes to sale_views.ts's assembled FrontModule —
-// registered BEFORE invoice's own routes: the dashboard rolls a module's
-// tree views into tiles in registration order (resolve.ts's
-// dashboardListViews over ModuleRegistry.listViews, same mechanism
-// core/modules/warehouse/views/warehouse_views.ts documents), so THIS
-// ordering alone is what makes the Quote tile the first dashboard tile.
+// dashboardRoute is exported SEPARATELY from quoteRoutes and must stay
+// FIRST in sale_views.ts's overall routes array: Menu.tsx's landing tile
+// links to `module.routes[0].path`. The dashboard rolls a module's tree
+// views into tiles in registration order (resolve.ts's dashboardListViews
+// over ModuleRegistry.listViews, same mechanism
+// core/modules/warehouse/views/warehouse_views.ts documents), so
+// quoteRoutes staying ahead of the price list routes is what makes the
+// Quote tile the first dashboard tile.
+export const dashboardRoute: FrontRoute = {
+  path: '/sale',
+  descriptor: dashboardView,
+  permission: 'quote:quote:read',
+}
+
 export const quoteRoutes: FrontRoute[] = [
   { path: '/sale/quote/list', descriptor: quoteListView, permission: 'quote:quote:read' },
   { path: '/sale/quote/:id', descriptor: quoteFormView, permission: 'quote:quote:read' },
