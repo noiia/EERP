@@ -7,12 +7,15 @@ import {
 } from '@eerp/core-front'
 
 // A line has no move_type of its own: the parent move presets it into the
-// draft when the line is created from the move form (widgetOptions
-// .presetFromDraft on move_lines), and this compute translates it into the
-// account_tax direction the Taxes tags filter on. Both fields are
-// store:false — context for the filter, never persisted. Editing a saved
-// line outside the move form leaves them unset and the tags unscoped
-// (Go still validates explicit tax_ids).
+// draft when the line is created or edited from the move form (widgetOptions
+// .presetFromDraft on move_lines, applied by RelationListWidget's editing
+// wizard as well), and this compute translates it into the account_tax
+// direction the Taxes tags filter on. Both fields are store:false — context
+// for the filter, never persisted. A line opened standalone
+// (/accounting/lines/:id) has no preset, so the Taxes tags resolve the
+// direction themselves: widgetOptions.scopeFromParent fetches the parent
+// move via move_id and maps its move_type to tax_use (see the taxes field
+// below). Go still validates explicit tax_ids as a backstop.
 registerFieldFunction({
   entity: 'account_move_line',
   name: 'accounting.lineTaxUse',
@@ -73,7 +76,9 @@ const moveLineFields: ViewDescriptor['fields'] = [
   { name: 'unit', label: 'Unit', type: 'text', readOnly: true },
   { name: 'unit_price', label: 'Unit price', type: 'number', widget: 'float', readOnly: true },
   // Parent move's direction, preset from the move form's draft when the
-  // line is created there (see the compute above); form-only.
+  // line is created or edited there (see the compute above); form-only.
+  // Standalone, the Taxes tags derive tax_use from the parent move instead
+  // (scopeFromParent below), so this stays unset there.
   { name: 'move_type', label: 'Move type', type: 'text', invisible: true, store: false, default: null },
   {
     name: 'tax_use',
@@ -87,13 +92,31 @@ const moveLineFields: ViewDescriptor['fields'] = [
   // The line's taxes as tags, scoped to the parent move's direction:
   // filterFields resolves tax_use from the draft into filter[type_tax_use],
   // so out_* lines offer only sale taxes and in_* only purchase ones.
+  // Inside the move form the preset/compute above supplies tax_use; when it
+  // is unset (standalone /accounting/lines/:id, no preset), scopeFromParent
+  // fetches the parent move via move_id and maps its move_type to tax_use,
+  // so editing a saved line is scoped exactly like creating one.
   // When no tax_ids are chosen, Go resolves the product's taxes by the
   // parent move's direction (handler.go's resolveLineTaxes/ProductTaxes).
   {
     name: 'taxes',
     label: 'Taxes',
     type: 'relation',
-    widgetOptions: { unsavedField: 'tax_ids' },
+    widgetOptions: {
+      unsavedField: 'tax_ids',
+      scopeFromParent: {
+        fkField: 'move_id',
+        entity: 'account_move',
+        field: 'move_type',
+        targetField: 'tax_use',
+        values: {
+          out_invoice: 'sale',
+          out_refund: 'sale',
+          in_invoice: 'purchase',
+          in_refund: 'purchase',
+        },
+      },
+    },
     relation: {
       entity: 'account_tax',
       kind: 'many2many',

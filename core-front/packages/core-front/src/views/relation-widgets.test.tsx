@@ -521,6 +521,89 @@ describe('relation/tags (many2many)', () => {
     expect(ops.remove).not.toHaveBeenCalled()
   })
 
+  describe('widgetOptions.scopeFromParent — derive the filterFields scope from the parent record (a standalone move line\'s Taxes)', () => {
+    const parentScopedTagsField: FieldDescriptor = {
+      name: 'taxes',
+      label: 'Taxes',
+      type: 'relation',
+      widgetOptions: {
+        scopeFromParent: {
+          fkField: 'move_id',
+          entity: 'account_move',
+          field: 'move_type',
+          targetField: 'tax_use',
+          values: {
+            out_invoice: 'sale',
+            out_refund: 'sale',
+            in_invoice: 'purchase',
+            in_refund: 'purchase',
+          },
+        },
+      },
+      relation: {
+        entity: 'account_tax',
+        kind: 'many2many',
+        via: 'account_move_line_tax',
+        viaFields: { own: 'move_line_id', related: 'tax_id' },
+        labelField: 'name',
+        filterFields: { type_tax_use: 'tax_use' },
+      },
+    }
+    const taxes: RelationRecord[] = [
+      { id: 't1', name: 'VAT 20% (sale)', type_tax_use: 'sale' },
+      { id: 't2', name: 'VAT 20% (purchase)', type_tax_use: 'purchase' },
+    ]
+    const opsForMoveType = (moveType: string) =>
+      stubOps({
+        list: vi.fn(async (entity: string) => (entity === 'account_move_line_tax' ? [] : taxes)),
+        get: vi.fn(async (_entity: string, id: string) => ({ id, move_type: moveType })),
+      })
+
+    it.each([
+      ['out_invoice', 'sale'],
+      ['out_refund', 'sale'],
+      ['in_invoice', 'purchase'],
+      ['in_refund', 'purchase'],
+    ])('editing a line whose parent move is %s offers only %s taxes', async (moveType, taxUse) => {
+      const ops = opsForMoveType(moveType)
+      renderWidget(parentScopedTagsField, ops, { draft: { move_id: 'm1' } })
+
+      // Let the parent fetch resolve and re-render scoped before searching:
+      // the debounced search captures the rel of the render that schedules it.
+      await waitFor(() => expect(ops.get).toHaveBeenCalledWith('account_move', 'm1'))
+      await new Promise((resolve) => setTimeout(resolve, 0))
+
+      const input = screen.getByRole('combobox')
+      fireEvent.click(input)
+      fireEvent.change(input, { target: { value: 'VAT' } })
+
+      await waitFor(() =>
+        expect(ops.list).toHaveBeenCalledWith(
+          'account_tax',
+          expect.objectContaining({ filter: { type_tax_use: taxUse } }),
+        ),
+      )
+      expect(ops.get).toHaveBeenCalledWith('account_move', 'm1')
+    })
+
+    it('does not fetch the parent when the draft already carries the scope (preset path)', async () => {
+      const ops = opsForMoveType('out_invoice')
+      renderWidget(parentScopedTagsField, ops, { draft: { move_id: 'm1', tax_use: 'sale' } })
+
+      const input = screen.getByRole('combobox')
+      fireEvent.click(input)
+      fireEvent.change(input, { target: { value: 'VAT' } })
+
+      await waitFor(() =>
+        expect(ops.list).toHaveBeenCalledWith(
+          'account_tax',
+          expect.objectContaining({ filter: { type_tax_use: 'sale' } }),
+        ),
+      )
+      expect(ops.get).not.toHaveBeenCalled()
+    })
+  })
+
   it('resolves every linked tag in ONE batched list call, never one get() per row (was N+1)', async () => {
     const listMock = vi.fn(async (entity: string) => (entity === 'crm_tag' ? junctions : companies))
     const ops = stubOps({ list: listMock })
@@ -800,6 +883,49 @@ describe('relation/list (one2many)', () => {
       )
       expect(ops.create).not.toHaveBeenCalled()
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    })
+
+    it('edits with the parent-draft preset, without overriding the row\'s own values (a move line\'s move_type)', async () => {
+      moduleRegistry.register({
+        name: 'edit-preset-test-fixture',
+        routes: [
+          {
+            path: '/__test__/edit_child/:id',
+            descriptor: {
+              entity: 'edit_child',
+              viewType: 'form',
+              fields: [
+                { name: 'name', type: 'text' },
+                { name: 'direction', type: 'text' },
+              ],
+            },
+          },
+        ],
+      })
+      const update = vi.fn(async (_entity: string, id: string, body: Record<string, unknown>) => ({ ...body, id }) as RelationRecord)
+      const ops = stubOps({ update })
+      const editPresetListField: FieldDescriptor = {
+        name: 'child_rows',
+        label: 'Child rows',
+        type: 'relation',
+        relation: { entity: 'edit_child', kind: 'one2many', inverseField: 'parent_id', labelField: 'name' },
+        // The fetched row lacks `direction` (store:false on the real line);
+        // the parent draft also carries a `name` that must NOT win.
+        widgetOptions: { presetFromDraft: ['direction', 'name'] },
+      }
+      renderWidget(editPresetListField, ops, { draft: { direction: 'out_invoice', name: 'Parent name' } })
+
+      fireEvent.doubleClick(await screen.findByText('Acme'))
+      const dialog = await screen.findByRole('dialog')
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+
+      await waitFor(() =>
+        expect(update).toHaveBeenCalledWith(
+          'edit_child',
+          'c1',
+          expect.objectContaining({ id: 'c1', name: 'Acme', direction: 'out_invoice' }),
+        ),
+      )
     })
 
     it('tells the rest of the form the lines changed, without leaving the current page', async () => {

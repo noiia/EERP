@@ -454,6 +454,22 @@ describe('accounting — move lines', () => {
       'move_type',
     ])
     expect(taxes?.widgetOptions?.unsavedField).toBe('tax_ids')
+    // Standalone editing (/accounting/lines/:id, no move-form preset): the
+    // tags fetch the parent move via move_id and map its move_type to
+    // tax_use, so an out_* line offers only sale taxes and an in_* line
+    // only purchase ones there too.
+    expect(taxes?.widgetOptions?.scopeFromParent).toEqual({
+      fkField: 'move_id',
+      entity: 'account_move',
+      field: 'move_type',
+      targetField: 'tax_use',
+      values: {
+        out_invoice: 'sale',
+        out_refund: 'sale',
+        in_invoice: 'purchase',
+        in_refund: 'purchase',
+      },
+    })
     expect(lineForm.descriptor.fields.find((f) => f.name === 'tax_ids')?.invisible).toBe(true)
     for (const name of ['subtotal', 'total', 'unit_price']) {
       expect(lineForm.descriptor.fields.find((f) => f.name === name)?.readOnly, name).toBe(true)

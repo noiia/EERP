@@ -365,6 +365,23 @@ export function UnsavedHint({ label }: { label: string | null }) {
 
 // ── create-from-search wizard (all relation kinds) ───────────────────────────
 
+/** The wizard's seed: an edited record, with `preset` filling only the
+ * fields the record lacks (e.g. a store:false direction carried from the
+ * parent draft — absent from any fetched row, so the preset is its only
+ * source). A record's own non-null values always win over the preset. */
+function wizardInitial(
+  record: RelationRecord | undefined,
+  preset: Record<string, unknown>,
+): Record<string, unknown> {
+  if (!record) return preset
+  return {
+    ...record,
+    ...Object.fromEntries(
+      Object.entries(preset).filter(([key, value]) => value != null && record[key] == null),
+    ),
+  }
+}
+
 /**
  * The creation form of the aimed table: the target entity's own registered
  * form descriptor when one exists (its module already declared how the record
@@ -428,7 +445,7 @@ export function RelationCreateWizard({
           return ops.update(rel.entity, id, body as Record<string, unknown>)
         },
       },
-      (record ?? preset) as Partial<RelationRecord>,
+      wizardInitial(record, preset) as Partial<RelationRecord>,
       ops.action ? (id, action, body) => ops.action!(rel.entity, id, action, body) : undefined,
     ),
   )
@@ -1109,6 +1126,39 @@ export function RelationColorTagsWidget(props: WidgetProps & { onLinksChange?: (
   return <RelationTagsWidget {...props} colors />
 }
 
+/** widgetOptions.scopeFromParent (opt-in): when the draft field feeding a
+ * filterFields entry is unset, resolve it from the parent record the draft's
+ * FK points at — e.g. a standalone move line's Taxes tags deriving tax_use
+ * from its parent move's move_type via move_id, when no preset carried it
+ * in. `values` maps the parent column's value to the target draft value;
+ * an unmapped value leaves the read unscoped (fail-open, as before). */
+interface ParentScopeConfig {
+  fkField: string
+  entity: string
+  field: string
+  targetField: string
+  values: Record<string, string>
+}
+
+function parentScopeConfig(field: FieldDescriptor): ParentScopeConfig | null {
+  const raw = field.widgetOptions?.scopeFromParent
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const { fkField, entity, field: parentField, targetField, values } = raw as Record<string, unknown>
+  if (
+    typeof fkField !== 'string' ||
+    typeof entity !== 'string' ||
+    typeof parentField !== 'string' ||
+    typeof targetField !== 'string' ||
+    !values ||
+    typeof values !== 'object' ||
+    Array.isArray(values)
+  )
+    return null
+  const map: Record<string, string> = {}
+  for (const [key, value] of Object.entries(values)) if (typeof value === 'string') map[key] = value
+  return { fkField, entity, field: parentField, targetField, values: map }
+}
+
 export function RelationTagsWidget({
   field,
   value,
@@ -1123,9 +1173,40 @@ export function RelationTagsWidget({
 }: WidgetProps & { colors?: boolean; onLinksChange?: () => void }) {
   const t = useT()
   const ops = useRelationOps()
+  // scopeFromParent: keep the derived target value in local state (never
+  // written into the draft, so opening a saved record stays clean) and
+  // fold it into the draft useScopedRelation reads, only while the draft
+  // itself leaves the target unset.
+  const scopeConfig = parentScopeConfig(field)
+  const fkValue = scopeConfig ? draft?.[scopeConfig.fkField] : undefined
+  const targetValue = scopeConfig ? draft?.[scopeConfig.targetField] : undefined
+  const [parentScopeValue, setParentScopeValue] = useState<string | null>(null)
+  useEffect(() => {
+    if (!ops || !scopeConfig || fkValue == null || fkValue === '' || (targetValue != null && targetValue !== '')) {
+      setParentScopeValue(null)
+      return
+    }
+    let cancelled = false
+    ops
+      .get(scopeConfig.entity, String(fkValue))
+      .then((parent) => {
+        if (!cancelled) setParentScopeValue(scopeConfig.values[String(parent[scopeConfig.field] ?? '')] ?? null)
+      })
+      .catch(() => {
+        if (!cancelled) setParentScopeValue(null)
+      })
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- scopeConfig is derived from the (stable) field descriptor; its primitives are the deps.
+  }, [ops, scopeConfig?.entity, scopeConfig?.fkField, scopeConfig?.field, scopeConfig?.targetField, JSON.stringify(scopeConfig?.values), fkValue, targetValue])
+  const effectiveDraft =
+    scopeConfig && parentScopeValue && (targetValue == null || targetValue === '')
+      ? { ...draft, [scopeConfig.targetField]: parentScopeValue }
+      : draft
   // filterFields scope many2many reads by a sibling draft field, same as
   // the many2one search widget (e.g. a line's taxes by its tax_use).
-  const rel = useScopedRelation(relationOf(field), draft)
+  const rel = useScopedRelation(relationOf(field), effectiveDraft)
   const router = useRouter()
   const formPath = moduleRegistry.formPathFor(rel.entity)
   const via = rel.via as string // registration validated presence
@@ -1833,6 +1914,10 @@ export function RelationListWidget({ field, disabled, entity, recordId, draft }:
               rel={rel}
               ops={ops}
               record={editing}
+              // Same parent-draft preset as creation (e.g. a move line's
+              // move_type, for its tax filter): the wizard fills only the
+              // fields the fetched row lacks, so editing scopes like creating.
+              preset={createPreset}
               hidden={[inverseField as string]}
               onClose={() => setEditing(null)}
               onCreated={(saved) => {
