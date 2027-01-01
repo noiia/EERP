@@ -122,11 +122,11 @@ msgid "Sale"
 msgstr "Vente"
 
 # Header-menu default label for /sale/quote/list (humanizeEntity('quote'),
-# no navLabel declared) — "Invoice" above already covers /sale/list.
+# no navLabel declared).
 msgid "Quote"
 msgstr "Devis"
 
-# invoice_views.ts / quote_views.ts field labels not already covered above.
+# quote_views.ts field labels not already covered above.
 
 msgid "Customer name"
 msgstr "Nom du client"
@@ -157,7 +157,7 @@ msgstr "Accepter"
 msgid "Decline"
 msgstr "Refuser"
 
-# Invoice/Quote status field.selection.options — each option's DISPLAY goes
+# Quote status field.selection.options — each option's DISPLAY goes
 # through t() (widgets.tsx's SelectionWidget); the stored value stays the
 # raw English option string.
 
@@ -222,7 +222,7 @@ msgstr "Pourcentage"
 msgid "fixed"
 msgstr "Fixe"
 
-# reports/invoice_report.ts / reports/quote_report.ts — literal `text` nodes
+# reports/quote_report.ts — literal `text` nodes
 # and table column labels the report renders as-is (ReportRenderer's
 # `locale` prop), distinct from the field labels above (a report `field`
 # node prints a VALUE, never its label).

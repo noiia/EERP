@@ -14,7 +14,7 @@ import (
 	"github.com/labstack/echo/v5"
 )
 
-// The line forms' on_change preview: POST /api/v1/{sale_line|quote_line}/:id/onchange
+// The line forms' on_change preview: POST /api/v1/quote_line/:id/onchange
 // (:id a line, or "new" before its first save) answers what the line would hold
 // for the draft's variant, quantity and unit — its name, unit, price (price
 // lists), price list and totals with its taxes — and writes nothing. The same
