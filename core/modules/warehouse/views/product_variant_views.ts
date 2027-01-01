@@ -24,7 +24,7 @@ const variantFields: ViewDescriptor['fields'] = [
   // the backend's Create override (core/modules/warehouse/handler.go) — "each
   // product automatically references a variant."
   { name: 'name', label: 'Name', type: 'text' },
-  // A variant's extra taxes are sale's Extra taxes field (a view extension).
+  // A variant's extra taxes are accounting's Extra taxes field (a view extension).
   // Optional: blank means "inherit the product's own price." When set, sale's
   // snapshotFromVariant (core/modules/sale/handler.go and quote_handler.go)
   // uses this instead of the product's unit_price for lines on this variant.

@@ -3,7 +3,7 @@ import { billRoutes, dashboardRoute, invoiceRoutes } from './move_views'
 import { moveLineRoutes, moveLinesPageOperations } from './move_line_views'
 import { paymentRoutes } from './payment_views'
 import { taxRoutes } from './tax_views'
-import { productTaxesOperations } from './product_tax_views'
+import { productTaxesOperations, variantTaxesOperations } from './product_tax_views'
 import { invoiceReport } from '../reports/invoice_report'
 
 // Accounting frontend — DESCRIPTORS ONLY (same discipline as
@@ -58,6 +58,9 @@ const accounting: FrontModule = {
     // A product's Customer / Vendor taxes, next to its price
     // (product_tax_views.ts).
     { path: '/warehouse/products/:id', operations: productTaxesOperations },
+    // A variant's Extra taxes, next to its price override
+    // (product_tax_views.ts).
+    { path: '/warehouse/variants/:id', operations: variantTaxesOperations },
   ],
 }
 

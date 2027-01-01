@@ -563,3 +563,27 @@ describe('accounting — product tax fields (extends the warehouse product form)
     expect(names).toEqual(['reference', 'unit_price', 'customer_taxes', 'vendor_taxes', 'type', 'uom_id', 'companies'])
   })
 })
+
+describe('accounting — variant tax fields (extends the warehouse variant form)', () => {
+  it('adds Extra taxes over variant_tax, right after the price override', () => {
+    const registry = new ModuleRegistry().register(warehouse).register(accounting, { depends: ['warehouse'] })
+    const form = registry.buildRegistry().get('/warehouse/variants/:id')!.descriptor
+    expect(form.fields.find((f) => f.name === 'extra_taxes')).toMatchObject({
+      label: 'Extra taxes',
+      type: 'relation',
+      relation: {
+        entity: 'account_tax',
+        kind: 'many2many',
+        via: 'variant_tax',
+        viaFields: { own: 'variant_id', related: 'sale_tax_id' },
+        labelField: 'name',
+      },
+    })
+    const body = normalizeLayout(form).find((n) => n.kind !== 'field' && n.id === '__form_columns')
+    const names = body && body.kind !== 'field' ? body.children.map((c) => (c.kind === 'field' ? c.name : c.kind)) : []
+    // `name` is promoted to the form header by normalizeLayout, so the
+    // columns hold only the remaining fields.
+    expect(names).toEqual(['product_id', 'unit_price', 'extra_taxes'])
+    expect(names.indexOf('extra_taxes')).toBe(names.indexOf('unit_price') + 1)
+  })
+})
