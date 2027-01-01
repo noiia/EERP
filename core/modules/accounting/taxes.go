@@ -111,6 +111,17 @@ func expectedTaxUse(moveType string) (string, bool) {
 	}
 }
 
+// taxUseMatches reports whether tax may be attached to a move expecting use
+// want. An empty type_tax_use counts as "sale": the column's DB default,
+// which a generic create omitting the field stores as "" instead of
+// applying the default.
+func taxUseMatches(tax AccountTax, want string) bool {
+	if tax.TypeTaxUse == "" {
+		return want == "sale"
+	}
+	return tax.TypeTaxUse == want
+}
+
 // ProductTaxes returns a product's taxes for a move type: customer taxes
 // (account_product_tax) for out_* moves, vendor taxes
 // (account_product_supplier_tax) for in_* moves, in junction-row order.

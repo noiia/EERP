@@ -287,6 +287,29 @@ func TestCreateMoveLineTaxRejectsWrongDirection(t *testing.T) {
 	}
 }
 
+// An empty type_tax_use is the column default ("sale") stored by a generic
+// create that omitted the field, so it attaches to out_* moves only.
+func TestCreateMoveLineTaxEmptyUseCountsAsSale(t *testing.T) {
+	f := newAccountingFixture(t)
+	empty := f.tax(t, "Unset use", "", 0.2)
+
+	out := f.move(t, "out_invoice")
+	p := f.product(t, 100)
+	v := f.variant(t, p.ID)
+	lineID := addLine(t, f, out.ID, v.ID, 1)
+	body := `{"move_line_id":"` + lineID.String() + `","tax_id":"` + empty.ID.String() + `"}`
+	if rec := serveAccounting(t, f.handler.CreateMoveLineTax, http.MethodPost, body, f.identity, ""); rec.Code != http.StatusCreated {
+		t.Fatalf("CreateMoveLineTax empty use on out_invoice = %d %s, want 201", rec.Code, rec.Body.String())
+	}
+
+	in := f.move(t, "in_invoice")
+	lineID = addLine(t, f, in.ID, v.ID, 1)
+	body = `{"move_line_id":"` + lineID.String() + `","tax_id":"` + empty.ID.String() + `"}`
+	if rec := serveAccounting(t, f.handler.CreateMoveLineTax, http.MethodPost, body, f.identity, ""); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("CreateMoveLineTax empty use on in_invoice = %d %s, want 422", rec.Code, rec.Body.String())
+	}
+}
+
 func contains(s, sub string) bool {
 	for i := 0; i+len(sub) <= len(s); i++ {
 		if s[i:i+len(sub)] == sub {

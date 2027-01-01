@@ -233,7 +233,7 @@ func resolveLineTaxes(ctx context.Context, ex orm.Executor, tenant, productID uu
 			return nil, fmt.Errorf("accounting: unknown move type %q", moveType)
 		}
 		for _, tax := range taxes {
-			if tax.TypeTaxUse != expected {
+			if !taxUseMatches(tax, expected) {
 				return nil, refuse(http.StatusUnprocessableEntity, "VALIDATION_ERROR",
 					fmt.Sprintf("tax_ids must reference %q taxes for %s moves", expected, moveType))
 			}
@@ -540,7 +540,7 @@ func (h *Handler) CreateMoveLineTax(c *echo.Context) error {
 		if !ok {
 			return fmt.Errorf("accounting: unknown move type %q", move.MoveType)
 		}
-		if tax.TypeTaxUse != expected {
+		if !taxUseMatches(tax, expected) {
 			return refuse(http.StatusUnprocessableEntity, "VALIDATION_ERROR",
 				fmt.Sprintf("tax type_tax_use %q does not match %s moves (expected %q)", tax.TypeTaxUse, move.MoveType, expected))
 		}
