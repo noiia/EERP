@@ -7,6 +7,7 @@ import (
 
 	"core/internal/module"
 	"core/internal/reports"
+	"core/internal/settings"
 	"core/orm"
 	"core/orm/model"
 
@@ -182,6 +183,9 @@ type accountingModule struct{}
 func (m *accountingModule) Name() string { return "accounting" }
 
 func (m *accountingModule) Register() error {
+	if err := settings.RegisterGraphPreset("account_move", accountMoveGraphPreset); err != nil {
+		return err
+	}
 	// Generated PDFs show in the migrated move's chatter (ids preserved).
 	reports.RegisterTarget("accounting.invoice", reports.Target{Table: "account_move"})
 	// Number, State, IsSent, PaymentState and the Amount* rollups are
@@ -270,5 +274,5 @@ func (m *accountingModule) Migrate(ctx context.Context, db *orm.DB) error {
 	if err := MigrateLegacySale(ctx, db); err != nil {
 		return fmt.Errorf("accounting: migrate legacy sale: %w", err)
 	}
-	return nil
+	return seedGraphPresets(ctx, db)
 }
