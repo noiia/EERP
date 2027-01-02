@@ -8,8 +8,10 @@ import (
 	"core/internal/auth"
 	"core/internal/settings"
 	"core/internal/testdb"
-	_ "core/modules/company" // registered for MigrateModules
-	"core/modules/sale"
+	"core/modules/accounting"
+	_ "core/modules/accounting" // registered for MigrateModules
+	_ "core/modules/company"    // registered for MigrateModules
+	_ "core/modules/sale"       // registered for MigrateModules
 	"core/modules/warehouse"
 	"core/orm"
 	"core/orm/model"
@@ -25,26 +27,27 @@ func TestOverrides_AreTenantScoped(t *testing.T) {
 	ctx := context.Background()
 	app := testdb.Open(t)
 	// company before settings: settings' Migrate backfills company_id through company's table and index.
-	testdb.MigrateModules(t, app, "company", "settings", "sale", "propertymanagement")
+	testdb.MigrateModules(t, app, "company", "settings", "accounting", "sale", "propertymanagement")
 	owner, intruder := uuid.New(), uuid.New()
 	t.Cleanup(func() {
 		for _, table := range []string{
 			"property_management_rent_receipt_line", "property_management_rent_receipt",
 			"property_management_billing_line_tax", "property_management_billing_line",
 			"property_management_equipment_status", "property_management_equipment",
-			"property_management", "sale_tax", "app_settings",
+			"property_management", "account_tax", "app_settings",
 		} {
 			_, _ = app.DB.Exec(ctx, `DELETE FROM `+table+` WHERE tenant_id = ANY($1)`, []uuid.UUID{owner, intruder})
 		}
 	})
 
 	h := NewHandler(
+		app.DB,
 		orm.MustRepo[PropertyManagement](app.DB),
 		orm.MustRepo[PropertyManagementEquipment](app.DB),
 		orm.MustRepo[PropertyManagementEquipmentStatus](app.DB),
 		orm.MustRepo[PropertyManagementBillingLine](app.DB),
 		orm.MustRepo[PropertyManagementBillingLineTax](app.DB),
-		orm.MustRepo[sale.SaleTax](app.DB),
+		orm.MustRepo[accounting.AccountTax](app.DB),
 		orm.MustRepo[PropertyManagementRentReceipt](app.DB),
 		orm.MustRepo[PropertyManagementRentReceiptLine](app.DB),
 		orm.MustRepo[warehouse.ProductUoms](app.DB),
@@ -62,7 +65,7 @@ func TestOverrides_AreTenantScoped(t *testing.T) {
 		BaseModel: in(owner), PropertyManagementID: property.ID, Name: "Fees", UnitPrice: 100, Total: 100,
 	})
 	must(t, err)
-	tax, err := h.taxes.Create(ctx, sale.SaleTax{BaseModel: in(owner), Name: "VAT", Kind: "percentage", Rate: 0.2})
+	tax, err := h.taxes.Create(ctx, accounting.AccountTax{BaseModel: in(owner), Name: "VAT", Kind: "percentage", Rate: 0.2})
 	must(t, err)
 	link, err := h.billingLineTaxes.Create(ctx, PropertyManagementBillingLineTax{
 		BaseModel: in(owner), PropertyManagementBillingLineID: line.ID, SaleTaxID: tax.ID,

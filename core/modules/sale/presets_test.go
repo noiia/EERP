@@ -7,7 +7,7 @@ import (
 
 // The default tiles: revenue figures leave out the documents not issued.
 func TestDocumentGraphPresets(t *testing.T) {
-	for name, tiles := range map[string][]presetTile{"quote": quoteGraphPreset, "invoice": invoiceGraphPreset} {
+	for name, tiles := range map[string][]presetTile{"quote": quoteGraphPreset} {
 		ids := map[string]bool{}
 		for _, tile := range tiles {
 			if ids[tile.ID] {

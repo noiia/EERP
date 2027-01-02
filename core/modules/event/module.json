@@ -8,6 +8,7 @@
     "description": "Events, sessions, appointment slots and bookings",
     "depends": [
         "website",
+        "accounting",
         "sale",
         "contact"
     ],

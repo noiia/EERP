@@ -6,6 +6,7 @@ import (
 	"os"
 	"testing"
 
+	"core/modules/accounting"
 	"core/modules/warehouse"
 
 	"github.com/google/uuid"
@@ -20,15 +21,15 @@ func TestPOSPricingFixture(t *testing.T) {
 		t.Fatal(err)
 	}
 	var cases []struct {
-		Name             string    `json:"name"`
-		UnitPrice        float64   `json:"unit_price"`
-		VariantPrice     *float64  `json:"variant_price"`
-		VariantTaxes     []SaleTax `json:"variant_taxes"`
-		Taxes            []SaleTax `json:"taxes"`
-		Included         bool      `json:"included"`
-		WantUnitTTCCents int64     `json:"want_unit_ttc_cents"`
-		WantUnitTaxCents int64     `json:"want_unit_tax_cents"`
-		WantRateBP       int64     `json:"want_rate_bp"`
+		Name             string                  `json:"name"`
+		UnitPrice        float64                 `json:"unit_price"`
+		VariantPrice     *float64                `json:"variant_price"`
+		VariantTaxes     []accounting.AccountTax `json:"variant_taxes"`
+		Taxes            []accounting.AccountTax `json:"taxes"`
+		Included         bool                    `json:"included"`
+		WantUnitTTCCents int64                   `json:"want_unit_ttc_cents"`
+		WantUnitTaxCents int64                   `json:"want_unit_tax_cents"`
+		WantRateBP       int64                   `json:"want_rate_bp"`
 	}
 	if err := json.Unmarshal(raw, &cases); err != nil {
 		t.Fatal(err)
@@ -43,7 +44,7 @@ func TestPOSPricingFixture(t *testing.T) {
 			price := resolveUnitPrice(product, variant)
 			taxes := mergeTaxes(c.Taxes, c.VariantTaxes)
 			rate := effectiveRate(taxes)
-			subtotal, total := ComputeLineTotal(price, taxes, c.Included)
+			subtotal, total := accounting.ComputeLineTotal(price, taxes, c.Included)
 			gotTTC := int64(math.Round(total * 100))
 			gotTax := int64(math.Round((total - subtotal) * 100))
 			gotBP := int64(math.Round(rate * 10000))
@@ -62,8 +63,8 @@ func TestPOSPricingFixture(t *testing.T) {
 
 // mergeTaxes is variantLineTaxes without the database: the product's taxes,
 // then the variant's ones it doesn't already carry.
-func mergeTaxes(product, variant []SaleTax) []SaleTax {
-	out := append([]SaleTax{}, product...)
+func mergeTaxes(product, variant []accounting.AccountTax) []accounting.AccountTax {
+	out := append([]accounting.AccountTax{}, product...)
 	seen := map[uuid.UUID]bool{}
 	for _, t := range product {
 		seen[t.ID] = true
@@ -79,7 +80,7 @@ func mergeTaxes(product, variant []SaleTax) []SaleTax {
 
 // effectiveRate is the till's single rate for a line (its ticket's per-rate
 // groups): the percentage taxes, compounded across ranks.
-func effectiveRate(taxes []SaleTax) float64 {
+func effectiveRate(taxes []accounting.AccountTax) float64 {
 	var levels []taxLevel
 	for _, l := range taxLevels(taxes) {
 		if l.rate != 0 {
@@ -94,4 +95,35 @@ func effectiveRate(taxes []SaleTax) float64 {
 		return levels[0].rate
 	}
 	return f - 1
+}
+
+// Local copy of accounting's rank grouping for the fixture's rate math.
+type taxLevel struct {
+	rank        int
+	rate, fixed float64
+}
+
+func taxLevels(taxes []accounting.AccountTax) []taxLevel {
+	byRank := map[int]*taxLevel{}
+	level := func(rank int) *taxLevel {
+		l, ok := byRank[rank]
+		if !ok {
+			l = &taxLevel{rank: rank}
+			byRank[rank] = l
+		}
+		return l
+	}
+	for _, t := range taxes {
+		l := level(t.Rank)
+		if t.Kind == "fixed" {
+			l.fixed += t.Amount
+		} else {
+			l.rate += t.Rate
+		}
+	}
+	out := make([]taxLevel, 0, len(byRank))
+	for _, l := range byRank {
+		out = append(out, *l)
+	}
+	return out
 }

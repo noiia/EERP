@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"strings"
 	"testing"
-	"time"
 
 	"core/internal/company"
 	"core/internal/settings"
@@ -237,27 +236,20 @@ func TestAcceptLocks(t *testing.T) {
 		InvoiceID uuid.UUID `json:"invoice_id"`
 	}
 	must(t, json.Unmarshal(rec.Body.Bytes(), &resp))
-	t.Cleanup(func() { _, _ = f.db.Exec(ctx, `DELETE FROM sale_sequence WHERE tenant_id = $1`, f.in.TenantID) })
+	t.Cleanup(func() {
+		for _, table := range []string{"account_move_line_tax", "account_move_line", "account_move_recipient", "account_move", "account_payment", "account_sequence"} {
+			_, _ = f.db.Exec(ctx, `DELETE FROM `+table+` WHERE tenant_id = $1`, f.in.TenantID)
+		}
+	})
 	var price float64
-	var list *uuid.UUID
 	var locked *bool
-	must(t, f.db.QueryRow(ctx, `SELECT unit_price, price_list_id, price_locked FROM sale_line WHERE invoice_id = $1`, resp.InvoiceID).Scan(&price, &list, &locked))
-	if price != 70 || list == nil || *list != f.clientList || locked == nil || !*locked {
-		t.Errorf("invoice line %v from %v locked %v", price, list, locked)
+	must(t, f.db.QueryRow(ctx, `SELECT unit_price, price_locked FROM account_move_line WHERE move_id = $1`, resp.InvoiceID).Scan(&price, &locked))
+	if price != 70 || locked == nil || !*locked {
+		t.Errorf("move line price %v locked %v, want 70 locked", price, locked)
 	}
-	var mode *string
-	var delivery *time.Time
-	must(t, f.db.QueryRow(ctx, `SELECT pricing_date, delivery_date FROM invoice WHERE id = $1`, resp.InvoiceID).Scan(&mode, &delivery))
-	if mode == nil || *mode != "delivery" || delivery == nil {
-		t.Errorf("invoice pricing %v / %v, want the quote's", mode, delivery)
-	}
-	// Update prices on the draft invoice leaves the quoted line alone.
-	_, _ = f.db.Exec(ctx, `UPDATE price_list SET active = false WHERE id = $1`, f.clientList)
-	if rec := serveAs(t, f.w.RepriceInvoice, http.MethodPost, "", f.me, resp.InvoiceID.String()); rec.Code != http.StatusOK {
-		t.Fatalf("reprice invoice: %d %s", rec.Code, rec.Body.String())
-	}
-	must(t, f.db.QueryRow(ctx, `SELECT unit_price FROM sale_line WHERE invoice_id = $1`, resp.InvoiceID).Scan(&price))
-	if price != 70 {
-		t.Errorf("locked line re-priced to %v", price)
+	var originTable, originRef string
+	must(t, f.db.QueryRow(ctx, `SELECT origin_table, origin_ref FROM account_move WHERE id = $1`, resp.InvoiceID).Scan(&originTable, &originRef))
+	if originTable != "quote" || originRef == "" {
+		t.Errorf("move origin %q / %q, want quote / the quote number", originTable, originRef)
 	}
 }

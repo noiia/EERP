@@ -9,6 +9,7 @@ import (
 
 	"core/internal/auth"
 	"core/internal/settings"
+	"core/modules/accounting"
 	"core/modules/warehouse"
 	"core/orm"
 
@@ -20,13 +21,9 @@ import (
 // from today's price lists (as of its pricing day) and rolls its totals up
 // again. A document that is no longer a draft is left alone: its prices are
 // a commitment.
-func repriceDocument(ctx context.Context, tx *orm.Tx, k docKind, tenant, id uuid.UUID, now time.Time, taxIncluded bool) error {
-	if k.table == quoteKind.table {
-		return repriceQuote(ctx, tx, tenant, id, now, taxIncluded)
-	}
-	return repriceInvoice(ctx, tx, tenant, id, now, taxIncluded)
-}
-
+// repriceQuote re-prices every line of a DRAFT quote from today's price
+// lists (as of its pricing day) and rolls its totals up again. A quote that
+// is no longer a draft is left alone: its prices are a commitment.
 func repriceQuote(ctx context.Context, tx *orm.Tx, tenant, id uuid.UUID, now time.Time, taxIncluded bool) error {
 	quotes := orm.MustRepo[Quote](tx)
 	q, err := findOwned(ctx, quotes, id, tenant)
@@ -54,7 +51,7 @@ func repriceQuote(ctx context.Context, tx *orm.Tx, tenant, id uuid.UUID, now tim
 			continue // product gone: the line keeps its price
 		}
 		l.UnitPrice, l.PriceListID = price, list
-		l.Subtotal, l.Total = ComputeLineTotal(l.Quantity*l.UnitPrice, taxes[l.ID], taxIncluded)
+		l.Subtotal, l.Total = accounting.ComputeLineTotal(l.Quantity*l.UnitPrice, taxes[l.ID], taxIncluded)
 		if _, err := repo.Update(ctx, l, l.ID); err != nil {
 			return err
 		}
@@ -63,51 +60,6 @@ func repriceQuote(ctx context.Context, tx *orm.Tx, tenant, id uuid.UUID, now tim
 	subtotal, taxAmount, total := sumQuoteLines(lines)
 	q.Subtotal, q.TaxAmount, q.Total = &subtotal, &taxAmount, &total
 	_, err = quotes.Update(ctx, q, id)
-	return err
-}
-
-func repriceInvoice(ctx context.Context, tx *orm.Tx, tenant, id uuid.UUID, now time.Time, taxIncluded bool) error {
-	invoices := orm.MustRepo[Invoice](tx)
-	inv, err := findOwned(ctx, invoices, id, tenant)
-	if err != nil || inv.Status != "draft" {
-		return err
-	}
-	doc := docPricingOf(inv.CustomerID, inv.PricingDate, inv.DeliveryDate, now)
-	repo := orm.MustRepo[SaleLine](tx)
-	lines, err := repo.FindAll(ctx, orm.Cond("invoice_id = $1 AND tenant_id = $2", id, tenant))
-	if err != nil {
-		return err
-	}
-	ids, variants := make([]uuid.UUID, len(lines)), make([]uuid.UUID, len(lines))
-	for i, l := range lines {
-		ids[i], variants[i] = l.ID, l.VariantID
-	}
-	prices, err := loadPrices(ctx, tx, tenant, doc, variants)
-	if err != nil {
-		return err
-	}
-	taxes, err := saleLinesTaxes(ctx, tx, tenant, ids)
-	if err != nil {
-		return err
-	}
-	for i, l := range lines {
-		if l.PriceLocked != nil && *l.PriceLocked {
-			continue
-		}
-		price, list, ok := prices.line(l.VariantID, l.Quantity)
-		if !ok {
-			continue
-		}
-		l.UnitPrice, l.PriceListID = price, list
-		l.Subtotal, l.Total = ComputeLineTotal(l.Quantity*l.UnitPrice, taxes[l.ID], taxIncluded)
-		if _, err := repo.Update(ctx, l, l.ID); err != nil {
-			return err
-		}
-		lines[i] = l
-	}
-	subtotal, taxAmount, total := sumLines(lines)
-	inv.Subtotal, inv.TaxAmount, inv.Total = &subtotal, &taxAmount, &total
-	_, err = invoices.Update(ctx, inv, id)
 	return err
 }
 
@@ -190,8 +142,8 @@ func (h *WorkflowHandler) taxIncluded(ctx context.Context, identity auth.Identit
 	return included, nil
 }
 
-// reprice serves POST /api/v1/{quote|invoice}/:id/reprice ("Update prices").
-func (h *WorkflowHandler) reprice(c *echo.Context, k docKind) error {
+// reprice serves POST /api/v1/quote/:id/reprice ("Update prices").
+func (h *WorkflowHandler) reprice(c *echo.Context) error {
 	ctx := c.Request().Context()
 	identity := auth.MustIdentity(ctx)
 	id, err := pathID(c)
@@ -199,38 +151,34 @@ func (h *WorkflowHandler) reprice(c *echo.Context, k docKind) error {
 		return reply(c, err)
 	}
 	err = orm.Transact(ctx, h.db, func(tx *orm.Tx) error {
-		s, err := status(ctx, tx, k, identity.TenantID, id)
+		s, err := status(ctx, tx, quoteKind, identity.TenantID, id)
 		if err != nil {
 			return err
 		}
 		if s != "draft" {
-			return refuse(http.StatusConflict, "NOT_DRAFT", fmt.Sprintf("Only a draft %s can have its prices updated.", k.label))
+			return refuse(http.StatusConflict, "NOT_DRAFT", "Only a draft quote can have its prices updated.")
 		}
 		included, err := h.taxIncluded(ctx, identity)
 		if err != nil {
 			return err
 		}
-		return repriceDocument(ctx, tx, k, identity.TenantID, id, time.Now(), included)
+		return repriceQuote(ctx, tx, identity.TenantID, id, time.Now(), included)
 	})
 	if err != nil {
 		return reply(c, err)
 	}
-	return h.answer(c, k, identity.TenantID, id, nil)
+	return h.answer(c, quoteKind, identity.TenantID, id, nil)
 }
 
 // RepriceQuote handles POST /api/v1/quote/:id/reprice.
-func (h *WorkflowHandler) RepriceQuote(c *echo.Context) error { return h.reprice(c, quoteKind) }
-
-// RepriceInvoice handles POST /api/v1/invoice/:id/reprice.
-func (h *WorkflowHandler) RepriceInvoice(c *echo.Context) error { return h.reprice(c, invoiceKind) }
+func (h *WorkflowHandler) RepriceQuote(c *echo.Context) error { return h.reprice(c) }
 
 // pricingSnapshot is a document's pricing inputs as one comparable string
 // ("" when it doesn't exist).
-func pricingSnapshot(ctx context.Context, ex orm.Executor, k docKind, tenant, id uuid.UUID) (string, error) {
+func pricingSnapshot(ctx context.Context, ex orm.Executor, tenant, id uuid.UUID) (string, error) {
 	var snap string
-	// #nosec G201 — table names come from docKind constants.
-	err := ex.QueryRow(ctx, fmt.Sprintf(`SELECT concat_ws('|', customer_id::text, delivery_date::text, COALESCE(pricing_date, 'now'))
-		FROM %s WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`, k.table), id, tenant).Scan(&snap)
+	err := ex.QueryRow(ctx, `SELECT concat_ws('|', customer_id::text, delivery_date::text, COALESCE(pricing_date, 'now'))
+		FROM quote WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`, id, tenant).Scan(&snap)
 	if errors.Is(err, orm.ErrNotFound) {
 		return "", nil
 	}
@@ -304,7 +252,7 @@ func retaxQuote(ctx context.Context, tx *orm.Tx, tenant, id uuid.UUID, taxInclud
 				return err
 			}
 		}
-		l.Subtotal, l.Total = ComputeLineTotal(l.Quantity*l.UnitPrice, taxes, taxIncluded)
+		l.Subtotal, l.Total = accounting.ComputeLineTotal(l.Quantity*l.UnitPrice, taxes, taxIncluded)
 		if _, err := repo.Update(ctx, l, l.ID); err != nil {
 			return err
 		}

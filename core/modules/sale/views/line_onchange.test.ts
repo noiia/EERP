@@ -18,8 +18,8 @@ describe('line on_change preview', () => {
     expect(await previewLine(draft, ctx, 'invoice_id')).toBeUndefined()
   })
 
-  it.each(['sale_line', 'quote_line'])('%s reloads on variant, quantity, unit and chosen taxes', (entity) => {
-    expect(behaviorRegistry.onChangeFor(entity).find((h) => h.name === `${entity}.preview`)?.onChange).toEqual([
+  it('quote_line reloads on variant, quantity, unit and chosen taxes', () => {
+    expect(behaviorRegistry.onChangeFor('quote_line').find((h) => h.name === 'quote_line.preview')?.onChange).toEqual([
       'variant_id',
       'quantity',
       'uom_id',

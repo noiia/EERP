@@ -47,6 +47,7 @@ import (
 	"core/internal/types"
 	"core/internal/version"
 	"core/internal/website"
+	"core/modules/accounting"
 	_ "core/modules/all"
 	authmodule "core/modules/auth"
 	contactmodule "core/modules/contact"
@@ -1287,39 +1288,6 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	// Code cron run limits (ADR-046): settings:cron:read|write, route-derived.
 	cron.MountLimits(settingsGroup, settings.NewRepository(app.DB))
 
-	// ── sale: sale_line Create/Update/Delete overrides ───────────────────────
-	// Unlike crminheritdemo/warehouse above, THREE verbs are overridden here
-	// (GET stays generic) — every mutation needs to resolve the line's variant
-	// into a product-price/tax/unit snapshot and roll the invoice's totals back
-	// up. See modules/sale/handler.go.
-	saleLineHandler := sale.NewHandler(
-		app.DB,
-		orm.MustRepo[sale.SaleLine](app.DB),
-		orm.MustRepo[sale.Invoice](app.DB),
-		orm.MustRepo[warehouse.ProductVariant](app.DB),
-		orm.MustRepo[warehouse.Product](app.DB),
-		orm.MustRepo[sale.SaleTax](app.DB),
-		orm.MustRepo[sale.SaleLineTax](app.DB),
-		orm.MustRepo[sale.ProductTax](app.DB),
-		orm.MustRepo[warehouse.ProductUoms](app.DB),
-		settings.NewRepository(app.DB),
-		companyRepo,
-	).WithPriceLists(app.DB)
-	saleLineGroup := srv.Echo().Group("/api/v1/sale_line", jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
-	saleLineGroup.POST("", saleLineHandler.Create)
-	saleLineGroup.PUT("/:id", saleLineHandler.Update)
-	saleLineGroup.DELETE("/:id", saleLineHandler.Delete)
-	// The line form's on_change preview (onchange.go): writes nothing.
-	saleLineGroup.POST("/:id/onchange", saleLineHandler.OnChange)
-
-	// ── sale: sale_line_tax Create/Delete overrides ──────────────────────────
-	// Tagging/untagging a tax onto a sale_line recomputes that line's own
-	// Total, then the invoice's rollup — GET stays generic. See
-	// modules/sale/handler.go's CreateLineTax/DeleteLineTax.
-	saleLineTaxGroup := srv.Echo().Group("/api/v1/sale_line_tax", jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
-	saleLineTaxGroup.POST("", saleLineHandler.CreateLineTax)
-	saleLineTaxGroup.DELETE("/:id", saleLineHandler.DeleteLineTax)
-
 	// ── auth: role_view_permission[_right] Create/Update/Delete overrides ───
 	// Wires the Rights UI (Settings → Users → Roles → a view's rights) into
 	// REAL enforcement — see modules/auth/handler.go's RightsHandler doc
@@ -1340,11 +1308,11 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	roleViewPermRightGroup.DELETE("/:id", rightsHandler.DeleteRight)
 
 	// ── sale: quote_line Create/Update/Delete overrides ──────────────────────
-	// Same reasoning as sale_line above, scoped to Quote/QuoteLine instead of
-	// Invoice/SaleLine. See modules/sale/quote_handler.go.
-	// Quote/invoice workflow (modules/sale/workflow.go): the number comes from
-	// the per-company yearly sequence on create and never changes; a document
-	// with no line stays a draft; confirm/send/accept are server-side steps.
+	// Quote lines: see modules/sale/quote_handler.go.
+	// Quote workflow (modules/sale/workflow.go): the number comes from the
+	// per-company yearly sequence on create and never changes; a quote with
+	// no line stays a draft; confirm/send/accept are server-side steps.
+	// Accepting issues an accounting out_invoice move.
 	var pdfs sale.PDFSource
 	if reportsHandler != nil {
 		pdfs = reportsHandler
@@ -1353,22 +1321,15 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	gate := moduleRuntime.ActiveGateMiddleware()
 	srv.Echo().POST("/api/v1/quote", handlers["quote"].Create, jwtMw, permMw, gate, saleWorkflow.NumberQuote)
 	srv.Echo().PUT("/api/v1/quote/:id", handlers["quote"].Update, jwtMw, permMw, gate, saleWorkflow.GuardQuote)
-	srv.Echo().POST("/api/v1/invoice", handlers["invoice"].Create, jwtMw, permMw, gate, saleWorkflow.NumberInvoice)
-	srv.Echo().PUT("/api/v1/invoice/:id", handlers["invoice"].Update, jwtMw, permMw, gate, saleWorkflow.GuardInvoice)
 	srv.Echo().POST("/api/v1/quote/:id/confirm", saleWorkflow.ConfirmQuote, jwtMw, permMw, gate)
 	srv.Echo().POST("/api/v1/quote/:id/send", saleWorkflow.SendQuote, jwtMw, permMw, gate)
 	srv.Echo().POST("/api/v1/quote/:id/accept", saleWorkflow.AcceptQuote, jwtMw, permMw, gate)
-	srv.Echo().POST("/api/v1/invoice/:id/confirm", saleWorkflow.ConfirmInvoice, jwtMw, permMw, gate)
-	srv.Echo().POST("/api/v1/invoice/:id/send", saleWorkflow.SendInvoice, jwtMw, permMw, gate)
 	srv.Echo().POST("/api/v1/quote/:id/reprice", saleWorkflow.RepriceQuote, jwtMw, permMw, gate)
 	srv.Echo().POST("/api/v1/quote/:id/recalculate", saleWorkflow.RecalculateQuote, jwtMw, permMw, gate)
 	srv.Echo().POST("/api/v1/quote/:id/tax_check", saleWorkflow.TaxCheckQuote, jwtMw, permMw, gate)
 	srv.Echo().GET("/api/v1/quote/:id/taxes", saleWorkflow.TaxesQuote, jwtMw, permMw, gate)
-	srv.Echo().GET("/api/v1/invoice/:id/taxes", saleWorkflow.TaxesInvoice, jwtMw, permMw, gate)
-	// The quote/invoice forms' Customer on_change (customer_onchange.go): writes nothing.
+	// The quote form's Customer on_change (customer_onchange.go): writes nothing.
 	srv.Echo().POST("/api/v1/quote/:id/onchange", saleWorkflow.OnChangeCustomer, jwtMw, permMw, gate)
-	srv.Echo().POST("/api/v1/invoice/:id/onchange", saleWorkflow.OnChangeCustomer, jwtMw, permMw, gate)
-	srv.Echo().POST("/api/v1/invoice/:id/reprice", saleWorkflow.RepriceInvoice, jwtMw, permMw, gate)
 	// Price lists (#112): item consistency, and a list's first client moves it
 	// from the general default priority (10) to the client default (20).
 	priceLists := sale.NewPriceListHandler(app.DB)
@@ -1382,8 +1343,7 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 		orm.MustRepo[sale.Quote](app.DB),
 		orm.MustRepo[warehouse.ProductVariant](app.DB),
 		orm.MustRepo[warehouse.Product](app.DB),
-		orm.MustRepo[sale.ProductTax](app.DB),
-		orm.MustRepo[sale.SaleTax](app.DB),
+		orm.MustRepo[accounting.AccountTax](app.DB),
 		orm.MustRepo[warehouse.ProductUoms](app.DB),
 	).WithPriceLists(app.DB)
 	quoteLineGroup := srv.Echo().Group("/api/v1/quote_line", jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
@@ -1392,10 +1352,54 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	quoteLineGroup.DELETE("/:id", quoteLineHandler.Delete)
 	// The line form's on_change preview (onchange.go): writes nothing.
 	quoteLineGroup.POST("/:id/onchange", quoteLineHandler.OnChange)
-	// quote_line_tax: same recompute cascade as sale_line_tax above.
+	// quote_line_tax: tagging/untagging recomputes the line and quote.
 	quoteLineTaxGroup := srv.Echo().Group("/api/v1/quote_line_tax", jwtMw, permMw, moduleRuntime.ActiveGateMiddleware())
 	quoteLineTaxGroup.POST("", quoteLineHandler.CreateLineTax)
 	quoteLineTaxGroup.DELETE("/:id", quoteLineHandler.DeleteLineTax)
+
+	// ── accounting: account_move guards + account_move_line(_tax) overrides ──
+	// Move create/update go through the generic CRUD wrapped by
+	// InitializeOnCreate/GuardOnUpdate (server-owned fields, draft start,
+	// active company); delete is draft-only. Line mutations resolve the
+	// variant snapshot, inherit product taxes by move direction and roll the
+	// move's amount_* totals up, in one transaction. account_move_recipient,
+	// account_tax, account_product_tax and account_product_supplier_tax stay
+	// generic. See modules/accounting/handler.go.
+	accountingHandler := accounting.NewHandler(app.DB, settings.NewRepository(app.DB), companyRepo)
+	srv.Echo().POST("/api/v1/account_move", handlers["account_move"].Create, jwtMw, permMw, gate, accountingHandler.InitializeOnCreate)
+	srv.Echo().PUT("/api/v1/account_move/:id", handlers["account_move"].Update, jwtMw, permMw, gate, accountingHandler.GuardOnUpdate)
+	srv.Echo().DELETE("/api/v1/account_move/:id", accountingHandler.DeleteMove, jwtMw, permMw, gate)
+	accountMoveLineGroup := srv.Echo().Group("/api/v1/account_move_line", jwtMw, permMw, gate)
+	accountMoveLineGroup.POST("", accountingHandler.CreateMoveLine)
+	accountMoveLineGroup.PUT("/:id", accountingHandler.UpdateMoveLine)
+	accountMoveLineGroup.DELETE("/:id", accountingHandler.DeleteMoveLine)
+	accountMoveLineTaxGroup := srv.Echo().Group("/api/v1/account_move_line_tax", jwtMw, permMw, gate)
+	accountMoveLineTaxGroup.POST("", accountingHandler.CreateMoveLineTax)
+	accountMoveLineTaxGroup.DELETE("/:id", accountingHandler.DeleteMoveLineTax)
+	// Move workflow (modules/accounting/workflow.go): post/cancel/send/
+	// reprice/reverse are server-side steps; numbering happens at post.
+	var accountingPdfs accounting.PDFSource
+	if reportsHandler != nil {
+		accountingPdfs = reportsHandler
+	}
+	// Sale's price lists price draft out-moves on reprice/post; accounting
+	// must not import sale, so the pricer is registered here instead.
+	accounting.RegisterLinePricer(sale.NewLinePricer())
+	accountingWorkflow := accounting.NewWorkflowHandler(app.DB, companyRepo, settings.NewRepository(app.DB), accountingPdfs)
+	srv.Echo().POST("/api/v1/account_move/:id/post", accountingWorkflow.Post, jwtMw, permMw, gate)
+	srv.Echo().POST("/api/v1/account_move/:id/cancel", accountingWorkflow.Cancel, jwtMw, permMw, gate)
+	srv.Echo().POST("/api/v1/account_move/:id/send", accountingWorkflow.Send, jwtMw, permMw, gate)
+	srv.Echo().POST("/api/v1/account_move/:id/reprice", accountingWorkflow.Reprice, jwtMw, permMw, gate)
+	srv.Echo().POST("/api/v1/account_move/:id/reverse", accountingWorkflow.Reverse, jwtMw, permMw, gate)
+	// Payments (modules/accounting/payment.go): create checks the move is
+	// posted and the amount fits the residual; PUT and restore are
+	// refused (405 IMMUTABLE) and DELETE recomputes the move, refused on
+	// a cancelled move. GET stays generic.
+	accountPaymentGroup := srv.Echo().Group("/api/v1/account_payment", jwtMw, permMw, gate)
+	accountPaymentGroup.POST("", accountingHandler.CreatePayment)
+	accountPaymentGroup.PUT("/:id", accountingHandler.RejectPaymentUpdate)
+	accountPaymentGroup.DELETE("/:id", accountingHandler.DeletePayment)
+	accountPaymentGroup.POST("/:id/restore", accountingHandler.RejectPaymentRestore)
 
 	// ── propertymanagement: property_management GET + equipment-status
 	// Create + rent-receipt Delete override ──────────────────────────────────
@@ -1411,12 +1415,13 @@ func (a *App) mountRoutes(moduleRuntime *module.Registry) error {
 	// snapshot field on a receipt is meant to stay editable after the fact.
 	// See modules/propertymanagement/handler.go.
 	propertyManagementHandler := propertymanagement.NewHandler(
+		app.DB,
 		orm.MustRepo[propertymanagement.PropertyManagement](app.DB),
 		orm.MustRepo[propertymanagement.PropertyManagementEquipment](app.DB),
 		orm.MustRepo[propertymanagement.PropertyManagementEquipmentStatus](app.DB),
 		orm.MustRepo[propertymanagement.PropertyManagementBillingLine](app.DB),
 		orm.MustRepo[propertymanagement.PropertyManagementBillingLineTax](app.DB),
-		orm.MustRepo[sale.SaleTax](app.DB),
+		orm.MustRepo[accounting.AccountTax](app.DB),
 		orm.MustRepo[propertymanagement.PropertyManagementRentReceipt](app.DB),
 		orm.MustRepo[propertymanagement.PropertyManagementRentReceiptLine](app.DB),
 		orm.MustRepo[warehouse.ProductUoms](app.DB),

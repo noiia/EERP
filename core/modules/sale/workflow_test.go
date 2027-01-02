@@ -13,6 +13,8 @@ import (
 	"core/internal/company"
 	"core/internal/settings"
 	"core/internal/testdb"
+	"core/modules/accounting"
+	_ "core/modules/accounting"
 	_ "core/modules/auth"
 	_ "core/modules/chatter"
 	_ "core/modules/company"
@@ -59,12 +61,12 @@ func newWorkflowFixture(t *testing.T) workflowFixture {
 	t.Helper()
 	ctx := context.Background()
 	app := testdb.Open(t)
-	testdb.MigrateModules(t, app, "auth", "company", "settings", "contact", "mail", "chatter", "warehouse", "sale")
+	testdb.MigrateModules(t, app, "auth", "company", "settings", "contact", "mail", "chatter", "warehouse", "accounting", "sale")
 	tenant, user := uuid.New(), uuid.New()
 	t.Cleanup(func() {
 		for _, table := range []string{
-			"chatter_message", "quote_recipient", "invoice_recipient", "sale_line_tax", "quote_line_tax", "sale_line", "quote_line",
-			"invoice", "quote", "variant_tax", "product_tax", "sale_tax", "product_variant", "product",
+			"chatter_message", "quote_recipient", "quote_line_tax", "quote_line",
+			"quote", "variant_tax", "account_move_line_tax", "account_move_line", "account_move_recipient", "account_move", "account_payment", "account_sequence", "account_product_tax", "account_tax", "product_variant", "product",
 			"sale_sequence", "contact", "mail_outbox", "app_settings", "company", "users",
 		} {
 			_, _ = app.DB.Exec(ctx, `DELETE FROM `+table+` WHERE tenant_id = $1`, tenant)
@@ -95,7 +97,7 @@ func (f workflowFixture) quote(t *testing.T, status, customerEmail string, custo
 	if err != nil {
 		t.Fatal(err)
 	}
-	vat, err := orm.MustRepo[SaleTax](f.db).Create(ctx, SaleTax{TenantID: f.identity.TenantID, Name: "VAT 20%", Kind: "percentage", Rate: 0.2})
+	vat, err := orm.MustRepo[accounting.AccountTax](f.db).Create(ctx, accounting.AccountTax{TenantID: f.identity.TenantID, Name: "VAT 20%", Kind: "percentage", Rate: 0.2})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +109,7 @@ func (f workflowFixture) quote(t *testing.T, status, customerEmail string, custo
 		if err != nil {
 			t.Fatal(err)
 		}
-		must(t, linkQuoteLineTaxes(ctx, f.db, f.identity.TenantID, line.ID, []SaleTax{vat}))
+		must(t, linkQuoteLineTaxes(ctx, f.db, f.identity.TenantID, line.ID, []accounting.AccountTax{vat}))
 	}
 	return q
 }
@@ -179,10 +181,6 @@ func TestNextNumber(t *testing.T) {
 		return n
 	}
 
-	// A number typed before sequences existed is never handed out again.
-	if _, err := f.db.Exec(ctx, `INSERT INTO invoice (tenant_id, number, status) VALUES ($1, 'INV-2026-0041', 'draft')`, tenant); err != nil {
-		t.Fatal(err)
-	}
 	tests := []struct {
 		name string
 		got  string
@@ -191,7 +189,6 @@ func TestNextNumber(t *testing.T) {
 		{"first quote of the year", next(coA, sequenceQuote, jan), "Q-2026-0001"},
 		{"the next one", next(coA, sequenceQuote, jan), "Q-2026-0002"},
 		{"another company has its own sequence", next(coB, sequenceQuote, jan), "Q-2026-0001"},
-		{"invoices start after the typed one", next(coA, sequenceInvoice, jan), "INV-2026-0042"},
 		{"a new year restarts", next(coA, sequenceQuote, jan.AddDate(1, 0, 0)), "Q-2027-0001"},
 		{"and keeps counting", next(coA, sequenceQuote, jan.AddDate(1, 0, 0)), "Q-2027-0002"},
 	}
@@ -206,7 +203,7 @@ func TestNextNumber(t *testing.T) {
 	if got := next(coA, sequenceQuote, jan); got != "Q-2026-0003" {
 		t.Errorf("company A's third quote = %q, want Q-2026-0003", got)
 	}
-	if _, err := nextNumber(ctx, f.db, tenant, coA, "order", jan); err == nil {
+	if _, err := nextNumber(ctx, f.db, tenant, coA, "invoice", jan); err == nil {
 		t.Error("an unknown sequence kind must fail")
 	}
 }
@@ -305,11 +302,22 @@ func TestSendQuote_Refusals(t *testing.T) {
 	})
 }
 
-func TestAcceptQuote_ConvertsAtQuotedPrices(t *testing.T) {
+func TestAcceptQuote_CreatesAccountMove(t *testing.T) {
 	f := newWorkflowFixture(t)
 	ctx := context.Background()
+	product, err := orm.MustRepo[warehouse.Product](f.db).Create(ctx, warehouse.Product{TenantID: f.identity.TenantID, Name: "Desk", UnitPrice: 90})
+	must(t, err)
+	variant, err := orm.MustRepo[warehouse.ProductVariant](f.db).Create(ctx, warehouse.ProductVariant{TenantID: f.identity.TenantID, ProductID: product.ID, Name: "Oak desk"})
+	must(t, err)
+	f.variant = variant.ID
 	customer := f.contact(t, "Ada", "ada@example.test")
 	q := f.quote(t, "sent", "ada@example.test", &customer, 2)
+	// Accept folds taxes from the product's account_product_tax links.
+	var vatID uuid.UUID
+	must(t, f.db.QueryRow(ctx, `SELECT id FROM account_tax WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 1`, f.identity.TenantID).Scan(&vatID))
+	if _, err := orm.MustRepo[accounting.AccountProductTax](f.db).Create(ctx, accounting.AccountProductTax{TenantID: f.identity.TenantID, ProductID: product.ID, TaxID: vatID}); err != nil {
+		t.Fatal(err)
+	}
 	f.recipient(t, q.ID, f.contact(t, "Bob", "bob@example.test"))
 
 	rec := serveAs(t, f.h.AcceptQuote, http.MethodPost, "", f.identity, q.ID.String())
@@ -324,24 +332,31 @@ func TestAcceptQuote_ConvertsAtQuotedPrices(t *testing.T) {
 	if resp.Record["status"] != "accepted" {
 		t.Errorf("quote status = %v, want accepted", resp.Record["status"])
 	}
-	inv, err := findOwned(ctx, orm.MustRepo[Invoice](f.db), resp.InvoiceID, f.identity.TenantID)
+	move, err := findOwned(ctx, orm.MustRepo[accounting.AccountMove](f.db), resp.InvoiceID, f.identity.TenantID)
 	must(t, err)
-	if inv.Status != "draft" || inv.QuoteID == nil || *inv.QuoteID != q.ID || inv.CustomerName != "Ada" || len(inv.Number) == 0 || inv.Number[:4] != "INV-" {
-		t.Errorf("invoice = %+v", inv)
+	if move.State != "draft" || move.MoveType != "out_invoice" || move.OriginTable != "quote" ||
+		move.OriginID == nil || *move.OriginID != q.ID || move.OriginRef != q.Number ||
+		move.PartnerName != "Ada" || move.CompanyID == uuid.Nil {
+		t.Errorf("move = %+v, want draft out_invoice from quote %s", move, q.ID)
 	}
-	lines, err := orm.MustRepo[SaleLine](f.db).FindAll(ctx, orm.Cond("invoice_id = $1", inv.ID))
+	lines, err := orm.MustRepo[accounting.AccountMoveLine](f.db).FindAll(ctx, orm.Cond("move_id = $1", move.ID))
 	must(t, err)
-	if len(lines) != 2 || lines[0].UnitPrice != 100 || lines[0].Quantity != 2 {
-		t.Errorf("invoice lines = %+v, want the quote's 2 lines at 2 × 100", lines)
+	if len(lines) != 2 {
+		t.Fatalf("move lines = %+v, want the quote's 2 lines", lines)
+	}
+	for _, l := range lines {
+		if l.UnitPrice != 100 || l.Quantity != 2 || l.PriceLocked == nil || !*l.PriceLocked {
+			t.Errorf("line = %+v, want quoted price 100 locked", l)
+		}
 	}
 	// 2 lines of 2 × 100 + 20%: 400 excl. tax, 480 incl.
-	if inv.Subtotal == nil || *inv.Subtotal != 400 || inv.Total == nil || *inv.Total != 480 {
-		t.Errorf("invoice totals = %v / %v, want 400 / 480", inv.Subtotal, inv.Total)
+	if move.AmountUntaxed == nil || *move.AmountUntaxed != 400 || move.AmountTotal == nil || *move.AmountTotal != 480 {
+		t.Errorf("move totals = %v / %v, want 400 / 480", ptrVal(move.AmountUntaxed), ptrVal(move.AmountTotal))
 	}
 	var recipients int
-	must(t, f.db.QueryRow(ctx, `SELECT count(*) FROM invoice_recipient WHERE invoice_id = $1`, inv.ID).Scan(&recipients))
+	must(t, f.db.QueryRow(ctx, `SELECT count(*) FROM account_move_recipient WHERE move_id = $1`, move.ID).Scan(&recipients))
 	if recipients != 1 {
-		t.Errorf("invoice recipients = %d, want the quote's 1", recipients)
+		t.Errorf("move recipients = %d, want the quote's 1", recipients)
 	}
 	// Accepting twice is refused.
 	if rec := serveAs(t, f.h.AcceptQuote, http.MethodPost, "", f.identity, q.ID.String()); rec.Code != http.StatusConflict {
@@ -349,19 +364,23 @@ func TestAcceptQuote_ConvertsAtQuotedPrices(t *testing.T) {
 	}
 }
 
-// Accepting copies the quote lines' taxes onto the invoice lines; a product
-// whose taxes changed since the quote is named in a log on the invoice.
-func TestAcceptQuote_KeepsQuotedTaxesAndWarnsOnChange(t *testing.T) {
+// Accepting folds each line's taxes from the product's current
+// account_product_tax links, not the taxes quoted at quote time.
+func TestAcceptQuote_FoldsProductTaxes(t *testing.T) {
 	f := newWorkflowFixture(t)
 	ctx := context.Background()
 	product, err := orm.MustRepo[warehouse.Product](f.db).Create(ctx, warehouse.Product{TenantID: f.identity.TenantID, Name: "Desk", UnitPrice: 100})
 	must(t, err)
 	variant, err := orm.MustRepo[warehouse.ProductVariant](f.db).Create(ctx, warehouse.ProductVariant{TenantID: f.identity.TenantID, ProductID: product.ID, Name: "Oak desk"})
 	must(t, err)
-	f.variant = variant.ID // no taxes today, VAT on the quote
-	q := f.quote(t, "sent", "ada@example.test", nil, 1)
+	f.variant = variant.ID
+	eco, err := orm.MustRepo[accounting.AccountTax](f.db).Create(ctx, accounting.AccountTax{TenantID: f.identity.TenantID, Name: "Eco", Kind: "fixed", Amount: 0.05})
+	must(t, err)
+	if _, err := orm.MustRepo[accounting.AccountProductTax](f.db).Create(ctx, accounting.AccountProductTax{TenantID: f.identity.TenantID, ProductID: product.ID, TaxID: eco.ID}); err != nil {
+		t.Fatal(err)
+	}
+	q := f.quote(t, "sent", "ada@example.test", nil, 1) // quote line taxed VAT 20%
 
-	// Asked first, for the accept confirmation.
 	check := serveAs(t, f.h.TaxCheckQuote, http.MethodPost, "", f.identity, q.ID.String())
 	if check.Code != http.StatusOK || !strings.Contains(check.Body.String(), `"changed":["Oak desk"]`) {
 		t.Errorf("tax check = %d %s, want the changed line", check.Code, check.Body.String())
@@ -376,16 +395,15 @@ func TestAcceptQuote_KeepsQuotedTaxesAndWarnsOnChange(t *testing.T) {
 	}
 	must(t, json.Unmarshal(rec.Body.Bytes(), &resp))
 	var links int
-	must(t, f.db.QueryRow(ctx, `SELECT count(*) FROM sale_line_tax x JOIN sale_line l ON l.id = x.sale_line_id
-		WHERE l.invoice_id = $1 AND x.deleted_at IS NULL`, resp.InvoiceID).Scan(&links))
+	must(t, f.db.QueryRow(ctx, `SELECT count(*) FROM account_move_line_tax x JOIN account_move_line l ON l.id = x.move_line_id
+		WHERE l.move_id = $1 AND x.deleted_at IS NULL AND x.tax_id = $2`, resp.InvoiceID, eco.ID).Scan(&links))
 	if links != 1 {
-		t.Errorf("invoice line tax links = %d, want the quote's 1", links)
+		t.Errorf("move line eco links = %d, want the product's 1", links)
 	}
-	var body string
-	must(t, f.db.QueryRow(ctx, `SELECT body FROM chatter_message WHERE table_name = 'invoice' AND record_id = $1 AND kind = 'log'`,
-		resp.InvoiceID).Scan(&body))
-	if !strings.Contains(body, "Oak desk") {
-		t.Errorf("chatter log = %q, want the changed line named", body)
+	move, err := findOwned(ctx, orm.MustRepo[accounting.AccountMove](f.db), resp.InvoiceID, f.identity.TenantID)
+	must(t, err)
+	if move.AmountTotal == nil || *move.AmountTotal != 200.05 {
+		t.Errorf("move total = %v, want 200.05 (2 × 100 + 0.05 fixed)", move.AmountTotal)
 	}
 }
 
@@ -413,4 +431,11 @@ func TestRecalculateQuote(t *testing.T) {
 	if rec := serveAs(t, f.h.RecalculateQuote, http.MethodPost, "", f.identity, uuid.NewString()); rec.Code != http.StatusNotFound {
 		t.Errorf("unknown quote = %d, want 404", rec.Code)
 	}
+}
+
+func ptrVal(p *float64) any {
+	if p == nil {
+		return nil
+	}
+	return *p
 }

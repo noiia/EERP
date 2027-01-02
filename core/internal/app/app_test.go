@@ -176,7 +176,7 @@ func TestApp_Routes(t *testing.T) {
 		{http.MethodGet, "/api/v1/users", nil, http.StatusOK},
 		{http.MethodGet, "/api/v1/roles", nil, http.StatusOK},
 		{http.MethodGet, "/api/v1/crm", nil, http.StatusOK},
-		{http.MethodGet, "/api/v1/invoice", nil, http.StatusOK},
+		{http.MethodGet, "/api/v1/account_move", nil, http.StatusOK},
 		{http.MethodGet, "/api/v1/quote", nil, http.StatusOK},
 		{http.MethodGet, "/api/v1/price_list", nil, http.StatusOK},
 		{http.MethodPost, "/api/v1/price_list_item", map[string]any{"price_list_id": uuid.NewString(), "product_id": uuid.NewString(), "kind": "x", "price": 1, "min_quantity": 0}, http.StatusUnprocessableEntity}, // ValidateItem

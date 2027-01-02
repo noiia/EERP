@@ -5,10 +5,11 @@ import {
   type ReportSectionNode,
 } from '@eerp/core-front'
 
-// The components sale.quote and sale.invoice share. Both reports extend the
-// engine's defaultReport ('core.default'): the letterhead header (company logo
-// + address) and footer come from there, so neither prints its own issuer
-// block or logo any more — only what the document itself says.
+// Components shared by sale.quote and accounting.invoice. Both reports
+// extend the engine's defaultReport ('core.default'): the letterhead
+// header (company logo + address) and footer come from there, so neither
+// prints its own issuer block or logo any more — only what the document
+// itself says.
 
 /** The document's date and number, top right under the letterhead. */
 export const documentMeta: ReportSectionNode = {

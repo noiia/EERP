@@ -24,7 +24,7 @@ func TestBoundBodies_JSONKeysMatchColumns(t *testing.T) {
 		cron.Cron{},
 		auth.RoleViewPermission{}, auth.RoleViewPermissionRight{},
 		crminheritdemo.CRM{},
-		sale.SaleLine{}, sale.SaleLineTax{}, sale.QuoteLine{},
+		sale.QuoteLine{}, sale.QuoteLineTax{},
 		warehouse.ProductVariant{},
 		propertymanagement.PropertyManagementEquipmentStatus{},
 		propertymanagement.PropertyManagementBillingLine{},

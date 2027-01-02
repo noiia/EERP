@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { HeaderButtonDescriptor } from './descriptor'
 import { headerButtonRegistry, registerHeaderButtonAction, type HeaderButtonContext } from './header-button-actions'
 import { HeaderButtonContainer } from './header-button-container'
@@ -312,6 +312,61 @@ describe('HeaderButtonContainer', () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Close session' }))
       fireEvent.click(await screen.findByRole('button', { name: 'Confirm' }))
       await waitFor(() => expect(handler).toHaveBeenCalledTimes(1))
+    })
+  })
+
+  describe('promptForm', () => {
+    const payButton: HeaderButtonDescriptor = { name: 'accounting.registerPayment', label: 'Register payment' }
+    it('opens an editable dialog seeded from initial and resolves the confirmed values', async () => {
+      const answered = vi.fn()
+      registerHeaderButtonAction({
+        entity: 'account_move',
+        name: 'accounting.registerPayment',
+        handler: async (ctx) =>
+          answered(
+            await ctx.promptForm!({
+              title: 'Register payment',
+              initial: { amount: 120, method: 'transfer', reference: '' },
+              fields: [
+                { name: 'amount', label: 'Amount', type: 'number', required: true },
+                { name: 'method', label: 'Method', type: 'selection', options: ['cash', 'transfer'], required: true },
+                { name: 'reference', label: 'Reference', type: 'text' },
+              ],
+            }),
+          ),
+      })
+      render(
+        <HeaderButtonContainer entity="account_move" buttons={[payButton]} recordId="m1" draft={{}} onFieldsCommit={vi.fn()} />,
+      )
+      fireEvent.click(screen.getByRole('button', { name: 'Register payment' }))
+      const dialog = await screen.findByRole('dialog')
+      expect(within(dialog).getByLabelText(/Amount/)).toHaveValue(120)
+      fireEvent.change(within(dialog).getByLabelText(/Amount/), { target: { value: '75' } })
+      fireEvent.change(within(dialog).getByLabelText('Reference'), { target: { value: 'PO-9' } })
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }))
+      await waitFor(() => expect(answered).toHaveBeenCalledWith({ amount: 75, method: 'transfer', reference: 'PO-9' }))
+    })
+
+    it('resolves null on Cancel', async () => {
+      const answered = vi.fn()
+      registerHeaderButtonAction({
+        entity: 'account_move',
+        name: 'accounting.registerPayment',
+        handler: async (ctx) =>
+          answered(
+            await ctx.promptForm!({
+              title: 'Register payment',
+              fields: [{ name: 'amount', label: 'Amount', type: 'number', required: true }],
+              initial: { amount: 10 },
+            }),
+          ),
+      })
+      render(
+        <HeaderButtonContainer entity="account_move" buttons={[payButton]} recordId="m1" draft={{}} onFieldsCommit={vi.fn()} />,
+      )
+      fireEvent.click(screen.getByRole('button', { name: 'Register payment' }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
+      await waitFor(() => expect(answered).toHaveBeenCalledWith(null))
     })
   })
 })

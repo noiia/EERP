@@ -6,6 +6,7 @@
 package all
 
 import (
+	_ "core/modules/accounting"
 	_ "core/modules/appstore"
 	_ "core/modules/attachments"
 	_ "core/modules/auth"

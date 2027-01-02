@@ -79,7 +79,7 @@ function formatPropertyAddress(draft: Record<string, unknown>): string {
 
 // resolveLineTaxLabel prints what a billing line's own `taxes` many2many
 // actually carries (property_management_billing_line_tax junction ->
-// sale_tax) as a single comma-joined label — "VAT (20%), Eco-tax (2)" — the
+// account_tax) as a single comma-joined label — "VAT (20%), Eco-tax (2)" — the
 // receipt-line snapshot of the line's taxes (a billing line's tax comes from
 // `taxes` exclusively). A dangling/unresolvable link is silently skipped, same
 // posture generateRentReceipt already takes for a deleted contact.
@@ -90,7 +90,7 @@ async function resolveLineTaxLabel(ops: RelationOps, billingLineId: string): Pro
   })
   const taxes = await Promise.all(
     links.map((link) =>
-      typeof link.sale_tax_id === 'string' ? ops.get('sale_tax', link.sale_tax_id).catch(() => null) : null,
+      typeof link.sale_tax_id === 'string' ? ops.get('account_tax', link.sale_tax_id).catch(() => null) : null,
     ),
   )
   return taxes
@@ -140,7 +140,7 @@ registerMenuAction({
     // even if the lines change later. subtotal/tax_amount/total below are
     // just a SUM of each line's own `subtotal`/`total` — already fully
     // computed server-side (handler.go's computeBillingLineTotal, covering
-    // every tagged sale_tax AND the workspace's tax.price_mode
+    // every tagged account_tax AND the workspace's tax.price_mode
     // setting), never re-derived here. `subtotal` (not `unit_price`) is what
     // sums correctly regardless of that setting — once prices can be
     // tax-inclusive, unit_price alone no longer tells you the tax-excluded
@@ -526,7 +526,7 @@ const formView: ViewDescriptor = {
 
 // Moves photos/equipment/rent_receipts off the default two-column body into
 // their own notebook pages — same self-extension shape
-// core/modules/sale/views/invoice_views.ts's orderLinesPageOperations uses.
+// sale's quoteLinesPageOperations uses.
 export const propertyExtendOperations: Operation[] = [
   // Left column: wrap the bare address field into its own titled "Address"
   // group with the map point it locates — the SAME plain-group-with-title

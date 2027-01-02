@@ -113,62 +113,59 @@ func TestApp_SaleFlow(t *testing.T) {
 
 	taxIncluded := strings.Contains(string(f.expect(http.MethodGet, "/api/v1/settings/tax", nil, http.StatusOK)), "tax_included")
 
-	product := f.create("product", map[string]any{"name": "App test product", "reference": "APP-TEST", "unit": "u", "unit_price": 10, "tax_rate": 0})
+	product := f.create("product", map[string]any{"name": "App test product", "reference": "APP-TEST", "unit_price": 10})
 	variant := f.create("product_variant", map[string]any{"product_id": product})
 	f.expect(http.MethodPost, "/api/v1/product_variant", map[string]any{"product_id": "00000000-0000-0000-0000-000000000000"}, http.StatusUnprocessableEntity)
 	f.expect(http.MethodPost, "/api/v1/product_variant", "not an object", http.StatusBadRequest)
 
-	invoice := f.create("invoice", map[string]any{})
-	// The invoice/quote forms never send issuer_*: a blank issuer prints the
+	move := f.create("account_move", map[string]any{"move_type": "out_invoice", "partner_name": "App test customer"})
+	// The quote form never sends issuer_*: a blank issuer prints the
 	// company profile instead, so a create without them must succeed.
-	for _, table := range []string{"invoice", "quote"} {
-		body := withRequired(t, table, map[string]any{})
+	{
+		body := withRequired(t, "quote", map[string]any{})
 		for k := range body {
 			if strings.HasPrefix(k, "issuer_") {
 				delete(body, k)
 			}
 		}
-		f.createAt("/api/v1/"+table, table, body)
+		f.createAt("/api/v1/quote", "quote", body)
 	}
 	// A 422 names every missing field, so the form can list them for the user —
-	// never the number, which the sequence always supplies.
-	missing := string(f.expect(http.MethodPost, "/api/v1/invoice", map[string]any{}, http.StatusUnprocessableEntity))
-	if !strings.Contains(missing, `"fields":[`) || !strings.Contains(missing, `"customer_name"`) || strings.Contains(missing, `"number"`) {
+	// never the number, which posting always supplies.
+	missing := string(f.expect(http.MethodPost, "/api/v1/account_move", map[string]any{"move_type": "out_invoice"}, http.StatusUnprocessableEntity))
+	if !strings.Contains(missing, `"fields":[`) || !strings.Contains(missing, `"partner_name"`) || strings.Contains(missing, `"number"`) {
 		t.Errorf("422 body lacks the missing field list (or names number): %s", missing)
 	}
-	tax := f.create("sale_tax", map[string]any{"name": "VAT", "kind": "percentage", "rate": 0.2})
+	tax := f.create("account_tax", map[string]any{"name": "VAT", "kind": "percentage", "rate": 0.2})
 
-	line := f.create("sale_line", map[string]any{"invoice_id": invoice, "variant_id": variant, "quantity": 2})
-	f.expect(http.MethodPost, "/api/v1/sale_line", map[string]any{"invoice_id": invoice, "variant_id": invoice, "quantity": 1}, http.StatusUnprocessableEntity)
-	f.expect(http.MethodPost, "/api/v1/sale_line", "not an object", http.StatusBadRequest)
+	line := f.create("account_move_line", map[string]any{"move_id": move, "variant_id": variant, "quantity": 2})
+	f.expect(http.MethodPost, "/api/v1/account_move_line", map[string]any{"move_id": move, "variant_id": move, "quantity": 1}, http.StatusUnprocessableEntity)
+	f.expect(http.MethodPost, "/api/v1/account_move_line", "not an object", http.StatusBadRequest)
 
-	lineTax := f.create("sale_line_tax", map[string]any{"sale_line_id": line, "sale_tax_id": tax})
-	f.expect(http.MethodPut, "/api/v1/sale_line/"+line, map[string]any{"quantity": 3}, http.StatusOK)
-	// The routes the line forms and the totals hover read, as the seeded admin.
-	if got := string(f.expect(http.MethodGet, "/api/v1/invoice/"+invoice+"/taxes", nil, http.StatusOK)); !strings.Contains(got, `"taxes":[{`) {
-		t.Errorf("invoice taxes = %s, want the line's taxes", got)
-	}
-	if got := string(f.expect(http.MethodPost, "/api/v1/sale_line/"+line+"/onchange", map[string]any{"variant_id": variant, "quantity": 5}, http.StatusOK)); !strings.Contains(got, `"unit_price"`) {
-		t.Errorf("line preview = %s", got)
+	lineTax := f.create("account_move_line_tax", map[string]any{"move_line_id": line, "tax_id": tax})
+	f.expect(http.MethodPut, "/api/v1/account_move_line/"+line, map[string]any{"quantity": 3}, http.StatusOK)
+	// The line's tax links, as the line form reads them.
+	if got := string(f.expect(http.MethodGet, "/api/v1/account_move_line_tax?filter[move_line_id]="+line, nil, http.StatusOK)); !strings.Contains(got, tax) {
+		t.Errorf("line tax links = %s, want the line's taxes", got)
 	}
 	if got := string(f.expect(http.MethodGet, "/api/v1/settings/format/currencies", nil, http.StatusOK)); !strings.Contains(got, `"decimals"`) {
 		t.Errorf("currency decimals = %s", got)
 	}
-	f.expect(http.MethodPut, "/api/v1/sale_line/not-a-uuid", map[string]any{"quantity": 3}, http.StatusBadRequest)
+	f.expect(http.MethodPut, "/api/v1/account_move_line/not-a-uuid", map[string]any{"quantity": 3}, http.StatusBadRequest)
 
 	// 3 × 10 with a 20% tax: 36 on top of the price, or 30 with tax already included.
 	want := 36.0
 	if taxIncluded {
 		want = 30
 	}
-	got := number(t, f.expect(http.MethodGet, "/api/v1/invoice/"+invoice, nil, http.StatusOK), "total")
+	got := number(t, f.expect(http.MethodGet, "/api/v1/account_move/"+move, nil, http.StatusOK), "amount_total")
 	if math.Abs(got-want) > 1e-9 {
-		t.Errorf("invoice total = %v, want %v", got, want)
+		t.Errorf("move total = %v, want %v", got, want)
 	}
 
-	f.expect(http.MethodDelete, "/api/v1/sale_line_tax/"+lineTax, nil, http.StatusNoContent)
-	f.expect(http.MethodDelete, "/api/v1/sale_line/"+line, nil, http.StatusNoContent)
-	f.expect(http.MethodDelete, "/api/v1/sale_line/"+line, nil, http.StatusNotFound)
+	f.expect(http.MethodDelete, "/api/v1/account_move_line_tax/"+lineTax, nil, http.StatusNoContent)
+	f.expect(http.MethodDelete, "/api/v1/account_move_line/"+line, nil, http.StatusNoContent)
+	f.expect(http.MethodDelete, "/api/v1/account_move_line/"+line, nil, http.StatusNotFound)
 
 	quote := f.create("quote", map[string]any{})
 	quoteLine := f.create("quote_line", map[string]any{"quote_id": quote, "variant_id": variant, "quantity": 1})
@@ -257,23 +254,25 @@ func testSaleWorkflow(t *testing.T, f *flow, variant string) {
 	if rec, _ := accepted["record"].(map[string]any); rec["status"] != "accepted" || invoiceID == "" {
 		t.Fatalf("accept = %v", accepted)
 	}
-	inv := decode(t, f.expect(http.MethodGet, "/api/v1/invoice/"+invoiceID, nil, http.StatusOK))
-	if num, _ := inv["number"].(string); !strings.HasPrefix(num, "INV-"+year+"-") || inv["status"] != "draft" || inv["quote_id"] != q1 {
-		t.Errorf("converted invoice = number %v, status %v, quote_id %v", inv["number"], inv["status"], inv["quote_id"])
+	// Accept raises a draft out-move, unnumbered until posted, linked back
+	// to the quote through its origin.
+	inv := decode(t, f.expect(http.MethodGet, "/api/v1/account_move/"+invoiceID, nil, http.StatusOK))
+	if inv["state"] != "draft" || inv["number"] != "" || inv["move_type"] != "out_invoice" || inv["origin_table"] != "quote" || inv["origin_id"] != q1 {
+		t.Errorf("converted move = state %v, number %v, move_type %v, origin %v/%v", inv["state"], inv["number"], inv["move_type"], inv["origin_table"], inv["origin_id"])
 	}
-	lines := f.expect(http.MethodGet, "/api/v1/sale_line?filter[invoice_id]="+invoiceID, nil, http.StatusOK)
+	lines := f.expect(http.MethodGet, "/api/v1/account_move_line?filter[move_id]="+invoiceID, nil, http.StatusOK)
 	if !strings.Contains(string(lines), `"quantity":3`) {
-		t.Errorf("converted invoice lines = %s, want the quote's line", lines)
+		t.Errorf("converted move lines = %s, want the quote's line", lines)
 	}
 
-	// The invoice follows the same steps.
-	if got := record(f.expect(http.MethodPost, "/api/v1/invoice/"+invoiceID+"/confirm", nil, http.StatusOK))["status"]; got != "confirmed" {
-		t.Errorf("confirmed invoice status = %v", got)
+	// Posting numbers it from the account sequence.
+	f.expect(http.MethodPost, "/api/v1/account_move/"+invoiceID+"/post", nil, http.StatusOK)
+	if rec := decode(t, f.expect(http.MethodGet, "/api/v1/account_move/"+invoiceID, nil, http.StatusOK)); rec["state"] != "posted" || !strings.HasPrefix(rec["number"].(string), "INV-"+year+"-") {
+		t.Errorf("posted move = %v", rec)
 	}
-	f.expect(http.MethodPost, "/api/v1/invoice/"+invoiceID+"/send", nil, http.StatusOK)
-	empty := f.create("invoice", map[string]any{"customer_name": "Nobody"})
-	f.expect(http.MethodPost, "/api/v1/invoice/"+empty+"/confirm", nil, http.StatusUnprocessableEntity)
-	f.expect(http.MethodPost, "/api/v1/invoice/not-a-uuid/confirm", nil, http.StatusBadRequest)
+	empty := f.create("account_move", map[string]any{"move_type": "out_invoice", "partner_name": "Nobody"})
+	f.expect(http.MethodPost, "/api/v1/account_move/"+empty+"/post", nil, http.StatusUnprocessableEntity)
+	f.expect(http.MethodPost, "/api/v1/account_move/not-a-uuid/post", nil, http.StatusBadRequest)
 }
 
 func TestApp_PropertyManagementFlow(t *testing.T) {
@@ -296,7 +295,7 @@ func TestApp_PropertyManagementFlow(t *testing.T) {
 		t.Errorf("equipment current_state = %v, want the latest status (broken)", got)
 	}
 
-	tax := f.create("sale_tax", map[string]any{"name": "VAT", "kind": "fixed", "amount": 5})
+	tax := f.create("account_tax", map[string]any{"name": "VAT", "kind": "fixed", "amount": 5})
 	line := f.create("property_management_billing_line", map[string]any{"property_management_id": property, "name": "Rent", "unit_price": 500})
 	lineTax := f.create("property_management_billing_line_tax", map[string]any{"property_management_billing_line_id": line, "sale_tax_id": tax})
 	f.expect(http.MethodPut, "/api/v1/property_management_billing_line/"+line, map[string]any{"unit_price": 600}, http.StatusOK)
@@ -386,7 +385,7 @@ func TestApp_AdminAndRecordFeatures(t *testing.T) {
 // TestApp_ProductFlow: product creation needs no description, references
 // come from the sequence while the warehouse setting is on (the default) and
 // can't change, are typed while it's off; a line created from a product
-// inherits its taxes (product_tax).
+// inherits its taxes (account_product_tax).
 func TestApp_ProductFlow(t *testing.T) {
 	f := newFlow(t)
 	str := func(body []byte, key string) string {
@@ -438,24 +437,22 @@ func TestApp_ProductFlow(t *testing.T) {
 	f.expect(http.MethodPut, "/api/v1/settings/warehouse", map[string]any{"auto_reference": "yes"}, http.StatusBadRequest)
 
 	// Taxes: a 20% VAT and a fixed 1.5 levy on the desk.
-	vat := f.create("sale_tax", map[string]any{"name": "Flow VAT 20%", "kind": "percentage", "rate": 0.2})
-	levy := f.create("sale_tax", map[string]any{"name": "Flow levy", "kind": "fixed", "amount": 1.5})
-	f.create("product_tax", map[string]any{"product_id": p1, "sale_tax_id": vat})
-	f.create("product_tax", map[string]any{"product_id": p1, "sale_tax_id": levy})
+	vat := f.create("account_tax", map[string]any{"name": "Flow VAT 20%", "kind": "percentage", "rate": 0.2})
+	levy := f.create("account_tax", map[string]any{"name": "Flow levy", "kind": "fixed", "amount": 1.5})
+	f.create("account_product_tax", map[string]any{"product_id": p1, "tax_id": vat})
+	f.create("account_product_tax", map[string]any{"product_id": p1, "tax_id": levy})
 	variant := f.create("product_variant", map[string]any{"product_id": p1})
 
 	taxIncluded := strings.Contains(string(f.expect(http.MethodGet, "/api/v1/settings/tax", nil, http.StatusOK)), "tax_included")
 	customer := f.create("contact", withRequired(t, "contact", map[string]any{"name": "Flow", "address_city": "Toulouse", "payment_method": "Check"}))
-	for _, table := range []string{"invoice", "quote"} {
-		got := string(f.expect(http.MethodPost, "/api/v1/"+table+"/new/onchange", map[string]any{"customer_id": customer}, http.StatusOK))
-		if !strings.Contains(got, `"customer_address_city":"Toulouse"`) || !strings.Contains(got, `"payment_method":"Check"`) {
-			t.Errorf("%s customer onchange = %s", table, got)
-		}
+	got := string(f.expect(http.MethodPost, "/api/v1/quote/new/onchange", map[string]any{"customer_id": customer}, http.StatusOK))
+	if !strings.Contains(got, `"customer_address_city":"Toulouse"`) || !strings.Contains(got, `"payment_method":"Check"`) {
+		t.Errorf("quote customer onchange = %s", got)
 	}
-	invoice := f.create("invoice", map[string]any{"customer_name": "Flow"})
-	line := f.create("sale_line", map[string]any{"invoice_id": invoice, "variant_id": variant, "quantity": 2})
-	t.Cleanup(func() { _, _ = f.a.db.DB.Exec(ctx, `DELETE FROM sale_line_tax WHERE sale_line_id = $1`, line) })
-	links := string(f.expect(http.MethodGet, "/api/v1/sale_line_tax?filter[sale_line_id]="+line, nil, http.StatusOK))
+	move := f.create("account_move", map[string]any{"move_type": "out_invoice", "partner_name": "Flow"})
+	line := f.create("account_move_line", map[string]any{"move_id": move, "variant_id": variant, "quantity": 2})
+	t.Cleanup(func() { _, _ = f.a.db.DB.Exec(ctx, `DELETE FROM account_move_line_tax WHERE move_line_id = $1`, line) })
+	links := string(f.expect(http.MethodGet, "/api/v1/account_move_line_tax?filter[move_line_id]="+line, nil, http.StatusOK))
 	if !strings.Contains(links, vat) || !strings.Contains(links, levy) {
 		t.Errorf("line tax links = %s, want the product's two taxes", links)
 	}
@@ -464,44 +461,37 @@ func TestApp_ProductFlow(t *testing.T) {
 	if taxIncluded {
 		want = 200
 	}
-	if got := number(t, f.expect(http.MethodGet, "/api/v1/sale_line/"+line, nil, http.StatusOK), "total"); math.Abs(got-want) > 1e-9 {
+	if got := number(t, f.expect(http.MethodGet, "/api/v1/account_move_line/"+line, nil, http.StatusOK), "total"); math.Abs(got-want) > 1e-9 {
 		t.Errorf("line total = %v, want %v", got, want)
 	}
 	// Switching the line to another product swaps its taxes for that
 	// product's (here none); a plain quantity edit keeps them.
 	chairVariant := f.create("product_variant", map[string]any{"product_id": p2})
-	f.expect(http.MethodPut, "/api/v1/sale_line/"+line, map[string]any{"quantity": 3}, http.StatusOK)
-	// The routes the line forms and the totals hover read, as the seeded admin.
-	if got := string(f.expect(http.MethodGet, "/api/v1/invoice/"+invoice+"/taxes", nil, http.StatusOK)); !strings.Contains(got, `"taxes":[{`) {
-		t.Errorf("invoice taxes = %s, want the line's taxes", got)
-	}
-	if got := string(f.expect(http.MethodPost, "/api/v1/sale_line/"+line+"/onchange", map[string]any{"variant_id": variant, "quantity": 5}, http.StatusOK)); !strings.Contains(got, `"unit_price"`) {
-		t.Errorf("line preview = %s", got)
-	}
+	f.expect(http.MethodPut, "/api/v1/account_move_line/"+line, map[string]any{"quantity": 3}, http.StatusOK)
 	if got := string(f.expect(http.MethodGet, "/api/v1/settings/format/currencies", nil, http.StatusOK)); !strings.Contains(got, `"decimals"`) {
 		t.Errorf("currency decimals = %s", got)
 	}
-	if got := string(f.expect(http.MethodGet, "/api/v1/sale_line_tax?filter[sale_line_id]="+line, nil, http.StatusOK)); !strings.Contains(got, vat) {
+	if got := string(f.expect(http.MethodGet, "/api/v1/account_move_line_tax?filter[move_line_id]="+line, nil, http.StatusOK)); !strings.Contains(got, vat) {
 		t.Errorf("a quantity edit dropped the line's taxes: %s", got)
 	}
-	f.expect(http.MethodPut, "/api/v1/sale_line/"+line, map[string]any{"variant_id": chairVariant}, http.StatusOK)
-	if got := string(f.expect(http.MethodGet, "/api/v1/sale_line_tax?filter[sale_line_id]="+line, nil, http.StatusOK)); strings.Contains(got, vat) || strings.Contains(got, levy) {
+	f.expect(http.MethodPut, "/api/v1/account_move_line/"+line, map[string]any{"variant_id": chairVariant}, http.StatusOK)
+	if got := string(f.expect(http.MethodGet, "/api/v1/account_move_line_tax?filter[move_line_id]="+line, nil, http.StatusOK)); strings.Contains(got, vat) || strings.Contains(got, levy) {
 		t.Errorf("another product kept the old taxes: %s", got)
 	}
 	// 3 × 50, untaxed.
-	if got := number(t, f.expect(http.MethodGet, "/api/v1/sale_line/"+line, nil, http.StatusOK), "total"); math.Abs(got-150) > 1e-9 {
+	if got := number(t, f.expect(http.MethodGet, "/api/v1/account_move_line/"+line, nil, http.StatusOK), "total"); math.Abs(got-150) > 1e-9 {
 		t.Errorf("line total after switching product = %v, want 150", got)
 	}
-	f.expect(http.MethodPut, "/api/v1/sale_line/"+line, map[string]any{"variant_id": invoice}, http.StatusUnprocessableEntity)
+	f.expect(http.MethodPut, "/api/v1/account_move_line/"+line, map[string]any{"variant_id": move}, http.StatusUnprocessableEntity)
 
-	// A quote line gets its variant's taxes as links, like an invoice line.
+	// A quote line gets its variant's taxes as links, like a move line.
 	quote := f.create("quote", map[string]any{"customer_name": "Flow"})
 	quoteLine := f.create("quote_line", map[string]any{"quote_id": quote, "variant_id": variant, "quantity": 1})
 	if got := string(f.expect(http.MethodGet, "/api/v1/quote_line_tax?filter[quote_line_id]="+quoteLine, nil, http.StatusOK)); !strings.Contains(got, vat) {
 		t.Errorf("quote line taxes = %s, want the product's VAT", got)
 	}
 	t.Cleanup(func() { _, _ = f.a.db.DB.Exec(ctx, `DELETE FROM quote_line_tax WHERE quote_line_id = $1`, quoteLine) })
-	eco := f.create("sale_tax", map[string]any{"name": "Flow eco", "kind": "fixed", "amount": 0.5})
+	eco := f.create("account_tax", map[string]any{"name": "Flow eco", "kind": "fixed", "amount": 0.5})
 	quoteLineTax := f.create("quote_line_tax", map[string]any{"quote_line_id": quoteLine, "sale_tax_id": eco})
 	f.expect(http.MethodDelete, "/api/v1/quote_line_tax/"+quoteLineTax, nil, http.StatusNoContent)
 	// Recalculate gives the lines their variants' current taxes, prices kept.
@@ -586,16 +576,18 @@ func TestApp_SaleAndProductRefusals(t *testing.T) {
 		want         int
 	}{
 		{http.MethodPost, "/api/v1/quote", "not an object", http.StatusBadRequest},
-		{http.MethodPost, "/api/v1/invoice", "not an object", http.StatusBadRequest},
+		{http.MethodPost, "/api/v1/account_move", "not an object", http.StatusBadRequest},
 		{http.MethodPut, "/api/v1/quote/" + unknown, map[string]any{"status": "draft"}, http.StatusNotFound},
 		{http.MethodPut, "/api/v1/quote/not-a-uuid", map[string]any{}, http.StatusBadRequest},
+		{http.MethodPut, "/api/v1/account_move/" + unknown, map[string]any{"partner_name": "x"}, http.StatusNotFound},
+		{http.MethodPut, "/api/v1/account_move/not-a-uuid", map[string]any{}, http.StatusBadRequest},
 		{http.MethodPost, "/api/v1/quote/" + unknown + "/confirm", nil, http.StatusNotFound},
 		{http.MethodPost, "/api/v1/quote/" + unknown + "/send", nil, http.StatusNotFound},
 		{http.MethodPost, "/api/v1/quote/" + unknown + "/accept", nil, http.StatusNotFound},
 		{http.MethodPost, "/api/v1/quote/not-a-uuid/accept", nil, http.StatusBadRequest},
 		{http.MethodPost, "/api/v1/quote/not-a-uuid/send", nil, http.StatusBadRequest},
-		{http.MethodPost, "/api/v1/invoice/" + unknown + "/confirm", nil, http.StatusNotFound},
-		{http.MethodPost, "/api/v1/invoice/" + unknown + "/send", nil, http.StatusNotFound},
+		{http.MethodPost, "/api/v1/account_move/" + unknown + "/post", nil, http.StatusNotFound},
+		{http.MethodPost, "/api/v1/account_move/not-a-uuid/post", nil, http.StatusBadRequest},
 		{http.MethodPost, "/api/v1/product", "not an object", http.StatusBadRequest},
 		{http.MethodPut, "/api/v1/product/" + unknown, map[string]any{"name": "x"}, http.StatusNotFound},
 	}

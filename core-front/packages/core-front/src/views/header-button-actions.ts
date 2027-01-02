@@ -51,6 +51,33 @@ export interface HeaderButtonContext {
    * msgid) in the same dialog; resolves true on Confirm. Undefined outside the
    * header button container. */
   confirm?: (message: string) => Promise<boolean>
+  /**
+   * Open an editable form dialog (amount/date/method/reference-style input)
+   * pre-filled from `initial`; resolves to the confirmed values, or null on
+   * Cancel — the handler must post only when it resolves non-null. Undefined
+   * outside the header button container. This is the only form-input
+   * primitive header buttons have: `confirm` is boolean-only.
+   */
+  promptForm?: (config: PromptFormConfig) => Promise<Record<string, unknown> | null>
+}
+
+/** One input in a `promptForm` dialog. JSON-only (descriptors cross the RSC
+ * boundary); the container renders a plain MUI input per `type`. */
+export interface PromptFormField {
+  name: string
+  label: string
+  type: 'text' | 'number' | 'date' | 'selection'
+  /** Pickable values for `type: 'selection'`. */
+  options?: string[]
+  /** Confirm stays disabled while the field is empty. */
+  required?: boolean
+}
+
+export interface PromptFormConfig {
+  title: string
+  fields: PromptFormField[]
+  /** Seed values shown on open (e.g. the residual amount, today's date). */
+  initial?: Record<string, unknown>
 }
 
 export interface HeaderButtonHandler {

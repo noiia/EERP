@@ -1,0 +1,293 @@
+# accounting — fr. Exported from Settings → Translations.
+# Save as i18n/fr.po inside the 'accounting' module folder and rebuild.
+msgid ""
+msgstr ""
+"Project-Id-Version: accounting\n"
+"Language: fr\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+# module.json's display_name — the landing-menu tile (Menu.tsx).
+msgid "Accounting"
+msgstr "Comptabilité"
+
+# Header-menu labels (accounting_views.ts).
+msgid "Customers"
+msgstr "Clients"
+
+msgid "Vendors"
+msgstr "Fournisseurs"
+
+msgid "Invoices"
+msgstr "Factures"
+
+msgid "Credit notes"
+msgstr "Avoirs"
+
+msgid "Bills"
+msgstr "Factures fournisseurs"
+
+msgid "Refunds"
+msgstr "Avoirs fournisseurs"
+
+# Configuration header menu (tax_views.ts).
+msgid "Taxes"
+msgstr "Taxes"
+
+# Header-button labels (move_views.ts).
+msgid "Post"
+msgstr "Comptabiliser"
+
+msgid "Send by email"
+msgstr "Envoyer par e-mail"
+
+msgid "Register payment"
+msgstr "Enregistrer un paiement"
+
+msgid "Add credit note"
+msgstr "Ajouter un avoir"
+
+msgid "Cancel"
+msgstr "Annuler"
+
+msgid "Update prices"
+msgstr "Mettre à jour les prix"
+
+# Print submenu (move_views.ts).
+msgid "Print"
+msgstr "Imprimer"
+
+msgid "Invoice"
+msgstr "Facture"
+
+# move_views.ts field labels (compact list/dashboard set first).
+msgid "Number"
+msgstr "Numéro"
+
+msgid "Partner name"
+msgstr "Nom du partenaire"
+
+msgid "Type"
+msgstr "Type"
+
+msgid "State"
+msgstr "État"
+
+msgid "Payment state"
+msgstr "État de paiement"
+
+msgid "Issue date"
+msgstr "Date d'émission"
+
+msgid "Due date"
+msgstr "Date d'échéance"
+
+msgid "Total"
+msgstr "Total"
+
+# move_views.ts form-only field labels.
+msgid "Company logo"
+msgstr "Logo de l'entreprise"
+
+msgid "Partner"
+msgstr "Partenaire"
+
+# partner_id labelBy values (move_type-driven).
+msgid "Customer"
+msgstr "Client"
+
+msgid "Vendor"
+msgstr "Fournisseur"
+
+msgid "Partner email"
+msgstr "E-mail du partenaire"
+
+msgid "Address"
+msgstr "Adresse"
+
+msgid "Delivery date"
+msgstr "Date de livraison"
+
+msgid "Pricing date"
+msgstr "Date de tarification"
+
+msgid "Subject"
+msgstr "Objet"
+
+msgid "Reference"
+msgstr "Référence"
+
+msgid "Vendor reference"
+msgstr "Référence fournisseur"
+
+msgid "Excl. tax"
+msgstr "HT"
+
+msgid "Tax"
+msgstr "Taxe"
+
+msgid "Paid"
+msgstr "Payé"
+
+msgid "Residual"
+msgstr "Résiduel"
+
+msgid "Recipients"
+msgstr "Destinataires"
+
+msgid "Reversed move"
+msgstr "Écriture inversée"
+
+msgid "Lines"
+msgstr "Lignes"
+
+msgid "Payments"
+msgstr "Paiements"
+
+msgid "Payment method"
+msgstr "Méthode de paiement"
+
+msgid "Payment terms"
+msgstr "Conditions de paiement"
+
+msgid "Legal notice"
+msgstr "Mentions légales"
+
+# move_lines / payments widget column labels.
+msgid "Product"
+msgstr "Produit"
+
+msgid "Quantity"
+msgstr "Quantité"
+
+msgid "Unit"
+msgstr "Unité"
+
+msgid "Unit price"
+msgstr "Prix unitaire"
+
+msgid "Date"
+msgstr "Date"
+
+msgid "Amount"
+msgstr "Montant"
+
+msgid "Method"
+msgstr "Méthode"
+
+# move_line_views.ts field labels.
+msgid "Move"
+msgstr "Écriture"
+
+msgid "Product variant"
+msgstr "Variante de produit"
+
+msgid "Unit of measure"
+msgstr "Unité de mesure"
+
+msgid "Move type"
+msgstr "Type d'écriture"
+
+msgid "Tax use"
+msgstr "Utilisation de la taxe"
+
+msgid "Subtotal"
+msgstr "Sous-total"
+
+# product_tax_views.ts fields added to warehouse's product form.
+msgid "Customer taxes"
+msgstr "Taxes clients"
+
+msgid "Vendor taxes"
+msgstr "Taxes fournisseurs"
+
+# tax_views.ts field labels.
+msgid "Name"
+msgstr "Nom"
+
+msgid "Use"
+msgstr "Utilisation"
+
+msgid "Rank"
+msgstr "Rang"
+
+msgid "Rate"
+msgstr "Taux"
+
+# Selection options — each option's DISPLAY goes through t()
+# (widgets.tsx's SelectionWidget); the stored value stays the raw
+# English option string. move_type first.
+msgid "out_invoice"
+msgstr "Facture client"
+
+msgid "out_refund"
+msgstr "Avoir client"
+
+msgid "in_invoice"
+msgstr "Facture fournisseur"
+
+msgid "in_refund"
+msgstr "Avoir fournisseur"
+
+# state options.
+msgid "draft"
+msgstr "Brouillon"
+
+msgid "posted"
+msgstr "Comptabilisé"
+
+msgid "cancelled"
+msgstr "Annulé"
+
+# payment_state options.
+msgid "not_paid"
+msgstr "Non payé"
+
+msgid "partial"
+msgstr "Partiellement payé"
+
+msgid "paid"
+msgstr "Payé"
+
+# pricing_date options.
+msgid "now"
+msgstr "Maintenant"
+
+msgid "delivery"
+msgstr "Livraison"
+
+# payment method options (payment_views.ts, Register payment dialog).
+msgid "cash"
+msgstr "Espèces"
+
+msgid "card"
+msgstr "Carte"
+
+msgid "transfer"
+msgstr "Virement"
+
+msgid "cheque"
+msgstr "Chèque"
+
+msgid "online"
+msgstr "En ligne"
+
+# account_tax kind options.
+msgid "percentage"
+msgstr "Pourcentage"
+
+msgid "fixed"
+msgstr "Fixe"
+
+# type_tax_use / tax_use options.
+msgid "sale"
+msgstr "Vente"
+
+msgid "purchase"
+msgstr "Achat"
+
+# Graph preset tile titles (presets.go).
+msgid "Amount invoiced by month"
+msgstr "Montant facturé par mois"
+
+msgid "Bills by vendor"
+msgstr "Factures fournisseurs par fournisseur"

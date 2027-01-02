@@ -49,13 +49,13 @@ const billingLineFields: ViewDescriptor['fields'] = [
   { name: 'unit_price', label: 'Price (excl. tax)', type: 'number', widget: 'float' },
   // Junction is property_management_billing_line_tax, hand-mounted
   // Create/Delete (handler.go) so tagging/untagging recomputes total below.
-  // Same shared sale_tax entity sale_line's own `taxes` field points at
-  // (sale_line_views.ts) — one tax catalog for every module.
+  // Same shared account_tax entity every module's `taxes` field points at
+  // — one tax catalog for every module.
   {
     name: 'taxes',
     label: 'Taxes',
     type: 'relation',
-    relation: { entity: 'sale_tax', kind: 'many2many', via: 'property_management_billing_line_tax', labelField: 'name' },
+    relation: { entity: 'account_tax', kind: 'many2many', via: 'property_management_billing_line_tax', labelField: 'name' },
   },
   { name: 'total', label: 'Total', type: 'number', widget: 'monetary', readOnly: true },
 ]

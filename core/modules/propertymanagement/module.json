@@ -9,7 +9,7 @@
     "app_mode": true,
     "menu_icon": "building",
     "menu_color": "#3a9a9a",
-    "depends": ["sale"],
+    "depends": ["sale", "accounting"],
     "static_files": {
         "views": [
             "propertymanagement_views.ts"

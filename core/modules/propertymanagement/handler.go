@@ -11,7 +11,7 @@ import (
 	"core/internal/auth"
 	"core/internal/company"
 	"core/internal/settings"
-	"core/modules/sale"
+	"core/modules/accounting"
 	"core/modules/warehouse"
 	"core/orm"
 
@@ -40,7 +40,7 @@ const monthLayout = "2006-01"
 //     Receipt flow, task #21) — mirrors internal/chatter's append-only
 //     posture, enforced here rather than just by hiding the UI control.
 //   - POST/PUT /api/v1/property_management_billing_line — computes the
-//     line's own Total (unit_price + every tagged sale.SaleTax);
+//     line's own Total (unit_price + every tagged accounting.AccountTax);
 //     GET/DELETE stay generic.
 //   - POST/DELETE /api/v1/property_management_billing_line_tax — tagging or
 //     untagging a tax recomputes the owning billing line's Total, same
@@ -52,12 +52,13 @@ const monthLayout = "2006-01"
 //     needs, since generateRentReceipt's own upfront sum
 //     (property_management_views.ts) is just a client-side estimate.
 type Handler struct {
+	db               *orm.DB
 	properties       *orm.Repository[PropertyManagement]
 	equipment        *orm.Repository[PropertyManagementEquipment]
 	statuses         *orm.Repository[PropertyManagementEquipmentStatus]
 	billingLines     *orm.Repository[PropertyManagementBillingLine]
 	billingLineTaxes *orm.Repository[PropertyManagementBillingLineTax]
-	taxes            *orm.Repository[sale.SaleTax]
+	taxes            *orm.Repository[accounting.AccountTax]
 	rentReceipts     *orm.Repository[PropertyManagementRentReceipt]
 	rentReceiptLines *orm.Repository[PropertyManagementRentReceiptLine]
 	uoms             *orm.Repository[warehouse.ProductUoms]
@@ -66,12 +67,13 @@ type Handler struct {
 }
 
 func NewHandler(
+	db *orm.DB,
 	properties *orm.Repository[PropertyManagement],
 	equipment *orm.Repository[PropertyManagementEquipment],
 	statuses *orm.Repository[PropertyManagementEquipmentStatus],
 	billingLines *orm.Repository[PropertyManagementBillingLine],
 	billingLineTaxes *orm.Repository[PropertyManagementBillingLineTax],
-	taxes *orm.Repository[sale.SaleTax],
+	taxes *orm.Repository[accounting.AccountTax],
 	rentReceipts *orm.Repository[PropertyManagementRentReceipt],
 	rentReceiptLines *orm.Repository[PropertyManagementRentReceiptLine],
 	uoms *orm.Repository[warehouse.ProductUoms],
@@ -79,6 +81,7 @@ func NewHandler(
 	companies *company.Repository,
 ) *Handler {
 	return &Handler{
+		db:               db,
 		properties:       properties,
 		equipment:        equipment,
 		statuses:         statuses,
@@ -421,9 +424,9 @@ func (h *Handler) recomputeBillingLineTotal(ctx context.Context, identity auth.I
 }
 
 // linkedBillingLineTaxes resolves a billing line's own
-// property_management_billing_line_tax rows into the sale.SaleTax records
-// they point at (see sale.ResolveTaxes).
-func (h *Handler) linkedBillingLineTaxes(ctx context.Context, tenant, lineID uuid.UUID) ([]sale.SaleTax, error) {
+// property_management_billing_line_tax rows into the accounting.AccountTax
+// records they point at (see accounting.ResolveTaxes).
+func (h *Handler) linkedBillingLineTaxes(ctx context.Context, tenant, lineID uuid.UUID) ([]accounting.AccountTax, error) {
 	links, err := h.billingLineTaxes.FindAll(ctx, orm.Cond("property_management_billing_line_id = $1 AND tenant_id = $2", lineID, tenant))
 	if err != nil {
 		return nil, err
@@ -432,16 +435,16 @@ func (h *Handler) linkedBillingLineTaxes(ctx context.Context, tenant, lineID uui
 	for i, link := range links {
 		ids[i] = link.SaleTaxID
 	}
-	return sale.ResolveTaxes(ctx, h.taxes, tenant, ids)
+	return accounting.ResolveTaxes(ctx, h.db, tenant, ids)
 }
 
 // computeBillingLineTotal is the pure money math behind a billing line's own
 // Subtotal/Total — pulled out so it's testable without a DB (see
-// handler_test.go). Delegates to sale.ComputeLineTotal: base is just
+// handler_test.go). Delegates to accounting.ComputeLineTotal: base is just
 // UnitPrice here, no quantity concept — see module.go's
 // PropertyManagementBillingLine doc comment.
-func computeBillingLineTotal(base float64, taxes []sale.SaleTax, included bool) (subtotal, total float64) {
-	return sale.ComputeLineTotal(base, taxes, included)
+func computeBillingLineTotal(base float64, taxes []accounting.AccountTax, included bool) (subtotal, total float64) {
+	return accounting.ComputeLineTotal(base, taxes, included)
 }
 
 // CreateRentReceiptLine handles POST /api/v1/property_management_rent_receipt_line

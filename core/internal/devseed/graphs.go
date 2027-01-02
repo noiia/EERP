@@ -76,7 +76,7 @@ func pie(id string, x, y int, title, group, value string) tile {
 	return tile{ID: id, X: x, Y: y, W: 8, H: 8, Type: "pie", Title: title, Config: cfg}
 }
 
-// documentGraphs is shared by invoices and quotes (same columns).
+// documentGraphs is for quotes (total/subtotal/status columns).
 func documentGraphs(prefix string) graphSpec {
 	return graphSpec{
 		fields: []calcField{
@@ -97,9 +97,30 @@ func documentGraphs(prefix string) graphSpec {
 	}
 }
 
+// moveGraphs is for account moves (amount_*/state columns).
+func moveGraphs(prefix string) graphSpec {
+	return graphSpec{
+		fields: []calcField{
+			{"calc_tax", "Tax collected", "amount_total - amount_untaxed"},
+			{"calc_tax_rate", "Effective tax rate (%)", "calc_tax / amount_untaxed * 100"},
+			{"calc_net_margin", "Estimated net margin (35% cost, 2% fees)", "amount_untaxed * (1 - 0.35) - (amount_untaxed + calc_tax) * 0.02"},
+		},
+		tiles: []tile{
+			stat(prefix+"-count", 0, "Documents", "id", "count"),
+			stat(prefix+"-sum", 6, "Total revenue", "amount_total", "sum"),
+			stat(prefix+"-median", 12, "Median document", "amount_total", "median"),
+			stat(prefix+"-rate", 18, "Avg effective tax rate (%)", "calc_tax_rate", "avg"),
+			xy(prefix+"-monthly", 0, 3, "Monthly totals", "issue_date", []string{"amount_total", "amount_untaxed", "calc_tax"}, "sum", "month", ""),
+			bar(prefix+"-state", 12, 3, "Revenue by state", "issue_date", "amount_total", "sum", "month", "state", "stacked"),
+			pie(prefix+"-pie", 0, 11, "Share by state", "state", "amount_total"),
+			xy(prefix+"-margin", 8, 11, "Weekly avg net margin", "issue_date", []string{"calc_net_margin"}, "avg", "week", ""),
+		},
+	}
+}
+
 var graphSpecs = map[string]graphSpec{
-	"invoice": documentGraphs("inv"),
-	"quote":   documentGraphs("quo"),
+	"account_move": moveGraphs("inv"),
+	"quote":        documentGraphs("quo"),
 	"contact": {tiles: []tile{
 		stat("con-count", 0, "Contacts", "id", "count"),
 		pie("con-status", 0, 3, "By status", "status", ""),
@@ -121,8 +142,8 @@ var graphSpecs = map[string]graphSpec{
 			bar("crm-new", 0, 11, "New leads per month", "created_at", "id", "count", "month", "status", "grouped"),
 		},
 	},
-	// A product's taxes are product_tax links now, not a column a formula or
-	// a tile can read — its presets are about prices only.
+	// A product's taxes are account_product_tax links now, not a column a
+	// formula or a tile can read — its presets are about prices only.
 	"product": {
 		tiles: []tile{
 			stat("pro-count", 0, "Products", "id", "count"),
