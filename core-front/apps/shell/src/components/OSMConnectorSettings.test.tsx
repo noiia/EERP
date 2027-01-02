@@ -71,6 +71,17 @@ describe('OSMConnectorSettings', () => {
     expect(await screen.findByText('Missing permission settings:integrations:write')).toBeInTheDocument()
   })
 
+  it('disables the controls while a save is pending', async () => {
+    let resolveSave: (value: { ok: true }) => void = () => {}
+    saveMock.mockImplementationOnce(() => new Promise<{ ok: true }>((resolve) => { resolveSave = resolve }))
+    render(<OSMConnectorSettings canEdit initialConnector={disabled} />)
+    fireEvent.blur(screen.getByLabelText('Base URL'))
+    expect(screen.getByLabelText('Enabled')).toBeDisabled()
+    expect(screen.getByLabelText('Base URL')).toBeDisabled()
+    resolveSave({ ok: true })
+    await waitFor(() => expect(screen.getByLabelText('Base URL')).not.toBeDisabled())
+  })
+
   it('shows Saving… then Saved through the save-feedback host', async () => {
     let resolveSave!: (result: { ok: true }) => void
     saveMock.mockImplementation(() => new Promise<{ ok: true }>((resolve) => { resolveSave = resolve }))

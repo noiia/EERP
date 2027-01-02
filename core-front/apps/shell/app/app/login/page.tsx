@@ -8,7 +8,7 @@ import LoginScreen from './LoginScreen'
 export default async function LoginPage() {
   const methods = await getLoginMethods()
   return (
-    <Container maxWidth="xs" sx={{ py: 8 }}>
+    <Container maxWidth={false} sx={{ maxWidth: 440, width: '100%', mx: 'auto', px: { xs: 1.5, sm: 2 }, py: 8 }}>
       {/* useSearchParams requires a Suspense boundary in the App Router. */}
       <Suspense fallback={null}>
         <LoginScreen methods={methods} />

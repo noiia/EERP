@@ -2,7 +2,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
 import Box from '@mui/material/Box'
-import CircularProgress from '@mui/material/CircularProgress'
 import IconButton from '@mui/material/IconButton'
 import Popover from '@mui/material/Popover'
 import Stack from '@mui/material/Stack'
@@ -33,6 +32,7 @@ import { LegendBlock, LegendPanel, useLegend } from '../legend/legend-view'
 
 export interface LegendSpec { defs: Encodings; present?: Iterable<string>; extra?: LegendItem[]; vars?: Record<string, string | number> }
 import { ErrorAlert } from '../error-alert'
+import { DiagramSkeleton } from '../skeletons'
 import { useFillHeight, usePhone } from '../use-phone'
 import { byPrefixAndName, FontAwesomeIcon } from '../icons'
 import { RelationOpsProvider, useRelationOps, type DiagramNote, type RelationOps, type RelationRecord, type ViewLayout } from '../relation-ops'
@@ -67,7 +67,11 @@ const SAVE_DELAY_MS = 500
 // Full screen: the history entry's marker, and the wait for React Flow to see its new size.
 const FULLSCREEN_KEY = 'eerpDiagramFullscreen'
 const FIT_DELAY_MS = 100
-const TOUCH = { minWidth: 40, minHeight: 40 }
+const TOUCH = { minWidth: 44, minHeight: 44 }
+/** Hover dim for boxes outside the hovered network: enough to read the network, high
+ * enough that ink and secondary text stay at 4.5:1 over the canvas (DESIGN.md). Edges,
+ * which carry no text, keep the deeper DIM_OPACITY. */
+export const DIAGRAM_DIM_OPACITY = 0.85
 const isTyping = (t: EventTarget | null) =>
   t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))
 
@@ -141,11 +145,8 @@ export function DiagramCapNotice() {
 
 /** What a renderer shows while useDiagramRecords is still reading. */
 export function DiagramLoading() {
-  return (
-    <Box sx={{ display: 'flex', justifyContent: 'center', p: 4 }}>
-      <CircularProgress size={24} />
-    </Box>
-  )
+  const t = useT()
+  return <DiagramSkeleton label={t('Loading')} />
 }
 
 /** The positions to save: every known one, the drawn ones kept first when over `limit`
@@ -907,7 +908,13 @@ function Canvas(props: DiagramCanvasProps) {
           '& .react-flow__handle': { width: 'var(--handle-size, 8px)', height: 'var(--handle-size, 8px)', minWidth: 0, minHeight: 0 },
           '&[data-exporting] .react-flow__handle': { width: 5, height: 5 },
           '& .react-flow__node, & .react-flow__edge': { transition: 'opacity 120ms' },
-          '& .react-flow__node.diagram-dim, & .react-flow__edge.diagram-dim': { opacity: DIM_OPACITY },
+          '& .react-flow__node.diagram-dim': { opacity: DIAGRAM_DIM_OPACITY },
+          '& .react-flow__edge.diagram-dim': { opacity: DIM_OPACITY },
+          // Hover preview vs persistent selection: hover only warms the surface,
+          // selection gets the selected fill plus a primary border (never the
+          // focus outline, which stays keyboard-only via :focus-visible).
+          '& .react-flow__node:not(.selected):not(.diagram-dim):hover .MuiPaper-root': { backgroundColor: 'action.hover' },
+          '& .react-flow__node.selected .MuiPaper-root': { backgroundColor: 'action.selected', borderColor: 'primary.main', borderWidth: 2 },
         }}
         data-exporting={exporting || undefined}
       >
@@ -955,7 +962,7 @@ function Canvas(props: DiagramCanvasProps) {
                   <Box
                     key={r.id}
                     data-testid={`diagram-region-${r.id}`}
-                    sx={{ position: 'absolute', zIndex: -1, pointerEvents: 'none', borderRadius: 3, border: 2, boxSizing: 'border-box' }}
+                    sx={{ position: 'absolute', zIndex: -1, pointerEvents: 'none', borderRadius: '8px', border: 2, boxSizing: 'border-box' }}
                     style={{ transform: `translate(${r.x}px, ${r.y}px)`, width: r.w, height: r.h, borderColor: r.hex, ...r.fill }}
                   >
                     <Typography

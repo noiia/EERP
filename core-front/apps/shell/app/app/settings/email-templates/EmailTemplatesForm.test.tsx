@@ -67,6 +67,22 @@ describe('EmailTemplatesForm', () => {
     expect(await screen.findByText('unknown variable {{x}}')).toBeTruthy()
   })
 
+  it('retries a refused save with the same subject and body', async () => {
+    saveMailTemplate.mockResolvedValueOnce({ ok: false, message: 'unknown variable {{x}}' })
+    render(<EmailTemplatesForm templates={templates} canEdit />)
+    fireEvent.change(subject(), { target: { value: 'Booked: {{event}}' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByText('unknown variable {{x}}')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByText('Saved.')).toBeTruthy()
+    expect(saveMailTemplate).toHaveBeenCalledTimes(2)
+    expect(saveMailTemplate.mock.calls[1]).toEqual([
+      'event.booking_confirmed',
+      'en',
+      { subject: 'Booked: {{event}}', html: '<p>Hello {{name}}</p>' },
+    ])
+  })
+
   it('is read-only without the write permission', () => {
     render(<EmailTemplatesForm templates={templates} canEdit={false} />)
     expect(subject().disabled).toBe(true)

@@ -186,6 +186,16 @@ func TestSessionPermissions(t *testing.T) {
 		})
 	}
 }
+func TestSessionCustomizationClose(t *testing.T) {
+	f := setup(t)
+	customization := editor(f.session(t))["customization"].(map[string]any)
+	if customization["close"] != true {
+		t.Fatal("customization.close is not true", customization)
+	}
+	if _, ok := customization["goback"]; ok {
+		t.Fatal("deprecated customization.goback still present", customization)
+	}
+}
 func TestContentScopeAndRevocation(t *testing.T) {
 	f := setup(t)
 	session := f.session(t)

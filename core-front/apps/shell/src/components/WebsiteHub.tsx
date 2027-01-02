@@ -1,42 +1,116 @@
 'use client'
 import Box from '@mui/material/Box'
-import Card from '@mui/material/Card'
-import CardActionArea from '@mui/material/CardActionArea'
-import Container from '@mui/material/Container'
+import Link from '@mui/material/Link'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
-import { erpPath, IntentLink, useT } from '@eerp/core-front'
+import { byPrefixAndName, erpPath, FontAwesomeIcon, IntentLink, layout, useT } from '@eerp/core-front'
 import { WEBSITE_HUB_GROUPS as GROUPS } from './website-hub-groups'
+import SettingsPage from './SettingsPage'
 
-// Client Component: `CardActionArea component={IntentLink}` can't cross the Server/Client
+// Client Component: `Link component={IntentLink}` can't cross the Server/Client
 // boundary as a prop from the page (Next: "Functions cannot be passed directly to
-// Client Components"), same reason as AppsList. Same card grid as the Settings hub,
+// Client Components"), same reason as AppsList. Flat link rows like SettingsHub,
 // grouped by what an admin is doing.
+
+const mobileMediaQuery = `@media (min-width:${layout.mobileBreakpoint}px)` as const
 
 export default function WebsiteHub() {
   const t = useT()
   return (
-    <Container maxWidth={false} sx={{ py: 6 }}>
-      <Typography variant="h4" component="h1" sx={{ mb: 4 }}>{t('Website')}</Typography>
+    <SettingsPage variant="hub">
+      <Typography variant="h4" component="h1" sx={{ mb: 4 }}>
+        {t('Website')}
+      </Typography>
       <Stack spacing={4}>
         {GROUPS.map((g, gi) => (
           <Box component="section" key={g.title} aria-labelledby={`website-hub-${gi}`}>
-            <Typography id={`website-hub-${gi}`} variant="subtitle2" component="h2" color="text.secondary" sx={{ mb: 1.5 }}>{t(g.title)}</Typography>
-            <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(3, 1fr)' } }}>
+            <Typography
+              id={`website-hub-${gi}`}
+              variant="subtitle2"
+              component="h2"
+              color="text.secondary"
+              sx={{ mb: 1.5 }}
+            >
+              {t(g.title)}
+            </Typography>
+            <Box
+              sx={{
+                display: 'grid',
+                gap: 2,
+                gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                [mobileMediaQuery]: {
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
+                },
+              }}
+            >
               {g.pages.map((p) => (
-                <Card key={p.path} variant="outlined">
-                  <CardActionArea component={IntentLink} href={erpPath(p.path)} sx={{ p: 2, height: '100%' }}>
-                    <Stack spacing={1}>
-                      <Typography variant="subtitle1">{t(p.title)}</Typography>
-                      <Typography variant="body2" color="text.secondary">{t(p.description)}</Typography>
-                    </Stack>
-                  </CardActionArea>
-                </Card>
+                <Link
+                  key={p.path}
+                  component={IntentLink}
+                  href={erpPath(p.path)}
+                  underline="none"
+                  className="erp-hub-tile"
+                  sx={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 1.5,
+                    minHeight: 56,
+                    boxSizing: 'border-box',
+                    px: 1.5,
+                    py: 1,
+                    border: '1px solid',
+                    borderColor: 'divider',
+                    borderRadius: '6px',
+                    backgroundColor: 'background.paper',
+                    color: 'text.primary',
+                    textDecoration: 'none',
+                    '&:hover': { backgroundColor: 'action.hover' },
+                  }}
+                >
+                  <Box
+                    aria-hidden
+                    component="span"
+                    className="erp-tile-icon"
+                    sx={{
+                      width: 36,
+                      height: 36,
+                      borderRadius: '6px',
+                      backgroundColor: (theme) => theme.erp?.subtle ?? theme.palette.action.hover,
+                      color: 'primary.main',
+                      fontSize: 16,
+                      lineHeight: 1,
+                      flexShrink: 0,
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <FontAwesomeIcon
+                      icon={
+                        (Object.hasOwn(byPrefixAndName.fas, p.icon)
+                          ? byPrefixAndName.fas[p.icon]
+                          : undefined) ?? byPrefixAndName.fas['gear']
+                      }
+                    />
+                  </Box>
+                  <Box sx={{ minWidth: 0 }}>
+                    <Typography variant="subtitle1" sx={{ overflowWrap: 'anywhere' }}>
+                      {t(p.title)}
+                    </Typography>
+                    <Typography
+                      variant="body2"
+                      color="text.secondary"
+                      sx={{ overflowWrap: 'anywhere' }}
+                    >
+                      {t(p.description)}
+                    </Typography>
+                  </Box>
+                </Link>
               ))}
             </Box>
           </Box>
         ))}
       </Stack>
-    </Container>
+    </SettingsPage>
   )
 }

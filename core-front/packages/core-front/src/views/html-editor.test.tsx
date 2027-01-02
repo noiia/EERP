@@ -32,6 +32,36 @@ describe('HtmlEditor', () => {
     expect(await screen.findByText('Two')).toBeTruthy()
   })
 
+  it('flags the editable surface invalid with a linked helper when error is set', async () => {
+    render(<HtmlEditor value="<p>Hi</p>" onChange={() => {}} error="This field is required." />)
+    const editable = await screen.findByText('Hi').then((el) => el.closest('[contenteditable]') as HTMLElement)
+    expect(editable).toHaveAttribute('aria-invalid', 'true')
+    const describedBy = editable.getAttribute('aria-describedby')
+    expect(describedBy).toBeTruthy()
+    expect(document.getElementById(describedBy!)?.textContent).toContain('This field is required.')
+  })
+
+  it('uses the shared 32 px icon-button size, a label-styled caption and keeps toolbar order', async () => {
+    render(<HtmlEditor value="<p>Hi</p>" onChange={() => {}} label="Body" />)
+    await screen.findByText('Hi')
+    const toolbar = screen.getAllByRole('button').slice(0, 6)
+    expect(toolbar.map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Bold', 'Italic', 'Underline', 'Bulleted list', 'Numbered list', 'Link',
+    ])
+    for (const b of toolbar) {
+      expect(b).not.toHaveClass('MuiIconButton-sizeSmall')
+      expect(b).toHaveAttribute('aria-pressed', 'false')
+    }
+    expect(screen.getByText('Body')).toHaveClass('MuiTypography-subtitle2')
+  })
+
+  it('contains long unbroken content in the editing surface', async () => {
+    render(<HtmlEditor value="<p>supercalifragilisticexpialidocious</p>" onChange={() => {}} />)
+    const editable = await screen.findByText('supercalifragilisticexpialidocious')
+      .then((el) => el.closest('[contenteditable]') as HTMLElement)
+    expect(editable).toHaveStyle({ overflowWrap: 'anywhere', maxWidth: '100%' })
+  })
+
   it('is read-only when disabled', async () => {
     render(<HtmlEditor value="<p>Locked</p>" onChange={() => {}} disabled />)
     const text = await screen.findByText('Locked')

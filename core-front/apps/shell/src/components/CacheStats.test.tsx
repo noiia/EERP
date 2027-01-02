@@ -32,6 +32,21 @@ describe('CacheStats', () => {
     expect(screen.getByText(/min_reads 2 · min_latency_ms 50 · hot_reads 20 · hot_ttl_seconds 300/)).toBeInTheDocument()
   })
 
+  it('aligns counters as tabular figures and contains long table names', async () => {
+    getCacheStats.mockResolvedValue({
+      enabled: true,
+      rules,
+      tables: [{ table: 'a_very_long_table_name_that_must_wrap', lookups: 30, hits: 20, stored: 6, skipped: 4 }],
+    } satisfies Stats)
+    render(<CacheStats />)
+    const row = (await screen.findByText('a_very_long_table_name_that_must_wrap')).closest('tr')!
+    expect(screen.getByText('a_very_long_table_name_that_must_wrap')).toHaveStyle({ overflowWrap: 'anywhere' })
+    for (const cell of within(row).getAllByRole('cell').slice(1)) {
+      expect(cell).toHaveStyle({ textAlign: 'right', fontVariantNumeric: 'tabular-nums' })
+    }
+    expect(screen.getByRole('table').parentElement).toHaveStyle({ overflowX: 'auto' })
+  })
+
   it('shows an error when the statistics cannot be read', async () => {
     getCacheStats.mockResolvedValue(null)
     render(<CacheStats />)

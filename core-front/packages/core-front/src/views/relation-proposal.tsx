@@ -69,7 +69,7 @@ export function RelationProposal({
           setLeft(PROPOSAL_MS)
           setPaused(false)
         }}
-        sx={{ borderRadius: 2, minWidth: 320, overflow: 'hidden' }}
+        sx={{ borderRadius: '8px', minWidth: 320, overflow: 'hidden' }}
       >
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, pl: 2, pr: 1, py: 0.5 }}>
           <Typography variant="body2" sx={{ flexGrow: 1 }} role="status">

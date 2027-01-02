@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import Autocomplete from '@mui/material/Autocomplete'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
@@ -14,7 +14,7 @@ import type * as Leaflet from 'leaflet'
 import { useT } from '../i18n/translate'
 import { useOSMSuggestions, type OSMSuggestion } from './address-widget'
 import { ViewBanner } from './banner'
-import { ADDRESS_SUFFIXES, type GeoJSONGeometry } from './descriptor'
+import { ADDRESS_SUFFIXES, fieldLabel, type GeoJSONGeometry } from './descriptor'
 import { pinIcon, useLeafletMap } from './geo-map'
 import { byPrefixAndName, FontAwesomeIcon } from './icons'
 import { useRecentAddressStore, type RecentAddress } from './recent-addresses'
@@ -23,11 +23,29 @@ import type { WidgetProps } from './widgets'
 type LonLat = [number, number]
 const MAP_SX = {
   height: 280,
-  borderRadius: 1,
+  minWidth: 0,
+  maxWidth: '100%',
+  width: '100%',
+  borderRadius: '6px',
   overflow: 'hidden',
   border: 1,
   borderColor: 'divider',
 }
+const geoLabelSx = {
+  display: 'block',
+  marginBottom: 0.5,
+  fontSize: '0.8125rem',
+  lineHeight: '1.125rem',
+  fontWeight: 600,
+} as const
+const geoSubLabelSx = {
+  display: 'block',
+  marginBottom: 0.5,
+  fontSize: '0.75rem',
+  lineHeight: '1rem',
+  fontWeight: 500,
+  color: 'text.secondary',
+} as const
 
 function asPoint(value: unknown): LonLat | null {
   const v = value as GeoJSONGeometry | null
@@ -278,6 +296,58 @@ export function GeoPointWidget({ field, value, onChange, disabled, draft }: Widg
   const setRef = useRef(set)
   setRef.current = set
 
+  const latRef = useRef<HTMLInputElement | null>(null)
+  const lonRef = useRef<HTMLInputElement | null>(null)
+  const searchId = useId()
+  const latId = useId()
+  const lonId = useId()
+  // Last coordinates emitted through the inputs, so an Enter followed by
+  // the blur of the same edit emits once even before the parent re-renders.
+  const lastEmittedRef = useRef<string | null>(
+    point ? `${point[0]},${point[1]}` : null,
+  )
+  useEffect(() => {
+    lastEmittedRef.current = point ? `${point[0]},${point[1]}` : null
+  }, [point?.[0], point?.[1]])
+
+  /** Rewrite both uncontrolled inputs from the current point (clear when
+   * there is none), so a rejected edit never lingers in the fields. */
+  const syncInputsToPoint = () => {
+    if (latRef.current) latRef.current.value = point ? String(point[1]) : ''
+    if (lonRef.current) lonRef.current.value = point ? String(point[0]) : ''
+  }
+
+  /** Keyboard equivalent of clicking/dragging on the map: commit the two
+   * coordinate inputs (both must be non-empty, parse and be in range) with
+   * no geocoding. Rejected input is reset to the current point. */
+  const commitCoordinates = () => {
+    const rawLat = latRef.current?.value ?? ''
+    const rawLon = lonRef.current?.value ?? ''
+    // Number('') and Number(' ') are 0: an empty field must never become 0.
+    if (rawLat.trim() === '' || rawLon.trim() === '') {
+      syncInputsToPoint()
+      return
+    }
+    const lat = Number(rawLat)
+    const lon = Number(rawLon)
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
+      syncInputsToPoint()
+      return
+    }
+    if (lat < -90 || lat > 90 || lon < -180 || lon > 180) {
+      syncInputsToPoint()
+      return
+    }
+    const key = `${lon},${lat}`
+    if (lastEmittedRef.current === key) return
+    if (point && point[0] === lon && point[1] === lat) {
+      syncInputsToPoint()
+      return
+    }
+    lastEmittedRef.current = key
+    set([lon, lat])
+  }
+
   // Map clicks place the point (editable maps only).
   useEffect(() => {
     if (!map || disabled) return
@@ -373,92 +443,145 @@ export function GeoPointWidget({ field, value, onChange, disabled, draft }: Widg
   }, [autoLocate, disabled, osmEnabled, currentAddress, recordId])
 
   return (
-    <Stack spacing={1}>
-      {!disabled && (
-        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-          {osmEnabled && showSearch && (
-            <Autocomplete<SearchOption>
-              sx={{ flex: 1 }}
-              size="small"
-              options={[
-                ...(query.trim() ? options : recent.map((a) => ({ recent: a }))),
-                CREATE_ROW,
-              ]}
-              filterOptions={(o) => o}
-              getOptionLabel={(o) =>
-                isCreateRow(o) ? '' : isRecentRow(o) ? o.recent.label : o.label
-              }
-              onInputChange={(_, q, reason) => {
-                if (reason !== 'input') return
-                setQuery(q)
-                search(q)
-              }}
-              onChange={(_, o) => {
-                if (!o) return
-                if (isCreateRow(o)) {
-                  search('') // drops the pending debounced search: the dialog takes over
-                  setCreating(query)
-                }
-                else if (isRecentRow(o)) void placeAddress(o.recent)
-                else if (o.lat != null && o.lon != null) {
-                  remember(fromSuggestion(o))
-                  set([o.lon, o.lat])
-                }
-              }}
-              renderOption={(props, o) => {
-                const { key, ...optionProps } = props
-                return (
-                  <li key={key} {...optionProps}>
-                    {isCreateRow(o) ? (
-                      <Typography component="span" color="primary">
-                        {t('Create…')}
-                      </Typography>
-                    ) : isRecentRow(o) ? (
-                      <RecentOption label={o.recent.label} />
-                    ) : (
-                      o.label
-                    )}
-                  </li>
-                )
-              }}
-              renderInput={(params) => <TextField {...params} label={t('Search an address')} />}
-            />
-          )}
-          {osmEnabled && addressPrefix && (
-            <Button
-              variant="outlined"
-              size="small"
-              onClick={() => void locate()}
-              disabled={locating}
-            >
-              {t('Locate from address')}
-            </Button>
-          )}
-          {point && (
-            <Button size="small" onClick={() => set(null)}>
-              {t('Clear')}
-            </Button>
-          )}
-        </Stack>
-      )}
-      {creating !== null && (
-        <AddressCreateDialog
-          initial={creating}
-          onClose={() => setCreating(null)}
-          onCreate={placeAddress}
-        />
-      )}
-      {/* A warning in the form's banner slot (banner.tsx). */}
-      <ViewBanner status="warning" open={notFound}>
-        {t('Address not found')}
-      </ViewBanner>
-      <Box ref={container} sx={MAP_SX} data-testid="geo-map" />
-      {point && (
-        <Typography variant="caption" color="text.secondary">
-          {point[1].toFixed(6)}, {point[0].toFixed(6)}
+    <Box>
+      {!field.hideLabel && (
+        <Typography
+          component="div"
+          sx={{ ...geoLabelSx, color: disabled ? 'text.secondary' : 'text.primary' }}
+        >
+          {t(fieldLabel(field))}
         </Typography>
       )}
-    </Stack>
+      <Stack spacing={1.5}>
+        {!disabled && (
+          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ alignItems: { sm: 'flex-end' } }}>
+            {osmEnabled && showSearch && (
+              <Box sx={{ flex: 1, minWidth: 0 }}>
+                <Box component="label" htmlFor={searchId} sx={geoSubLabelSx}>
+                  {t('Search an address')}
+                </Box>
+                <Autocomplete<SearchOption>
+                  id={searchId}
+                  size="small"
+                  options={[
+                    ...(query.trim() ? options : recent.map((a) => ({ recent: a }))),
+                    CREATE_ROW,
+                  ]}
+                  filterOptions={(o) => o}
+                  getOptionLabel={(o) =>
+                    isCreateRow(o) ? '' : isRecentRow(o) ? o.recent.label : o.label
+                  }
+                  onInputChange={(_, q, reason) => {
+                    if (reason !== 'input') return
+                    setQuery(q)
+                    search(q)
+                  }}
+                  onChange={(_, o) => {
+                    if (!o) return
+                    if (isCreateRow(o)) {
+                      search('') // drops the pending debounced search: the dialog takes over
+                      setCreating(query)
+                    }
+                    else if (isRecentRow(o)) void placeAddress(o.recent)
+                    else if (o.lat != null && o.lon != null) {
+                      remember(fromSuggestion(o))
+                      set([o.lon, o.lat])
+                    }
+                  }}
+                  renderOption={(props, o) => {
+                    const { key, ...optionProps } = props
+                    return (
+                      <li key={key} {...optionProps}>
+                        {isCreateRow(o) ? (
+                          <Typography component="span" color="primary">
+                            {t('Create…')}
+                          </Typography>
+                        ) : isRecentRow(o) ? (
+                          <RecentOption label={o.recent.label} />
+                        ) : (
+                          o.label
+                        )}
+                      </li>
+                    )
+                  }}
+                  renderInput={(params) => <TextField {...params} size="small" />}
+                />
+              </Box>
+            )}
+            {osmEnabled && addressPrefix && (
+              <Button
+                variant="outlined"
+                size="small"
+                onClick={() => void locate()}
+                disabled={locating}
+              >
+                {t('Locate from address')}
+              </Button>
+            )}
+            {point && (
+              <Button size="small" onClick={() => set(null)}>
+                {t('Clear')}
+              </Button>
+            )}
+          </Stack>
+        )}
+        {creating !== null && (
+          <AddressCreateDialog
+            initial={creating}
+            onClose={() => setCreating(null)}
+            onCreate={placeAddress}
+          />
+        )}
+        {/* A warning in the form's banner slot (banner.tsx). */}
+        <ViewBanner status="warning" open={notFound}>
+          {t('Address not found')}
+        </ViewBanner>
+        <Box ref={container} sx={MAP_SX} data-testid="geo-map" />
+        <Box
+          key={`coords-${point?.[0] ?? ''}-${point?.[1] ?? ''}`}
+          sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 1.5, minWidth: 0 }}
+        >
+          <Box sx={{ minWidth: 0 }}>
+            <Box component="label" htmlFor={latId} sx={geoSubLabelSx}>
+              {t('Latitude')}
+            </Box>
+            <TextField
+              id={latId}
+              fullWidth
+              inputRef={latRef}
+              type="number"
+              inputMode="decimal"
+              slotProps={{ htmlInput: { step: "any" } }}
+              disabled={disabled}
+              defaultValue={point ? String(point[1]) : ''}
+              onBlur={commitCoordinates}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') commitCoordinates()
+              }}
+            />
+          </Box>
+          <Box sx={{ minWidth: 0 }}>
+            <Box component="label" htmlFor={lonId} sx={geoSubLabelSx}>
+              {t('Longitude')}
+            </Box>
+            <TextField
+              id={lonId}
+              fullWidth
+              inputRef={lonRef}
+              type="number"
+              inputMode="decimal"
+              slotProps={{ htmlInput: { step: "any" } }}
+              disabled={disabled}
+              defaultValue={point ? String(point[0]) : ''}
+              onBlur={commitCoordinates}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') commitCoordinates()
+              }}
+            />
+          </Box>
+        </Box>
+      </Stack>
+    </Box>
   )
 }
 
@@ -472,7 +595,7 @@ function ringOf(value: unknown): LonLat[] {
 
 /** geo/shape — a minimal polygon editor: click adds a vertex, drag moves one,
  * clicking a vertex removes it. Stored lines/multipolygons show read-only. */
-export function GeoShapeWidget({ value, onChange, disabled }: WidgetProps) {
+export function GeoShapeWidget({ field, value, onChange, disabled }: WidgetProps) {
   const t = useT()
   const container = useRef<HTMLDivElement | null>(null)
   const { L, map } = useLeafletMap(container, !disabled)
@@ -571,20 +694,30 @@ export function GeoShapeWidget({ value, onChange, disabled }: WidgetProps) {
   }, [L, map, vertices, editable, value])
 
   return (
-    <Stack spacing={1}>
-      {editable && (
-        <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-          <Typography variant="body2" color="text.secondary">
-            {t('Click the map to add points; click a point to remove it.')}
-          </Typography>
-          {vertices.length > 0 && (
-            <Button size="small" onClick={() => emit([])}>
-              {t('Clear')}
-            </Button>
-          )}
-        </Stack>
+    <Box>
+      {!field.hideLabel && (
+        <Typography
+          component="div"
+          sx={{ ...geoLabelSx, color: disabled ? 'text.secondary' : 'text.primary' }}
+        >
+          {t(fieldLabel(field))}
+        </Typography>
       )}
-      <Box ref={container} sx={MAP_SX} data-testid="geo-map" />
-    </Stack>
+      <Stack spacing={1}>
+        {editable && (
+          <Stack direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+            <Typography variant="body2" color="text.secondary">
+              {t('Click the map to add points; click a point to remove it.')}
+            </Typography>
+            {vertices.length > 0 && (
+              <Button size="small" onClick={() => emit([])}>
+                {t('Clear')}
+              </Button>
+            )}
+          </Stack>
+        )}
+        <Box ref={container} sx={MAP_SX} data-testid="geo-map" />
+      </Stack>
+    </Box>
   )
 }

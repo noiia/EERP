@@ -100,7 +100,11 @@ function PrepareProgressRow({ db }: { db: DatabaseInfo }) {
         <Stack spacing={0.5}>
           <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
             <Box sx={{ flexGrow: 1 }}>
-              <LinearProgress variant={hasTotal ? 'determinate' : 'indeterminate'} value={pct} />
+              <LinearProgress
+                aria-label={`Preparing ${db.name}`}
+                variant={hasTotal ? 'determinate' : 'indeterminate'}
+                value={pct}
+              />
             </Box>
             <Typography variant="caption" color="text.secondary" sx={{ minWidth: 32, textAlign: 'right' }}>
               {hasTotal ? `${Math.round(pct)}%` : ''}
@@ -126,6 +130,7 @@ export default function DatabaseManagementPage() {
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  const [loading, setLoading] = useState(false)
 
   const [createName, setCreateName] = useState('')
   const [restoreName, setRestoreName] = useState('')
@@ -138,6 +143,7 @@ export default function DatabaseManagementPage() {
       if (!silent) {
         setError(null)
         setBusy(true)
+        setLoading(true)
       }
       try {
         const res = await fetch(`${API_BASE}/databases`, { headers: headers() })
@@ -146,7 +152,10 @@ export default function DatabaseManagementPage() {
       } catch (e) {
         setError(e instanceof Error ? e.message : 'Could not load databases.')
       } finally {
-        if (!silent) setBusy(false)
+        if (!silent) {
+          setBusy(false)
+          setLoading(false)
+        }
       }
     },
     [headers],
@@ -278,33 +287,47 @@ export default function DatabaseManagementPage() {
     })
   }
 
+  // Row and form actions keep the 36 px control height on desktop and expand
+  // to the 44 px touch target below 600 px (DESIGN.md Layout).
+  const actionButtonSx = { minHeight: { xs: 44, sm: 36 } } as const
+
   return (
-    <Container maxWidth="md" sx={{ py: 8 }}>
-      <Stack spacing={3}>
-        <Typography variant="h5" component="h1">
+    <Container maxWidth="md" sx={{ px: { xs: 1.5, sm: 2, lg: 3 }, py: { xs: 1.5, sm: 2, lg: 3 } }}>
+      <Stack spacing={3} aria-busy={busy || loading}>
+        <Typography variant="h4" component="h1">
           Database management
         </Typography>
 
         <TextField
           label="Master key"
           type="password"
+          autoComplete="off"
           value={masterKey}
           onChange={(e) => setMasterKey(e.target.value)}
           helperText="Required to authenticate every action below."
           fullWidth
+          slotProps={{ inputLabel: { shrink: true } }}
         />
 
         {error ? <ViewBanner status="error">{error}</ViewBanner> : null}
         {notice ? <ViewBanner status="info">{notice}</ViewBanner> : null}
 
         <Box>
-          <Button variant="outlined" onClick={() => void loadDatabases()} disabled={busy || !masterKey}>
+          <Button
+            variant="outlined"
+            onClick={() => void loadDatabases()}
+            disabled={busy || !masterKey}
+            aria-busy={loading}
+            sx={actionButtonSx}
+          >
+            {loading ? <CircularProgress size={16} aria-label="Loading databases" sx={{ mr: 1 }} /> : null}
             Load databases
           </Button>
         </Box>
 
         {databases ? (
           <Paper variant="outlined">
+            <Box sx={{ overflowX: 'auto' }}>
             <Table size="small">
               <TableHead>
                 <TableRow>
@@ -338,39 +361,46 @@ export default function DatabaseManagementPage() {
                             color="error"
                             variant="outlined"
                             label={db.prepare_error ? `prepare failed: ${db.prepare_error}` : 'prepare failed'}
-                            sx={{ ml: 1, maxWidth: 320 }}
+                            sx={{ ml: 1, whiteSpace: 'normal', height: 'auto' }}
                           />
                         ) : null}
                       </TableCell>
                       <TableCell>{formatSize(db.size_bytes)}</TableCell>
                       <TableCell align="right">
-                        <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
+                        <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end', flexWrap: 'wrap' }}>
                           {!db.active && (db.status === 'unprepared' || db.status === 'failed') ? (
-                            <Button size="small" disabled={busy} onClick={() => handlePrepare(db.name)}>
+                            <Button size="small" disabled={busy} onClick={() => handlePrepare(db.name)} sx={actionButtonSx}>
                               Prepare
                             </Button>
                           ) : null}
                           {!db.active && db.status === 'ready' ? (
                             <>
-                              <Button size="small" variant="contained" disabled={busy} onClick={() => handleActivate(db.name)}>
+                              <Button size="small" variant="contained" disabled={busy} onClick={() => handleActivate(db.name)} sx={actionButtonSx}>
                                 Activate
                               </Button>
-                              <Button size="small" disabled={busy} onClick={() => handleDiscard(db.name)}>
+                              <Button size="small" disabled={busy} onClick={() => handleDiscard(db.name)} sx={actionButtonSx}>
                                 Discard
                               </Button>
                             </>
                           ) : null}
-                          <Button size="small" disabled={busy} onClick={() => handleExtract(db.name, false)}>
+                          <Button size="small" disabled={busy} onClick={() => handleExtract(db.name, false)} sx={actionButtonSx}>
                             Extract (SQL)
                           </Button>
-                          <Button size="small" disabled={busy} onClick={() => handleExtract(db.name, true)}>
+                          <Button size="small" disabled={busy} onClick={() => handleExtract(db.name, true)} sx={actionButtonSx}>
                             Extract (SQL+S3)
                           </Button>
+                          {/* Only the permanent Delete is separated here: Discard
+                              stays grouped with Activate/Extract because it only
+                              drops the prepared standby (the database itself
+                              survives and can be prepared again). */}
+                          <Divider orientation="vertical" flexItem aria-hidden />
                           <Button
                             size="small"
+                            variant="text"
                             color="error"
                             disabled={busy || db.active}
                             onClick={() => handleDelete(db.name)}
+                            sx={actionButtonSx}
                           >
                             Delete
                           </Button>
@@ -382,13 +412,16 @@ export default function DatabaseManagementPage() {
                 ))}
               </TableBody>
             </Table>
+            </Box>
           </Paper>
         ) : null}
 
         <Divider />
 
-        <Typography variant="h6">Create empty database</Typography>
-        <Stack direction="row" spacing={2}>
+        <Typography variant="h5" component="h2">
+          Create empty database
+        </Typography>
+        <Stack direction="row" spacing={2} useFlexGap sx={{ alignItems: 'flex-start', flexWrap: 'wrap' }}>
           <TextField
             label="Name"
             value={createName}
@@ -396,22 +429,29 @@ export default function DatabaseManagementPage() {
             helperText="lowercase, letters/digits/underscore"
             size="small"
           />
-          <Button variant="contained" disabled={busy || !masterKey || !createName} onClick={handleCreate}>
+          <Button
+            variant="contained"
+            disabled={busy || !masterKey || !createName}
+            onClick={handleCreate}
+            sx={actionButtonSx}
+          >
             Create
           </Button>
         </Stack>
 
         <Divider />
 
-        <Typography variant="h6">Restore from a zip</Typography>
-        <Stack direction="row" spacing={2} sx={{ alignItems: 'center' }}>
+        <Typography variant="h5" component="h2">
+          Restore from a zip
+        </Typography>
+        <Stack direction="row" spacing={2} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
           <TextField
             label="New database name"
             value={restoreName}
             onChange={(e) => setRestoreName(e.target.value)}
             size="small"
           />
-          <Button component="label" variant="outlined" size="small">
+          <Button component="label" variant="outlined" size="small" sx={actionButtonSx}>
             {restoreFile ? restoreFile.name : 'Choose .zip'}
             <input
               type="file"
@@ -424,6 +464,7 @@ export default function DatabaseManagementPage() {
             variant="contained"
             disabled={busy || !masterKey || !restoreName || !restoreFile}
             onClick={handleRestore}
+            sx={actionButtonSx}
           >
             Restore
           </Button>

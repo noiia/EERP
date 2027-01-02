@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import Autocomplete from '@mui/material/Autocomplete'
 import Box from '@mui/material/Box'
 import CircularProgress from '@mui/material/CircularProgress'
@@ -8,6 +8,7 @@ import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
 import { useT } from '../i18n/translate'
 import { addressSubKey, ADDRESS_SUFFIXES, fieldLabel } from './descriptor'
+import { useSubFieldError } from './form-context'
 import type { WidgetProps } from './widgets'
 
 // type: 'address' / widget: 'form' — a composite field over 7 real sibling
@@ -102,8 +103,65 @@ export function useOSMSuggestions() {
   return { options, loading, search }
 }
 
+/** 4 px gap between a control and its helper (DESIGN.md Forms and validation). */
+const addressFieldSx = { '& .MuiFormHelperText-root': { marginTop: '4px' } } as const
+const addressSubLabelSx = {
+  display: 'block',
+  marginBottom: 0.5,
+  fontSize: '0.75rem',
+  lineHeight: '1rem',
+  fontWeight: 500,
+} as const
+
+/** One address sub-column: invalid state and linked helper come from the
+ * report on its exact `<prefix>_<suffix>` name, never from a sibling's. */
+function AddressSubField({
+  prefix,
+  suffix,
+  value,
+  label,
+  disabled,
+  onChangeField,
+}: {
+  prefix: string
+  suffix: (typeof ADDRESS_SUFFIXES)[number]
+  value: unknown
+  label: string
+  disabled?: boolean
+  onChangeField?: WidgetProps['onChangeField']
+}) {
+  const t = useT()
+  const id = useId()
+  const error = useSubFieldError(addressSubKey(prefix, suffix))
+  return (
+    <Box sx={{ minWidth: 0 }}>
+      <Box component="label" htmlFor={id} sx={{ ...addressSubLabelSx, color: 'text.secondary' }}>
+        {t(label)}
+      </Box>
+      <TextField
+        id={id}
+        fullWidth
+        size="small"
+        disabled={disabled}
+        value={asText(value)}
+        onChange={(e) => onChangeField?.(addressSubKey(prefix, suffix), e.target.value)}
+        error={Boolean(error)}
+        helperText={error}
+        sx={addressFieldSx}
+      />
+    </Box>
+  )
+}
+
 export function AddressWidget({ field, draft, onChangeField, disabled }: WidgetProps) {
   const t = useT()
+  // Number and street share one input, so a report on either (or on the
+  // field itself) flags that input; every other sub-column is resolved on
+  // its own by AddressSubField.
+  const streetLineError =
+    useSubFieldError(addressSubKey(field.name, 'number')) ??
+    useSubFieldError(addressSubKey(field.name, 'street')) ??
+    useSubFieldError(field.name)
   const prefix = field.name
   const values = draft ?? {}
   const number = values[addressSubKey(prefix, 'number')]
@@ -115,6 +173,7 @@ export function AddressWidget({ field, draft, onChangeField, disabled }: WidgetP
   const country = values[addressSubKey(prefix, 'country')]
 
   const [editingStreetLine, setEditingStreetLine] = useState<string | null>(null)
+  const streetId = useId()
   const storedStreetLine = [asText(number), asText(street)].filter((s) => s !== '').join(' ')
   const streetLineValue = editingStreetLine ?? storedStreetLine
   const osm = useOSMSuggestions()
@@ -140,71 +199,76 @@ export function AddressWidget({ field, draft, onChangeField, disabled }: WidgetP
     setEditingStreetLine(null)
   }
 
-  const sub = (suffix: (typeof ADDRESS_SUFFIXES)[number], value: unknown, label: string) => (
-    <TextField
-      label={t(label)}
-      fullWidth
-      size="small"
-      disabled={disabled}
-      value={asText(value)}
-      onChange={(e) => onChangeField?.(addressSubKey(prefix, suffix), e.target.value)}
-    />
-  )
-
   return (
     <Stack spacing={1.5}>
       {!field.hideLabel && (
-        <Typography variant="caption" color="text.secondary" component="legend">
+        <Typography
+          component="legend"
+          sx={{
+            fontSize: '0.8125rem',
+            lineHeight: '1.125rem',
+            fontWeight: 600,
+            color: disabled ? 'text.secondary' : 'text.primary',
+          }}
+        >
           {t(fieldLabel(field))}
         </Typography>
       )}
-      <Autocomplete
-        freeSolo
-        disabled={disabled}
-        options={osm.options}
-        loading={osm.loading}
-        // Results already come pre-filtered from the search endpoint — don't
-        // ALSO client-filter by substring match against the raw query.
-        filterOptions={(options) => options}
-        getOptionLabel={(option) => (typeof option === 'string' ? option : option.label)}
-        inputValue={streetLineValue}
-        onInputChange={(_event, newValue, reason) => {
-          if (reason !== 'input') return
-          setEditingStreetLine(newValue)
-          osm.search(newValue)
-        }}
-        onChange={(_event, value) => {
-          if (value && typeof value !== 'string') applySuggestion(value)
-        }}
-        onBlur={commitStreetLine}
-        renderInput={(params) => (
-          <TextField
-            {...params}
-            label={t('Number and street')}
-            size="small"
-            slotProps={{
-              ...params.slotProps,
-              input: {
-                ...params.slotProps.input,
-                endAdornment: (
-                  <>
-                    {osm.loading && <CircularProgress color="inherit" size={16} />}
-                    {params.slotProps.input.endAdornment}
-                  </>
-                ),
-              },
-            }}
-          />
-        )}
-      />
-      {sub('complement', complement, 'Complement')}
-      <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 1.5 }}>
-        {sub('zip_code', zipCode, 'Zip code')}
-        {sub('city', city, 'City')}
+      <Box sx={{ minWidth: 0 }}>
+        <Box component="label" htmlFor={streetId} sx={{ ...addressSubLabelSx, color: 'text.secondary' }}>
+          {t('Number and street')}
+        </Box>
+        <Autocomplete
+          id={streetId}
+          freeSolo
+          disabled={disabled}
+          options={osm.options}
+          loading={osm.loading}
+          // Results already come pre-filtered from the search endpoint — don't
+          // ALSO client-filter by substring match against the raw query.
+          filterOptions={(options) => options}
+          getOptionLabel={(option) => (typeof option === 'string' ? option : option.label)}
+          inputValue={streetLineValue}
+          onInputChange={(_event, newValue, reason) => {
+            if (reason !== 'input') return
+            setEditingStreetLine(newValue)
+            osm.search(newValue)
+          }}
+          onChange={(_event, value) => {
+            if (value && typeof value !== 'string') applySuggestion(value)
+          }}
+          onBlur={commitStreetLine}
+          renderInput={(params) => (
+            <TextField
+              {...params}
+              size="small"
+              error={Boolean(streetLineError)}
+              helperText={streetLineError}
+              sx={addressFieldSx}
+              slotProps={{
+                ...params.slotProps,
+                input: {
+                  ...params.slotProps.input,
+                  endAdornment: (
+                    <>
+                      {osm.loading && <CircularProgress color="inherit" size={16} />}
+                      {params.slotProps.input.endAdornment}
+                    </>
+                  ),
+                },
+              }}
+            />
+          )}
+        />
       </Box>
-      <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5 }}>
-        {sub('state', state, 'State')}
-        {sub('country', country, 'Country')}
+      <AddressSubField prefix={prefix} suffix="complement" value={complement} label="Complement" disabled={disabled} onChangeField={onChangeField} />
+      <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: 1.5, minWidth: 0 }}>
+        <AddressSubField prefix={prefix} suffix="zip_code" value={zipCode} label="Zip code" disabled={disabled} onChangeField={onChangeField} />
+        <AddressSubField prefix={prefix} suffix="city" value={city} label="City" disabled={disabled} onChangeField={onChangeField} />
+      </Box>
+      <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 1.5, minWidth: 0 }}>
+        <AddressSubField prefix={prefix} suffix="state" value={state} label="State" disabled={disabled} onChangeField={onChangeField} />
+        <AddressSubField prefix={prefix} suffix="country" value={country} label="Country" disabled={disabled} onChangeField={onChangeField} />
       </Box>
     </Stack>
   )

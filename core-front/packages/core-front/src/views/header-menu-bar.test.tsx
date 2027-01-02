@@ -5,8 +5,10 @@ import type { HeaderMenu } from './header-menu-registry'
 import { useSessionStore, type Identity } from './session-store'
 
 const pushMock = vi.fn()
+const pathnameMock = vi.fn<() => string>(() => '/')
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: pushMock }),
+  usePathname: () => pathnameMock(),
 }))
 
 // Defaults to a wide, non-collapsing container — RTL's own cleanup can
@@ -28,6 +30,7 @@ function setIdentity(permissions: string[]) {
 
 afterEach(() => {
   pushMock.mockClear()
+  pathnameMock.mockReturnValue('/')
   useContainerWidthMock.mockClear()
   useSessionStore.getState().clear()
 })
@@ -58,6 +61,28 @@ const configurationMenu: HeaderMenu = {
     },
   ],
 }
+
+const longFrenchMenus: HeaderMenu[] = [
+  {
+    name: 'factures',
+    label: 'Gestion des factures fournisseurs très longues',
+    entries: [
+      { kind: 'line', label: 'Factures fournisseurs en attente de validation', path: '/facturation/factures' },
+      { kind: 'line', label: 'Factures clients émises ce mois-ci', path: '/facturation/factures-clients' },
+      {
+        kind: 'line',
+        label: 'Rapprochements bancaires réservés aux comptables',
+        path: '/facturation/rapprochements',
+        permission: 'facturation:rapprochement:read',
+      },
+    ],
+  },
+  {
+    name: 'clients',
+    label: 'Fiches clients et historique des paiements anciens',
+    entries: [{ kind: 'line', label: 'Fiches clients', path: '/facturation/clients' }],
+  },
+]
 
 describe('HeaderMenuButton', () => {
   it('navigates directly on click for a single-line menu — no dropdown for a list of one', () => {
@@ -113,6 +138,32 @@ describe('HeaderMenuButton', () => {
       />,
     )
     expect(container).toBeEmptyDOMElement()
+  })
+
+  it('marks the current destination with a selected fill and aria-current', () => {
+    setIdentity([])
+    pathnameMock.mockReturnValue('/app/sale/products')
+    const button = render(<HeaderMenuButton menu={productsMenu} />).container.querySelector('button')!
+    expect(button).toHaveAttribute('aria-current', 'page')
+    expect(button).toHaveStyle({ backgroundColor: 'rgba(0, 0, 0, 0.08)' })
+  })
+
+  it('does not mark a menu current when another destination is active', () => {
+    setIdentity([])
+    pathnameMock.mockReturnValue('/app/sale/other')
+    render(<HeaderMenuButton menu={productsMenu} />)
+    expect(screen.getByRole('button', { name: 'Products' })).not.toHaveAttribute('aria-current')
+  })
+
+  it('marks the current line in a dropdown with a selected fill and aria-current', () => {
+    setIdentity([])
+    pathnameMock.mockReturnValue('/app/sale/taxes')
+    render(<HeaderMenuButton menu={configurationMenu} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Configuration' }))
+    const taxes = screen.getByRole('menuitem', { name: 'Taxes' })
+    expect(taxes).toHaveAttribute('aria-current', 'page')
+    expect(taxes).toHaveClass('Mui-selected')
+    expect(screen.getByRole('menuitem', { name: 'Settings' })).not.toHaveAttribute('aria-current')
   })
 })
 
@@ -254,5 +305,57 @@ describe('AppHeaderMenuBar', () => {
     expect(await screen.findByRole('menuitem', { name: 'Products' })).toBeInTheDocument()
     expect(screen.getByRole('menuitem', { name: 'Configuration' })).toBeInTheDocument()
     expect(pushMock).not.toHaveBeenCalled()
+  })
+
+  it('pins long French labels with restricted permissions in the collapsed drilldown: gated line absent, current marked, Back returns', async () => {
+    setIdentity([])
+    pathnameMock.mockReturnValue('/app/facturation/factures')
+    useContainerWidthMock.mockReturnValue({
+      width: 1000,
+      containerRef: { current: null },
+      mounted: true,
+    })
+    const { container, rerender } = render(<AppHeaderMenuBar menus={longFrenchMenus} />)
+    collapse(container)
+    rerender(<AppHeaderMenuBar menus={longFrenchMenus} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'App menus' }))
+    const factures = await screen.findByRole('menuitem', { name: 'Gestion des factures fournisseurs très longues' })
+    expect(factures).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('menuitem', { name: 'Fiches clients et historique des paiements anciens' })).not.toHaveAttribute('aria-current')
+
+    fireEvent.click(factures)
+    await waitFor(() =>
+      expect(screen.getByRole('menuitem', { name: 'Factures fournisseurs en attente de validation' })).toBeInTheDocument(),
+    )
+    expect(screen.getByRole('menuitem', { name: 'Factures fournisseurs en attente de validation' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.queryByRole('menuitem', { name: /rapprochements bancaires/i })).not.toBeInTheDocument()
+    expect(screen.getByRole('menuitem', { name: 'Back' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Back' }))
+    expect(await screen.findByRole('menuitem', { name: 'Fiches clients et historique des paiements anciens' })).toBeInTheDocument()
+    expect(pushMock).not.toHaveBeenCalled()
+  })
+
+  it('marks the collapsed overview entry of the current destination', async () => {
+    setIdentity([])
+    pathnameMock.mockReturnValue('/app/settings/apps/sale')
+    useContainerWidthMock.mockReturnValue({
+      width: 1000,
+      containerRef: { current: null },
+      mounted: true,
+    })
+    const { container, rerender } = render(
+      <AppHeaderMenuBar menus={[productsMenu, configurationMenu]} />,
+    )
+    collapse(container)
+    rerender(<AppHeaderMenuBar menus={[productsMenu, configurationMenu]} />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'App menus' }))
+    expect(await screen.findByRole('menuitem', { name: 'Configuration' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    )
+    expect(screen.getByRole('menuitem', { name: 'Products' })).not.toHaveAttribute('aria-current')
   })
 })

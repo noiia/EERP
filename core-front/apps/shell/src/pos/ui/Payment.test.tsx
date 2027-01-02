@@ -1,8 +1,11 @@
 import 'fake-indexeddb/auto'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { getContrastRatio, ThemeProvider } from '@mui/material/styles'
+import { buildAppTheme, DEFAULT_PALETTE, erpColors } from '@eerp/core-front'
 import { generateDeviceKey, genesis } from '../chain'
 import { openPosStore, type DeviceState, type PosStore } from '../store'
+import { ticketEscPos } from '../printer/ticket'
 import { PosApiError, type BasketItem, type Bootstrap, type CardSale, type SessionDraft } from '../types'
 
 const printHtml = vi.fn()
@@ -36,6 +39,14 @@ beforeEach(async () => {
 function show(total: number, props: Partial<Parameters<typeof Payment>[0]> = {}) {
   return render(<Payment store={store} boot={boot} device={device} session={session} basket={basketOf(total)} online onBack={() => {}} onDone={onDone} client={client} pollMs={10} {...props} />)
 }
+function showDark(total: number, props: Partial<Parameters<typeof Payment>[0]> = {}) {
+  return render(
+    <ThemeProvider theme={buildAppTheme(DEFAULT_PALETTE, 'dark')}>
+      <Payment store={store} boot={boot} device={device} session={session} basket={basketOf(total)} online onBack={() => {}} onDone={onDone} client={client} pollMs={10} {...props} />
+    </ThemeProvider>,
+  )
+}
+const rgb = (hex: string) => `rgb(${[0, 2, 4].map((i) => parseInt(hex.slice(1 + i, 3 + i), 16)).join(', ')})`
 const btn = (name: string | RegExp) => screen.getByRole('button', { name })
 const printPrompt = () => screen.findByText('Print ticket?', {}, { timeout: 3000 })
 
@@ -217,6 +228,106 @@ describe('Payment', () => {
   })
 })
 
+describe('Payment: amount style and distinct outcomes', () => {
+  it('starts a card payment exactly once across pending, rerender and reconnect', async () => {
+    client.startCard.mockResolvedValue({ id: 'c1', status: 'pending' })
+    client.cardStatus.mockResolvedValue({ id: 'c1', status: 'pending', amount: 1000 })
+    const r = show(1000)
+    await waitFor(() => expect(btn('Card')).toBeEnabled())
+    fireEvent.click(btn('Card'))
+    expect(await screen.findByText('Waiting for the card reader…')).toBeInTheDocument()
+    const el = (online: boolean) => (
+      <Payment store={store} boot={boot} device={device} session={session} basket={basketOf(1000)} online={online} onBack={() => {}} onDone={onDone} client={client} pollMs={10} />
+    )
+    r.rerender(el(true))
+    r.rerender(el(false)) // disconnect while pending: polling must not restart the payment
+    r.rerender(el(true)) // reconnect
+    expect(client.startCard).toHaveBeenCalledTimes(1)
+    client.cardStatus.mockResolvedValue({ id: 'c1', status: 'successful', amount: 1000 })
+    await printPrompt()
+    expect(client.startCard).toHaveBeenCalledTimes(1)
+    expect((await store.pending()).tickets).toHaveLength(1)
+  })
+
+  it('renders remaining and change in the amount style', async () => {
+    show(1650, { online: false })
+    await waitFor(() => expect(btn('Cash')).toBeEnabled())
+    fireEvent.click(btn('20,00 €'))
+    for (const id of ['remaining', 'change']) {
+      const cs = getComputedStyle(screen.getByTestId(id))
+      expect(cs.fontSize).toBe('28px')
+      expect(cs.fontWeight).toBe('700')
+      expect(cs.fontFeatureSettings).toContain('tnum')
+    }
+  })
+
+  it('keeps keypad keys at least 56 px tall', async () => {
+    show(1000, { online: false })
+    await waitFor(() => expect(btn('Check')).toBeEnabled())
+    for (const el of [btn('1'), btn('5'), btn('0'), screen.getByRole('button', { name: 'Delete' })]) expect(parseInt(getComputedStyle(el).minHeight)).toBeGreaterThanOrEqual(56)
+  })
+
+  it('labels the offline card state as a banner while Cash stays usable', async () => {
+    show(1000, { online: false })
+    await waitFor(() => expect(btn('Cash')).toBeEnabled())
+    expect(btn('Card')).toBeDisabled()
+    expect(screen.getByText('Card is unavailable offline.').closest('[data-status="warning"]')).not.toBeNull()
+  })
+
+  it('marks a pending card as waiting, distinct from the unknown cutoff', async () => {
+    client.startCard.mockResolvedValue({ id: 'c1', status: 'pending' })
+    client.cardStatus.mockResolvedValue({ id: 'c1', status: 'pending', amount: 1000 })
+    show(1000)
+    await waitFor(() => expect(btn('Card')).toBeEnabled())
+    fireEvent.click(btn('Card'))
+    const waiting = await screen.findByText('Waiting for the card reader…')
+    expect(waiting.closest('[data-testid="card-waiting"]')).not.toBeNull()
+    expect(waiting.closest('[data-testid="card-waiting"]')).toHaveAttribute('role', 'status')
+    expect(screen.queryByText('Card payment status unknown — check the SumUp app')).toBeNull()
+  })
+
+  it('uses paired erp background/text for waiting and unknown states in dark mode', async () => {
+    client.startCard.mockResolvedValue({ id: 'c1', status: 'pending' })
+    client.cardStatus.mockResolvedValue({ id: 'c1', status: 'pending', amount: 1000 })
+    showDark(1000, { unknownMs: 30 })
+    await waitFor(() => expect(btn('Card')).toBeEnabled())
+    fireEvent.click(btn('Card'))
+    const waiting = await screen.findByText('Waiting for the card reader…')
+    const waitingBox = waiting.closest('[data-testid="card-waiting"]')!
+    expect(getComputedStyle(waitingBox).backgroundColor).toBe(rgb(erpColors.dark['info-bg']))
+    expect(getComputedStyle(waitingBox).color).toBe(rgb(erpColors.dark.info))
+    expect(getComputedStyle(waiting).color).toBe(rgb(erpColors.dark.info))
+    expect(getContrastRatio(erpColors.dark.info, erpColors.dark['info-bg'])).toBeGreaterThanOrEqual(4.5)
+    const unknown = await screen.findByText('Card payment status unknown — check the SumUp app')
+    const unknownBox = unknown.closest('[data-testid="card-unknown"]')!
+    expect(getComputedStyle(unknownBox).backgroundColor).toBe(rgb(erpColors.dark['warning-bg']))
+    expect(getComputedStyle(unknownBox).color).toBe(rgb(erpColors.dark.warning))
+    expect(getComputedStyle(unknown).color).toBe(rgb(erpColors.dark.warning))
+    expect(getContrastRatio(erpColors.dark.warning, erpColors.dark['warning-bg'])).toBeGreaterThanOrEqual(4.5)
+  })
+
+  it('marks a failed card as an error, not a warning', async () => {
+    client.startCard.mockResolvedValue({ id: 'c2', status: 'pending' })
+    client.cardStatus.mockResolvedValue({ id: 'c2', status: 'failed', amount: 1000 })
+    show(1000)
+    await waitFor(() => expect(btn('Card')).toBeEnabled())
+    fireEvent.click(btn('Card'))
+    expect(await screen.findByText('The card payment did not go through. Pick another method.')).toBeInTheDocument()
+    expect(screen.getByText('The card payment did not go through. Pick another method.').closest('[data-status="error"]')).not.toBeNull()
+  })
+
+  it('marks a successful card payment explicitly', async () => {
+    client.startCard.mockResolvedValue({ id: 'c1', status: 'pending' })
+    client.cardStatus.mockResolvedValue({ id: 'c1', status: 'successful', amount: 1000 })
+    show(1000)
+    await waitFor(() => expect(btn('Card')).toBeEnabled())
+    fireEvent.click(btn('Card'))
+    await printPrompt()
+    expect(screen.getByText('Card payment successful')).toBeInTheDocument()
+    expect(client.startCard).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('Payment: interrupted sales and safety', () => {
   it('a second card is appended to the stored sale, never overwriting the first', async () => {
     client.startCard.mockResolvedValueOnce({ id: 'a', status: 'pending' }).mockResolvedValueOnce({ id: 'b', status: 'pending' })
@@ -305,13 +416,21 @@ describe('Payment: interrupted sales and safety', () => {
 describe('printTicket', () => {
   const tp = { company: boot.company, market: 'M', currency: 'EUR', version: 'dev', ticket: { device_code: 'T01', number: 1, issued_at: '2026-11-28T09:00:00Z', lines: [], payments: [], total_ttc: 0, total_tax: 0, change: 0, hash: 'abcdef12', kind: 'sale' } } as never
 
-  it('writes ESC/POS to the saved printer', async () => {
+  it('writes the exact ESC/POS bytes of the ticket to the saved printer', async () => {
     const write = vi.fn().mockResolvedValue(undefined)
     reconnectPrinter.mockResolvedValue({ write })
     await store.savePrinter({ kind: 'usb', usbVendorId: 1, usbProductId: 2 })
     await printTicket(store, tp)
-    expect(write).toHaveBeenCalledWith(expect.any(Uint8Array))
+    expect(write).toHaveBeenCalledWith(ticketEscPos(tp))
     expect(printHtml).not.toHaveBeenCalled()
+  })
+
+  it('with no printer saved at all, prints through the browser and touches no terminal', async () => {
+    expect(await store.printer()).toBeNull()
+    await printTicket(store, tp)
+    expect(reconnectPrinter).not.toHaveBeenCalled()
+    expect(printHtml).toHaveBeenCalledTimes(1)
+    expect(printHtml).toHaveBeenCalledWith(tp)
   })
 
   it('falls back to HTML when the saved printer is gone or fails', async () => {

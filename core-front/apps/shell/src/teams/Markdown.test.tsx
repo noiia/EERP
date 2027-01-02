@@ -2,7 +2,39 @@ import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { Markdown } from './Markdown'
 
+// The sx-generated class of an element carries the reading-text contract;
+// MUI base classes carry only the variant defaults.
+const sxRules = (el: Element) => {
+  const cls = [...el.classList].filter((c) => !c.startsWith('Mui'))
+  const out: Record<string, string> = {}
+  const walk = (list: CSSRuleList) => {
+    for (const r of list) {
+      if (r instanceof CSSMediaRule) walk(r.cssRules)
+      else if (r instanceof CSSStyleRule && cls.some((c) => r.selectorText.includes(c))) {
+        for (const prop of ['font-size', 'line-height', 'overflow-wrap', 'overflow-x']) {
+          const v = r.style.getPropertyValue(prop)
+          if (v) out[prop] = v
+        }
+      }
+    }
+  }
+  for (const sheet of document.styleSheets) {
+    try { walk(sheet.cssRules) } catch { /* cross-origin sheets are not ours */ }
+  }
+  return out
+}
+
 describe('Markdown', () => {
+  it('reads at 16/24 and contains long URLs and code', () => {
+    const { container } = render(
+      <Markdown text={'see https://example.com/a-very-long-path-that-must-not-overflow-the-message-row and `x`'} />,
+    )
+    const root = container.firstElementChild!
+    expect(sxRules(root)).toMatchObject({ 'font-size': '1rem', 'line-height': '1.5rem', 'overflow-wrap': 'anywhere' })
+    expect(screen.getByRole('link')).toBeInTheDocument()
+    const { container: codeContainer } = render(<Markdown text={'```\nlong code line\n```'} />)
+    expect(sxRules(codeContainer.querySelector('pre')!)).toMatchObject({ 'overflow-x': 'auto' })
+  })
   it('renders the formatting panel patterns', () => {
     const { container } = render(
       <Markdown text={'## Plan\n**bold** *it* ~~old~~ `x`\n> quoted\n- a\n- b\n1. one\n```\nraw **not bold**\n```\n[docs](https://example.com)'} />,

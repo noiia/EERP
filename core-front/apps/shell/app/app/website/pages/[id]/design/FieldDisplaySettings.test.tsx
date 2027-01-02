@@ -2,9 +2,10 @@ import { describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
 const phoneIcon = { family: 'solid', name: 'phone', width: 512, height: 512, path: 'M0 0h512v512H0z' }
+const mailIcon = { family: 'solid', name: 'envelope', width: 512, height: 512, path: 'M0 0h512v512H0z' }
 const actions = vi.hoisted(() => ({
   describeFields: vi.fn(async () => ({ phone: { kind: 'phone' }, unit_price: { kind: 'monetary' }, name: { kind: 'text' } })),
-  searchFieldIcons: vi.fn(async () => [phoneIcon]),
+  searchFieldIcons: vi.fn(async () => [phoneIcon, mailIcon]),
   previewField: vi.fn(async (_t: string, field: string, display: { custom_label?: string; hide_label?: boolean }) => ({
     column: { name: field, label: display.hide_label ? null : display.custom_label || 'Phone', spoken: display.custom_label || 'Phone', icon: null },
     value: { text: '06 12 34 56 78', href: 'tel:+33612345678' },
@@ -63,6 +64,64 @@ describe('FieldDisplayList', () => {
     expect(onChange).toHaveBeenCalledWith({
       phone: { custom_label: 'Call us', icon: { name: 'phone', family: 'solid', position: 'after' } },
     })
+  })
+
+  it('navigates the icon picker with the keyboard and picks with Enter', async () => {
+    setup()
+    const dialog = await open('phone')
+    const first = await within(dialog).findByRole('option', { name: 'phone, solid' })
+    const second = within(dialog).getByRole('option', { name: 'envelope, solid' })
+    // Roving focus: one tab stop, arrows move it.
+    expect(first.tabIndex).toBe(0)
+    expect(second.tabIndex).toBe(-1)
+    first.focus()
+    fireEvent.keyDown(first, { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(second)
+    expect(first.tabIndex).toBe(-1)
+    expect(second.tabIndex).toBe(0)
+    fireEvent.keyDown(second, { key: 'ArrowUp' })
+    expect(document.activeElement).toBe(first)
+    fireEvent.keyDown(first, { key: 'End' })
+    expect(document.activeElement).toBe(second)
+    fireEvent.keyDown(second, { key: 'Home' })
+    expect(document.activeElement).toBe(first)
+    fireEvent.keyDown(second, { key: 'ArrowDown' })
+    fireEvent.keyDown(second, { key: 'Enter' })
+    expect(second.getAttribute('aria-selected')).toBe('true')
+  })
+
+  it('flags an invalid country code locally, with aria-invalid', async () => {
+    setup()
+    const dialog = await open('phone')
+    const country = within(dialog).getByLabelText(/country of numbers/i)
+    fireEvent.change(country, { target: { value: 'X' } })
+    expect(country.getAttribute('aria-invalid')).toBe('true')
+    expect(within(dialog).getByText(/Not a country code/)).toBeTruthy()
+  })
+
+  it('Cancel discards draft edits and returns focus to the field row', async () => {
+    const onChange = setup()
+    const row = screen.getByRole('button', { name: 'Display settings: phone' })
+    row.focus()
+    fireEvent.click(row)
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.change(within(dialog).getByLabelText('Custom label'), { target: { value: 'Discarded' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(onChange).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(row)
+  })
+
+  it('Apply returns focus to the field row', async () => {
+    const onChange = setup()
+    const row = screen.getByRole('button', { name: 'Display settings: phone' })
+    row.focus()
+    fireEvent.click(row)
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(onChange).toHaveBeenCalled()
+    expect(document.activeElement).toBe(row)
   })
 
   it('resets a field to automatic, keeping the others', async () => {

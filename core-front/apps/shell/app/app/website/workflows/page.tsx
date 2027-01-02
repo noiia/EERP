@@ -1,8 +1,8 @@
 import { notFound } from 'next/navigation'
-import Container from '@mui/material/Container'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
 import { hasPermission, T } from '@eerp/core-front'
+import SettingsPage from '@/components/SettingsPage'
 import { activeModuleNames } from '@/lib/module-state'
 import { getEffectivePermissions, requireAuth } from '@/lib/session'
 import { getWorkflowPositions } from '@/website/editor-actions'
@@ -20,16 +20,16 @@ export default async function WorkflowsPage() {
   const canEdit = hasPermission(permissions, 'website_page:website_page:write')
   const canArrange = hasPermission(permissions, 'settings:website:write')
   return (
-    <Container maxWidth={false} sx={{ py: { xs: 2, md: 3 } }}>
+    <SettingsPage variant="wide">
       <Stack spacing={2}>
         <Stack spacing={0.5}>
-          <Typography variant="h4" component="h1" sx={{ fontSize: { xs: '1.5rem', sm: '2.125rem' } }}><T text="Workflows" /></Typography>
+          <Typography variant="h1" component="h1"><T text="Workflows" /></Typography>
           <Typography color="text.secondary">
             <T text="Every page of the site and the buttons and links between them." />
           </Typography>
         </Stack>
         <LazyWorkflowMap pages={pages} positions={positions} canEdit={canEdit} canArrange={canArrange} />
       </Stack>
-    </Container>
+    </SettingsPage>
   )
 }

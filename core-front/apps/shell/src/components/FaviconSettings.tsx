@@ -52,17 +52,21 @@ export function FaviconSettings() {
         {t('The small icon shown in browser tabs, for the ERP and the public website, and the icon of the installed app. Without one, the company logo is used. A square PNG (e.g. 64×64) works best; browsers may keep the old one for a few minutes.')}
       </Typography>
       {error && <ViewBanner status="error">{error}</ViewBanner>}
-      <Stack direction="row" spacing={2} sx={{ alignItems: 'center' }}>
-        <Box sx={{ width: 48, height: 48, border: 1, borderColor: 'divider', borderRadius: 1, display: 'grid', placeItems: 'center' }}>
-          {current && <Box component="img" src={`${pictures.url(current.id)}?v=${current.size}`} alt={t('Favicon')} sx={{ maxWidth: 32, maxHeight: 32 }} />}
+      <Stack direction="row" spacing={2} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+        <Box role="img" aria-label={current ? t('Current favicon') : t('No favicon uploaded')}
+          sx={{ width: 48, height: 48, border: 1, borderColor: 'divider', borderRadius: 1, display: 'grid', placeItems: 'center' }}>
+          {current && <Box component="img" src={`${pictures.url(current.id)}?v=${current.size}`} alt="" sx={{ maxWidth: 32, maxHeight: 32 }} />}
         </Box>
+        <Typography variant="body2" color="text.secondary">
+          {current ? t('Current favicon') : t('No favicon uploaded — the company logo is used.')}
+        </Typography>
         {canEdit && (
           <>
-            <Button variant="outlined" disabled={busy || !tenantId} onClick={() => input.current?.click()}>
+            <Button variant="outlined" sx={{ minHeight: 44 }} disabled={busy || !tenantId} onClick={() => input.current?.click()}>
               {t(current ? 'Replace' : 'Upload')}
             </Button>
             {current && (
-              <Button color="error" disabled={busy} onClick={() => void run(async () => { await pictures.remove(current.id); setCurrent(null) })}>
+              <Button color="error" sx={{ minHeight: 44 }} disabled={busy} onClick={() => void run(async () => { await pictures.remove(current.id); setCurrent(null) })}>
                 {t('Remove')}
               </Button>
             )}

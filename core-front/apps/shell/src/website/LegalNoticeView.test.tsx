@@ -38,4 +38,18 @@ describe('LegalNoticeView', () => {
     expect(screen.queryByText('Hosting')).toBeNull() // an empty section is hidden
     expect(screen.queryByText('Legal form')).toBeNull()
   })
+
+  it('keeps the shared body semantic: h2 sections and a definition list, for both surfaces', () => {
+    const { container } = render(
+      <LegalNoticeView
+        legal={{ ...empty, company_name: 'Acme SAS', host_name: 'Host SAS' }}
+      />,
+    )
+    expect(screen.getByRole('heading', { level: 2, name: 'Publisher' })).toBeTruthy()
+    expect(screen.getByRole('heading', { level: 2, name: 'Hosting' })).toBeTruthy()
+    const dl = container.querySelector('dl')
+    expect(dl).not.toBeNull()
+    expect(dl?.querySelector('dt')?.textContent).toBe('Company name')
+    expect(dl?.querySelector('dd')?.textContent).toBe('Acme SAS')
+  })
 })

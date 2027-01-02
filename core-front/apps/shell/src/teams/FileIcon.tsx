@@ -61,6 +61,25 @@ const icons: Record<string, Asset> = {
   ppsx: pptx,
 }
 
+const visuallyHidden = {
+  position: 'absolute',
+  width: 1,
+  height: 1,
+  padding: 0,
+  margin: -1,
+  overflow: 'hidden',
+  clip: 'rect(0 0 0 0)',
+  whiteSpace: 'nowrap',
+  border: 0,
+} as const
+
+/** The type a screen reader announces beside the decorative icon: the extension, or a folder. */
+export function fileTypeLabel(name: string, folder = false): string {
+  if (folder) return 'Folder'
+  const dot = name.lastIndexOf('.')
+  return dot > 0 ? name.slice(dot + 1).toUpperCase() : 'File'
+}
+
 /** The Euro-Office format icon of a file name ("neutral" for unknown extensions). */
 export const fileIconSrc = (name: string) => {
   const dot = name.lastIndexOf('.')
@@ -71,21 +90,27 @@ export const fileIconSrc = (name: string) => {
 export function FileIcon({ name, folder = false }: { name: string; folder?: boolean }) {
   if (folder)
     return (
-      <FontAwesomeIcon
-        icon={faFolder}
-        fixedWidth
-        style={{ color: '#E8B54A', fontSize: 18, flexShrink: 0 }}
-        aria-hidden
-      />
+      <>
+        <FontAwesomeIcon
+          icon={faFolder}
+          fixedWidth
+          style={{ color: '#E8B54A', fontSize: 18, flexShrink: 0 }}
+          aria-hidden
+        />
+        <span style={visuallyHidden}>Folder</span>
+      </>
     )
   return (
-    <img
-      src={fileIconSrc(name)}
-      alt=""
-      aria-hidden
-      width={16}
-      height={20}
-      style={{ flexShrink: 0 }}
-    />
+    <>
+      <img
+        src={fileIconSrc(name)}
+        alt=""
+        aria-hidden
+        width={16}
+        height={20}
+        style={{ flexShrink: 0 }}
+      />
+      <span style={visuallyHidden}>{fileTypeLabel(name)}</span>
+    </>
   )
 }

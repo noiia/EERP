@@ -112,16 +112,15 @@ const PRODUCTS = [
   },
 ] as const
 
-const INVOICE_STATUSES = ['draft', 'confirmed', 'sent', 'paid', 'overdue', 'cancelled'] as const
 const QUOTE_STATUSES = ['draft', 'confirmed', 'sent', 'accepted', 'declined', 'expired'] as const
 
 // The seller's own letterhead — fixed rather than randomized per document,
-// since every invoice/quote from one workspace is issued by the same
-// company. sale.Invoice/Quote's issuer_*/payment_*/legal_notice columns are
-// plain (non-pointer) strings — NOT NULL with no default — so Create 422s
-// with VALIDATION_ERROR unless every one of them is present in the body,
-// even as an empty string; the normal form always sends its zero-default
-// '' for every field, this seed script has to do the same explicitly.
+// since every quote from one workspace is issued by the same company.
+// sale.Quote's issuer_*/payment_*/legal_notice columns are plain
+// (non-pointer) strings — NOT NULL with no default — so Create 422s with
+// VALIDATION_ERROR unless every one of them is present in the body, even as
+// an empty string; the normal form always sends its zero-default '' for
+// every field, this seed script has to do the same explicitly.
 // issuer_address_* is the type: 'address' composite's 7 sibling columns —
 // issuer_address_number is the one nullable (*int) sub-column, safe to omit.
 const ISSUER = {
@@ -142,7 +141,7 @@ const PAYMENT_TERMS = ['Net 30', 'Net 15', 'Due on receipt'] as const
 const CONTACT_COUNT = 10
 const CRM_COUNT = 15
 const TAG_LINKS_MAX_PER_CRM = 2
-const INVOICE_COUNT = 6
+const MOVE_COUNT = 6
 const QUOTE_COUNT = 6
 const DOC_LINES_MAX_PER_DOCUMENT = 3
 
@@ -225,20 +224,20 @@ function buildProducts(): Record<string, unknown>[] {
 }
 
 /** One "VAT n%" tax per rate the catalog uses, and each product's link to its
- * own — the product form's Taxes (sale's product_tax). */
+ * own — the product form's Taxes (accounting's account_product_tax). */
 async function seedProductTaxes(products: { id: string; name?: unknown }[]): Promise<SeedEntityResult[]> {
   const rates = [...new Set(PRODUCTS.map((p) => p.tax_rate))]
   const taxes = await createMany<{ id: string; rate?: unknown }>(
-    'sale_tax',
+    'account_tax',
     rates.map((rate) => ({ name: `VAT ${Math.round(rate * 1000) / 10}%`, kind: 'percentage', rate, amount: 0 })),
   )
   const taxFor = new Map(taxes.records.map((t, i) => [rates[i], t.id]))
   const links = await createMany(
-    'product_tax',
+    'account_product_tax',
     products.flatMap((p) => {
       const rate = PRODUCTS.find((d) => d.name === p.name)?.tax_rate
       const tax = rate === undefined ? undefined : taxFor.get(rate)
-      return tax ? [{ product_id: p.id, sale_tax_id: tax }] : []
+      return tax ? [{ product_id: p.id, tax_id: tax }] : []
     }),
   )
   return [taxes.result, links.result]
@@ -354,16 +353,12 @@ async function seedPictures(targets: PictureTarget[]): Promise<SeedEntityResult>
   return result
 }
 
-/**
- * Shared shape behind buildInvoices/buildQuotes: sale.Invoice and sale.Quote
- * carry the same field set (module.go's doc comment on Quote) — only the
- * status vocabulary and the reference (invoices only) differ per kind.
- */
+/** Quote bodies: no number (Go sequences it), status applied after the
+ * lines exist (applyStatuses) — Go keeps a document with no line a draft. */
 function buildDocuments(
   contacts: { id: string }[],
   count: number,
   statuses: readonly string[],
-  withReference: boolean,
 ): Record<string, unknown>[] {
   return Array.from({ length: count }, () => {
     const first = pick(FIRST_NAMES)
@@ -376,9 +371,6 @@ function buildDocuments(
     const dueDate = new Date(issueDate)
     dueDate.setDate(dueDate.getDate() + 30)
     return {
-      // No number: Go gives each document the next of its sequence. The
-      // status is applied after the lines exist (applyStatuses) — Go keeps a
-      // document with no line a draft.
       ...ISSUER,
       status: pick(statuses),
       issue_date: issueDate.toISOString().slice(0, 10),
@@ -395,7 +387,46 @@ function buildDocuments(
       customer_address_city: '',
       customer_address_state: '',
       customer_address_country: '',
-      ...(withReference ? { reference: `PO-${1000 + Math.floor(Math.random() * 9000)}` } : {}),
+      payment_method: pick(PAYMENT_METHODS),
+      payment_terms: pick(PAYMENT_TERMS),
+      legal_notice: '',
+    }
+  })
+}
+
+/** Out-invoice move bodies: drafts, numbered at post (postMoves), with the
+ * partner snapshot and no server-owned fields (state, amounts, company). */
+function buildMoves(
+  contacts: { id: string }[],
+  count: number,
+): Record<string, unknown>[] {
+  return Array.from({ length: count }, () => {
+    const first = pick(FIRST_NAMES)
+    const last = pick(LAST_NAMES)
+    const company = pick(COMPANIES)
+    const contact = contacts.length > 0 && Math.random() > 0.33 ? pick(contacts) : null
+    const issueDate = new Date()
+    issueDate.setDate(issueDate.getDate() - Math.floor(Math.random() * 60))
+    const dueDate = new Date(issueDate)
+    dueDate.setDate(dueDate.getDate() + 30)
+    return {
+      move_type: 'out_invoice',
+      partner_id: contact?.id ?? null,
+      partner_name: contact ? `${first} ${last}` : company,
+      partner_email: fakeEmail(first, last, company),
+      partner_address_complement: '',
+      partner_address_street: company,
+      partner_address_zip_code: '',
+      partner_address_city: '',
+      partner_address_state: '',
+      partner_address_country: '',
+      issue_date: issueDate.toISOString().slice(0, 10),
+      due_date: dueDate.toISOString().slice(0, 10),
+      subject: 'Professional services',
+      reference: `PO-${1000 + Math.floor(Math.random() * 9000)}`,
+      vendor_reference: '',
+      origin_table: '',
+      origin_ref: '',
       payment_method: pick(PAYMENT_METHODS),
       payment_terms: pick(PAYMENT_TERMS),
       legal_notice: '',
@@ -406,8 +437,9 @@ function buildDocuments(
 /**
  * 1-3 lines per document, each striking a random product variant — the
  * backend snapshots Unit/TaxRate/UnitPrice from the variant's product and
- * rolls the parent document's totals up on every line write (handler.go's
- * recomputeTotals), so line bodies only need the variant + quantity.
+ * rolls the parent document's totals up on every line write (the
+ * account_move_line / quote_line handlers' recompute), so line bodies only
+ * need the variant + quantity.
  */
 function buildDocumentLines(
   headerIdField: string,
@@ -486,6 +518,25 @@ async function applyStatuses(
     if (!body || body.status === 'draft') continue
     try {
       await client.update(entity, record.id, body)
+      result.created += 1
+    } catch (e) {
+      result.failed += 1
+      if (result.errors.length < 5) result.errors.push(e instanceof ApiError ? e.message : 'Unknown error')
+    }
+  }
+  return result
+}
+
+/**
+ * Posts each seeded move through the workflow route, once its lines exist
+ * (state and numbering are server-owned: a draft cannot be moved to posted
+ * with client.update). Same per-record failure tolerance as createMany.
+ */
+async function postMoves(outcome: { records: { id: string }[] }): Promise<SeedEntityResult> {
+  const result: SeedEntityResult = { entity: 'account_move post', created: 0, failed: 0, errors: [] }
+  for (const record of outcome.records) {
+    try {
+      await apiRequest('POST', `/api/v1/account_move/${record.id}/post`)
       result.created += 1
     } catch (e) {
       result.failed += 1
@@ -1009,7 +1060,7 @@ async function seedObs(
 
 /**
  * Seed the workspace with fake contacts, CRM opportunities, tags, warehouse
- * products (described, with named variants and generated pictures), sale invoices/quotes (with their line items), default report
+ * products (described, with named variants and generated pictures), accounting moves/quotes (with their line items), default report
  * page formats, the Event app's demo events (seedEvents) and a demo website
  * (seedWebsite) — through the ordinary entity API, in dependency order
  * (parents before the rows that reference their ids).
@@ -1060,23 +1111,23 @@ export async function seedDemoData(volume: SeedVolume = 'light', groups: string[
     ]),
   ]
 
-  const invoicesOutcome = await createMany<{ id: string }>(
-    'invoice',
-    buildDocuments(contactsOutcome.records, INVOICE_COUNT, INVOICE_STATUSES, true),
+  const movesOutcome = await createMany<{ id: string }>(
+    'account_move',
+    buildMoves(contactsOutcome.records, MOVE_COUNT),
   )
-  results.push(invoicesOutcome.result)
-  pictures.push(...invoicesOutcome.records.map((r, i) => ({ table: 'invoice', id: r.id, field: 'logo', png: () => logoPng(PALETTE[i % PALETTE.length]) })))
+  results.push(movesOutcome.result)
+  pictures.push(...movesOutcome.records.map((r, i) => ({ table: 'account_move', id: r.id, field: 'logo', png: () => logoPng(PALETTE[i % PALETTE.length]) })))
 
-  const saleLinesOutcome = await createMany(
-    'sale_line',
-    buildDocumentLines('invoice_id', invoicesOutcome.records, variantsOutcome.records),
+  const moveLinesOutcome = await createMany(
+    'account_move_line',
+    buildDocumentLines('move_id', movesOutcome.records, variantsOutcome.records),
   )
-  results.push(saleLinesOutcome.result)
-  results.push(await applyStatuses('invoice', invoicesOutcome))
+  results.push(moveLinesOutcome.result)
+  results.push(await postMoves(movesOutcome))
 
   const quotesOutcome = await createMany<{ id: string }>(
     'quote',
-    buildDocuments(contactsOutcome.records, QUOTE_COUNT, QUOTE_STATUSES, false),
+    buildDocuments(contactsOutcome.records, QUOTE_COUNT, QUOTE_STATUSES),
   )
   results.push(quotesOutcome.result)
   pictures.push(...quotesOutcome.records.map((r, i) => ({ table: 'quote', id: r.id, field: 'logo', png: () => logoPng(PALETTE[i % PALETTE.length]) })))

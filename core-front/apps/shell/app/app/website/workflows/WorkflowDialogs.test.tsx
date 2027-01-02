@@ -48,6 +48,30 @@ describe('NewLinkDialog', () => {
   })
 })
 
+describe('dialog sizing and focus return', () => {
+  it('uses the standard dialog width (at most 480 px) for both dialogs', () => {
+    const { unmount } = render(<NewLinkDialog page={page} to={booking} pages={pages} onCancel={vi.fn()} onSave={vi.fn()} />)
+    expect(document.querySelector('.MuiDialog-paperWidthXs')).not.toBeNull()
+    unmount()
+    render(<RemoveLinkDialog label="Go" pageTitle="Home" onCancel={vi.fn()} onConfirm={vi.fn()} />)
+    expect(document.querySelector('.MuiDialog-paperWidthXs')).not.toBeNull()
+  })
+
+  it('returns focus to the opener when a dialog is cancelled', () => {
+    const opener = document.createElement('button')
+    opener.textContent = 'Opener'
+    document.body.appendChild(opener)
+    opener.focus()
+    // Cancel closes the dialog in the parent (WorkflowMap sets state null); the
+    // MUI dialog then restores focus to the element focused when it opened.
+    const { unmount } = render(<NewLinkDialog page={page} to={booking} pages={pages} onCancel={vi.fn()} onSave={vi.fn()} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    unmount()
+    expect(document.activeElement).toBe(opener)
+    opener.remove()
+  })
+})
+
 describe('RemoveLinkDialog', () => {
   it('names the link and confirms or cancels', async () => {
     const onConfirm = vi.fn(async () => {})

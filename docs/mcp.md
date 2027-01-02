@@ -216,7 +216,7 @@ and prepares a project review.
 ## Business and project coverage
 
 Generic tools automatically cover models registered on the CRUD surface:
-contacts, CRM, sales, invoices, price lists, product catalog, inventory, property management,
+contacts, CRM, sales (quotes), accounting moves (`account_move`), price lists, product catalog, inventory, property management,
 events, website pages and workflows, and all project entities. The operation
 catalog also includes dedicated routes for teams, conversations (a direct conversation may be
 opened with your own user id: notes to self), to-do lists
@@ -229,15 +229,17 @@ attachments, text extraction from an attachment (`POST /api/v1/ocr/extract
 `GET /api/v1/reports/outputs/:id`, the PDF a chatter `report` entry points at —
 [ADR-051](adr/ADR-051-issued-report-retention.md)), mail, filters, preferences, settings, users,
 the sale workflow steps (confirm, send, accept, and Update prices:
-`POST /api/v1/{quote|invoice}/:id/reprice`, which re-prices a draft from its price lists,
+`POST /api/v1/quote/:id/reprice`, which re-prices a draft from its price lists,
 and Recalculate, `POST /api/v1/quote/:id/recalculate`, which gives a quote's lines their
 variants' current taxes, prices unchanged, and the line preview
-`POST /api/v1/{sale_line|quote_line}/:id/onchange`, which writes nothing,
-the customer preview `POST /api/v1/{quote|invoice}/:id/onchange {customer_id}` (`:id` a document or
+`POST /api/v1/quote_line/:id/onchange`, which writes nothing,
+the customer preview `POST /api/v1/quote/:id/onchange {customer_id}` (`:id` a document or
 `new`), which answers the billing address and default payment method to copy from the contact and
 writes nothing (it also needs `contact:contact:read`), and the tax detail
-`GET /api/v1/{quote|invoice}/:id/taxes`, each tax rank by rank with its exact base and amount), the tax links of quote lines and variants
-(`quote_line_tax`, `variant_tax`; a new line's taxes can also be set by `tax_ids` on its create),
+`GET /api/v1/quote/:id/taxes`, each tax rank by rank with its exact base and amount), the accounting move workflow steps (post, cancel, send, Update prices and reverse/credit note:
+`POST /api/v1/account_move/:id/{post|cancel|send|reprice|reverse}`, numbering at post, plus
+`POST /api/v1/account_payment` to record a payment against a posted move), the tax links of quote lines, move lines and variants
+(`quote_line_tax`, `account_move_line_tax`, `variant_tax`; a new line's taxes can also be set by `tax_ids` on its create),
 roles, module management and automated backups (`/api/v1/backups`: status,
 settings, history, run, cancel and clean-up, [ADR-044](adr/ADR-044-automated-backups.md);
 only `*:*:*` holds `backups:backups:*` by default), module data purges

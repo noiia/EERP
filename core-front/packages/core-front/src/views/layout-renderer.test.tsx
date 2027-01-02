@@ -4,6 +4,12 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { FieldDescriptor, ViewDescriptor } from './descriptor'
 import { DEFAULT_NUMBER_FORMAT, useFormatStore } from './format-store'
 import { LayoutForm } from './layout-renderer'
+import { FieldErrorProvider } from './form-context'
+import { RelationOpsProvider, type RelationOps } from './relation-ops'
+
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn() }),
+}))
 import { NotebookOpsProvider, type NotebookOps, type NotebookPageRecord } from './notebook-ops'
 import { useSessionStore, type Identity } from './session-store'
 
@@ -234,6 +240,65 @@ describe('LayoutForm', () => {
     renderLayout(descriptor)
     expect(screen.getByLabelText('A')).toBeInTheDocument()
     expect(screen.getByLabelText('B')).toBeInTheDocument()
+  })
+
+  // Emotion class names are unique per style definition, so rules for ONE
+  // element's own class never collide with an earlier test's leftover
+  // <style> tags (the cumulative-injectedCss() pitfall the minWidth test
+  // above documents). jsdom never matches container queries, so reading
+  // the generated rule text is what proves the reflow is container-based.
+  function emotionRules(el: Element): { context: string; body: string }[] {
+    const cls = [...el.classList].find((c) => c.startsWith('css-'))
+    expect(cls).toBeDefined()
+    const css = [...document.querySelectorAll('style')].map((s) => s.textContent ?? '').join('\n')
+    const rules: { context: string; body: string }[] = []
+    const re = new RegExp(`(?:((?:@media|@container)[^{]*?)\\{)?\\.${cls}\\{([^}]*)\\}`, 'g')
+    let m: RegExpExecArray | null
+    while ((m = re.exec(css))) rules.push({ context: m[1] ?? '', body: m[2] ?? '' })
+    return rules
+  }
+
+  it('a non-header row stacks by its own container width, not the viewport — a narrow wizard on a wide screen stays single-column', () => {
+    const descriptor: ViewDescriptor = {
+      entity: 'crm',
+      viewType: 'form',
+      fields: [textField('a'), textField('b')],
+      layout: [{ kind: 'row', children: [{ kind: 'field', name: 'a' }, { kind: 'field', name: 'b' }] }],
+    }
+    renderLayout(descriptor)
+    const stack = screen.getByLabelText('A').closest('.MuiStack-root')!
+    const rules = emotionRules(stack)
+    expect(rules.some((r) => !r.context && r.body.includes('flex-direction:column'))).toBe(true)
+    expect(
+      rules.some((r) => r.context.includes('@container (min-width: 640px)') && r.body.includes('flex-direction:row')),
+    ).toBe(true)
+    expect(rules.some((r) => r.context.includes('@media'))).toBe(false)
+  })
+
+  it('a two-column group is one column with a 24px gap below 640px of container width and equal columns at 640px', () => {
+    const descriptor: ViewDescriptor = {
+      entity: 'crm',
+      viewType: 'form',
+      fields: [textField('a'), textField('b')],
+      layout: [
+        { kind: 'group', columns: 2, children: [{ kind: 'field', name: 'a' }, { kind: 'field', name: 'b' }] },
+      ],
+    }
+    const { container } = render(
+      <LayoutForm descriptor={descriptor} draft={{}} onFieldChange={vi.fn()} entity="crm" recordId={null} />,
+    )
+    const outer = [...container.querySelectorAll('div')].find(
+      (el) => getComputedStyle(el).containerType === 'inline-size',
+    )!
+    const grid = outer.firstElementChild as HTMLElement
+    const rules = emotionRules(grid)
+    expect(rules.some((r) => !r.context && r.body.includes('grid-template-columns:1fr'))).toBe(true)
+    expect(rules.some((r) => !r.context && r.body.includes('column-gap:24px'))).toBe(true)
+    expect(
+      rules.some(
+        (r) => r.context.includes('@container (min-width: 640px)') && r.body.includes('grid-template-columns:repeat(2, 1fr)'),
+      ),
+    ).toBe(true)
   })
 
   it('nested containers (section > row > group) still resolve every leaf', () => {
@@ -760,6 +825,34 @@ describe('LayoutForm — notebook tab switching preserves draft state', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Second' }))
     expect(screen.getByLabelText('Notes')).toHaveValue('draft note')
   })
+
+  it('an unsaved edit on one page survives switching away and back verbatim ("Draft A")', () => {
+    const descriptor: ViewDescriptor = {
+      entity: 'crm',
+      viewType: 'form',
+      fields: [
+        { name: 'name', label: 'Name', type: 'text' },
+        { name: 'notes', label: 'Notes', type: 'text', widget: 'long' },
+      ],
+      layout: [
+        {
+          kind: 'notebook',
+          children: [
+            { kind: 'page', title: 'First', children: [{ kind: 'field', name: 'name' }] },
+            { kind: 'page', title: 'Second', children: [{ kind: 'field', name: 'notes' }] },
+          ],
+        },
+      ],
+    }
+    render(<ControlledLayoutForm descriptor={descriptor} initialDraft={{}} />)
+
+    const input = screen.getByLabelText('Name')
+    fireEvent.change(input, { target: { value: 'Draft A' } })
+    fireEvent.click(screen.getByRole('tab', { name: 'Second' }))
+    fireEvent.click(screen.getByRole('tab', { name: 'First' }))
+
+    expect(screen.getByLabelText('Name')).toHaveValue('Draft A')
+  })
 })
 
 describe('LayoutForm — declarative states react to draft edits', () => {
@@ -834,5 +927,233 @@ describe('LayoutForm — declarative states react to draft edits', () => {
     expect(screen.getByLabelText('Amount')).toBeDisabled()
     // Still mounted, just disabled — unlike visible:false.
     expect(screen.getByLabelText('Amount')).toHaveValue('10.00')
+  })
+})
+
+describe('LayoutForm — field error feedback', () => {
+  const descriptor: ViewDescriptor = {
+    entity: 'crm',
+    viewType: 'form',
+    fields: [textField('name'), textField('secret')],
+    layout: [
+      {
+        kind: 'notebook',
+        children: [
+          { kind: 'page', title: 'First', children: [{ kind: 'field', name: 'name' }] },
+          { kind: 'page', title: 'Second', children: [{ kind: 'field', name: 'secret' }] },
+        ],
+      },
+    ],
+  }
+  const validation = { code: 'VALIDATION_ERROR', message: 'missing required fields: secret', fields: ['secret'] }
+
+  it('reveals the inactive tab and marks its field invalid with a linked helper', async () => {
+    render(
+      <LayoutForm descriptor={descriptor} draft={{ name: 'Ada', secret: '' }} onFieldChange={vi.fn()} entity="crm" recordId={null} error={validation} />,
+    )
+    const input = screen.getByLabelText('SECRET')
+    await waitFor(() => expect(input).toHaveFocus())
+    expect(screen.getByRole('tab', { name: 'Second' })).toHaveAttribute('aria-selected', 'true')
+    expect(input).toHaveAttribute('aria-invalid', 'true')
+    expect(input).toHaveAccessibleDescription()
+    expect(input.getAttribute('aria-describedby')).toBeTruthy()
+  })
+
+  it('an embedded LayoutForm does not leak a parent field error', () => {
+    render(
+      <FieldErrorProvider error={validation} fields={descriptor.fields}>
+        <LayoutForm descriptor={descriptor} draft={{ name: 'Ada', secret: '' }} onFieldChange={vi.fn()} entity="crm" recordId={null} error={null} />
+      </FieldErrorProvider>,
+    )
+    expect(screen.getByLabelText('SECRET')).not.toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByLabelText('SECRET')).not.toHaveAccessibleDescription()
+  })
+
+  it('skips a hidden first notebook page and focuses a fixable field on the second', async () => {
+    const hiddenDescriptor: ViewDescriptor = {
+      entity: 'crm',
+      viewType: 'form',
+      fields: [
+        textField('gate'),
+        { ...textField('first'), states: { visible: { field: 'gate', op: 'eq', value: 'show' } } },
+        textField('second'),
+      ],
+      layout: [
+        { kind: 'field', name: 'gate' },
+        {
+          kind: 'notebook',
+          children: [
+            { kind: 'page', title: 'First', children: [{ kind: 'field', name: 'first' }] },
+            { kind: 'page', title: 'Second', children: [{ kind: 'field', name: 'second' }] },
+          ],
+        },
+      ],
+    }
+    render(
+      <LayoutForm
+        descriptor={hiddenDescriptor}
+        draft={{ gate: 'hide' }}
+        onFieldChange={vi.fn()}
+        entity="crm"
+        recordId={null}
+        error={{ code: 'VALIDATION_ERROR', message: 'missing', fields: ['first', 'second'] }}
+      />,
+    )
+    const second = screen.getByLabelText('SECOND')
+    await waitFor(() => expect(second).toHaveFocus())
+    expect(screen.getByRole('tab', { name: 'Second' })).toHaveAttribute('aria-selected', 'true')
+  })
+
+  it('skips a disabled field in the first notebook page and focuses a fixable field in the second', async () => {
+    const disabledDescriptor: ViewDescriptor = {
+      entity: 'crm',
+      viewType: 'form',
+      fields: [{ ...textField('locked'), readOnly: true }, textField('second')],
+      layout: [
+        {
+          kind: 'notebook',
+          children: [
+            { kind: 'page', title: 'First', children: [{ kind: 'field', name: 'locked' }] },
+            { kind: 'page', title: 'Second', children: [{ kind: 'field', name: 'second' }] },
+          ],
+        },
+      ],
+    }
+    render(
+      <LayoutForm
+        descriptor={disabledDescriptor}
+        draft={{}}
+        onFieldChange={vi.fn()}
+        entity="crm"
+        recordId={null}
+        error={{ code: 'VALIDATION_ERROR', message: 'missing', fields: ['locked', 'second'] }}
+      />,
+    )
+    expect(screen.getByLabelText('LOCKED')).toBeDisabled()
+    await waitFor(() => expect(screen.getByLabelText('SECOND')).toHaveFocus())
+  })
+
+  it('moves past a notebook with no fixable field to a later non-notebook field', async () => {
+    const trailingDescriptor: ViewDescriptor = {
+      entity: 'crm',
+      viewType: 'form',
+      fields: [{ ...textField('locked'), readOnly: true }, textField('after')],
+      layout: [
+        {
+          kind: 'notebook',
+          children: [{ kind: 'page', title: 'First', children: [{ kind: 'field', name: 'locked' }] }],
+        },
+        { kind: 'field', name: 'after' },
+      ],
+    }
+    render(
+      <LayoutForm
+        descriptor={trailingDescriptor}
+        draft={{}}
+        onFieldChange={vi.fn()}
+        entity="crm"
+        recordId={null}
+        error={{ code: 'VALIDATION_ERROR', message: 'missing', fields: ['locked', 'after'] }}
+      />,
+    )
+    await waitFor(() => expect(screen.getByLabelText('AFTER')).toHaveFocus())
+  })
+
+  it('clears field feedback when the error is replaced by a different one', () => {
+    const { rerender } = render(
+      <LayoutForm descriptor={descriptor} draft={{}} onFieldChange={vi.fn()} entity="crm" recordId={null} error={validation} />,
+    )
+    expect(screen.getByLabelText('SECRET')).toHaveAttribute('aria-invalid', 'true')
+    rerender(
+      <LayoutForm descriptor={descriptor} draft={{}} onFieldChange={vi.fn()} entity="crm" recordId={null} error={{ code: 'CONFLICT', message: 'Taken' }} />,
+    )
+    expect(screen.getByLabelText('SECRET')).not.toHaveAttribute('aria-invalid', 'true')
+  })
+})
+
+describe('LayoutForm — field error feedback on non-TextField widget families', () => {
+  function renderWithError(field: FieldDescriptor, reported = [field.name], draft: Record<string, unknown> = {}) {
+    const descriptor: ViewDescriptor = { entity: 'crm', viewType: 'tree', fields: [field] }
+    render(
+      <LayoutForm
+        descriptor={descriptor}
+        draft={draft}
+        onFieldChange={vi.fn()}
+        entity="crm"
+        recordId="r1"
+        error={{ code: 'VALIDATION_ERROR', message: 'missing', fields: reported }}
+      />,
+    )
+  }
+
+  it('boolean switch: aria-invalid with one accessible description', () => {
+    renderWithError({ name: 'ok', label: 'Ok', type: 'boolean' })
+    const toggle = screen.getByRole('switch', { name: 'Ok' })
+    expect(toggle).toHaveAttribute('aria-invalid', 'true')
+    expect(toggle).toHaveAccessibleDescription()
+  })
+
+  it('number duration: hours carries the linked helper, minutes is invalid too', () => {
+    renderWithError({ name: 'slot', label: 'Slot', type: 'number', widget: 'duration' }, ['slot'], { slot: 90 })
+    expect(screen.getByLabelText('Hours')).toHaveAttribute('aria-invalid', 'true')
+    expect(screen.getByLabelText('Hours')).toHaveAccessibleDescription()
+    expect(screen.getByLabelText('Minutes')).toHaveAttribute('aria-invalid', 'true')
+  })
+
+  it('number stars: group is invalid with one accessible description', () => {
+    renderWithError({ name: 'score', label: 'Score', type: 'number', widget: 'stars' })
+    const group = screen.getByRole('group', { name: 'Score' })
+    expect(group).toHaveAttribute('aria-invalid', 'true')
+    expect(group).toHaveAccessibleDescription()
+  })
+
+  it('boolean stars: group is invalid with one accessible description', () => {
+    renderWithError({ name: 'priority', label: 'Priority', type: 'boolean', widget: 'stars' })
+    const group = screen.getByRole('group', { name: 'Priority' })
+    expect(group).toHaveAttribute('aria-invalid', 'true')
+    expect(group).toHaveAccessibleDescription()
+  })
+
+  it('address: a <name>_* report flags the main input via the field name', () => {
+    renderWithError({ name: 'address', label: 'Address', type: 'address' }, ['address_number'])
+    const input = screen.getByLabelText('Number and street')
+    expect(input).toHaveAttribute('aria-invalid', 'true')
+    expect(input).toHaveAccessibleDescription()
+  })
+
+  it('phone: error focus lands on the number field, not the country selector', async () => {
+    renderWithError({ name: 'phone', label: 'Phone', type: 'text', widget: 'phone' }, ['phone'], { phone: '+33612345678' })
+    await waitFor(() => expect(screen.getByLabelText('Phone')).toHaveFocus())
+    expect(screen.getByLabelText('Phone')).toHaveAttribute('aria-invalid', 'true')
+  })
+
+  it('relation search: the autocomplete input is invalid with a linked helper', () => {
+    const ops: RelationOps = {
+      list: vi.fn(async () => []),
+      get: vi.fn(async (_entity: string, id: string) => ({ id })),
+      create: vi.fn(async () => ({ id: 'x' })),
+      remove: vi.fn(async () => undefined),
+    }
+    const field: FieldDescriptor = {
+      name: 'contact_id',
+      label: 'Company',
+      type: 'relation',
+      relation: { entity: 'contact', kind: 'many2one', labelField: 'name' },
+    }
+    render(
+      <RelationOpsProvider ops={ops}>
+        <LayoutForm
+          descriptor={{ entity: 'crm', viewType: 'tree', fields: [field] }}
+          draft={{}}
+          onFieldChange={vi.fn()}
+          entity="crm"
+          recordId="r1"
+          error={{ code: 'VALIDATION_ERROR', message: 'missing', fields: ['contact_id'] }}
+        />
+      </RelationOpsProvider>,
+    )
+    const input = screen.getByRole('combobox')
+    expect(input).toHaveAttribute('aria-invalid', 'true')
+    expect(input).toHaveAccessibleDescription()
   })
 })

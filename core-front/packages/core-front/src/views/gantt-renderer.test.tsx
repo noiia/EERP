@@ -195,24 +195,22 @@ describe('GanttRenderer', () => {
     expect(range()).toBe(`${new Date(2026, 3, 1).toLocaleDateString()} – ${new Date(2026, 8, 30).toLocaleDateString()}`)
   })
 
-  it('the slider and a drag on the empty timeline move it by single days', () => {
+  it('a drag on the empty timeline moves it by single days', () => {
     sizeTrack()
     renderGantt()
     fireEvent.click(screen.getByRole('button', { name: 'Day' })) // 100px per day
-    const range = () => screen.getByText(/–/).textContent
-    const slider = screen.getByRole('slider', { name: 'Timeline position' })
-    fireEvent.change(slider, { target: { value: 3 } })
-    expect(range()).toBe(`${new Date(2026, 2, 5).toLocaleDateString()} – ${new Date(2026, 2, 18).toLocaleDateString()}`)
+    // The toolbar range (h6), not a bar's printed dates.
+    const range = () => screen.getByText(/–/, { selector: 'h6' }).textContent
     // Dragging the track 200px right shows two days earlier; no quick create on release.
     drag(screen.getByTestId('gantt-row-track-1'), 200)
-    expect(range()).toBe(`${new Date(2026, 2, 3).toLocaleDateString()} – ${new Date(2026, 2, 16).toLocaleDateString()}`)
+    expect(range()).toBe(`${new Date(2026, 1, 28).toLocaleDateString()} – ${new Date(2026, 2, 13).toLocaleDateString()}`)
     // A drag on a bar moves the bar, not the timeline.
     drag(screen.getByTestId('gantt-bar-1'), 100)
-    expect(range()).toBe(`${new Date(2026, 2, 3).toLocaleDateString()} – ${new Date(2026, 2, 16).toLocaleDateString()}`)
+    expect(range()).toBe(`${new Date(2026, 1, 28).toLocaleDateString()} – ${new Date(2026, 2, 13).toLocaleDateString()}`)
     expect(update).toHaveBeenCalledWith('1', { date_start: '2026-03-03', deadline: '2026-03-09' })
     // Month zoom over a mid-month start still draws its 8 lines per month inside the range.
     fireEvent.click(screen.getByRole('button', { name: 'Month' }))
-    expect(range()).toBe(`${new Date(2026, 2, 1).toLocaleDateString()} – ${new Date(2026, 7, 31).toLocaleDateString()}`)
+    expect(range()).toBe(`${new Date(2026, 1, 1).toLocaleDateString()} – ${new Date(2026, 6, 31).toLocaleDateString()}`)
   })
 
   it('draws a grey line per day, or 8 per month in Month zoom', () => {
@@ -223,6 +221,29 @@ describe('GanttRenderer', () => {
     expect(lines()).toHaveLength(13)
     fireEvent.click(screen.getByRole('button', { name: 'Month' }))
     expect(lines()).toHaveLength(6 * 8 - 1) // the range's left edge draws none
+  })
+
+  it('draws grid lines with zero rows, in every zoom', () => {
+    renderGantt([])
+    // With no rows the overlay's absolutely-positioned children contribute no
+    // height, so the overlay itself must keep one row's height or the lines
+    // collapse to 0 and stay invisible.
+    expect(getComputedStyle(screen.getByTestId('gantt-grid-lines')).minHeight).toBe('32px')
+    const lines = () => screen.getByTestId('gantt-grid-lines').children
+    expect(lines()).toHaveLength(83)
+    fireEvent.click(screen.getByRole('button', { name: 'Day' }))
+    expect(lines()).toHaveLength(13)
+    fireEvent.click(screen.getByRole('button', { name: 'Month' }))
+    expect(lines()).toHaveLength(6 * 8 - 1)
+  })
+
+  it('renders no bottom timeline slider or adjust-dates section, keeping the Previous/Next/Today toolbar', () => {
+    renderGantt()
+    expect(screen.queryByRole('slider', { name: 'Timeline position' })).toBeNull()
+    expect(screen.queryByTestId('gantt-adjust')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Previous period' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Today' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Next period' })).toBeInTheDocument()
   })
 
   it('labels rows with the title field, not the layout\'s first field', () => {
@@ -276,7 +297,8 @@ describe('GanttRenderer', () => {
 
   it('a label click opens the record form', () => {
     renderGantt()
-    fireEvent.click(screen.getByText('Alpha'))
+    // The row label.
+    fireEvent.click(within(screen.getByTestId('gantt-row-1')).getByRole('button', { name: 'Alpha' }))
     expect(pushMock).toHaveBeenCalledWith('/app/tasks/1')
   })
 
@@ -333,7 +355,7 @@ describe('GanttRenderer', () => {
       expect(next).toHaveTextContent('')
       expect(next.className).toContain('MuiIconButton')
       expect(getComputedStyle(next).width).toBe('40px')
-      expect(screen.getByText(/–/)).toHaveStyle({ flexBasis: '100%' })
+      expect(screen.getByText(/–/, { selector: 'h6' })).toHaveStyle({ flexBasis: '100%' })
     })
 
     it('keeps zoom, Previous, Today and Next on one 312px line on phone (360px screen)', () => {
@@ -819,6 +841,67 @@ describe('GanttRenderer', () => {
       expect(update).not.toHaveBeenCalled()
       fireEvent.keyDown(bar(), { key: 'Enter' })
       expect(pushMock).toHaveBeenCalledWith('/app/tasks/1')
+    })
+  })
+
+  describe('drag cancellation and pinned markers', () => {
+    const gamma: Task = { id: '3', name: 'Gamma', date_start: '2026-03-09', deadline: '2026-03-10' }
+
+    it('a cancelled handle drag and a cancelled place drag write zero times', () => {
+      sizeTrack()
+      renderGantt()
+      fireEvent.click(screen.getByRole('button', { name: 'Day' }))
+      const handle = screen.getByTestId('gantt-handle-start-1')
+      fireEvent.pointerDown(handle, { clientX: 500, pointerId: 1 })
+      fireEvent.pointerMove(window, { clientX: 800, pointerId: 1 })
+      fireEvent.pointerCancel(window, { pointerId: 1 })
+      fireEvent.pointerUp(window, { clientX: 800, pointerId: 1 })
+      fireEvent.pointerDown(screen.getByTestId('gantt-unscheduled-2'), { clientX: 1500, clientY: 300, pointerId: 1 })
+      fireEvent.pointerMove(window, { clientX: 250, clientY: 10, pointerId: 1 })
+      fireEvent.pointerCancel(window, { pointerId: 1 })
+      fireEvent.pointerUp(window, { clientX: 250, clientY: 10 })
+      expect(update).not.toHaveBeenCalled()
+      expect(screen.getByTestId('gantt-bar-1').style.left).toBe('0%')
+    })
+
+    it('pins a dependency, a milestone and an unscheduled record, with arrow ends and bar centers at two zooms', async () => {
+      const msCfg: GanttMilestonesConfig = { entity: 'project_milestone', scopeField: 'project_id', dateField: 'deadline', labelField: 'name', reachedField: 'reached' }
+      const listPage = vi.fn<ListPage>(async (entity: string, o?: EntityListOptions) => {
+        if (entity === 'dep') return { records: [{ id: 'd1', depends_on_id: '1', task_id: '3' }], total: 1 }
+        if (entity === 'project_milestone')
+          return { records: [{ id: 'next', name: 'Next', deadline: '2026-03-10T00:00:00Z', reached: false }], total: 1 }
+        if (o?.empty) return { records: [beta], total: 1 }
+        return { records: [alpha, gamma], total: 2 }
+      })
+      const ops = { list: vi.fn(), get: vi.fn(), create: vi.fn(), remove: vi.fn(), listPage }
+      render(
+        <RelationOpsProvider ops={ops}>
+          <GanttRenderer descriptor={descriptor} initialData={[]} actions={actions} startField="date_start" endField="deadline" serverOptions={{ filter: { project_id: 'p1' } }} dependencies={{ entity: 'dep', fromField: 'depends_on_id', toField: 'task_id' }} milestones={msCfg} />
+        </RelationOpsProvider>,
+      )
+      await screen.findByTestId('gantt-arrow-d1')
+      await screen.findByTestId('gantt-milestone-next')
+      // Day zoom: 14 days from 2026-03-02. Alpha covers days 0-6, Gamma starts day 7,
+      // the milestone falls on day 8 (its marker sits half a day in).
+      fireEvent.click(screen.getByRole('button', { name: 'Day' }))
+      expect(await screen.findByTestId('gantt-arrow-d1')).toBeInTheDocument()
+      expect(parseFloat(screen.getByTestId('gantt-arrow-head-d1').style.left)).toBeCloseTo((7 / 14) * 100, 3)
+      const barDay = screen.getByTestId('gantt-bar-1')
+      expect(parseFloat(barDay.style.left) + parseFloat(barDay.style.width) / 2).toBeCloseTo(25, 3)
+      expect(parseFloat(screen.getByTestId('gantt-milestone-next').style.left)).toBeCloseTo((8.5 / 14) * 100, 3)
+      expect(screen.getByTestId('gantt-milestone-next')).toHaveAttribute('data-status', 'upcoming')
+      expect(screen.getByRole('group', { name: 'Unscheduled' })).toHaveTextContent('Beta')
+      // Wide bar: its dates are printed on it. Header labels carry a text cue.
+      const fmt = (m: number, d: number) => new Date(2026, m - 1, d).toLocaleDateString()
+      expect(within(barDay).getByText(`${fmt(3, 2)} – ${fmt(3, 8)}`)).toBeInTheDocument()
+      expect(within(screen.getByTestId('gantt-track')).getAllByText(/./)[0]).toHaveStyle({ fontWeight: '600' })
+      // Week zoom: 84 days, same geometry basis.
+      fireEvent.click(screen.getByRole('button', { name: 'Week' }))
+      expect(parseFloat(screen.getByTestId('gantt-arrow-head-d1').style.left)).toBeCloseTo((7 / 84) * 100, 3)
+      const barWeek = screen.getByTestId('gantt-bar-1')
+      expect(parseFloat(barWeek.style.left) + parseFloat(barWeek.style.width) / 2).toBeCloseTo((3.5 / 84) * 100, 3)
+      expect(parseFloat(screen.getByTestId('gantt-milestone-next').style.left)).toBeCloseTo((8.5 / 84) * 100, 3)
+      expect(within(barWeek).queryByText(`${fmt(3, 2)} – ${fmt(3, 8)}`)).toBeNull()
     })
   })
 

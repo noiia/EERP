@@ -23,7 +23,7 @@ func TestWriteTarget(t *testing.T) {
 		{`INSERT INTO "public"."crm"(name) VALUES ($1) RETURNING *`, "crm", true},
 		{"UPDATE crm SET name = $1", "crm", true},
 		{"UPDATE ONLY crm SET name = $1", "crm", true},
-		{"DELETE FROM sale_line WHERE id = $1", "sale_line", true},
+		{"DELETE FROM account_move_line WHERE id = $1", "account_move_line", true},
 		{"WITH x AS (DELETE FROM crm RETURNING id) SELECT count(*) FROM x", "", true},
 		{"WITH x AS (SELECT 1) SELECT * FROM x", "", false},
 		{"ALTER TABLE crm ADD COLUMN x text", "", true},

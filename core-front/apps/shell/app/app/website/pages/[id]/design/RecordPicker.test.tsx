@@ -8,7 +8,7 @@ import { RecordPicker } from './RecordPicker'
 
 beforeEach(() => {
   listEditorRecords.mockReset().mockImplementation(async (_t: string, _l: string, q: { search?: string; ids?: string[] }) =>
-    q.ids ? q.ids.map((id) => ({ id, label: `Known ${id}` })) : [{ id: 'r1', label: 'Chair' }, { id: 'r2', label: 'Table' }])
+    q.ids ? q.ids.map((id) => ({ id, label: `Known ${id}` })) : q.search === 'zz' ? [] : [{ id: 'r1', label: 'Chair' }, { id: 'r2', label: 'Table' }])
 })
 
 describe('RecordPicker', () => {
@@ -21,6 +21,25 @@ describe('RecordPicker', () => {
     await waitFor(() => expect(listEditorRecords).toHaveBeenCalledWith('product', 'name', { search: 'ch' }))
     fireEvent.click(await screen.findByRole('option', { name: 'Chair' }))
     expect(onChange).toHaveBeenLastCalledWith(['r1'])
+  })
+
+  it('selects with the keyboard: arrows highlight, Enter picks', async () => {
+    const onChange = vi.fn()
+    render(<RecordPicker table="product" labelField="name" value={[]} onChange={onChange} label="Record" />)
+    await waitFor(() => expect(listEditorRecords).toHaveBeenCalled())
+    const input = screen.getByRole('combobox')
+    input.focus()
+    fireEvent.keyDown(input, { key: 'ArrowDown' })
+    fireEvent.keyDown(input, { key: 'ArrowDown' })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(onChange).toHaveBeenLastCalledWith(['r1'])
+  })
+
+  it('shows the empty state when the search matches nothing', async () => {
+    render(<RecordPicker table="product" labelField="name" value={[]} onChange={vi.fn()} label="Record" />)
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'zz' } })
+    fireEvent.keyDown(screen.getByRole('combobox'), { key: 'ArrowDown' })
+    expect(await screen.findByText('No records')).toBeTruthy()
   })
 
   it('clears a single pick', async () => {

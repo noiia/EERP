@@ -4,10 +4,9 @@ import Alert from '@mui/material/Alert'
 import Autocomplete from '@mui/material/Autocomplete'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
-import Card from '@mui/material/Card'
-import CardActionArea from '@mui/material/CardActionArea'
 import Container from '@mui/material/Container'
 import Dialog from '@mui/material/Dialog'
+import Link from '@mui/material/Link'
 import IconButton from '@mui/material/IconButton'
 import List from '@mui/material/List'
 import ListItem from '@mui/material/ListItem'
@@ -43,19 +42,20 @@ import { completeHome, searchHome, type HomeSearchEntry } from './home-search'
 // as a built-in application (it lives in the shell, not the module registry), so it
 // always has a tile.
 //
-// Responsive (docs/roadmaps/responsive-displays.md): at/above `layout.mobileBreakpoint`
-// (768px) keeps the desktop look — 100×100 tiles, label inside, centered wrapping rows
-// spanning 2/3 of the screen. Below it the board becomes a fixed TWO-COLUMN grid of
-// compact 75×75 tiles (still label inside) — small enough that two sit side by side on
-// a phone screen, rather than one oversized tile per row.
-// All of it is CSS (`sx`'s raw `@media` key), no JS media queries.
+// Centered square tiles inside a 920px container (`layout.homeMaxWidth`): a 28px
+// icon (defaulting to FA7 `cubes` when unset), a 10px gap and a centered wrapping
+// label inside a 1:1 flat card with 8px radius and 1px hairline border. Below
+// `layout.mobileBreakpoint` (768px) the grid uses 2 centered columns capped at
+// 140px (`repeat(2, minmax(0, 140px))`, fitting 320px without overflow); at/above
+// it, centered `116px` square tracks (`repeat(auto-fill, 116px)`). All of it is
+// CSS (`sx`'s raw `@media` key), no JS media queries.
 
 export interface MenuProps {
   /** Installed modules with their navigable views, already permission-filtered. */
   menu: MenuModule[]
   /** Each module's tile icon (its `menu_icon`), keyed by module name — resolved on
    * the server (`solidIcon`) so the full icon set never ships to the browser. A
-   * module missing here gets a monogram. */
+   * module missing here falls back to the `cubes` icon. */
   icons?: Record<string, IconDefinition>
   /** The caller's saved tile order (`menu_order`, module names, `settings` for the
    * Settings tile); empty or absent = module order. */
@@ -86,10 +86,7 @@ interface Tile {
 
 const mobileMediaQuery = `@media (min-width:${layout.mobileBreakpoint}px)` as const
 
-/** Tile side (px): compact below `layout.mobileBreakpoint` (two fit side by side on a
- * phone), the classic square at/above it. The whole tile is the tap target either way. */
-const TILE_SIZE_COMPACT = 120
-const TILE_SIZE_DEFAULT = 100
+const TILE_ICON_SIZE = 28
 
 /** The tile icon's color: the module's `menu_color` when it is a valid `#rrggbb`,
  * else a palette entry picked by a hash of the module name — stable across renders,
@@ -106,9 +103,9 @@ export function menuIconColor(
 }
 
 /**
- * A square link tile: the icon when one is given, else a monogram (the label's first
- * letter) so a tile is never blank, plus the label — both always inside the tile at
- * every size, icon/label sized down to actually fit the compact 75px phone tier.
+ * A centered square launcher card: the module icon (or `cubes` fallback) drawn
+ * at 28px in the module color, stacked vertically above the centered label
+ * inside a flat 1:1 surface with an 8px radius and hairline border.
  */
 function MenuTile({
   href,
@@ -122,62 +119,60 @@ function MenuTile({
   color: string
 }) {
   return (
-    <Card
-      variant="outlined"
+    <Link
+      component={IntentLink}
+      href={erpPath(href)}
+      underline="none"
+      className="erp-launcher-tile"
       sx={{
-        width: TILE_SIZE_COMPACT,
-        height: TILE_SIZE_COMPACT,
-        [mobileMediaQuery]: { width: TILE_SIZE_DEFAULT, height: TILE_SIZE_DEFAULT },
+        width: '100%',
+        aspectRatio: '1 / 1',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 1.25,
+        p: 1.5,
+        boxSizing: 'border-box',
+        textAlign: 'center',
+        border: '1px solid',
+        borderColor: 'divider',
+        borderRadius: '8px',
+        backgroundColor: 'background.paper',
+        color: 'text.primary',
+        textDecoration: 'none',
+        '&:hover': { backgroundColor: 'action.hover', borderColor: 'text.secondary' },
       }}
     >
-      <CardActionArea
-        component={IntentLink}
-        href={erpPath(href)}
+      <Box
+        component="span"
+        aria-hidden
+        className="erp-tile-icon"
         sx={{
-          height: '100%',
+          color,
+          fontSize: TILE_ICON_SIZE,
+          lineHeight: 1,
           display: 'flex',
-          flexDirection: 'column',
+          flexShrink: 0,
           alignItems: 'center',
           justifyContent: 'center',
-          gap: 1,
-          p: 2,
-          [mobileMediaQuery]: { gap: 0.5, p: 1 },
-          textAlign: 'center',
         }}
       >
-        {/* The icon (or monogram) is drawn in the module's color at twice the size
-            it had before (#88); no background behind it. */}
-        {icon ? (
-          <Box
-            component="span"
-            aria-hidden
-            sx={{ color, fontSize: '2em', lineHeight: 1, display: 'flex' }}
-          >
-            {icon}
-          </Box>
-        ) : (
-          <Typography
-            aria-hidden
-            variant="h3"
-            component="span"
-            sx={{
-              color,
-              lineHeight: 1,
-              fontSize: '2.2rem',
-              [mobileMediaQuery]: { fontSize: '2.5rem' },
-            }}
-          >
-            {label.charAt(0).toUpperCase()}
-          </Typography>
-        )}
-        <Typography
-          variant="body1"
-          sx={{ lineHeight: 1.2, fontSize: '1rem', [mobileMediaQuery]: { fontSize: '0.75rem' } }}
-        >
-          {label}
-        </Typography>
-      </CardActionArea>
-    </Card>
+        {icon ?? <FontAwesomeIcon icon={byPrefixAndName.fas['cubes']} />}
+      </Box>
+      <Typography
+        variant="body2"
+        sx={{
+          fontWeight: 600,
+          lineHeight: 1.25,
+          minWidth: 0,
+          maxWidth: '100%',
+          overflowWrap: 'anywhere',
+        }}
+      >
+        {label}
+      </Typography>
+    </Link>
   )
 }
 
@@ -277,7 +272,11 @@ export default function Menu({
   const reset = () => save([]).then(() => setBase([]), fail)
 
   return (
-    <Container maxWidth={false} sx={{ py: 6 }}>
+    <Container
+      maxWidth={false}
+      disableGutters
+      sx={{ maxWidth: layout.homeMaxWidth, width: '100%', mx: 'auto' }}
+    >
       {menu.length === 0 ? (
         <Typography color="text.secondary" sx={{ mb: 4 }}>
           {t('No applications are available for your account.')}
@@ -403,25 +402,19 @@ export default function Menu({
         <Box
           sx={{
             display: 'grid',
-            gridTemplateColumns: `repeat(2, ${TILE_SIZE_COMPACT}px)`,
+            gridTemplateColumns: 'repeat(2, minmax(0, 140px))',
             justifyContent: 'center',
-            gap: 5,
+            gap: 1.5,
             width: '100%',
             [mobileMediaQuery]: {
-              display: 'flex',
-              flexDirection: 'row',
-              flexWrap: 'wrap',
-              alignItems: 'flex-start',
-              justifyContent: 'flex-start',
-              gap: '70px',
-              width: '66.6667vw',
+              gridTemplateColumns: 'repeat(auto-fill, 116px)',
+              gap: 2.5,
             },
-            mx: 'auto',
           }}
         >
           {list.map((tile) => (
             // Drag a tile onto another, or Alt+Left/Right on a focused tile, to move it.
-            <Box key={tile.id} {...itemProps(tile.id)}>
+            <Box key={tile.id} {...itemProps(tile.id)} sx={{ minWidth: 0 }}>
               <MenuTile href={tile.href} label={tile.label} icon={tile.icon} color={tile.color} />
             </Box>
           ))}

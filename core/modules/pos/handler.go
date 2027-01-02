@@ -387,10 +387,10 @@ const changedSince = `p.id IN (
 	UNION SELECT q.id FROM product q JOIN product_uoms u ON u.id = q.uom_id WHERE q.tenant_id=$1 AND u.updated_at > $2
 	UNION SELECT record_id FROM picture WHERE tenant_id=$1 AND table_name='product' AND field='picture' AND updated_at > $2
 	UNION SELECT product_id FROM product_variant WHERE tenant_id=$1 AND (updated_at > $2 OR deleted_at > $2)
-	UNION SELECT pt.product_id FROM product_tax pt JOIN sale_tax t ON t.id = pt.sale_tax_id AND t.tenant_id = pt.tenant_id
+	UNION SELECT pt.product_id FROM account_product_tax pt JOIN account_tax t ON t.id = pt.tax_id AND t.tenant_id = pt.tenant_id
 		WHERE pt.tenant_id=$1 AND greatest(pt.updated_at, pt.deleted_at, t.updated_at, t.deleted_at) > $2
 	UNION SELECT v.product_id FROM variant_tax vt JOIN product_variant v ON v.id = vt.variant_id AND v.tenant_id = vt.tenant_id
-		JOIN sale_tax t ON t.id = vt.sale_tax_id AND t.tenant_id = vt.tenant_id
+		JOIN account_tax t ON t.id = vt.sale_tax_id AND t.tenant_id = vt.tenant_id
 		WHERE vt.tenant_id=$1 AND greatest(vt.updated_at, vt.deleted_at, t.updated_at, t.deleted_at) > $2)`
 
 // catalog reads the visible products, or with since the products whose own row, unit,
@@ -450,8 +450,8 @@ func (h *Handler) catalog(ctx context.Context, tenant uuid.UUID, since *time.Tim
 		ids = append(ids, p.ID)
 	}
 
-	trows, err := h.db.Query(ctx, `SELECT pt.product_id, t.id, t.kind, t.rate, t.amount, t.rank FROM product_tax pt
-		JOIN sale_tax t ON t.id = pt.sale_tax_id AND t.tenant_id = pt.tenant_id AND t.deleted_at IS NULL
+	trows, err := h.db.Query(ctx, `SELECT pt.product_id, t.id, t.kind, t.rate, t.amount, t.rank FROM account_product_tax pt
+		JOIN account_tax t ON t.id = pt.tax_id AND t.tenant_id = pt.tenant_id AND t.deleted_at IS NULL
 		WHERE pt.tenant_id=$1 AND pt.deleted_at IS NULL AND pt.product_id = ANY($2) ORDER BY t.name, t.id`, tenant, ids)
 	if err != nil {
 		return nil, nil, nil, err
@@ -492,7 +492,7 @@ func (h *Handler) catalog(ctx context.Context, tenant uuid.UUID, since *time.Tim
 	vrows.Close()
 	// A variant's extra taxes, on top of its product's (sale's variant_tax).
 	xrows, err := h.db.Query(ctx, `SELECT vt.variant_id, t.id, t.kind, t.rate, t.amount, t.rank FROM variant_tax vt
-		JOIN sale_tax t ON t.id = vt.sale_tax_id AND t.tenant_id = vt.tenant_id AND t.deleted_at IS NULL
+		JOIN account_tax t ON t.id = vt.sale_tax_id AND t.tenant_id = vt.tenant_id AND t.deleted_at IS NULL
 		JOIN product_variant v ON v.id = vt.variant_id AND v.deleted_at IS NULL AND v.product_id = ANY($2)
 		WHERE vt.tenant_id=$1 AND vt.deleted_at IS NULL ORDER BY t.name, t.id`, tenant, ids)
 	if err != nil {

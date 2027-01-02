@@ -153,7 +153,11 @@ describe('event views', () => {
     const eventForm = mod.routes.find((r) => r.path === '/event/:id')!.descriptor
     expect(eventForm.fields.find((f) => f.name === 'product_variant_id')?.relation).toMatchObject({ entity: 'product_variant', kind: 'many2one' })
     const form = mod.routes.find((r) => r.path === '/event/bookings/:id')!.descriptor
-    expect(form.fields.find((f) => f.name === 'invoice_id')).toMatchObject({ widget: 'summary', relation: { entity: 'invoice' } })
+    expect(form.fields.find((f) => f.name === 'invoice_id')).toMatchObject({
+      widget: 'summary',
+      widgetOptions: { fields: ['number', 'amount_total', 'state'] },
+      relation: { entity: 'account_move', kind: 'many2one', labelField: 'number', formPath: '/accounting/invoices/:id' },
+    })
     expect(form.headerButtons!.find((b) => b.name === 'event.markPaid')!.states!.visible).toEqual({
       all: [{ field: 'id', op: 'set' }, { field: 'invoice_id', op: 'set' }, { field: 'paid_at', op: 'unset' }],
     })

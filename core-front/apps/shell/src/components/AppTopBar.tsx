@@ -12,6 +12,7 @@ import MuiLink from '@mui/material/Link'
 import Menu from '@mui/material/Menu'
 import MenuItem from '@mui/material/MenuItem'
 import Toolbar from '@mui/material/Toolbar'
+import Tooltip from '@mui/material/Tooltip'
 import Typography from '@mui/material/Typography'
 import useMediaQuery from '@mui/material/useMediaQuery'
 import {
@@ -43,6 +44,16 @@ import { authBffUrl } from '@/lib/auth-url'
 import { setActiveCompany, type CompanyRecord } from '@/lib/company'
 import { CompanyLogo } from './CompanyLogo'
 import { NotificationBell } from './NotificationBell'
+
+// The one 48 px bar geometry (DESIGN.md `spacing.bar`): the fixed AppBar and
+// its hidden flow spacer share this exact sx so the spacer can never drift
+// from the bar. Horizontal padding is the page inset: 12 px below 600,
+// 16 px from 600, 24 px from 1200.
+const barToolbarSx = {
+  height: 48,
+  minHeight: 48,
+  px: { xs: '12px', sm: '16px', lg: '24px' },
+} as const
 
 // The persistent application top bar (shell chrome). Shown on every authenticated route:
 // left = the module breadcrumb (fil d'Ariane) derived from the path, rooted at the menu;
@@ -123,6 +134,21 @@ function crumbForPath(pathname: string, t: (msgid: string) => string): Crumb | n
   return { label: SEGMENT_LABEL_OVERRIDES[lastSegment] ?? titleize(lastSegment), href: pathname }
 }
 
+/** The DESIGN.md `nav-current` treatment shared by the root "Menu" crumb
+ * (current on /app) and the last trail crumb: weight 700, selected fill
+ * with on-selected text, 4 px radius. */
+const currentCrumbSx = (theme: {
+  palette: { action: { selected: string }; text: { primary: string } }
+  erp?: { 'on-selected': string }
+}) => ({
+  fontWeight: 700,
+  backgroundColor: theme.palette.action.selected,
+  color: theme.erp?.['on-selected'] ?? theme.palette.text.primary,
+  borderRadius: '4px',
+  px: 1,
+  py: 0.25,
+})
+
 function PathBreadcrumbs({ pathname }: { pathname: string }) {
   const t = useT()
 
@@ -197,7 +223,7 @@ function PathBreadcrumbs({ pathname }: { pathname: string }) {
         <IconButton
           size="small"
           color="inherit"
-          aria-label="Breadcrumb trail"
+          aria-label={t('Breadcrumb trail')}
           aria-haspopup="true"
           aria-expanded={open}
           onClick={(e: MouseEvent<HTMLElement>) => setAnchorEl(e.currentTarget)}
@@ -213,7 +239,7 @@ function PathBreadcrumbs({ pathname }: { pathname: string }) {
           </MenuItem>
           {trail.map((crumb, i) =>
             i === trail.length - 1 ? (
-              <MenuItem key={crumb.href} disabled>
+              <MenuItem key={crumb.href} disabled aria-current="page">
                 <ListItemText>{recordLabel ?? t(crumb.label)}</ListItemText>
               </MenuItem>
             ) : (
@@ -246,7 +272,12 @@ function PathBreadcrumbs({ pathname }: { pathname: string }) {
       {trail.length === 0 ? (
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
           <FontAwesomeIcon icon={byPrefixAndName.fas['house']} size="sm" />
-          <Typography variant="subtitle2" component="span">
+          <Typography
+            variant="subtitle2"
+            component="span"
+            aria-current="page"
+            sx={currentCrumbSx}
+          >
             {t('Menu')}
           </Typography>
         </Box>
@@ -267,7 +298,16 @@ function PathBreadcrumbs({ pathname }: { pathname: string }) {
           'Settings', module names) translate; ids fall back to themselves. */}
       {trail.map((crumb, i) =>
         i === trail.length - 1 ? (
-          <Typography key={crumb.href} variant="subtitle2" component="span" color="inherit">
+          // The current destination: stronger weight than every ancestor
+          // plus the selected fill (DESIGN.md `nav-current`), so it reads
+          // as "you are here" without a link affordance.
+          <Typography
+            key={crumb.href}
+            variant="subtitle2"
+            component="span"
+            aria-current="page"
+            sx={currentCrumbSx}
+          >
             {/* The record's own name is never a translatable msgid, unlike every
                 other crumb segment (module/page slugs) — skip t() for it. */}
             {recordLabel ?? t(crumb.label)}
@@ -306,14 +346,15 @@ function CurrentModuleHeaderMenus({
   menus: ModuleHeaderMenus[]
   pathname: string
 }) {
+  const t = useT()
   const moduleSlug = pathname.split('/').filter(Boolean)[0]
   const current = moduleSlug ? menus.find((m) => m.module === moduleSlug) : undefined
 
   return (
     <Box
       component="nav"
-      aria-label="module pages"
-      sx={{ ml: current ? 3 : 0, minWidth: 0, flexGrow: 1, display: 'flex' }}
+      aria-label={t('Module pages')}
+      sx={{ ml: current ? { xs: 1, md: 3 } : 0, minWidth: 0, flexGrow: 1, display: 'flex' }}
     >
       {current && <AppHeaderMenuBar menus={current.menus} />}
     </Box>
@@ -361,16 +402,19 @@ function UserMenu({ identity, email, hasAvatar }: { identity: Identity; email?: 
 
   return (
     <>
-      <IconButton
-        onClick={(e: MouseEvent<HTMLElement>) => setAnchorEl(e.currentTarget)}
-        size="small"
-        aria-label="Account menu"
-        aria-haspopup="true"
-        aria-expanded={open}
-        color="inherit"
-      >
-        <AvatarWithPresence userId={identity.userId} label={displayName} size={32} src={avatarUrl(identity.userId, hasAvatar)} />
-      </IconButton>
+      <Tooltip title={t('Account menu')}>
+        <IconButton
+          onClick={(e: MouseEvent<HTMLElement>) => setAnchorEl(e.currentTarget)}
+          size="small"
+          aria-label={t('Account menu')}
+          aria-haspopup="true"
+          aria-expanded={open}
+          color="inherit"
+          sx={{ p: 0, width: 34, height: 34 }}
+        >
+          <AvatarWithPresence userId={identity.userId} label={displayName} size={30} src={avatarUrl(identity.userId, hasAvatar)} />
+        </IconButton>
+      </Tooltip>
       <Menu
         anchorEl={anchorEl}
         open={open}
@@ -393,7 +437,7 @@ function UserMenu({ identity, email, hasAvatar }: { identity: Identity; email?: 
             onClick={() => onSetStatus(opt.value)}
           >
             <ListItemIcon>
-              <PresenceDot status={opt.value} size={15} />
+              <PresenceDot status={opt.value} size={15} decorative />
             </ListItemIcon>
             <ListItemText>{t(opt.label)}</ListItemText>
           </MenuItem>
@@ -473,8 +517,11 @@ function CompanySwitcher({
           display: 'flex',
           alignItems: 'center',
           gap: 0.5,
-          // The same gap the notification bell keeps before this switcher.
-          mr: 3,
+          // 44 px touch target (global minimum); fits the 48 px bar.
+          minWidth: 44,
+          minHeight: 44,
+          // Responsive gap before the user menu so mobile bars don't crowd.
+          mr: { xs: 1, sm: 2, md: 3 },
           color: 'inherit',
           background: 'none',
           border: 'none',
@@ -562,8 +609,20 @@ export function AppTopBar({
           which element actually scrolls; it's no longer just "stuck" within its own
           scroll container. Above every drawer (a permanent Drawer paper sits at
           zIndex.drawer, over MUI's AppBar default) — only modals/popovers go higher. */}
-      <AppBar position="fixed" sx={{ zIndex: (theme) => theme.zIndex.drawer + 1 }}>
-        <Toolbar variant="dense">
+      <AppBar
+        position="fixed"
+        sx={{
+          zIndex: (theme) => theme.zIndex.drawer + 1,
+          // Surface bar (DESIGN.md `app-bar`), separated from the page by a
+          // single bottom divider, never the theme's secondary tone.
+          backgroundColor: 'background.paper',
+          color: 'text.primary',
+          borderBottom: '1px solid',
+          borderColor: 'divider',
+          boxShadow: 'none',
+        }}
+      >
+        <Toolbar variant="dense" sx={barToolbarSx}>
           {activeCompany && <CompanyLogo companyId={activeCompany.id} />}
           <PathBreadcrumbs pathname={pathname} />
           <CurrentModuleHeaderMenus menus={headerMenus} pathname={pathname} />
@@ -578,7 +637,7 @@ export function AppTopBar({
           Toolbar of the SAME variant rather than a hardcoded height, so it can never
           drift out of sync with the actual bar. Rendered right alongside it, so it
           only ever exists when the bar itself does (never on /login). */}
-      <Toolbar variant="dense" sx={{ visibility: 'hidden' }} />
+      <Toolbar variant="dense" sx={{ ...barToolbarSx, visibility: 'hidden' }} />
     </>
   )
 }

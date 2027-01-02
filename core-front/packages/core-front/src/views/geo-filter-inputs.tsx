@@ -34,9 +34,10 @@ export function GeoCenterInput({
       set(`${pos.coords.longitude},${pos.coords.latitude}`, m ?? ''),
     )
   return (
-    <Stack spacing={1} onKeyDown={keepKeys}>
+    <Stack spacing={1} sx={{ minWidth: 0, flex: '1 1 auto' }} onKeyDown={keepKeys}>
       <Autocomplete
         size="small"
+        sx={{ minWidth: 0, flex: '1 1 auto' }}
         options={options}
         filterOptions={(o) => o}
         getOptionLabel={(o) => (typeof o === 'string' ? o : (o as { label: string }).label)}
@@ -92,7 +93,7 @@ export function ZoneRecordInput({
           .then((rows) => setRecords(rows as unknown as { id: string; name?: string }[]))
           .catch(() => setRecords([]))
   return (
-    <Stack spacing={1} onKeyDown={keepKeys}>
+    <Stack spacing={1} sx={{ minWidth: 0, flex: '1 1 auto' }} onKeyDown={keepKeys}>
       {zones.length > 1 && (
         <TextField
           select
@@ -113,6 +114,7 @@ export function ZoneRecordInput({
       )}
       <Autocomplete
         size="small"
+        sx={{ minWidth: 0, flex: '1 1 auto' }}
         options={records}
         getOptionLabel={(r) => r.name ?? r.id}
         onInputChange={(_, q) => void find(q)}

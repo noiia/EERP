@@ -1,5 +1,6 @@
 'use client'
 import { useEffect, useState } from 'react'
+import Alert from '@mui/material/Alert'
 import Autocomplete from '@mui/material/Autocomplete'
 import Button from '@mui/material/Button'
 import Dialog from '@mui/material/Dialog'
@@ -82,7 +83,10 @@ export function MembersDialog({ open, teamId, members, onClose, onChanged }: {
             setPicked(null)
           }}><T text="Add" /></Button>
         </Stack>
-        {error && <Typography color="error" variant="body2" sx={{ mt: 1 }}>{error}</Typography>}
+        {error && <Alert severity="error" sx={{ mt: 1 }}>{error}</Alert>}
+        <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+          {`${new Intl.NumberFormat().format(members.length)} ${t(members.length === 1 ? 'member' : 'members')}`}
+        </Typography>
         <List>
           {members.map((m) => (
             <ListItem key={m.user_id} aria-label={m.display_name || t('Disabled user')} disableGutters

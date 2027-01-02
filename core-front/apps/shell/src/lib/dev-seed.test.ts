@@ -197,12 +197,12 @@ describe('seedDemoData', () => {
       'crm',
       'crm_tag',
       'product',
-      'sale_tax',
-      'product_tax',
+      'account_tax',
+      'account_product_tax',
       'product_variant',
-      'invoice',
-      'sale_line',
-      'invoice status',
+      'account_move',
+      'account_move_line',
+      'account_move post',
       'quote',
       'quote_line',
       'quote status',
@@ -239,7 +239,7 @@ describe('seedDemoData', () => {
     expect(outcome.results.every((r) => r.failed === 0)).toBe(true)
   })
 
-  it('seeds described products, a blank-name variant plus named ones per product, pictures, and invoices/quotes with line items over those variants', async () => {
+  it('seeds described products, a blank-name variant plus named ones per product, pictures, and account moves/quotes with line items over those variants', async () => {
     vi.spyOn(Math, 'random').mockReturnValue(0.5)
 
     const outcome = await seedDemoData()
@@ -259,69 +259,77 @@ describe('seedDemoData', () => {
     expect(per('product.picture')).toBe(6)
     expect(per('product_variant.picture')).toBe(15)
     expect([per('crm.picture'), per('crm.signature')]).toEqual([crm, crm])
-    expect([per('invoice.logo'), per('quote.logo'), per('event.picture')]).toEqual([6, 6, 4])
+    expect([per('account_move.logo'), per('quote.logo'), per('event.picture')]).toEqual([6, 6, 4])
     const form = uploadPictureMock.mock.calls[0][0]
     expect([form.get('table_name'), form.get('field')]).toEqual(['product', 'picture'])
     const png = new Uint8Array(await (form.get('file') as Blob).arrayBuffer())
     expect(Array.from(png.slice(1, 4))).toEqual([0x50, 0x4e, 0x47]) // "PNG"
     expect(outcome.results.find((r) => r.entity === 'picture')).toMatchObject({ created: anchors.length, failed: 0 })
 
-    expect(callsFor('invoice')).toHaveLength(6)
+    expect(callsFor('account_move')).toHaveLength(6)
     expect(callsFor('quote')).toHaveLength(6)
-    const [, invoiceBody] = callsFor('invoice')[0] as [string, Record<string, unknown>]
-    // No number: Go assigns it from the invoice sequence.
-    expect(invoiceBody).not.toHaveProperty('number')
-    expect(invoiceBody).toMatchObject({
-      status: expect.any(String),
-      customer_name: expect.any(String),
+    const [, moveBody] = callsFor('account_move')[0] as [string, Record<string, unknown>]
+    // No number or state: Go assigns both at post, once the lines exist.
+    expect(moveBody).not.toHaveProperty('number')
+    expect(moveBody).not.toHaveProperty('state')
+    expect(moveBody).not.toHaveProperty('status')
+    expect(moveBody).toMatchObject({
+      move_type: 'out_invoice',
+      partner_name: expect.any(String),
+      partner_email: expect.any(String),
       reference: expect.stringMatching(/^PO-\d{4}$/),
     })
-    // sale.Invoice/Quote's issuer_*/payment_*/legal_notice columns are plain
-    // (non-pointer) strings — NOT NULL with no default — so Go's generic
-    // Create 422s (VALIDATION_ERROR) unless every one of these keys is
-    // present, even as ''. A regression here silently breaks the seed tool
-    // in a real backend even though this test's mocked client wouldn't catch it.
+    // account_move's partner_address_*/payment_*/legal_notice columns are
+    // plain (non-pointer) strings — NOT NULL with no default — so Go's
+    // generic Create 422s (VALIDATION_ERROR) unless every one of these keys
+    // is present, even as ''. A regression here silently breaks the seed
+    // tool in a real backend even though this test's mocked client wouldn't
+    // catch it. (partner_address_number is a nullable pointer, safe to omit.)
     for (const key of [
-      'issuer_name',
-      'issuer_address_complement',
-      'issuer_address_street',
-      'issuer_address_zip_code',
-      'issuer_address_city',
-      'issuer_address_state',
-      'issuer_address_country',
-      'issuer_phone',
-      'issuer_email',
+      'partner_address_complement',
+      'partner_address_street',
+      'partner_address_zip_code',
+      'partner_address_city',
+      'partner_address_state',
+      'partner_address_country',
       'payment_method',
       'payment_terms',
       'legal_notice',
     ]) {
-      expect(invoiceBody).toHaveProperty(key)
+      expect(moveBody).toHaveProperty(key)
     }
+    // Each created move is posted through the workflow route, not updated.
+    const postCalls = apiRequestMock.mock.calls.filter(
+      ([m, path]) => m === 'POST' && /^\/api\/v1\/account_move\/account_move-\d+\/post$/.test(String(path)),
+    )
+    expect(postCalls).toHaveLength(6)
+    expect(updateMock.mock.calls.some(([e]) => e === 'account_move')).toBe(false)
     const [, quoteBody] = callsFor('quote')[0] as [string, Record<string, unknown>]
     expect(quoteBody).not.toHaveProperty('number')
     expect(quoteBody).not.toHaveProperty('reference') // the quote has none any more
 
     // Go creates every document as a draft (no line yet): each one whose
     // picked status is past draft gets it once its lines exist.
-    const statusUpdates = updateMock.mock.calls.filter(([e]) => e === 'invoice' || e === 'quote')
+    const statusUpdates = updateMock.mock.calls.filter(([e]) => e === 'quote')
     expect(statusUpdates.every(([, , body]) => (body as Record<string, unknown>).status !== 'draft')).toBe(true)
 
-    // Products carry no unit/tax_rate (Go numbers them, sale's Taxes link
-    // their VAT): every product gets a product_tax link to a seeded tax.
+    // Products carry no unit/tax_rate (Go numbers them, accounting's Taxes
+    // link their VAT): every product gets an account_product_tax link to a
+    // seeded tax.
     for (const [, body] of callsFor('product') as [string, Record<string, unknown>][]) {
       expect(body).not.toHaveProperty('unit')
       expect(body).not.toHaveProperty('tax_rate')
     }
-    expect(callsFor('product_tax')).toHaveLength(callsFor('product').length)
-    for (const [, body] of callsFor('product_tax') as [string, Record<string, unknown>][]) {
-      expect(body.sale_tax_id).toMatch(/^sale_tax-\d+$/)
+    expect(callsFor('account_product_tax')).toHaveLength(callsFor('product').length)
+    for (const [, body] of callsFor('account_product_tax') as [string, Record<string, unknown>][]) {
+      expect(body.tax_id).toMatch(/^account_tax-\d+$/)
     }
 
     // Every line references a real seeded document + variant id, never a raw index.
-    const saleLineCalls = callsFor('sale_line')
-    expect(saleLineCalls.length).toBeGreaterThan(0)
-    for (const [, body] of saleLineCalls as [string, Record<string, unknown>][]) {
-      expect(body.invoice_id).toMatch(/^invoice-\d+$/)
+    const moveLineCalls = callsFor('account_move_line')
+    expect(moveLineCalls.length).toBeGreaterThan(0)
+    for (const [, body] of moveLineCalls as [string, Record<string, unknown>][]) {
+      expect(body.move_id).toMatch(/^account_move-\d+$/)
       expect(body.variant_id).toMatch(/^product_variant-\d+$/)
     }
     const quoteLineCalls = callsFor('quote_line')

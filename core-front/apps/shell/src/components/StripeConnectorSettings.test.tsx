@@ -22,6 +22,31 @@ it('saves the keys without ever showing saved ones', async () => {
   await waitFor(() => expect(saveStripeSettings).toHaveBeenCalledWith({ enabled: true, secret_key: '', webhook_secret: 'whsec_1' }))
 })
 
+it('never renders a saved connector key in the markup', () => {
+  const { container } = render(
+    <StripeConnectorSettings canEdit initial={{ ...off, secret_key_set: true, webhook_secret_set: true }} webhookURL="https://site/webhook" />,
+  )
+  expect(container.innerHTML).not.toContain('sk_live_')
+  expect(container.innerHTML).not.toContain('whsec_live_')
+  expect((screen.getByLabelText(/secret key/i) as HTMLInputElement).value).toBe('')
+  expect((screen.getByLabelText(/webhook signing secret/i) as HTMLInputElement).value).toBe('')
+  expect(screen.getByText(/a signing secret is saved/i)).toBeTruthy()
+})
+
+it('disables the controls while a save is pending', async () => {
+  let resolveSave: (value: { ok: true }) => void = () => {}
+  saveStripeSettings.mockImplementationOnce(
+    () => new Promise<{ ok: true }>((resolve) => { resolveSave = resolve }),
+  )
+  render(<StripeConnectorSettings canEdit initial={off} webhookURL="u" />)
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+  expect(screen.getByLabelText(/secret key/i)).toBeDisabled()
+  expect(screen.getByLabelText('Take payments online')).toBeDisabled()
+  resolveSave({ ok: true })
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).not.toBeDisabled())
+})
+
 it('warns when the module is off and shows refusals', async () => {
   saveStripeSettings.mockResolvedValueOnce({ ok: false, message: 'the secret key starts with sk_' })
   render(<StripeConnectorSettings canEdit initial={{ ...off, active: false }} webhookURL="u" />)

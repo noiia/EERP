@@ -1,0 +1,269 @@
+# Accounting module — translation template. Copy to <locale>.po per language.
+msgid ""
+msgstr ""
+"Project-Id-Version: accounting 0.0.1\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "Accounting"
+msgstr ""
+
+msgid "Customers"
+msgstr ""
+
+msgid "Vendors"
+msgstr ""
+
+msgid "Invoices"
+msgstr ""
+
+msgid "Credit notes"
+msgstr ""
+
+msgid "Bills"
+msgstr ""
+
+msgid "Refunds"
+msgstr ""
+
+msgid "Taxes"
+msgstr ""
+
+msgid "Post"
+msgstr ""
+
+msgid "Send by email"
+msgstr ""
+
+msgid "Register payment"
+msgstr ""
+
+msgid "Add credit note"
+msgstr ""
+
+msgid "Cancel"
+msgstr ""
+
+msgid "Update prices"
+msgstr ""
+
+msgid "Print"
+msgstr ""
+
+msgid "Invoice"
+msgstr ""
+
+msgid "Number"
+msgstr ""
+
+msgid "Partner name"
+msgstr ""
+
+msgid "Type"
+msgstr ""
+
+msgid "State"
+msgstr ""
+
+msgid "Payment state"
+msgstr ""
+
+msgid "Issue date"
+msgstr ""
+
+msgid "Due date"
+msgstr ""
+
+msgid "Total"
+msgstr ""
+
+msgid "Company logo"
+msgstr ""
+
+msgid "Partner"
+msgstr ""
+
+msgid "Customer"
+msgstr ""
+
+msgid "Vendor"
+msgstr ""
+
+msgid "Partner email"
+msgstr ""
+
+msgid "Address"
+msgstr ""
+
+msgid "Delivery date"
+msgstr ""
+
+msgid "Pricing date"
+msgstr ""
+
+msgid "Subject"
+msgstr ""
+
+msgid "Reference"
+msgstr ""
+
+msgid "Vendor reference"
+msgstr ""
+
+msgid "Excl. tax"
+msgstr ""
+
+msgid "Tax"
+msgstr ""
+
+msgid "Paid"
+msgstr ""
+
+msgid "Residual"
+msgstr ""
+
+msgid "Recipients"
+msgstr ""
+
+msgid "Reversed move"
+msgstr ""
+
+msgid "Lines"
+msgstr ""
+
+msgid "Payments"
+msgstr ""
+
+msgid "Payment method"
+msgstr ""
+
+msgid "Payment terms"
+msgstr ""
+
+msgid "Legal notice"
+msgstr ""
+
+msgid "Product"
+msgstr ""
+
+msgid "Quantity"
+msgstr ""
+
+msgid "Unit"
+msgstr ""
+
+msgid "Unit price"
+msgstr ""
+
+msgid "Date"
+msgstr ""
+
+msgid "Amount"
+msgstr ""
+
+msgid "Method"
+msgstr ""
+
+msgid "Move"
+msgstr ""
+
+msgid "Product variant"
+msgstr ""
+
+msgid "Unit of measure"
+msgstr ""
+
+msgid "Move type"
+msgstr ""
+
+msgid "Tax use"
+msgstr ""
+
+msgid "Subtotal"
+msgstr ""
+
+msgid "Customer taxes"
+msgstr ""
+
+msgid "Vendor taxes"
+msgstr ""
+
+msgid "Name"
+msgstr ""
+
+msgid "Use"
+msgstr ""
+
+msgid "Rank"
+msgstr ""
+
+msgid "Rate"
+msgstr ""
+
+msgid "out_invoice"
+msgstr ""
+
+msgid "out_refund"
+msgstr ""
+
+msgid "in_invoice"
+msgstr ""
+
+msgid "in_refund"
+msgstr ""
+
+msgid "draft"
+msgstr ""
+
+msgid "posted"
+msgstr ""
+
+msgid "cancelled"
+msgstr ""
+
+msgid "not_paid"
+msgstr ""
+
+msgid "partial"
+msgstr ""
+
+msgid "paid"
+msgstr ""
+
+msgid "now"
+msgstr ""
+
+msgid "delivery"
+msgstr ""
+
+msgid "cash"
+msgstr ""
+
+msgid "card"
+msgstr ""
+
+msgid "transfer"
+msgstr ""
+
+msgid "cheque"
+msgstr ""
+
+msgid "online"
+msgstr ""
+
+msgid "percentage"
+msgstr ""
+
+msgid "fixed"
+msgstr ""
+
+msgid "sale"
+msgstr ""
+
+msgid "purchase"
+msgstr ""
+
+msgid "Amount invoiced by month"
+msgstr ""
+
+msgid "Bills by vendor"
+msgstr ""

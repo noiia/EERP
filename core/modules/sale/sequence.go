@@ -16,15 +16,12 @@ import (
 // company) and year, restarting at 1 each January. Numbers are taken at
 // creation, so a draft deleted later leaves a gap.
 
-const (
-	sequenceQuote   = "quote"
-	sequenceInvoice = "invoice"
-)
+const sequenceQuote = "quote"
 
 // sequenceKinds maps a sequence kind to its number prefix and its table.
+// Invoices are numbered by accounting's account_sequence at post.
 var sequenceKinds = map[string]struct{ prefix, table string }{
-	sequenceQuote:   {"Q", "quote"},
-	sequenceInvoice: {"INV", "invoice"},
+	sequenceQuote: {"Q", "quote"},
 }
 
 // nextNumber takes the next number of kind's sequence for (tenant, company)

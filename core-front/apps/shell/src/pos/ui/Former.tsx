@@ -144,12 +144,17 @@ export function Former({ store, boot, header, onBack, client = posClient, closeN
     body = (
       <List>
         {sessions.length === 0 && <Typography color="text.secondary"><T text="No session yet." /></Typography>}
-        {sessions.map((s) => (
-          <ListItemButton key={s.id} sx={{ minHeight: TOUCH }} onClick={() => setSession(s)}>
-            <ListItemText primary={dateTime(s.opened_at)} secondary={s.z ? m(s.z.total_ttc) : undefined} />
-            <Chip color={s.closed_at ? 'default' : 'success'} label={s.closed_at ? t('Closed') : t('Open')} />
-          </ListItemButton>
-        ))}
+        {sessions.map((s) => {
+          // Closed sessions show their Z total; open ones show the net ticket total so far.
+          const rows = all.filter((x) => x.session_id === s.id)
+          const figure = s.z ? m(s.z.total_ttc) : rows.length ? m(rows.reduce((a, x) => a + x.total_ttc, 0)) : undefined
+          return (
+            <ListItemButton key={s.id} sx={{ minHeight: TOUCH }} onClick={() => setSession(s)}>
+              <ListItemText primary={dateTime(s.opened_at)} secondary={figure} />
+              <Chip color={s.closed_at ? 'default' : 'success'} label={s.closed_at ? t('Closed') : t('Open')} />
+            </ListItemButton>
+          )
+        })}
       </List>
     )
   }

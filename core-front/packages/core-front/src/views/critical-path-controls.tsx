@@ -44,15 +44,22 @@ export function CriticalPathSettings({ pin, schedule, onSaved, onError }: Settin
     }
   }, [get, pin])
   const [threshold, setThreshold] = useState('')
+  const [thresholdError, setThresholdError] = useState(false)
+  const [saving, setSaving] = useState(false)
   useEffect(() => {
     setThreshold(schedule ? String(round1(schedule.threshold)) : '')
+    setThresholdError(false)
   }, [schedule])
 
   const save = (body: Record<string, unknown>) => {
-    if (!ops?.update) return
-    ops.update('project', pin, body).then(onSaved, (e: unknown) => onError?.(e instanceof Error ? e.message : t('Action failed.')))
+    if (!ops?.update || saving) return
+    setSaving(true)
+    ops.update('project', pin, body).then(
+      onSaved,
+      (e: unknown) => onError?.(e instanceof Error ? e.message : t('Action failed.')),
+    ).finally(() => setSaving(false))
   }
-  const disabled = !canManage || !ops?.update || !schedule
+  const disabled = !canManage || !ops?.update || !schedule || saving
   return (
     <>
       <Select
@@ -71,14 +78,27 @@ export function CriticalPathSettings({ pin, schedule, onSaved, onError }: Settin
         label={t('Near-critical within (days)')}
         value={threshold}
         disabled={disabled}
+        error={thresholdError}
+        helperText={thresholdError ? t('Enter a number of 0 or more days.') : t('Leave empty to use the default.')}
         slotProps={{ htmlInput: { min: 0, step: 1 } }}
         sx={{ width: 170 }}
         onChange={(e) => setThreshold(e.target.value)}
         onBlur={() => {
           const n = Number(threshold)
           // Empty puts the default (10% of the span) back.
-          if (threshold.trim() === '') save({ near_critical_threshold_days: null })
-          else if (Number.isFinite(n) && n >= 0 && n !== round1(schedule?.threshold ?? -1)) save({ near_critical_threshold_days: n })
+          if (threshold.trim() === '') {
+            setThresholdError(false)
+            save({ near_critical_threshold_days: null })
+          } else if (Number.isFinite(n) && n >= 0 && n !== round1(schedule?.threshold ?? -1)) {
+            setThresholdError(false)
+            save({ near_critical_threshold_days: n })
+          } else if (!(Number.isFinite(n) && n >= 0)) {
+            // An invalid entry saves nothing and falls back to the stored value.
+            setThresholdError(true)
+            setThreshold(schedule ? String(round1(schedule.threshold)) : '')
+          } else {
+            setThresholdError(false)
+          }
         }}
       />
     </>

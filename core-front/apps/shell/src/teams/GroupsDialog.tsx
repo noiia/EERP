@@ -4,14 +4,22 @@ import Alert from '@mui/material/Alert'
 import Autocomplete from '@mui/material/Autocomplete'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
+import Checkbox from '@mui/material/Checkbox'
+import Chip from '@mui/material/Chip'
 import Dialog from '@mui/material/Dialog'
 import DialogActions from '@mui/material/DialogActions'
 import DialogContent from '@mui/material/DialogContent'
 import DialogTitle from '@mui/material/DialogTitle'
 import Stack from '@mui/material/Stack'
 import TextField from '@mui/material/TextField'
+import Typography from '@mui/material/Typography'
 import { T, useT } from '@eerp/core-front'
 import { createGroup, deleteGroup, listGroups, updateGroup, type Group, type Member } from './client'
+
+/** Localized "N selected ..." count for a choice group heading. */
+function countText(t: (text: string) => string, n: number, one: string, many: string): string {
+  return `${new Intl.NumberFormat().format(n)} ${t(n === 1 ? one : many)}`
+}
 
 /** One group row (or the "New group" form when `group` is absent). */
 function GroupEditor({ group, members, onSave, onDelete }: {
@@ -26,16 +34,30 @@ function GroupEditor({ group, members, onSave, onDelete }: {
   return (
     <Stack role="group" aria-label={group?.name ?? t('New group')} direction="row" spacing={1} sx={{ alignItems: 'flex-start', py: 1 }}>
       <TextField size="small" label={t('Group name')} value={name} onChange={(e) => setName(e.target.value)} />
-      <Autocomplete
-        multiple
-        sx={{ flex: 1, minWidth: 0 }}
-        options={members}
-        value={members.filter((m) => ids.includes(m.user_id))}
-        onChange={(_, v) => setIds(v.map((m) => m.user_id))}
-        getOptionLabel={(m) => m.display_name || t('Disabled user')}
-        isOptionEqualToValue={(a, b) => a.user_id === b.user_id}
-        renderInput={(p) => <TextField {...p} label={t('Members')} size="small" />}
-      />
+      <Stack spacing={1} sx={{ flex: 1, minWidth: 0 }}>
+        <Stack direction="row" sx={{ alignItems: 'center', gap: 1 }}>
+          <Typography variant="subtitle2">{t('Members')}</Typography>
+          <Chip size="small" label={countText(t, ids.length, 'selected person', 'selected people')} />
+        </Stack>
+        <Autocomplete
+          multiple
+          options={members}
+          value={members.filter((m) => ids.includes(m.user_id))}
+          onChange={(_, v) => setIds(v.map((m) => m.user_id))}
+          getOptionLabel={(m) => m.display_name || t('Disabled user')}
+          isOptionEqualToValue={(a, b) => a.user_id === b.user_id}
+          renderOption={(props, m, state) => {
+            const { key, ...optionProps } = props
+            return (
+              <li key={key} {...optionProps} aria-label={m.display_name || t('Disabled user')}>
+                <Checkbox checked={state.selected} tabIndex={-1} slotProps={{ input: { 'aria-label': m.display_name || t('Disabled user') } }} />
+                {m.display_name || t('Disabled user')}
+              </li>
+            )
+          }}
+          renderInput={(p) => <TextField {...p} label={t('Members')} size="small" />}
+        />
+      </Stack>
       <Button variant="contained" disabled={!name.trim()} onClick={() => {
         void onSave(name.trim(), ids).then(() => { if (!group) { setName(''); setIds([]) } }, () => {})
       }}>{group ? <T text="Save" /> : <T text="Create" />}</Button>

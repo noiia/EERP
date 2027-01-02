@@ -25,10 +25,10 @@ export default function CacheStats() {
   const r = stats.rules
   return (
     <>
-      <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+      <Typography variant="body2" color="text.secondary" sx={{ mb: 1, fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>
         {`min_reads ${r.min_reads} · min_latency_ms ${r.min_latency_ms} · hot_reads ${r.hot_reads} · hot_ttl_seconds ${r.hot_ttl_seconds}`}
       </Typography>
-      <TableContainer>
+      <TableContainer sx={{ overflowX: 'auto' }}>
         <Table size="small">
           <TableHead>
             <TableRow>
@@ -42,11 +42,11 @@ export default function CacheStats() {
           <TableBody>
             {stats.tables.map((s) => (
               <TableRow key={s.table}>
-                <TableCell>{s.table}</TableCell>
-                <TableCell align="right">{s.lookups}</TableCell>
-                <TableCell align="right">{s.hits}</TableCell>
-                <TableCell align="right">{s.stored}</TableCell>
-                <TableCell align="right">{s.skipped}</TableCell>
+                <TableCell sx={{ overflowWrap: 'anywhere' }}>{s.table}</TableCell>
+                <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>{s.lookups}</TableCell>
+                <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>{s.hits}</TableCell>
+                <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>{s.stored}</TableCell>
+                <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>{s.skipped}</TableCell>
               </TableRow>
             ))}
           </TableBody>

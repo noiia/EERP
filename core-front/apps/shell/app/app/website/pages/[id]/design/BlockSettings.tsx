@@ -79,7 +79,7 @@ export function BlockSettings({ block, published, onPublished, onChange, onDelet
   // left empty) shows that id. A slug matching no page (typed before this picker) is
   // kept as a flagged option rather than silently dropped.
   const detailSelect = (
-    <Stack key="detail_slug" spacing={0.5}>
+    <Stack key="detail_slug" spacing={1}>
       <TextField id={id('detail_slug')} select size="small" label={t(block.type === 'event_list' ? 'Event page' : 'Detail page')} value={str('detail_slug')}
         onChange={(e) => set({ detail_slug: e.target.value })}>
         <MenuItem value="">{t('None')}</MenuItem>
@@ -137,7 +137,7 @@ export function BlockSettings({ block, published, onPublished, onChange, onDelet
   )
   // The shown fields' display settings (label, format, icon — ADR-036), in their order.
   const fieldDisplay = (
-    <Stack key="field-display" spacing={0.5}>
+    <Stack key="field-display" spacing={1}>
       {chosen.some((f) => f !== str('title_field')) && <Typography variant="body2" sx={{ fontWeight: 600 }}>{t('How each field shows')}</Typography>}
       <FieldDisplayList table={str('table')} fields={chosen.filter((f) => f !== str('title_field'))} columns={fields}
         displays={c.field_display as FieldDisplays | undefined} onChange={(field_display) => set({ field_display })} />

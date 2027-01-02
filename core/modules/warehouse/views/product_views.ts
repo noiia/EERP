@@ -35,8 +35,10 @@ const productFields: ViewDescriptor['fields'] = [
     selection: { options: ['stocked', 'consumable', 'service'] },
   },
   { name: 'unit_price', label: 'Unit price (excl. tax)', type: 'number', widget: 'float' },
-  // No single tax rate any more: a product's taxes are the sale module's
-  // Taxes field (product_tax), added to this form by sale_views.ts.
+  // No single tax rate any more: a product's Customer / Vendor taxes are
+  // accounting's fields (account_product_tax /
+  // account_product_supplier_tax), added to this form by
+  // accounting_views.ts.
 ]
 
 // Read-only Stock page: the rows are already limited to the active company's

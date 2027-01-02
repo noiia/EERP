@@ -52,6 +52,7 @@ function renderBar(
 ) {
   const onResults = vi.fn()
   const onFiltersChange = vi.fn()
+  const onFilterError = vi.fn()
   const ops: RelationOps = {
     list: vi.fn(async () => []),
     get: vi.fn(),
@@ -74,16 +75,28 @@ function renderBar(
   const tree = savedOps ? (
     <RelationOpsProvider ops={ops}>
       <SavedFilterOpsProvider ops={savedOps}>
-        <SearchBar descriptor={descriptor} onResults={onResults} fallback={fallback} onFiltersChange={onFiltersChange} />
+        <SearchBar
+          descriptor={descriptor}
+          onResults={onResults}
+          fallback={fallback}
+          onFiltersChange={onFiltersChange}
+          onFilterError={onFilterError}
+        />
       </SavedFilterOpsProvider>
     </RelationOpsProvider>
   ) : (
     <RelationOpsProvider ops={ops}>
-      <SearchBar descriptor={descriptor} onResults={onResults} fallback={fallback} />
+      <SearchBar
+        descriptor={descriptor}
+        onResults={onResults}
+        fallback={fallback}
+        onFiltersChange={onFiltersChange}
+        onFilterError={onFilterError}
+      />
     </RelationOpsProvider>
   )
   render(tree)
-  return { onResults, onFiltersChange, ops, savedOps }
+  return { onResults, onFiltersChange, onFilterError, ops, savedOps }
 }
 
 describe('SearchBar', () => {
@@ -170,6 +183,32 @@ describe('SearchBar', () => {
     )
   })
 
+  it('a failed structured-filter read keeps the previous results instead of claiming zero matches', async () => {
+    urlParams.current = new URLSearchParams('filter[status]=open')
+    const list = vi.fn(async () => {
+      throw new Error('boom')
+    })
+    const { onResults, onFiltersChange, onFilterError } = renderBar({ list })
+    await waitFor(() => expect(onFilterError).toHaveBeenCalledWith(expect.any(Error)))
+    expect(screen.getByText('Status = open')).toBeInTheDocument()
+    expect(onResults).not.toHaveBeenCalled()
+    // The failed filters are not published: the parent must not turn an
+    // empty grid into "No matches" for a read that never succeeded.
+    expect(onFiltersChange).not.toHaveBeenCalled()
+  })
+
+  it('a live search whose every field fails keeps the previous results instead of claiming zero matches', async () => {
+    const list = vi.fn(async () => {
+      throw new Error('boom')
+    })
+    const { onResults } = renderBar({ list })
+    fireEvent.change(screen.getByPlaceholderText('Search…'), { target: { value: 'Ada' } })
+    await waitFor(() => expect(list).toHaveBeenCalled())
+    // Give the debounced fan-out time to settle: no empty result may be reported.
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    expect(onResults).not.toHaveBeenCalled()
+  })
+
   it('a field gated to a group the caller lacks never appears as a group-by option', () => {
     useSessionStore.setState({ identity: identityWith(['someone_else']) })
     renderBar()
@@ -237,7 +276,7 @@ describe('SearchBar', () => {
     fireEvent.click(await screen.findByText('open (3)'))
     await waitFor(() => expect(onFiltersChange).toHaveBeenLastCalledWith({ filter: { status: 'open' } }))
 
-    fireEvent.click(within(barChip(/Status = open/)).getByTestId('CancelIcon'))
+    fireEvent.click(within(barChip(/Status = open/)).getByRole('button', { name: 'Remove filter: Status = open' }))
     await waitFor(() => expect(onFiltersChange).toHaveBeenLastCalledWith(undefined))
   })
 
@@ -288,6 +327,72 @@ describe('SearchBar', () => {
     // Clicking its close never calls the hard-delete op.
     fireEvent.click(chip.querySelector('.MuiChip-deleteIcon')!)
     expect(remove).not.toHaveBeenCalled()
+  })
+
+  it('unapplying a shared saved filter clears it without calling remove and returns focus to the search field', async () => {
+    const saved: SavedFilterRecord = {
+      id: 'sf-shared',
+      entity: 'crm',
+      name: 'Team filter',
+      shared: true,
+      mine: false,
+      config: { filters: [{ field: 'status', op: 'eq', value: 'open' }] },
+    }
+    const remove = vi.fn()
+    const { onFiltersChange } = renderBar({}, { list: vi.fn(async () => [saved]), remove })
+    const search = screen.getByPlaceholderText('Search…')
+
+    fireEvent.click(search)
+    fireEvent.click(await screen.findByText(/Team filter/))
+    await waitFor(() => expect(barChip(/^Team filter$/)).toBeTruthy())
+
+    fireEvent.click(screen.getByRole('button', { name: 'Unapply saved filter: Team filter' }))
+    await waitFor(() => expect(screen.queryByText(/^Team filter$/)).not.toBeInTheDocument())
+    expect(remove).not.toHaveBeenCalled()
+    await waitFor(() => expect(onFiltersChange).toHaveBeenLastCalledWith(undefined))
+    expect(document.activeElement).toBe(search)
+  })
+
+  it('an owned saved filter is named as a delete (not an unapply) and undo recovery keeps remove uncalled', async () => {
+    const saved: SavedFilterRecord = {
+      id: 'sf1',
+      entity: 'crm',
+      name: 'Open deals',
+      shared: false,
+      mine: true,
+      config: { filters: [{ field: 'status', op: 'eq', value: 'open' }] },
+    }
+    const remove = vi.fn()
+    renderBar({}, { list: vi.fn(async () => [saved]), remove })
+
+    fireEvent.click(screen.getByPlaceholderText('Search…'))
+    fireEvent.click(await screen.findByText(/Open deals/))
+    await waitFor(() => expect(barChip(/^Open deals$/)).toBeTruthy())
+    expect(screen.queryByRole('button', { name: 'Unapply saved filter: Open deals' })).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete saved filter: Open deals' }))
+    await waitFor(() => expect(screen.queryByText(/^Open deals$/)).not.toBeInTheDocument())
+    expect(remove).not.toHaveBeenCalled()
+    expect(useUndoToastStore.getState().pending?.message).toContain('Open deals')
+
+    useUndoToastStore.getState().recover()
+    await waitFor(() => expect(barChip(/^Open deals$/)).toBeTruthy())
+    expect(remove).not.toHaveBeenCalled()
+  })
+
+  it('applied chips are 32px with an 8px gap, and the search field is capped at 450px and shrinkable', async () => {
+    renderBar({ distinctValues: vi.fn(async () => [{ value: 'open', total: 3 }]) })
+    const search = screen.getByPlaceholderText('Search…')
+    expect(search.closest('.MuiTextField-root')).toHaveStyle({ width: '450px', minWidth: '0px' })
+
+    fireEvent.click(search)
+    fireEvent.click(screen.getByText('Status'))
+    fireEvent.click(await screen.findByText('open (3)'))
+
+    const chip = await waitFor(() => barChip(/Status = open/))
+    expect(chip).toHaveStyle({ height: '32px' })
+    expect(chip.parentElement).toHaveStyle({ gap: '8px' })
+    expect(screen.getByRole('button', { name: 'Remove filter: Status = open' })).toBeInTheDocument()
   })
 
   it('deleting an owned applied filter schedules an undo toast instead of deleting immediately', async () => {
@@ -392,6 +497,7 @@ describe('SearchBar', () => {
     expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Op', '='])
     fireEvent.click(screen.getByRole('option', { name: '=' }))
     const value = screen.getByPlaceholderText('Value')
+    expect(value.closest('.MuiAutocomplete-root')).toHaveStyle({ minWidth: '0px', flex: '1 1 auto' })
     fireEvent.mouseDown(value)
     expect(await screen.findByRole('option', { name: 'ada@x.io' })).toBeInTheDocument()
     fireEvent.change(value, { target: { value: 'bob' } })
@@ -475,7 +581,7 @@ describe('SearchBar', () => {
     await new Promise((r) => setTimeout(r, 0))
     expect(onFiltersChange.mock.calls.length).toBe(calls)
     // Removing the pin takes it out of the URL.
-    fireEvent.click(within(screen.getByText(/Project = Apollo/).closest('.MuiChip-root') as HTMLElement).getByTestId('CancelIcon'))
+    fireEvent.click(within(screen.getByText(/Project = Apollo/).closest('.MuiChip-root') as HTMLElement).getByLabelText('Remove filter: Project = Apollo'))
     await waitFor(() => expect(new URLSearchParams(window.location.search).get('filter[project_id]')).toBeNull())
     expect(new URLSearchParams(window.location.search).get('view')).toBe('x')
   })
@@ -583,5 +689,28 @@ describe('SearchBar on phone (390px)', () => {
     renderBar()
     fireEvent.click(screen.getByPlaceholderText('Search…'))
     expect(screen.getByRole('button', { name: 'Add filter' })).toHaveStyle({ minWidth: '40px', minHeight: '40px' })
+  })
+
+  // A long filter value must stay whole (not truncated) and wrap inside the
+  // chip row instead of pushing the row past a 320px viewport.
+  it('keeps a long filter value unbroken at 320px', async () => {
+    setViewportWidth(320)
+    const longValue = 'a-very-long-filter-value-that-must-stay-intact'
+    renderBar()
+    fireEvent.click(screen.getByPlaceholderText('Search…'))
+    const [fieldSelect, opSelect] = screen.getAllByRole('combobox')
+    fireEvent.mouseDown(fieldSelect)
+    fireEvent.click(await screen.findByRole('option', { name: 'Name' }))
+    fireEvent.mouseDown(opSelect)
+    fireEvent.click(await screen.findByRole('option', { name: 'contains' }))
+    fireEvent.change(screen.getByPlaceholderText('Value'), { target: { value: longValue } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add filter' }))
+
+    const chip = await waitFor(() =>
+      screen.getByText(new RegExp(`Name contains ${longValue}`)).closest('.MuiChip-root') as HTMLElement,
+    )
+    expect(chip.textContent).toContain(longValue)
+    expect(chip).toHaveStyle({ maxWidth: '100%' })
+    expect(chip.querySelector('.MuiChip-label')).toHaveStyle({ overflowWrap: 'anywhere' })
   })
 })

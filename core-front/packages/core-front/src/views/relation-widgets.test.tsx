@@ -15,7 +15,14 @@ import { useCompanyStore } from './company-store'
 import { useEntityRefreshStore } from './entity-refresh-store'
 import { RelationOpsProvider, type RelationOps, type RelationRecord } from './relation-ops'
 import { useHasLinksStore } from './required-relation-store'
+import { setViewportWidth } from '../test/viewport'
 import { fieldWidget, type WidgetProps } from './widgets'
+import { ApiError } from '../api/errors'
+import { useSaveFeedbackStore } from './save-feedback'
+
+beforeEach(() => {
+  useSaveFeedbackStore.setState({ pending: 0, savedAt: null })
+})
 
 // Relation widgets against stubbed RelationOps (the bound Server Actions the
 // host provides): search set/unset, wizard select round-trip, tags add/remove
@@ -140,6 +147,11 @@ describe('relation/search (many2one)', () => {
     expect(onChange).toHaveBeenCalledWith('c1')
     // The picked record renders as a tag.
     expect(await screen.findByText('Acme')).toBeInTheDocument()
+  })
+
+  it('labels the combobox with the field label', () => {
+    renderWidget(searchField, stubOps())
+    expect(screen.getByRole('combobox', { name: 'Company' })).toBeInTheDocument()
   })
 
   it('widgetOptions.fillFields: picking a record patches sibling fields via onChangeField (e.g. sale\'s customer_id -> customer_name/email)', async () => {
@@ -362,12 +374,12 @@ describe('relation/search (many2one)', () => {
     })
   })
 
-  it('renders a fixed-height bordered box matching a sibling TextField, label positioned over the top border line', async () => {
+  it('renders a persistent label above a bordered 40 px box matching a sibling TextField', async () => {
     const ops = stubOps()
     renderWidget(searchField, ops)
     const label = screen.getByText('Company')
-    expect(getComputedStyle(label).position).toBe('absolute')
-    const box = label.parentElement!
+    expect(getComputedStyle(label).position).not.toBe('absolute')
+    const box = label.nextElementSibling as HTMLElement
     expect(getComputedStyle(box).minHeight).not.toBe('')
     expect(getComputedStyle(box).borderStyle).toBe('solid')
     expect(await screen.findByRole('combobox')).toBeInTheDocument()
@@ -388,6 +400,13 @@ describe('relation/tags (many2many)', () => {
     { id: 'j2', crm_id: 'r1', tag_id: 'c2' },
   ]
 
+  it('labels the combobox with the field label', () => {
+    renderWidget(tagsField, stubOps({
+      list: vi.fn(async (entity: string) => (entity === 'crm_tag' ? [] : companies)),
+    }))
+    expect(screen.getByRole('combobox', { name: 'Tags' })).toBeInTheDocument()
+  })
+
   it('excludes the current record\'s own id from the dropdown options — by design, no per-field opt-in', async () => {
     const ops = stubOps({
       list: vi.fn(async (entity: string) => (entity === 'crm_tag' ? [] : companies)),
@@ -401,6 +420,177 @@ describe('relation/tags (many2many)', () => {
     await waitFor(() => expect(ops.list).toHaveBeenCalledWith('tag', expect.anything()))
     expect(await screen.findByText('Globex')).toBeInTheDocument()
     expect(screen.queryByText('Acme')).not.toBeInTheDocument()
+  })
+
+  it('optimistic add: renders the chip immediately before ops.create resolves and reconciles junctionId on success', async () => {
+    let finishCreate!: (r: RelationRecord) => void
+    const create = vi.fn(
+      () => new Promise<RelationRecord>((resolve) => { finishCreate = resolve }),
+    )
+    const ops = stubOps({
+      list: vi.fn(async (entity: string) => (entity === 'crm_tag' ? [] : companies)),
+      create,
+    })
+    renderWidget(tagsField, ops)
+
+    const input = screen.getByRole('combobox')
+    fireEvent.click(input)
+    fireEvent.change(input, { target: { value: 'glo' } })
+    fireEvent.click(await screen.findByText('Globex'))
+
+    expect(screen.getByText('Globex')).toBeInTheDocument()
+    expect(create).toHaveBeenCalledWith('crm_tag', { crm_id: 'r1', tag_id: 'c2' })
+    expect(ops.remove).not.toHaveBeenCalled()
+    expect(useSaveFeedbackStore.getState().pending).toBe(1)
+
+    finishCreate({ id: 'j-server', crm_id: 'r1', tag_id: 'c2' })
+    await waitFor(() => expect(useSaveFeedbackStore.getState().pending).toBe(0))
+
+    const tag = screen.getByText('Globex').closest('.MuiChip-root')!
+    fireEvent.click(tag.querySelector('.MuiChip-deleteIcon')!)
+    await waitFor(() => expect(ops.remove).toHaveBeenCalledWith('crm_tag', 'j-server'))
+  })
+
+  it('optimistic add: removes the chip and shows an error if ops.create rejects', async () => {
+    let failCreate!: (e: Error) => void
+    const create = vi.fn(
+      () => new Promise<RelationRecord>((_resolve, reject) => { failCreate = reject }),
+    )
+    const ops = stubOps({
+      list: vi.fn(async (entity: string) => (entity === 'crm_tag' ? [junctions[0]] : companies)),
+      create,
+    })
+    renderWidget(tagsField, ops)
+    expect(await screen.findByText('Acme')).toBeInTheDocument()
+
+    const input = screen.getByRole('combobox')
+    fireEvent.click(input)
+    fireEvent.change(input, { target: { value: 'glo' } })
+    fireEvent.click(await screen.findByText('Globex'))
+
+    expect(screen.getByText('Globex')).toBeInTheDocument()
+    expect(screen.getByText('Acme')).toBeInTheDocument()
+
+    failCreate(new Error('create failed'))
+    await waitFor(() => expect(screen.queryByText('Globex')).not.toBeInTheDocument())
+    expect(screen.getByText('Acme')).toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toHaveTextContent('create failed')
+    expect(useSaveFeedbackStore.getState().pending).toBe(0)
+  })
+
+  it('add-then-immediate-unlink race: keeps chip hidden and removes the orphan junction once ops.create resolves', async () => {
+    let finishCreate!: (r: RelationRecord) => void
+    const create = vi.fn(
+      () => new Promise<RelationRecord>((resolve) => { finishCreate = resolve }),
+    )
+    const ops = stubOps({
+      list: vi.fn(async (entity: string) => (entity === 'crm_tag' ? [] : companies)),
+      create,
+    })
+    renderWidget(tagsField, ops)
+
+    const input = screen.getByRole('combobox')
+    fireEvent.click(input)
+    fireEvent.change(input, { target: { value: 'glo' } })
+    fireEvent.click(await screen.findByText('Globex'))
+
+    const tag = screen.getByText('Globex').closest('.MuiChip-root')!
+    fireEvent.click(tag.querySelector('.MuiChip-deleteIcon')!)
+
+    expect(screen.queryByText('Globex')).not.toBeInTheDocument()
+    expect(ops.remove).not.toHaveBeenCalled()
+
+    finishCreate({ id: 'j-orphan', crm_id: 'r1', tag_id: 'c2' })
+    await waitFor(() => expect(ops.remove).toHaveBeenCalledWith('crm_tag', 'j-orphan'))
+    expect(screen.queryByText('Globex')).not.toBeInTheDocument()
+    await waitFor(() => expect(useSaveFeedbackStore.getState().pending).toBe(0))
+  })
+
+  it('optimistic unlink: removes the chip immediately before ops.remove resolves and restores it in place with error on reject', async () => {
+    let failRemove!: (e: Error) => void
+    const remove = vi.fn(
+      () => new Promise<void>((_resolve, reject) => { failRemove = reject }),
+    )
+    const ops = stubOps({
+      list: vi.fn(async (entity: string) => (entity === 'crm_tag' ? junctions : companies)),
+      remove,
+    })
+    renderWidget(tagsField, ops)
+
+    expect(await screen.findByText('Acme')).toBeInTheDocument()
+    expect(await screen.findByText('Globex')).toBeInTheDocument()
+
+    const tag = screen.getByText('Acme').closest('.MuiChip-root')!
+    fireEvent.click(tag.querySelector('.MuiChip-deleteIcon')!)
+
+    expect(screen.queryByText('Acme')).not.toBeInTheDocument()
+    expect(screen.getByText('Globex')).toBeInTheDocument()
+    expect(remove).toHaveBeenCalledWith('crm_tag', 'j1')
+    expect(useSaveFeedbackStore.getState().pending).toBe(1)
+
+    failRemove(new Error('remove failed'))
+    expect(await screen.findByText('Acme')).toBeInTheDocument()
+    const labels = Array.from(document.querySelectorAll('.MuiChip-label')).map((el) => el.textContent)
+    expect(labels).toEqual(['Acme', 'Globex'])
+    expect(await screen.findByRole('alert')).toHaveTextContent('remove failed')
+    expect(useSaveFeedbackStore.getState().pending).toBe(0)
+  })
+
+  it('ignores a rejected unlink from a previous record after switching recordId', async () => {
+    let failRemove!: (e: Error) => void
+    const remove = vi.fn(
+      () => new Promise<void>((_resolve, reject) => { failRemove = reject }),
+    )
+    const ops = stubOps({
+      list: vi.fn(async (entity: string, opts?: { filter?: Record<string, unknown> }) => {
+        if (entity === 'crm_tag') {
+          if (opts?.filter?.crm_id === 'r1') return [junctions[0]]
+          if (opts?.filter?.crm_id === 'r2') return [{ id: 'j2', crm_id: 'r2', tag_id: 'c2' }]
+          return []
+        }
+        return companies
+      }),
+      remove,
+    })
+    const Widget = fieldWidget(tagsField)
+    const { rerender } = render(
+      <RelationOpsProvider ops={ops}>
+        <Widget
+          field={tagsField}
+          value={null}
+          onChange={vi.fn()}
+          onChangeField={vi.fn()}
+          entity="crm"
+          recordId="r1"
+        />
+      </RelationOpsProvider>,
+    )
+
+    expect(await screen.findByText('Acme')).toBeInTheDocument()
+    const tag = screen.getByText('Acme').closest('.MuiChip-root')!
+    fireEvent.click(tag.querySelector('.MuiChip-deleteIcon')!)
+    expect(screen.queryByText('Acme')).not.toBeInTheDocument()
+    expect(remove).toHaveBeenCalledWith('crm_tag', 'j1')
+
+    rerender(
+      <RelationOpsProvider ops={ops}>
+        <Widget
+          field={tagsField}
+          value={null}
+          onChange={vi.fn()}
+          onChangeField={vi.fn()}
+          entity="crm"
+          recordId="r2"
+        />
+      </RelationOpsProvider>,
+    )
+    expect(await screen.findByText('Globex')).toBeInTheDocument()
+
+    failRemove(new Error('r1 remove failed'))
+    await waitFor(() => expect(useSaveFeedbackStore.getState().pending).toBe(0))
+    expect(screen.queryByText('Acme')).not.toBeInTheDocument()
+    expect(screen.getByText('Globex')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('loads junction rows as tags and unlinks by deleting the junction row', async () => {
@@ -519,6 +709,89 @@ describe('relation/tags (many2many)', () => {
     expect(onChangeField).toHaveBeenLastCalledWith('tax_ids', [])
     expect(ops.create).not.toHaveBeenCalled()
     expect(ops.remove).not.toHaveBeenCalled()
+  })
+
+  describe('widgetOptions.scopeFromParent — derive the filterFields scope from the parent record (a standalone move line\'s Taxes)', () => {
+    const parentScopedTagsField: FieldDescriptor = {
+      name: 'taxes',
+      label: 'Taxes',
+      type: 'relation',
+      widgetOptions: {
+        scopeFromParent: {
+          fkField: 'move_id',
+          entity: 'account_move',
+          field: 'move_type',
+          targetField: 'tax_use',
+          values: {
+            out_invoice: 'sale',
+            out_refund: 'sale',
+            in_invoice: 'purchase',
+            in_refund: 'purchase',
+          },
+        },
+      },
+      relation: {
+        entity: 'account_tax',
+        kind: 'many2many',
+        via: 'account_move_line_tax',
+        viaFields: { own: 'move_line_id', related: 'tax_id' },
+        labelField: 'name',
+        filterFields: { type_tax_use: 'tax_use' },
+      },
+    }
+    const taxes: RelationRecord[] = [
+      { id: 't1', name: 'VAT 20% (sale)', type_tax_use: 'sale' },
+      { id: 't2', name: 'VAT 20% (purchase)', type_tax_use: 'purchase' },
+    ]
+    const opsForMoveType = (moveType: string) =>
+      stubOps({
+        list: vi.fn(async (entity: string) => (entity === 'account_move_line_tax' ? [] : taxes)),
+        get: vi.fn(async (_entity: string, id: string) => ({ id, move_type: moveType })),
+      })
+
+    it.each([
+      ['out_invoice', 'sale'],
+      ['out_refund', 'sale'],
+      ['in_invoice', 'purchase'],
+      ['in_refund', 'purchase'],
+    ])('editing a line whose parent move is %s offers only %s taxes', async (moveType, taxUse) => {
+      const ops = opsForMoveType(moveType)
+      renderWidget(parentScopedTagsField, ops, { draft: { move_id: 'm1' } })
+
+      // Let the parent fetch resolve and re-render scoped before searching:
+      // the debounced search captures the rel of the render that schedules it.
+      await waitFor(() => expect(ops.get).toHaveBeenCalledWith('account_move', 'm1'))
+      await new Promise((resolve) => setTimeout(resolve, 0))
+
+      const input = screen.getByRole('combobox')
+      fireEvent.click(input)
+      fireEvent.change(input, { target: { value: 'VAT' } })
+
+      await waitFor(() =>
+        expect(ops.list).toHaveBeenCalledWith(
+          'account_tax',
+          expect.objectContaining({ filter: { type_tax_use: taxUse } }),
+        ),
+      )
+      expect(ops.get).toHaveBeenCalledWith('account_move', 'm1')
+    })
+
+    it('does not fetch the parent when the draft already carries the scope (preset path)', async () => {
+      const ops = opsForMoveType('out_invoice')
+      renderWidget(parentScopedTagsField, ops, { draft: { move_id: 'm1', tax_use: 'sale' } })
+
+      const input = screen.getByRole('combobox')
+      fireEvent.click(input)
+      fireEvent.change(input, { target: { value: 'VAT' } })
+
+      await waitFor(() =>
+        expect(ops.list).toHaveBeenCalledWith(
+          'account_tax',
+          expect.objectContaining({ filter: { type_tax_use: 'sale' } }),
+        ),
+      )
+      expect(ops.get).not.toHaveBeenCalled()
+    })
   })
 
   it('resolves every linked tag in ONE batched list call, never one get() per row (was N+1)', async () => {
@@ -802,6 +1075,49 @@ describe('relation/list (one2many)', () => {
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     })
 
+    it('edits with the parent-draft preset, without overriding the row\'s own values (a move line\'s move_type)', async () => {
+      moduleRegistry.register({
+        name: 'edit-preset-test-fixture',
+        routes: [
+          {
+            path: '/__test__/edit_child/:id',
+            descriptor: {
+              entity: 'edit_child',
+              viewType: 'form',
+              fields: [
+                { name: 'name', type: 'text' },
+                { name: 'direction', type: 'text' },
+              ],
+            },
+          },
+        ],
+      })
+      const update = vi.fn(async (_entity: string, id: string, body: Record<string, unknown>) => ({ ...body, id }) as RelationRecord)
+      const ops = stubOps({ update })
+      const editPresetListField: FieldDescriptor = {
+        name: 'child_rows',
+        label: 'Child rows',
+        type: 'relation',
+        relation: { entity: 'edit_child', kind: 'one2many', inverseField: 'parent_id', labelField: 'name' },
+        // The fetched row lacks `direction` (store:false on the real line);
+        // the parent draft also carries a `name` that must NOT win.
+        widgetOptions: { presetFromDraft: ['direction', 'name'] },
+      }
+      renderWidget(editPresetListField, ops, { draft: { direction: 'out_invoice', name: 'Parent name' } })
+
+      fireEvent.doubleClick(await screen.findByText('Acme'))
+      const dialog = await screen.findByRole('dialog')
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+
+      await waitFor(() =>
+        expect(update).toHaveBeenCalledWith(
+          'edit_child',
+          'c1',
+          expect.objectContaining({ id: 'c1', name: 'Acme', direction: 'out_invoice' }),
+        ),
+      )
+    })
+
     it('tells the rest of the form the lines changed, without leaving the current page', async () => {
       const update = vi.fn(async (_entity: string, id: string, body: Record<string, unknown>) => ({ ...body, id }) as RelationRecord)
       const ops = stubOps({ update })
@@ -833,6 +1149,114 @@ describe('relation/list (one2many)', () => {
       renderWidget(navigableField, stubOps({ update: vi.fn() }))
       fireEvent.doubleClick(await screen.findByText('Acme'))
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    })
+  })
+
+  describe('edit button (keyboard and touch affordance for the double-click edit)', () => {
+    it('opens the edit wizard from the row Edit button and saves through update', async () => {
+      const update = vi.fn(async (_entity: string, id: string, body: Record<string, unknown>) => ({ ...body, id }) as RelationRecord)
+      const ops = stubOps({ update })
+      renderWidget(listField, ops)
+      await screen.findByText('Acme')
+
+      fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0])
+      const dialog = await screen.findByRole('dialog')
+      expect(dialog).toHaveTextContent('Edit Crm')
+      const name = within(dialog).getByRole('textbox')
+      expect(name).toHaveValue('Acme')
+
+      fireEvent.change(name, { target: { value: 'Acme Corp' } })
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+      await waitFor(() =>
+        expect(update).toHaveBeenCalledWith('crm', 'c1', expect.objectContaining({ name: 'Acme Corp' })),
+      )
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    })
+
+    it('renders no Edit button when the host binds no update', async () => {
+      renderWidget(listField, stubOps())
+      await screen.findByText('Acme')
+      expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument()
+    })
+
+    it('renders no Edit button on a read-only form', async () => {
+      renderWidget(listField, stubOps({ update: vi.fn() }), { disabled: true })
+      await screen.findByText('Acme')
+      expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument()
+    })
+  })
+
+  describe('nested wizard save refusal stays inside the wizard', () => {
+    const stockLineField: FieldDescriptor = {
+      name: 'lines',
+      label: 'Lines',
+      type: 'relation',
+      relation: { entity: 'stock_line', kind: 'one2many', inverseField: 'move_id', labelField: 'name' },
+    }
+    const stockLines: RelationRecord[] = [{ id: 's1', name: 'Line 1', move_id: 'r1' }]
+
+    beforeEach(() => {
+      moduleRegistry.register({
+        name: 'stock-line-wizard-fixture',
+        routes: [
+          {
+            path: '/__test__/stock_line/:id',
+            descriptor: {
+              entity: 'stock_line',
+              viewType: 'form',
+              fields: [
+                { name: 'name', type: 'text' },
+                {
+                  name: 'destination_location_id',
+                  label: 'Destination location',
+                  type: 'relation',
+                  relation: { entity: 'location', kind: 'many2one', labelField: 'name' },
+                },
+              ],
+            },
+          },
+        ],
+      })
+    })
+
+    it('a refused save shows a dialog-local alert on the destination_location_id input, commits nothing, and returns focus on dismiss', async () => {
+      const ops = stubOps({
+        list: vi.fn(async (entity: string) => (entity === 'stock_line' ? stockLines : [])),
+        create: vi.fn(async () => {
+          throw new ApiError({
+            code: 'VALIDATION_ERROR',
+            message: 'Missing required field(s): destination_location_id',
+            status: 400,
+            fields: ['destination_location_id'],
+          })
+        }),
+      })
+      renderWidget(stockLineField, ops)
+      await screen.findByText('Line 1')
+
+      const opener = await screen.findByRole('button', { name: 'Create a new Stock line' })
+      // A real click focuses the opener before the dialog traps focus, which
+      // is what MUI's focus restoration returns to on close.
+      opener.focus()
+      fireEvent.click(opener)
+      const dialog = await screen.findByRole('dialog')
+      expect(within(dialog).queryByText('move_id')).not.toBeInTheDocument()
+      fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'New line' } })
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }))
+
+      // The error stays in the dialog, on the actual input, with no parent commit.
+      expect(await within(dialog).findByRole('alert')).toBeVisible()
+      expect(screen.queryByRole('dialog')).toBeInTheDocument()
+      expect(ops.create).toHaveBeenCalledTimes(1)
+      const input = within(dialog).getByRole('combobox', { name: 'Destination location' })
+      expect(input).toHaveAttribute('aria-invalid', 'true')
+      expect(input).toHaveAccessibleDescription()
+      expect(screen.getByText('Line 1')).toBeInTheDocument()
+      expect(screen.queryByText('New line')).not.toBeInTheDocument()
+
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+      expect(opener).toHaveFocus()
     })
   })
 
@@ -1172,6 +1596,75 @@ describe('widgetOptions.multiCreate — bulk-add checkbox wizard (e.g. the Role 
         ]),
       )
     })
+
+    it('keeps a checked row selected when the App filter narrows to another app', async () => {
+      const { ops, created } = opsFor()
+      renderWidget(multiCreateField, ops)
+      fireEvent.click(await screen.findByRole('button', { name: 'Add Views' }))
+      await screen.findByText('Alpha view')
+
+      fireEvent.click(screen.getByText('Alpha view'))
+      expect(screen.getByRole('button', { name: 'Add (1)' })).toBeInTheDocument()
+
+      fireEvent.mouseDown(screen.getByLabelText('App'))
+      fireEvent.click(await screen.findByRole('option', { name: 'App B' }))
+      await screen.findByText('Beta view')
+      expect(screen.queryByText('Alpha view')).not.toBeInTheDocument()
+      // The hidden selection survives the filter navigation.
+      expect(screen.getByRole('button', { name: 'Add (1)' })).toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Add (1)' }))
+      await waitFor(() => expect(created).toEqual([expect.objectContaining({ owner_id: 'r1', view: 'view_a' })]))
+    })
+
+    it('select-all then narrowing keeps every selection and creates each one', async () => {
+      const { ops, created } = opsFor()
+      renderWidget(multiCreateField, ops)
+      fireEvent.click(await screen.findByRole('button', { name: 'Add Views' }))
+      await screen.findByText('Alpha view')
+
+      // The header checkbox is the first one in the grid.
+      fireEvent.click(screen.getAllByRole('checkbox')[0])
+      expect(screen.getByRole('button', { name: 'Add (2)' })).toBeInTheDocument()
+
+      fireEvent.change(screen.getByLabelText('Search'), { target: { value: 'beta' } })
+      expect(screen.queryByText('Alpha view')).not.toBeInTheDocument()
+      // The header selection was over the full picker, not just the filtered rows.
+      expect(screen.getByRole('button', { name: 'Add (2)' })).toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Add (2)' }))
+      await waitFor(() => expect(created).toHaveLength(2))
+      expect(created).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ owner_id: 'r1', view: 'view_a' }),
+          expect.objectContaining({ owner_id: 'r1', view: 'view_b' }),
+        ]),
+      )
+    })
+
+    it('wraps the Search and App filter so a narrow wizard stacks them instead of overflowing', async () => {
+      const { ops } = opsFor()
+      renderWidget(multiCreateField, ops)
+      fireEvent.click(await screen.findByRole('button', { name: 'Add Views' }))
+      await screen.findByText('Alpha view')
+      const search = screen.getByLabelText('Search')
+      const filterRow = search.closest('.MuiStack-root') as HTMLElement
+      expect(getComputedStyle(filterRow).flexWrap).toBe('wrap')
+    })
+
+    it('shows no enabled write control on a disabled (read-only) host', async () => {
+      const { ops } = opsFor()
+      renderWidget(multiCreateField, ops, { disabled: true })
+      const add = await screen.findByRole('button', { name: 'Add Views' })
+      expect(add).toBeDisabled()
+      fireEvent.click(add)
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+      renderWidget({ ...listField, widgetOptions: { deletable: true } }, stubOps(), { disabled: true })
+      await screen.findByText('Acme')
+      expect(screen.getAllByRole('button', { name: 'Delete' }).every((b) => (b as HTMLButtonElement).disabled)).toBe(true)
+      expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument()
+    })
   })
 })
 
@@ -1437,6 +1930,19 @@ describe('relation/list server paging', () => {
     expect(screen.queryByRole('button', { name: /next page/i })).toBeNull()
   })
 
+  it('shows a table skeleton during the initial fetch and renders the grid once resolved empty', async () => {
+    let finish!: (v: { records: RelationRecord[]; total: number }) => void
+    const listPage = vi.fn(() => new Promise<{ records: RelationRecord[]; total: number }>((r) => (finish = r)))
+    renderPaged(listPage)
+    const status = await screen.findByRole('status', { name: 'Loading' })
+    expect(status).toHaveAttribute('aria-busy', 'true')
+    expect(status.querySelectorAll('.MuiSkeleton-root').length).toBeGreaterThan(0)
+    expect(screen.queryByRole('grid')).toBeNull()
+    finish({ records: [], total: 0 })
+    await waitFor(() => expect(screen.queryByRole('status', { name: 'Loading' })).toBeNull())
+    expect(screen.getByRole('grid')).toBeInTheDocument()
+  })
+
   it('falls back to an unsorted page when the entity refuses the sort', async () => {
     const listPage = vi.fn(async (_e: string, o?: { order?: string }) => {
       if (o?.order) throw new Error('unknown order column: created_at')
@@ -1445,5 +1951,55 @@ describe('relation/list server paging', () => {
     renderPaged(listPage)
     expect(await screen.findByText('Receipt 0')).toBeInTheDocument()
     expect(listPage).toHaveBeenLastCalledWith('receipt', { filter: { property_id: 'p1' }, page: 1, pageSize: 10 })
+  })
+})
+
+describe('embedded grid density (useGridMetrics)', () => {
+  // The viewport stub only evaluates width queries, so `(pointer: coarse)`
+  // would always read as matching. Override that one query only, restore after.
+  function setPointerCoarse(coarse: boolean): () => void {
+    const previous = window.matchMedia
+    window.matchMedia = ((query: string) => {
+      if (query.includes('(pointer: coarse)')) {
+        return {
+          get matches() { return coarse },
+          media: query,
+          onchange: null,
+          addListener: () => {},
+          removeListener: () => {},
+          addEventListener: () => {},
+          removeEventListener: () => {},
+          dispatchEvent: () => false,
+        } as MediaQueryList
+      }
+      return previous(query)
+    }) as typeof window.matchMedia
+    return () => { window.matchMedia = previous }
+  }
+
+  it('renders 40px rows and a 36px header on a fine pointer at 1280px', async () => {
+    setViewportWidth(1280)
+    const restore = setPointerCoarse(false)
+    try {
+      renderWidget(listField, stubOps())
+      await screen.findByText('Acme')
+      const row = document.querySelector<HTMLElement>('.MuiDataGrid-row')!
+      expect(row.style.minHeight).toBe('40px')
+      const gridRoot = document.querySelector<HTMLElement>('.MuiDataGrid-root')!
+      expect(gridRoot.style.getPropertyValue('--DataGrid-headerHeight').trim()).toBe('36px')
+    } finally { restore() }
+  })
+
+  it('renders 48px rows and a 44px header on a coarse pointer at 1280px', async () => {
+    setViewportWidth(1280)
+    const restore = setPointerCoarse(true)
+    try {
+      renderWidget(listField, stubOps())
+      await screen.findByText('Acme')
+      const row = document.querySelector<HTMLElement>('.MuiDataGrid-row')!
+      expect(row.style.minHeight).toBe('48px')
+      const gridRoot = document.querySelector<HTMLElement>('.MuiDataGrid-root')!
+      expect(gridRoot.style.getPropertyValue('--DataGrid-headerHeight').trim()).toBe('44px')
+    } finally { restore() }
   })
 })

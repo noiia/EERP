@@ -6,7 +6,7 @@ import Typography from '@mui/material/Typography'
 import { useI18nStore } from '../../i18n/i18n-store'
 import { useT } from '../../i18n/translate'
 import { niceRange } from '../graph-aggregate'
-import { colorFor, useGraphPalette } from '../graph-widgets'
+import { colorFor, markerShapeFor, SeriesMarker, useGraphPalette } from '../graph-widgets'
 import { useNumberFormat } from '../format-store'
 
 /** One point of a time series: `x` is a `YYYY-MM-DD` date (text-sortable),
@@ -137,7 +137,14 @@ export function LineChart({ series, yLabel, height }: LineChartProps) {
             <g key={s.key}>
               <path d={line} fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" strokeDasharray={s.dashed ? '5 4' : undefined} />
               {s.points.map((p) => (
-                <circle key={p.x} cx={xFor(xs.indexOf(p.x))} cy={yFor(p.y)} r={3} fill={color} />
+                <SeriesMarker
+                  key={p.x}
+                  x={xFor(xs.indexOf(p.x))}
+                  y={yFor(p.y)}
+                  fill={color}
+                  shape={markerShapeFor(si)}
+                  className="lc-point"
+                />
               ))}
             </g>
           )
@@ -160,6 +167,8 @@ export function LineChart({ series, yLabel, height }: LineChartProps) {
               width={Math.min(colW, VIEW_W - PAD.right - Math.max(PAD.left, xFor(i) - colW / 2))}
               height={Math.max(1, innerH)}
               fill="transparent"
+              tabIndex={0}
+              aria-label={tooltipAt(x)}
             />
           </Tooltip>
         ))}
@@ -168,16 +177,19 @@ export function LineChart({ series, yLabel, height }: LineChartProps) {
         <Stack data-testid="line-legend" direction="row" spacing={1.5} sx={{ flexWrap: 'wrap', px: `${PAD.left}px`, mt: 0.5 }}>
           {shown.map((s, si) => (
             <Stack key={s.key} direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
-              <Box
-                sx={{
-                  width: 12,
-                  height: s.dashed ? 0 : 2,
-                  borderRadius: '1px',
-                  flexShrink: 0,
-                  borderBottom: s.dashed ? `2px dashed ${colorFor(si, palette.categorical)}` : undefined,
-                  bgcolor: s.dashed ? 'transparent' : colorFor(si, palette.categorical),
-                }}
-              />
+              <svg width={16} height={10} aria-hidden style={{ flexShrink: 0 }}>
+                <line
+                  x1={0}
+                  y1={5}
+                  x2={16}
+                  y2={5}
+                  stroke={colorFor(si, palette.categorical)}
+                  strokeWidth={2}
+                  strokeLinecap="round"
+                  strokeDasharray={s.dashed ? '5 4' : undefined}
+                />
+                <SeriesMarker x={8} y={5} fill={colorFor(si, palette.categorical)} shape={markerShapeFor(si)} />
+              </svg>
               <Typography variant="caption" noWrap color="text.secondary">
                 {s.label}
               </Typography>

@@ -72,8 +72,8 @@ func (s *Service) checkout(ctx context.Context, tenant, id uuid.UUID) (string, e
 	var b EventBooking
 	var eventName string
 	var total float64
-	err = s.db.QueryRow(ctx, `SELECT b.seats, b.email, b.cancel_token, b.hold_expires_at, e.name, i.total
-		FROM event_booking b JOIN event e ON e.id = b.event_id JOIN invoice i ON i.id = b.invoice_id
+	err = s.db.QueryRow(ctx, `SELECT b.seats, b.email, b.cancel_token, b.hold_expires_at, e.name, COALESCE(i.amount_total, 0)
+		FROM event_booking b JOIN event e ON e.id = b.event_id JOIN account_move i ON i.id = b.invoice_id
 		WHERE b.id = $1 AND b.tenant_id = $2 AND b.status = $3`, id, tenant, BookingPendingPayment).
 		Scan(&b.Seats, &b.Email, &b.CancelToken, &b.HoldExpiresAt, &eventName, &total)
 	if err != nil {
@@ -121,6 +121,10 @@ func (s *Service) ConfirmPayment(ctx context.Context, tenant uuid.UUID, ref stri
 		return ErrNotFound
 	}
 	var b EventBooking
+	var provider *string
+	if reg, ok, err := payment.Available(ctx, tenant); err == nil && ok {
+		provider = &reg.Name
+	}
 	err := orm.Transact(ctx, s.db, func(tx *orm.Tx) error {
 		err := tx.QueryRow(ctx, `SELECT id, event_id, session_id, slot_end, starts_at, seats, email, name, user_id, cancel_token, status, invoice_id, paid_at
 			FROM event_booking WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL FOR UPDATE`, id, tenant).
@@ -142,7 +146,7 @@ func (s *Service) ConfirmPayment(ctx context.Context, tenant uuid.UUID, ref stri
 			return err
 		}
 		if b.InvoiceID != nil {
-			if _, err := sale.SetInvoiceStatus(ctx, tx, tenant, *b.InvoiceID, "paid"); err != nil {
+			if err := payMove(ctx, tx, tenant, *b.InvoiceID, "online", provider); err != nil {
 				return err
 			}
 		}

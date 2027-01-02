@@ -267,15 +267,17 @@ const bookingFormFields: ViewDescriptor['fields'] = [
     },
   },
   { name: 'cancelled_at', label: 'Cancelled on', type: 'date', widget: 'datetime', readOnly: true },
-  // A paid event's invoice, shown live (its status stays the Sale app's truth).
+  // A paid event's invoice, shown live: invoice_id holds an account_move
+  // id (event/billing.go), so the recap reads the move's own fields and
+  // links to the Accounting invoices form.
   {
     name: 'invoice_id',
     label: 'Invoice',
     type: 'relation',
     readOnly: true,
     widget: 'summary',
-    widgetOptions: { fields: ['number', 'total', 'status'] },
-    relation: { entity: 'invoice', kind: 'many2one', labelField: 'number' },
+    widgetOptions: { fields: ['number', 'amount_total', 'state'] },
+    relation: { entity: 'account_move', kind: 'many2one', labelField: 'number', formPath: '/accounting/invoices/:id' },
   },
   { name: 'paid_at', label: 'Paid on', type: 'date', widget: 'datetime', readOnly: true },
 ]

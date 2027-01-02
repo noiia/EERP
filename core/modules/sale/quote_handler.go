@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"core/internal/auth"
+	"core/modules/accounting"
 	"core/modules/warehouse"
 	"core/orm"
 
@@ -30,9 +31,8 @@ type QuoteHandler struct {
 	variants *orm.Repository[warehouse.ProductVariant]
 	products *orm.Repository[warehouse.Product]
 	uoms     *orm.Repository[warehouse.ProductUoms]
-	// productTaxes/taxes resolve a product's taxes (product_tax.go).
-	productTaxes *orm.Repository[ProductTax]
-	taxes        *orm.Repository[SaleTax]
+	// taxes resolve a product's taxes (account_tax).
+	taxes *orm.Repository[accounting.AccountTax]
 	// pricing: see Handler.pricing.
 	pricing orm.Executor
 }
@@ -49,13 +49,12 @@ func NewQuoteHandler(
 	quotes *orm.Repository[Quote],
 	variants *orm.Repository[warehouse.ProductVariant],
 	products *orm.Repository[warehouse.Product],
-	productTaxes *orm.Repository[ProductTax],
-	taxes *orm.Repository[SaleTax],
+	taxes *orm.Repository[accounting.AccountTax],
 	uoms *orm.Repository[warehouse.ProductUoms],
 ) *QuoteHandler {
 	return &QuoteHandler{
 		db: db, lines: lines, quotes: quotes, variants: variants, products: products,
-		productTaxes: productTaxes, taxes: taxes, uoms: uoms,
+		taxes: taxes, uoms: uoms,
 	}
 }
 
@@ -95,7 +94,7 @@ func (h *QuoteHandler) Create(c *echo.Context) error {
 	if err != nil {
 		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not resolve the tax price mode.")
 	}
-	body.Subtotal, body.Total = ComputeLineTotal(body.Quantity*body.UnitPrice, taxes, included)
+	body.Subtotal, body.Total = accounting.ComputeLineTotal(body.Quantity*body.UnitPrice, taxes, included)
 
 	created, err := h.lines.Create(ctx, body)
 	if err != nil {
@@ -161,7 +160,7 @@ func (h *QuoteHandler) Update(c *echo.Context) error {
 		merged.UnitPrice, merged.PriceListID = existing.UnitPrice, existing.PriceListID
 	}
 	// Same tax rule as an invoice line: another variant brings its taxes.
-	var taxes []SaleTax
+	var taxes []accounting.AccountTax
 	if merged.VariantID != existing.VariantID {
 		taxes, err = relinkQuoteLineTaxes(ctx, h.db, identity.TenantID, id, productID, merged.VariantID)
 	} else {
@@ -174,7 +173,7 @@ func (h *QuoteHandler) Update(c *echo.Context) error {
 	if err != nil {
 		return httperr.Write(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Could not resolve the tax price mode.")
 	}
-	merged.Subtotal, merged.Total = ComputeLineTotal(merged.Quantity*merged.UnitPrice, taxes, included)
+	merged.Subtotal, merged.Total = accounting.ComputeLineTotal(merged.Quantity*merged.UnitPrice, taxes, included)
 
 	updated, err := h.lines.Update(ctx, merged, id)
 	if err != nil {
@@ -280,7 +279,7 @@ func (h *QuoteHandler) CreateLineTax(c *echo.Context) error {
 	if _, err := findOwned(ctx, h.lines, body.QuoteLineID, identity.TenantID); err != nil {
 		return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "Line not found.")
 	}
-	if _, err := findOwned(ctx, h.taxes, body.SaleTaxID, identity.TenantID); err != nil {
+	if _, err := findOwned(ctx, h.taxes, body.TaxID, identity.TenantID); err != nil {
 		return httperr.Write(c, http.StatusNotFound, "NOT_FOUND", "Tax not found.")
 	}
 	links := orm.MustRepo[QuoteLineTax](h.db)
@@ -332,7 +331,7 @@ func (h *QuoteHandler) recomputeLine(ctx context.Context, tenant, lineID uuid.UU
 	if err != nil {
 		return err
 	}
-	line.Subtotal, line.Total = ComputeLineTotal(line.Quantity*line.UnitPrice, taxes, included)
+	line.Subtotal, line.Total = accounting.ComputeLineTotal(line.Quantity*line.UnitPrice, taxes, included)
 	if _, err := h.lines.Update(ctx, line, lineID); err != nil {
 		return err
 	}

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { UndoToastHost, useUndoToastStore } from './undo-toast'
 
 beforeEach(() => {
@@ -97,6 +97,34 @@ describe('UndoToastHost', () => {
 
     expect(onRecover).toHaveBeenCalledTimes(1)
     await waitFor(() => expect(screen.queryByText('Deleted')).not.toBeInTheDocument())
+  })
+
+  it('lifts above the software keyboard when the visual viewport shrinks', async () => {
+    const original = Object.getOwnPropertyDescriptor(window, 'visualViewport')
+    const handlers = new Map<string, () => void>()
+    const viewport = {
+      height: window.innerHeight,
+      offsetTop: 0,
+      addEventListener: (type: string, fn: () => void) => handlers.set(type, fn),
+      removeEventListener: (type: string) => handlers.delete(type),
+    }
+    Object.defineProperty(window, 'visualViewport', { value: viewport, configurable: true })
+    try {
+      render(<UndoToastHost />)
+      useUndoToastStore.getState().show({ message: 'Deleted', onRecover: vi.fn() })
+      await screen.findByText('Deleted')
+      const root = document.querySelector('.MuiSnackbar-root') as HTMLElement
+      expect(root).not.toBeNull()
+
+      // Keyboard opens: the visual viewport loses 300 px from the bottom.
+      viewport.height = window.innerHeight - 300
+      act(() => handlers.get('resize')?.())
+
+      await waitFor(() => expect(root).toHaveStyle({ bottom: '308px' }))
+    } finally {
+      if (original) Object.defineProperty(window, 'visualViewport', original)
+      else delete (window as { visualViewport?: unknown }).visualViewport
+    }
   })
 
   it('clicking Dismiss hides the toast without calling onRecover', async () => {

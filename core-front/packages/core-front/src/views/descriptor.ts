@@ -253,6 +253,14 @@ export interface FieldDescriptor {
   name: string
   /** Human label shown by the renderer. */
   label?: string
+  /**
+   * Dynamic label: when the draft's `field` value matches a key of
+   * `values`, that label is shown instead of `label` (e.g. a partner picker
+   * labelled Customer on out_* moves, Vendor on in_*). Widgets that receive
+   * the draft (the relation search widget) resolve it via `fieldLabel`;
+   * without a draft the static `label` applies.
+   */
+  labelBy?: { field: string; values: Record<string, string> }
   type: FieldType
   /**
    * Presentation decorator: how the value renders and edits (e.g. a number as
@@ -365,7 +373,11 @@ export interface FieldDescriptor {
  * labels through this helper — the result is the gettext msgid, so a derived
  * label simply renders verbatim until a module ships an explicit one.
  */
-export function fieldLabel(field: FieldDescriptor): string {
+export function fieldLabel(field: FieldDescriptor, draft?: Record<string, unknown>): string {
+  if (field.labelBy && draft) {
+    const picked = field.labelBy.values[String(draft[field.labelBy.field] ?? '')]
+    if (picked) return picked
+  }
   if (field.label) return field.label
   const words = field.name.replace(/_/g, ' ').trim()
   return words.charAt(0).toUpperCase() + words.slice(1)

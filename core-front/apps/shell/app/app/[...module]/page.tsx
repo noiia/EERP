@@ -62,39 +62,21 @@ export default async function ModulePage({ params }: ModulePageProps) {
 
   const isForm = route.descriptor.viewType === 'form'
   const isTree = route.descriptor.viewType === 'tree'
+  const isDashboard = route.descriptor.viewType === 'dashboard'
 
   return (
-    // maxWidth={false}: RootLayout's pageInsetX/pageInsetY (10% of the viewport per
-    // axis) is already the page's width bound — MUI's own default "lg" (1200px) cap
-    // would just re-narrow list/kanban/calendar/graph views a second time, wasting
-    // the space the inset was meant to hand them. Forms don't need this override:
-    // FormRenderer self-limits to layout.formMaxWidth regardless of the container.
-    // pt: 0 for tree AND form views — RootLayout's own pageInsetY already pads above
-    // this Container, and stacking this Container's py on top of it left a top gap
-    // that read as oversized: on a list view's compact title row + mode switcher, and
-    // on a form's own top toolbar (Save/Reset/status), which renders its own chrome
-    // right at the Card's top edge with no title row above it. Dashboards/catalog
-    // (which DO render a title row here) keep the full py.
-    // A form ALSO cancels RootLayout's own pageInsetY top padding (negative margin
-    // exactly offsetting it, plus a flat 20px back) — its toolbar (Save/Reset/
-    // status/the record stepper) IS the page's top chrome, so it should sit close
-    // to flush, not float in the same 5vh gap every other view keeps above its
-    // own title/content.
+    // maxWidth={false}: RootLayout's page inset (12/16/24px by breakpoint) is
+    // already the page's width bound — MUI's own default "lg" (1200px) cap
+    // would just re-narrow list/kanban/calendar/graph views a second time,
+    // wasting the space the inset was meant to hand them.
+    // No padding or margin of its own: the layout applies the single inset
+    // once, so this Container must not add py, pt: 0 or a form margin
+    // cancellation on top of it, and disableGutters drops MUI's own 16px
+    // horizontal gutter for the same reason.
     <Container
       maxWidth={false}
-      // erp-form-page: the layout drops the negative margin below while a page
-      // banner shows (Saving…/Saved., errors), so the banner never covers the form.
-      className={isForm ? 'erp-form-page' : undefined}
-      sx={{
-        py: 4,
-        ...(route.descriptor.viewType === 'tree' || route.descriptor.viewType === 'form'
-          ? { pt: 0 }
-          : {}),
-        // The phone inset differs (layout.tsx), so each width cancels its own.
-        ...(isForm
-          ? { mt: { xs: `calc(${layout.pageInsetPhone} * -1 + 20px)`, sm: `calc(${layout.pageInsetY} * -1 + 20px)` } }
-          : {}),
-      }}
+      disableGutters
+      sx={isDashboard ? { maxWidth: layout.hubMaxWidth, width: '100%', mx: 'auto' } : undefined}
     >
       <Stack spacing={3}>
         {/* The title is computed here (RSC) but the locale is client state, so the

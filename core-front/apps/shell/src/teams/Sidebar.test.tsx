@@ -126,6 +126,17 @@ describe('Sidebar', () => {
     expect(screen.getByRole('link', { name: /general/ })).not.toHaveTextContent(/\d/)
   })
 
+  it('marks the current channel as current, with a readable unread badge', () => {
+    render(<Sidebar {...props('member')} />)
+    const current = screen.getByRole('link', { name: /general/ })
+    expect(current).toHaveAttribute('aria-current', 'page')
+    expect(current).toHaveClass('Mui-selected')
+    expect(screen.getByRole('link', { name: /random/ })).not.toHaveAttribute('aria-current')
+    const badge = screen.getByRole('link', { name: /random/ }).querySelector('.MuiBadge-badge')
+    expect(badge).not.toBeNull()
+    expect(badge).toHaveStyle({ height: '24px', fontSize: '13px', fontWeight: '600' })
+  })
+
   it('shows a member photo and a direct chat photo', () => {
     const p = props('member')
     const { container } = render(
@@ -508,6 +519,28 @@ describe('Sidebar team management', () => {
     expect(
       within(screen.getByRole('link', { name: /random/ })).queryByLabelText('Private'),
     ).toBeNull()
+  })
+
+  it('keeps 48 px phone rows under a coarse pointer; the 44 px coarse lift applies only at >= 600 px', () => {
+    render(<Sidebar {...props('member')} />)
+    const link = screen.getByRole('link', { name: /all teams/i })
+    // Only the sx-generated class: the Mui* classes carry ListItemButton base
+    // rules that are not the row-height contract under test.
+    const cls = [...link.classList].filter((c) => !c.startsWith('Mui'))
+    const rules = (list: CSSRuleList, media = ''): string[] =>
+      [...list].flatMap((r) =>
+        r instanceof CSSMediaRule
+          ? rules(r.cssRules, r.conditionText)
+          : r instanceof CSSStyleRule && cls.some((c) => r.selectorText.includes(c)) && r.style.minHeight
+            ? [`${media || 'all'} minHeight: ${r.style.minHeight}`]
+            : [],
+      )
+    const found = new Set([...document.styleSheets].flatMap((sheet) => rules(sheet.cssRules)))
+    expect([...found].sort()).toEqual([
+      '(min-width: 0px) minHeight: 48px',
+      '(min-width: 600px) minHeight: 40px',
+      '(pointer: coarse) and (min-width: 600px) minHeight: 44px',
+    ])
   })
 
   it('offers Manage access and Groups to owners only', () => {

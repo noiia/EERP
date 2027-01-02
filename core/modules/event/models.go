@@ -106,7 +106,7 @@ type EventBooking struct {
 	// bookings calendar has one date column: the booking service writes it, a
 	// session's start edit re-syncs it (SyncSessionStart), Migrate heals drift.
 	StartsAt *time.Time `db:"starts_at,index" json:"starts_at"`
-	// InvoiceID is the sale invoice of a paid booking (sale.CreateInvoice).
+	// InvoiceID is the account_move of a paid booking.
 	InvoiceID *uuid.UUID `db:"invoice_id" json:"invoice_id"`
 	// PaidAt: when the invoice was paid — online (payment webhook) or at the
 	// event (staff "Mark paid", which sets it through the booking PUT).

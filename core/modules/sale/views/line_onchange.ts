@@ -1,6 +1,6 @@
 import { registerOnChange, type DraftRecord, type OnChangeContext } from '@eerp/core-front'
 
-// A line's form, invoice or quote, reloads what depends on its variant when the
+// A quote line's form reloads what depends on its variant when the
 // variant, quantity or unit changes: Go's preview (onchange.go) answers the
 // name, unit, price (price lists), price list and totals a save would store,
 // writing nothing — so the wizard shows the real figures before Save.
@@ -32,11 +32,9 @@ export async function previewLine(draft: Readonly<DraftRecord>, ctx: OnChangeCon
   return patch
 }
 
-for (const [entity, parent] of [['sale_line', 'invoice_id'], ['quote_line', 'quote_id']] as const) {
-  registerOnChange({
-    entity,
-    name: `${entity}.preview`,
-    onChange: ['variant_id', 'quantity', 'uom_id', 'tax_ids'],
-    handler: (draft, ctx) => previewLine(draft, ctx, parent),
-  })
-}
+registerOnChange({
+  entity: 'quote_line',
+  name: 'quote_line.preview',
+  onChange: ['variant_id', 'quantity', 'uom_id', 'tax_ids'],
+  handler: (draft, ctx) => previewLine(draft, ctx, 'quote_id'),
+})

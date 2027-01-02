@@ -33,6 +33,7 @@ import (
 // its PDFs up — including those output before.
 var PersistedReports = map[string]bool{
 	"sale.invoice":                   true,
+	"accounting.invoice":             true,
 	"propertymanagement.rentReceipt": true,
 }
 

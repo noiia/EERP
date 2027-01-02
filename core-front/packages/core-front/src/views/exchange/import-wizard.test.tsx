@@ -408,6 +408,18 @@ describe('ImportWizard', () => {
     expect(screen.getByLabelText('Plan file')).toBeInTheDocument()
   })
 
+  it('shows a pending indicator and blocks dismissal while the preview runs', async () => {
+    let resolvePreview: (v: Response) => void = () => {}
+    fetchMock.mockImplementation(() => new Promise<Response>((resolve) => (resolvePreview = resolve)))
+    renderWizard()
+    pickFile()
+    expect(await screen.findByRole('progressbar')).toBeInTheDocument()
+    expect(screen.getByRole('dialog')).toHaveAttribute('aria-busy', 'true')
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled()
+    resolvePreview(previewOK())
+    expect(await screen.findByText('2.1 Design review')).toBeInTheDocument()
+  })
+
   it('a failed apply keeps the review and reports the server error', async () => {
     fetchMock
       .mockResolvedValueOnce(previewOK())

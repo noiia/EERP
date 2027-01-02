@@ -27,6 +27,22 @@ describe('CompanyLogo', () => {
     await waitFor(() => expect(c.upload).toHaveBeenCalledWith({ table: 'company', recordId: 'c1', field: 'logo' }, file, 'logo.png'))
   })
 
+  it('renders a 32 px real logo inside the 48 px bar, and an upload affordance without one', async () => {
+    withPerms(['company:company:write'])
+    const c = client(true)
+    render(<PictureClientProvider client={c}><CompanyLogo companyId="c1" /></PictureClientProvider>)
+    expect(await screen.findByAltText('Company logo')).toHaveStyle({ height: '32px', maxWidth: '120px' })
+
+    const noLogo = client(false)
+    render(<PictureClientProvider client={noLogo}><CompanyLogo companyId="c1" /></PictureClientProvider>)
+    expect(await screen.findByRole('button', { name: 'Add the company logo' })).toBeInTheDocument()
+    // The 44 px button contains the 32 px logo without clipping it.
+    expect(screen.getByRole('button', { name: 'Add the company logo' })).toHaveStyle({
+      width: '44px',
+      height: '44px',
+    })
+  })
+
   it('renders nothing without a logo or the write permission', async () => {
     withPerms([])
     const c = client(false)

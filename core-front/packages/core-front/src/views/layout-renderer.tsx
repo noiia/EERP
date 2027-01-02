@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import Stack from '@mui/material/Stack'
@@ -23,7 +23,12 @@ import {
   type LayoutNode,
   type ViewDescriptor,
 } from './descriptor'
-import { useConditionRecord } from './form-context'
+import {
+  FieldErrorProvider,
+  useConditionRecord,
+  useFieldError,
+  useFieldErrorFeedback,
+} from './form-context'
 import { ErrorAlert } from './error-alert'
 import { useNotebookOps, type NotebookPageRecord } from './notebook-ops'
 import { useSessionStore } from './session-store'
@@ -55,9 +60,110 @@ export interface LayoutFormProps<T> {
   recordId: string | null
   /** Field names to skip entirely — the o2m create wizard hides its preset inverse FK. */
   hidden?: ReadonlySet<string>
+  /** Current validation error, if any: scoped field-error feedback (see
+   * form-context.tsx) is built from it for this form only. */
+  error?: SerializedError | null
 }
 
-export function LayoutForm<T>({
+export function LayoutForm<T>(props: LayoutFormProps<T>) {
+  // Always wrap: an embedded form (relation wizard) gets its own scope and
+  // never inherits a parent form's field errors, even with no error of its own.
+  return (
+    <FieldErrorProvider error={props.error ?? null} fields={props.descriptor.fields}>
+      <LayoutFormInner {...props} />
+    </FieldErrorProvider>
+  )
+}
+
+// ── Field-error focus recovery ───────────────────────────────────────────────
+// Once per distinct validation error, move focus to the first fixable
+// reported field in normalized layout order (revealing its notebook tab
+// first), or to the nearest error summary when no reported field is
+// reachable. Hidden, unauthorized (unrendered) and disabled controls are
+// never focused: the DOM lookup below only finds rendered, enabled,
+// non-hidden controls.
+
+function fieldLeafEntries(
+  nodes: LayoutNode[],
+): { leaf: LayoutFieldNode; notebook: LayoutContainerNode | null }[] {
+  const out: { leaf: LayoutFieldNode; notebook: LayoutContainerNode | null }[] = []
+  const walk = (ns: LayoutNode[], notebook: LayoutContainerNode | null) => {
+    for (const node of ns) {
+      if (node.kind === 'field') out.push({ leaf: node, notebook })
+      else walk(node.children, node.kind === 'notebook' ? node : notebook)
+    }
+  }
+  walk(nodes, null)
+  return out
+}
+
+function isFocusableCandidate(el: HTMLElement): boolean {
+  if ((el as HTMLInputElement).disabled) return false
+  if (el.getAttribute('tabindex') === '-1') return false
+  return true
+}
+
+function focusableIn(root: HTMLElement): HTMLElement | null {
+  const candidates = [...root.querySelectorAll<HTMLElement>(
+    'input:not([type="hidden"]), textarea, select, button, [tabindex]',
+  )].filter((el) => isFocusableCandidate(el) && !el.closest('[hidden]'))
+  // Prefer the control carrying the error over auxiliary controls that
+  // precede it in the DOM (e.g. the phone country selector before the
+  // number field, the color swatch before the hex field).
+  return candidates.find((el) => el.getAttribute('aria-invalid') === 'true') ?? candidates[0] ?? null
+}
+
+/** Like focusableIn, but a `[hidden]` ancestor ABOVE the wrapper (the
+ * inactive notebook page's own box) does not disqualify a control: this is
+ * the probe a notebook uses to decide whether a page WOULD be fixable once
+ * revealed. A `[hidden]` ancestor inside the wrapper still disqualifies it. */
+function probeFocusableIn(wrapper: HTMLElement): HTMLElement | null {
+  const candidates = [...wrapper.querySelectorAll<HTMLElement>(
+    'input:not([type="hidden"]), textarea, select, button, [tabindex]',
+  )].filter((el) => {
+    if (!isFocusableCandidate(el)) return false
+    for (let anc: HTMLElement | null = el.parentElement; anc && anc !== wrapper; anc = anc.parentElement) {
+      if (anc.hasAttribute('hidden')) return false
+    }
+    return true
+  })
+  return candidates.find((el) => el.getAttribute('aria-invalid') === 'true') ?? candidates[0] ?? null
+}
+
+/** A notebook's error-focus attempt: returns true when it has scheduled a
+ * focus (revealing a shown page with a fixable targeted control), false
+ * when no shown page has one, so the caller can move to the next targeted
+ * field instead of giving up. */
+type NotebookAttempt = (wanted: ReadonlySet<string>) => boolean
+
+const NotebookAttemptContext = createContext<{
+  register: (node: LayoutContainerNode, attempt: NotebookAttempt) => void
+  unregister: (node: LayoutContainerNode) => void
+} | null>(null)
+
+function focusField(root: HTMLElement | null, name: string): boolean {
+  if (!root) return false
+  const escaped = name.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
+  const wrapper = root.querySelector<HTMLElement>(`[data-field-name="${escaped}"]`)
+  const target = wrapper ? focusableIn(wrapper) : null
+  if (!target) return false
+  target.focus()
+  return true
+}
+
+function focusNearestAlert(root: HTMLElement | null): void {
+  let el: HTMLElement | null = root
+  while (el) {
+    const alert = el.querySelector<HTMLElement>('[role="alert"]')
+    if (alert) {
+      alert.focus()
+      return
+    }
+    el = el.parentElement
+  }
+}
+
+function LayoutFormInner<T>({
   descriptor,
   draft,
   onFieldChange,
@@ -67,21 +173,71 @@ export function LayoutForm<T>({
 }: LayoutFormProps<T>) {
   const fieldsByName = new Map(descriptor.fields.map((f) => [f.name, f]))
   const nodes = normalizeLayout(descriptor)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const feedback = useFieldErrorFeedback()
+  const handledRef = useRef<unknown>(null)
+  const notebookAttempts = useRef(new Map<LayoutContainerNode, NotebookAttempt>())
+  const registerNotebookAttempt = useCallback((node: LayoutContainerNode, attempt: NotebookAttempt) => {
+    notebookAttempts.current.set(node, attempt)
+  }, [])
+  const unregisterNotebookAttempt = useCallback((node: LayoutContainerNode) => {
+    notebookAttempts.current.delete(node)
+  }, [])
+  const notebookAttemptRegistry = useMemo(
+    () => ({ register: registerNotebookAttempt, unregister: unregisterNotebookAttempt }),
+    [registerNotebookAttempt, unregisterNotebookAttempt],
+  )
+
+  useEffect(() => {
+    const { error, fieldNames } = feedback
+    if (!error) {
+      // Error cleared (commit, reset, edit): the next distinct error must
+      // be handled again, so drop the once-per-error guard.
+      handledRef.current = null
+      return
+    }
+    if (handledRef.current === error) return
+    handledRef.current = error
+    const wanted = new Set(fieldNames)
+    const attempted = new Set<LayoutContainerNode>()
+    for (const { leaf, notebook } of fieldLeafEntries(nodes)) {
+      if (!wanted.has(leaf.name)) continue
+      if (!notebook) {
+        if (focusField(rootRef.current, leaf.name)) return
+        continue
+      }
+      // Delegate to a notebook only once, and only stop when it actually
+      // claims a fixable control on a shown page: a hidden page or a
+      // disabled control must not skip a later fixable field.
+      if (attempted.has(notebook)) continue
+      attempted.add(notebook)
+      if (notebookAttempts.current.get(notebook)?.(wanted)) return
+    }
+    // No targeted field was fixable anywhere: land on the summary once.
+    focusNearestAlert(rootRef.current)
+    // `nodes` is recomputed per render from the descriptor; the error
+    // identity is the only trigger.
+  }, [feedback.error])
+
   return (
-    <>
-      {nodes.map((node, i) => (
-        <LayoutNodeView
-          key={node.kind === 'field' ? node.name : (node.id ?? i)}
-          node={node}
-          fieldsByName={fieldsByName}
-          draft={draft}
-          onFieldChange={onFieldChange}
-          entity={entity}
-          recordId={recordId}
-          hidden={hidden}
-        />
-      ))}
-    </>
+    <NotebookAttemptContext.Provider value={notebookAttemptRegistry}>
+      {/* Stack spacing preserves the 20 px vertical rhythm between top-level
+          header, groups and notebook sections (and keeps offsetTop working). */}
+      <Stack ref={rootRef} spacing={2.5}>
+        {nodes.map((node, i) => (
+          <LayoutNodeView
+            key={node.kind === 'field' ? node.name : (node.id ?? i)}
+            node={node}
+            fieldsByName={fieldsByName}
+            draft={draft}
+            onFieldChange={onFieldChange}
+            entity={entity}
+            recordId={recordId}
+            hidden={hidden}
+          />
+        ))}
+      </Stack>
+    </NotebookAttemptContext.Provider>
   )
 }
 
@@ -107,6 +263,7 @@ function TitleField({
   disabled: boolean
 }) {
   const t = useT()
+  const fieldError = useFieldError(field.name)
   return (
     <TextField
       variant="standard"
@@ -116,8 +273,15 @@ function TitleField({
       fullWidth
       value={(value as string) ?? ''}
       onChange={(e) => onChange(e.target.value)}
+      error={Boolean(fieldError)}
+      helperText={fieldError}
       slotProps={{ input: { disableUnderline: true } }}
       sx={{
+        '& .MuiInputBase-root.Mui-disabled': {
+          px: 1,
+          py: 0.25,
+          borderRadius: '6px',
+        },
         '& .MuiInputBase-input': {
           fontSize: typeScale.h3.fontSize,
           fontWeight: typeScale.h3.fontWeight,
@@ -152,6 +316,8 @@ function StoredPageEditor({
   onDeleted: (id: string) => void
 }) {
   const t = useT()
+  const titleId = useId()
+  const contentId = useId()
   const [title, setTitle] = useState(page.title)
   const [content, setContent] = useState(page.content)
   const [busy, setBusy] = useState(false)
@@ -191,22 +357,52 @@ function StoredPageEditor({
     <Box hidden={hidden}>
       <Stack spacing={2}>
         <ErrorAlert error={error} />
-        <TextField
-          label={t('Title')}
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          disabled={busy}
-          fullWidth
-        />
-        <TextField
-          label={t('Content')}
-          value={content}
-          onChange={(e) => setContent(e.target.value)}
-          disabled={busy}
-          fullWidth
-          multiline
-          minRows={4}
-        />
+        <Box>
+          <Box
+            component="label"
+            htmlFor={titleId}
+            sx={{
+              display: 'block',
+              marginBottom: 0.5,
+              fontSize: '0.8125rem',
+              lineHeight: '1.125rem',
+              fontWeight: 600,
+            }}
+          >
+            {t('Title')}
+          </Box>
+          <TextField
+            id={titleId}
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            disabled={busy}
+            fullWidth
+          />
+        </Box>
+        <Box>
+          <Box
+            component="label"
+            htmlFor={contentId}
+            sx={{
+              display: 'block',
+              marginBottom: 0.5,
+              fontSize: '0.8125rem',
+              lineHeight: '1.125rem',
+              fontWeight: 600,
+            }}
+          >
+            {t('Content')}
+          </Box>
+          <TextField
+            id={contentId}
+            value={content}
+            onChange={(e) => setContent(e.target.value)}
+            disabled={busy}
+            fullWidth
+            multiline
+            minRows={4}
+          />
+        </Box>
         <Stack direction="row" spacing={1}>
           <Button variant="contained" size="small" disabled={busy || !dirty} onClick={onSave}>
             {t('Save')}
@@ -272,6 +468,68 @@ function NotebookNode({
   // The selected tab may just have hidden itself: fall back to the first one shown.
   const active = selected < pages.length && !pageShown[selected] ? firstShown : selected
   const setActive = setSelected
+
+  // Failed-save recovery (see LayoutFormInner): the parent walks targeted
+  // fields in normalized order and delegates to this notebook only when no
+  // earlier field was fixable. The attempt probes shown pages in order and
+  // claims the notebook only when a page has a focusable targeted control;
+  // otherwise it returns false so the parent moves to the next field. A
+  // page whose tab is hidden (pageShown false) is never revealed, and
+  // neither is a disabled control.
+  const rootRef = useRef<HTMLElement>(null)
+  const feedback = useFieldErrorFeedback()
+  const notebookAttempts = useContext(NotebookAttemptContext)
+  const [pendingPages, setPendingPages] = useState<number[]>([])
+
+  const attemptFocus = useCallback((wanted: ReadonlySet<string>): boolean => {
+    const candidates: number[] = []
+    pages.forEach((page, i) => {
+      if (!pageShown[i]) return
+      for (const { leaf } of fieldLeafEntries([page])) {
+        if (!wanted.has(leaf.name)) continue
+        const wrapper = rootRef.current?.querySelector<HTMLElement>(
+          `[data-field-name="${leaf.name.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"]`,
+        )
+        if (wrapper && probeFocusableIn(wrapper)) {
+          candidates.push(i)
+          return // One candidate per page; keep scanning later pages.
+        }
+      }
+    })
+    if (candidates.length === 0) return false
+    setPendingPages(candidates)
+    if (active !== candidates[0]) setActive(candidates[0])
+    return true
+    // `pages`/`pageShown`/`active` are re-derived each render; the
+    // registration effect below re-registers whenever this changes.
+  }, [pages, pageShown, active])
+
+  useEffect(() => {
+    if (!notebookAttempts) return
+    notebookAttempts.register(node, attemptFocus)
+    return () => notebookAttempts.unregister(node)
+  }, [notebookAttempts, node, attemptFocus])
+
+  useEffect(() => {
+    if (!feedback.error) {
+      if (pendingPages.length > 0) setPendingPages([])
+      return
+    }
+    if (pendingPages.length === 0 || pendingPages[0] !== active) return
+    const page = pages[pendingPages[0]]
+    for (const { leaf } of fieldLeafEntries([page])) {
+      if (feedback.fieldNames.includes(leaf.name) && focusField(rootRef.current, leaf.name)) {
+        setPendingPages([])
+        return
+      }
+    }
+    // This page yielded no focusable control after all: try the next
+    // candidate page in order; only when none remain, land on the summary.
+    const rest = pendingPages.slice(1)
+    setPendingPages(rest)
+    if (rest.length > 0) setActive(rest[0])
+    else focusNearestAlert(rootRef.current)
+  }, [pendingPages, active, feedback.error])
 
   const ops = useNotebookOps()
   const canWrite = usePermission('notebook_pages:notebook_pages:write')
@@ -347,7 +605,7 @@ function NotebookNode({
   )
 
   return (
-    <Box>
+    <Box ref={rootRef}>
       <Stack
         direction="row"
         spacing={1}
@@ -358,7 +616,13 @@ function NotebookNode({
           onChange={(_event, value: number) => setActive(value)}
           variant="scrollable"
           scrollButtons="auto"
-          sx={{ flexGrow: 1, minHeight: 0, borderBottom: 0 }}
+          sx={{
+            flexGrow: 1,
+            minWidth: 0,
+            minHeight: 0,
+            borderBottom: 0,
+            '& .MuiTabScrollButton-root.Mui-disabled': { display: 'none' },
+          }}
         >
           {pages.map((page, i) =>
             pageShown[i] ? <Tab key={`d:${page.id ?? i}`} value={i} label={t(page.title ?? '')} /> : null,
@@ -494,26 +758,30 @@ function LayoutNodeView({
     const disabled = Boolean(field.compute) || field.readOnly === true || stateReadOnly
     if (node.variant === 'title') {
       return (
-        <TitleField
-          field={field}
-          value={draft[node.name]}
-          onChange={(value) => onFieldChange(node.name, value)}
-          disabled={disabled}
-        />
+        <Box data-field-name={node.name} sx={{ flex: '1 1 140px', minWidth: 0 }}>
+          <TitleField
+            field={field}
+            value={draft[node.name]}
+            onChange={(value) => onFieldChange(node.name, value)}
+            disabled={disabled}
+          />
+        </Box>
       )
     }
     const Widget = fieldWidget(field)
     return (
-      <Widget
-        field={field}
-        value={draft[node.name]}
-        onChange={(value) => onFieldChange(node.name, value)}
-        onChangeField={onFieldChange}
-        disabled={disabled}
-        entity={entity}
-        recordId={recordId}
-        draft={draft}
-      />
+      <Box data-field-name={node.name}>
+        <Widget
+          field={field}
+          value={draft[node.name]}
+          onChange={(value) => onFieldChange(node.name, value)}
+          onChangeField={onFieldChange}
+          disabled={disabled}
+          entity={entity}
+          recordId={recordId}
+          draft={draft}
+        />
+      </Box>
     )
   }
 
@@ -607,26 +875,43 @@ function LayoutNodeView({
     // phone — a picture beside a big title reads fine side-by-side even at
     // 360px, and stacking it would bury the title below an avatar-sized
     // image for no benefit. Every OTHER row (hand-authored ones included,
-    // e.g. crminheritdemo's) stacks below `sm`, per the roadmap's "fully
-    // responsive" contract — a non-wrapping row is the thing that actually
-    // overflows on a phone.
+    // e.g. crminheritdemo's) stacks below 640px of its OWN container width,
+    // never the viewport: a narrow relation wizard on a wide screen stacks
+    // like any other narrow container, exactly as `columns` groups do.
     const isHeader = node.id === FORM_HEADER_ID
+    if (isHeader) {
+      return (
+        <Stack direction="row" spacing={2} useFlexGap sx={{ alignItems: 'center', flexWrap: 'wrap', mt: offsetTopSx(node) }}>
+          {node.title ? (
+            <Typography variant="subtitle2" sx={{ width: '100%' }}>
+              {t(node.title)}
+            </Typography>
+          ) : null}
+          {children}
+        </Stack>
+      )
+    }
     return (
-      <Stack
-        direction={isHeader ? 'row' : { xs: 'column', sm: 'row' }}
-        spacing={2}
-        sx={{
-          alignItems: isHeader ? 'center' : { xs: 'stretch', sm: 'flex-start' },
-          mt: offsetTopSx(node),
-        }}
-      >
-        {node.title ? (
-          <Typography variant="subtitle2" sx={{ width: '100%' }}>
-            {t(node.title)}
-          </Typography>
-        ) : null}
-        {children}
-      </Stack>
+      <Box sx={{ containerType: 'inline-size', mt: offsetTopSx(node) }}>
+        <Stack
+          direction="column"
+          spacing={2}
+          sx={{
+            alignItems: 'stretch',
+            [`@container (min-width: ${layoutTokens.formTwoColumnMinWidth}px)`]: {
+              flexDirection: 'row',
+              alignItems: 'flex-start',
+            },
+          }}
+        >
+          {node.title ? (
+            <Typography variant="subtitle2" sx={{ width: '100%' }}>
+              {t(node.title)}
+            </Typography>
+          ) : null}
+          {children}
+        </Stack>
+      </Box>
     )
   }
 

@@ -9,7 +9,7 @@
     "app_mode": true,
     "menu_icon": "file-invoice-dollar",
     "menu_color": "#1f9466",
-    "depends": ["warehouse"],
+    "depends": ["warehouse", "accounting"],
     "static_files": {
         "views": [
             "sale_views.ts"

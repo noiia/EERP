@@ -3,6 +3,7 @@
     "type": "go",
     "name": "reportlayout",
     "display_name": "Report layout",
+    "menu_icon": "file-pdf",
     "version": "0.0.1",
     "author": "Edwin Lecomte",
     "description": "Named PDF report page formats (size, padding, colors, footer/address overrides)",

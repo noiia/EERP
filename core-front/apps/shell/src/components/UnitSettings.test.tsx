@@ -37,6 +37,12 @@ describe('UnitSettings', () => {
     expect(await screen.findByText('Missing permission settings:units:write')).toBeInTheDocument()
   })
 
+  it('separates the radio options by one 8px step', () => {
+    render(<UnitSettings canEdit initialSettings={metric} />)
+    const group = screen.getByLabelText(/metric/i).closest('.MuiRadioGroup-root')
+    expect(group).toHaveStyle({ gap: '8px' })
+  })
+
   it('renders read-only without the write permission', () => {
     render(<UnitSettings canEdit={false} initialSettings={metric} />)
     expect(screen.getByLabelText(/metric/i)).toBeDisabled()

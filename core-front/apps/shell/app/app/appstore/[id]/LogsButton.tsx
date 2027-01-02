@@ -102,11 +102,11 @@ export function LogsButton({ name }: { name: string }) {
       <Button variant="text" onClick={onOpen}>
         {t('Logs')}
       </Button>
-      <Dialog open={open} onClose={() => setOpen(false)} maxWidth="sm" fullWidth>
+      <Dialog open={open} onClose={() => setOpen(false)} maxWidth="sm" fullWidth aria-labelledby="appstore-logs-title">
         {/* The dialog's own banner scope: its error stays in the dialog. */}
         <BannerScope>
-        <DialogTitle>{t('Operation logs')}</DialogTitle>
-        <DialogContent>
+        <DialogTitle id="appstore-logs-title">{t('Operation logs')}</DialogTitle>
+        <DialogContent style={{ maxHeight: '70vh', overflowY: 'auto', userSelect: 'text' }}>
           <BannerSlot />
           <ErrorAlert error={error} />
           {!error && pending ? <Typography color="text.secondary">{t('Loading…')}</Typography> : null}
@@ -127,22 +127,30 @@ export function LogsButton({ name }: { name: string }) {
                   </Stack>
                 </AccordionSummary>
                 <AccordionDetails>
-                  <Stack spacing={0.5}>
+                  <Box role="log" aria-label={group.operation} sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, userSelect: 'text' }}>
                     {group.entries.map((entry, i) => (
-                      <Box key={i} sx={{ display: 'flex', gap: 1, fontFamily: 'monospace', fontSize: '0.8rem' }}>
-                        <Typography component="span" variant="body2" color="text.secondary" sx={{ minWidth: 64 }}>
+                      <Box
+                        key={i}
+                        sx={{ display: 'flex', gap: 1, fontFamily: 'monospace', fontSize: '0.8rem', minWidth: 0, userSelect: 'text', overflowWrap: 'anywhere' }}
+                      >
+                        <Typography
+                          component="span"
+                          variant="body2"
+                          color="text.secondary"
+                          sx={{ minWidth: 64, fontVariantNumeric: 'tabular-nums' }}
+                        >
                           {offsetLabel(entry, group.startedAt)}
                         </Typography>
                         <Chip size="small" variant="outlined" label={entry.source} />
                         {entry.level !== 'info' ? (
                           <Chip size="small" color={LEVEL_COLOR[entry.level] ?? 'default'} label={entry.level} />
                         ) : null}
-                        <Typography component="span" variant="body2">
+                        <Typography component="span" variant="body2" sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
                           {entry.message}
                         </Typography>
                       </Box>
                     ))}
-                  </Stack>
+                  </Box>
                 </AccordionDetails>
               </Accordion>
             ))}

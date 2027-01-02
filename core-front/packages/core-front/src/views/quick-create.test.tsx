@@ -105,7 +105,8 @@ describe('quick create', () => {
     fireEvent.click(screen.getByTestId('gantt-row-track-1'), { clientX: 550 })
     const [, body] = await fillAndCreate(ops)
     expect(body).toMatchObject({ name: 'Fresh', date_start: '2026-03-07', deadline: '2026-03-07' })
-    expect(await screen.findByText('Fresh')).toBeInTheDocument()
+    // The created record is labeled both in its row and in the adjust region.
+    expect((await screen.findAllByText('Fresh')).length).toBeGreaterThanOrEqual(1)
     vi.useRealTimers()
     vi.restoreAllMocks()
   })
@@ -118,6 +119,51 @@ describe('quick create', () => {
     )
     fireEvent.click(screen.getByText('Acme'))
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('Kanban: a named keyboard trigger in a column creates a card with that status', async () => {
+    const ops = opsCreating()
+    render(
+      <RelationOpsProvider ops={ops}>
+        <KanbanRenderer descriptor={descriptor} initialData={[]} actions={actions} statusField="status" />
+      </RelationOpsProvider>,
+    )
+    const trigger = screen.getByRole('button', { name: 'Add done' })
+    trigger.focus()
+    expect(trigger).toHaveFocus()
+    fireEvent.keyDown(trigger, { key: 'Enter' })
+    const [entity, body] = await fillAndCreate(ops)
+    expect(entity).toBe('task')
+    expect(body).toMatchObject({ name: 'Fresh', status: 'done' })
+    expect(await screen.findByText('Fresh')).toBeInTheDocument()
+  })
+
+  it('Kanban: the named keyboard trigger also activates with Space', async () => {
+    const ops = opsCreating()
+    render(
+      <RelationOpsProvider ops={ops}>
+        <KanbanRenderer descriptor={descriptor} initialData={[]} actions={actions} statusField="status" />
+      </RelationOpsProvider>,
+    )
+    const trigger = screen.getByRole('button', { name: 'Add open' })
+    trigger.focus()
+    expect(trigger).toHaveFocus()
+    fireEvent.keyDown(trigger, { key: ' ', code: 'Space' })
+    fireEvent.keyUp(trigger, { key: ' ', code: 'Space' })
+    const [entity, body] = await fillAndCreate(ops)
+    expect(entity).toBe('task')
+    expect(body).toMatchObject({ name: 'Fresh', status: 'open' })
+    expect(await screen.findByText('Fresh')).toBeInTheDocument()
+  })
+
+  it('Kanban: no keyboard trigger without the write right', () => {
+    grant(false)
+    render(
+      <RelationOpsProvider ops={opsCreating()}>
+        <KanbanRenderer descriptor={descriptor} initialData={[]} actions={actions} statusField="status" />
+      </RelationOpsProvider>,
+    )
+    expect(screen.queryByRole('button', { name: /^Add / })).toBeNull()
   })
 
   it('opens nothing without the write right', () => {

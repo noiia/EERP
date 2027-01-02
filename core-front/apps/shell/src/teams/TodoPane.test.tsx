@@ -71,12 +71,23 @@ describe('TodoPane', () => {
     ])
   })
 
-  it('lists the items and flags an unchecked past-due item as late', async () => {
+  it('lists the items and flags an unchecked past-due item as overdue in text, and completed items as done', async () => {
     renderPane()
     expect(await screen.findByText('Write')).toBeInTheDocument()
     const late = screen.getByText('Late one').closest('li')!
-    expect(within(late).getByText('Late')).toBeInTheDocument()
-    expect(within(screen.getByText('Write').closest('li')!).queryByText('Late')).toBeNull()
+    expect(within(late).getByText('Overdue')).toBeInTheDocument()
+    expect(within(late).queryByText('Done')).toBeNull()
+    expect(within(screen.getByText('Write').closest('li')!).queryByText('Overdue')).toBeNull()
+    expect(within(screen.getByText('Done one').closest('li')!).getByText('Done')).toBeInTheDocument()
+    expect(within(screen.getByText('Done one').closest('li')!).queryByText('Overdue')).toBeNull()
+  })
+
+  it('labels team and personal lists in text', async () => {
+    const { unmount } = renderPane()
+    expect(await screen.findByText('Team list')).toBeInTheDocument()
+    unmount()
+    renderPane('owner', { ...list, team_id: null })
+    expect(await screen.findByText('Personal list')).toBeInTheDocument()
   })
 
   it('adds an item from the field', async () => {
@@ -177,6 +188,30 @@ describe('TodoPane', () => {
         due_at: new Date('2030-05-01T09:30').toISOString(),
       }),
     )
+  })
+
+  it('navigates home to the team route when a team list is deleted', async () => {
+    api.deleteTodoList.mockResolvedValue(undefined)
+    push.mockClear()
+    renderPane()
+    await screen.findByText('Write')
+    fireEvent.click(screen.getByRole('button', { name: /list options/i }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: /delete list/i }))
+    fireEvent.click(await screen.findByRole('button', { name: /confirm/i }))
+    await waitFor(() => expect(api.deleteTodoList).toHaveBeenCalledWith('l1'))
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/app/teams/t1'))
+  })
+
+  it('navigates home to the personal route when a personal list is deleted', async () => {
+    api.deleteTodoList.mockResolvedValue(undefined)
+    push.mockClear()
+    renderPane('owner', { ...list, team_id: null })
+    await screen.findByText('Write')
+    fireEvent.click(screen.getByRole('button', { name: /list options/i }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: /delete list/i }))
+    fireEvent.click(await screen.findByRole('button', { name: /confirm/i }))
+    await waitFor(() => expect(api.deleteTodoList).toHaveBeenCalledWith('l1'))
+    await waitFor(() => expect(push).toHaveBeenCalledWith('/app/teams/todo'))
   })
 
   it('lets only the creator or a team owner rename the list', async () => {

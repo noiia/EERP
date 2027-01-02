@@ -49,6 +49,7 @@ import { buildWbs } from './wbs'
 import { registerKanbanColumnsGuard } from '../kanban-columns'
 import { RelationOpsProvider, type RelationOps } from '../relation-ops'
 import { ApiError } from '../../api/errors'
+import { setViewportWidth } from '../../test/viewport'
 
 type Row = { id: string; project_id: string; parent_id: string | null; kind: string; contact_id: string | null; user_id: string | null; title: string; text: string; color: string | null; x: number; y: number }
 const box = (id: string, over: Partial<Row> = {}): Row => ({ id, project_id: 'p1', parent_id: null, kind: 'text', contact_id: null, user_id: null, title: id, text: '', color: null, x: 0, y: 0, ...over })
@@ -454,6 +455,20 @@ describe('ObsRenderer', () => {
     expect(screen.getByRole('combobox', { name: 'Contact' })).toHaveValue('Carol')
     fireEvent.click(screen.getByRole('button', { name: 'Create' }))
     await waitFor(() => expect(ops.create).toHaveBeenLastCalledWith('project_obs_box', expect.objectContaining({ kind: 'contact', contact_id: 'new1' })))
+  })
+
+  it('gives box actions 44px touch targets on a phone', async () => {
+    setViewportWidth(390)
+    try {
+      setup()
+      await ready()
+      const b1 = within(screen.getByTestId('node-b1'))
+      for (const name of ['Color', 'Delete', 'Collapse']) {
+        expect(b1.getByRole('button', { name })).toHaveStyle({ minWidth: '44px', minHeight: '44px' })
+      }
+    } finally {
+      setViewportWidth(1280)
+    }
   })
 
   it('places unsaved boxes with the tree layout and re-arranges all', async () => {

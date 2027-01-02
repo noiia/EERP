@@ -111,7 +111,7 @@ vi.mock('./export', () => {
   return { exportPng, exportPdf, exportSvg, revealClippedText: () => () => {} }
 })
 
-import { DIAGRAM_RECORD_CAP, DiagramCanvas, regionRects, DiagramCapNotice, handleSize, trimPositions, useDiagramRecords, type DiagramCanvasProps } from './diagram-canvas'
+import { DIAGRAM_RECORD_CAP, DIAGRAM_DIM_OPACITY, DiagramCanvas, regionRects, DiagramCapNotice, handleSize, trimPositions, useDiagramRecords, type DiagramCanvasProps } from './diagram-canvas'
 import { useUndoHistory } from './history'
 import { LabelBox, NoteBox, TaskBox, type NoteBoxData, type TaskBoxData } from './task-box'
 import { RelationOpsProvider, type RelationOps, type ViewLayout } from '../relation-ops'
@@ -188,7 +188,24 @@ describe('DiagramCanvas', () => {
     setup()
     await flush()
     expect(screen.getByTestId('react-flow').parentElement!.style.getPropertyValue('--handle-size')).toBe('24px')
+    // Zoom is a view transform only: it never moves a box's flow coordinates.
+    expect(pos('a')).toEqual(at(0, 0))
+    expect(pos('b')).toEqual(at(500, 500))
     rf.zoom = 1
+  })
+
+  it('dims hovered-out boxes without dropping their text below 4.5:1', () => {
+    const lum = (hex: string) => {
+      const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+      return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+    }
+    const composite = (fg: string, bg: string, opacity: number) =>
+      '#' + [1, 3, 5].map((i) => Math.round(parseInt(fg.slice(i, i + 2), 16) * opacity + parseInt(bg.slice(i, i + 2), 16) * (1 - opacity)).toString(16).padStart(2, '0')).join('')
+    const ratio = (a: string, b: string) => (Math.max(lum(a), lum(b)) + 0.05) / (Math.min(lum(a), lum(b)) + 0.05)
+    // DESIGN.md light/dark ink and secondary over canvas, as rendered at the dim opacity.
+    for (const [fg, bg] of [['#202622', '#F5F4F0'], ['#505852', '#F5F4F0'], ['#F5F4ED', '#191C1B'], ['#C0C7BD', '#191C1B']] as const) {
+      expect(ratio(composite(fg, bg, DIAGRAM_DIM_OPACITY), bg)).toBeGreaterThanOrEqual(4.5)
+    }
   })
 
   it('opens a task box on a double-click at any zoom, never from one of its inputs or buttons', async () => {
@@ -658,6 +675,18 @@ describe('DiagramCanvas', () => {
     expect(el.querySelector(`marker[id="stub-mark-arrowclosed-${red}"] polyline`)!.getAttribute('style')).toContain('rgb(255, 0, 0)')
     expect(el.querySelector('[data-id="note-link:n1>gone"]')).toBeNull()
   })
+
+  it('leaves box positions and selection state unchanged after an export', async () => {
+    setup()
+    await flush()
+    act(() => rf.props.onInit!({ fitView: vi.fn(), getNodes: () => rf.props.nodes.map((n) => ({ ...n, measured: { width: 240, height: 300 } })) }))
+    const before = rf.props.nodes.map((n) => [n.id, n.position, n.selected])
+    act(() => { fireEvent.click(screen.getByRole('button', { name: 'Export' })) })
+    await act(async () => fireEvent.click(screen.getByRole('menuitem', { name: 'Export SVG' })))
+    await exportFrames()
+    expect(exportSvg).toHaveBeenCalledTimes(1)
+    expect(rf.props.nodes.map((n) => [n.id, n.position, n.selected])).toEqual(before)
+  })
 })
 
 describe('DiagramCapNotice', () => {
@@ -838,6 +867,20 @@ describe('DiagramCanvas full screen and phone toolbar', () => {
     expect(screen.getByRole('button', { name: 'Full screen' })).toBeInTheDocument()
   })
 
+  it('consumes the full screen history entry exactly once on Escape', async () => {
+    const back = vi.spyOn(window.history, 'back').mockImplementation(() => {})
+    setup()
+    await flush()
+    enter()
+    act(() => fireEvent.keyDown(window, { key: 'Escape' }))
+    expect(shell()).not.toHaveStyle({ position: 'fixed' })
+    expect(back).toHaveBeenCalledTimes(1)
+    // A second Escape outside full screen must not go back again.
+    act(() => fireEvent.keyDown(window, { key: 'Escape' }))
+    expect(back).toHaveBeenCalledTimes(1)
+    back.mockRestore()
+  })
+
   it('exits full screen on browser Back without leaving the page', async () => {
     const push = vi.spyOn(window.history, 'pushState')
     const back = vi.spyOn(window.history, 'back').mockImplementation(() => {})
@@ -886,8 +929,9 @@ describe('DiagramCanvas full screen and phone toolbar', () => {
     setViewportWidth(390)
     setup()
     await flush()
-    // The canvas top is measured (0 in jsdom): the height is what remains below it.
-    expect(screen.getByTestId('react-flow').parentElement!).toHaveStyle({ height: `${window.innerHeight - 8}px` })
+    // The canvas top is measured (0 in jsdom): the height is what remains below it,
+    // less the 12 px phone page inset (DESIGN.md Layout).
+    expect(screen.getByTestId('react-flow').parentElement!).toHaveStyle({ height: `${window.innerHeight - 12}px` })
   })
 
   it('shows every tool as an icon button on phone, the legend in the canvas', async () => {
@@ -906,7 +950,7 @@ describe('DiagramCanvas full screen and phone toolbar', () => {
       const button = screen.getByRole('button', { name })
       // Icon only: the label is the accessible name, not visible text.
       expect(button).not.toHaveTextContent(name)
-      expect(button).toHaveStyle({ minWidth: '40px', minHeight: '40px' })
+      expect(button).toHaveStyle({ minWidth: '44px', minHeight: '44px' })
     }
     expect(screen.queryByRole('button', { name: 'More' })).toBeNull()
     expect(within(screen.getByTestId('diagram-legend')).getByText('Critical link')).toBeInTheDocument()

@@ -86,7 +86,7 @@ const maxIdentifier = 63
 // IndexName is the deterministic name of c's trigram index:
 // trgm_<8 hex of sha256(table.column)>_<table>_<column>, truncated to 63 bytes.
 // The hash leads, so it survives truncation, and the joined "table.column"
-// input keeps names collision-free: (sale_line, tax) and (sale, line_tax) hash
+// input keeps names collision-free: (account_move_line, tax) and (account_move, line_tax) hash
 // differently even though their readable tails are identical. A plain
 // idx_<table>_<column> name would not be — CREATE INDEX IF NOT EXISTS would
 // then silently skip the second column.

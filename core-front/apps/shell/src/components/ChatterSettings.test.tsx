@@ -38,6 +38,17 @@ describe('ChatterSettings', () => {
     expect(screen.getByRole('switch')).toBeChecked()
   })
 
+  it('shows the module default while inheriting, before any override is stored', () => {
+    render(
+      <ChatterSettings
+        rows={[{ entity: 'crm', moduleDefault: true, config: { enabled: null } }]}
+        canEdit
+      />,
+    )
+    expect(screen.getByText(/The module defaults this to on/)).toBeInTheDocument()
+    expect(screen.getByRole('switch')).toBeChecked()
+  })
+
   it('is read-only without edit rights', () => {
     render(<ChatterSettings rows={rows} canEdit={false} />)
     expect(screen.getByRole('switch')).toBeDisabled()

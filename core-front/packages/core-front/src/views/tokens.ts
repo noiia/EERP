@@ -28,59 +28,139 @@ export const neutral = {
 } as const
 
 /**
+ * Paired ERP semantic roles (DESIGN.md `colors`), transcribed verbatim: every
+ * role in `light` has a counterpart in `dark`, with hyphenated keys preserved
+ * (`primary-hover`, `on-primary`, …). Light and dark are peers: never invert
+ * or blend one into the other; resolve a role against the active mode.
+ * The historical `neutral` ramp and `status` below stay exported for
+ * compatibility; new ERP surfaces should use these roles.
+ */
+export const erpColors = {
+  light: {
+    canvas: '#F5F4F0',
+    surface: '#FFFFFF',
+    raised: '#FFFFFF',
+    subtle: '#EEEDE8',
+    ink: '#202622',
+    secondary: '#505852',
+    divider: '#DADBD4',
+    outline: '#707972',
+    primary: '#00665E',
+    'primary-hover': '#00554F',
+    'primary-pressed': '#00423E',
+    'on-primary': '#FFFFFF',
+    hover: '#F3F4EF',
+    selected: '#D9F0EA',
+    'on-selected': '#004E48',
+    focus: '#005DAB',
+    neutral: '#47514C',
+    'neutral-bg': '#ECEEEB',
+    info: '#19577F',
+    'info-bg': '#E4F1FB',
+    success: '#206334',
+    'success-bg': '#E3F3DF',
+    warning: '#7A4900',
+    'warning-bg': '#FFF0CE',
+    error: '#A12830',
+    'error-bg': '#FDE8E7',
+    scrim: '#151D1C66',
+    shadow: '#151D1C26',
+  },
+  dark: {
+    canvas: '#191C1B',
+    surface: '#222624',
+    raised: '#2B302D',
+    subtle: '#303531',
+    ink: '#F5F4ED',
+    secondary: '#C0C7BD',
+    divider: '#414842',
+    outline: '#959F96',
+    primary: '#77D6C5',
+    'primary-hover': '#94E4D4',
+    'primary-pressed': '#5DC3B1',
+    'on-primary': '#092D2A',
+    hover: '#2B312D',
+    selected: '#164641',
+    'on-selected': '#B7F6E8',
+    focus: '#92CAFF',
+    neutral: '#D7DCD6',
+    'neutral-bg': '#383F3B',
+    info: '#AAD9FF',
+    'info-bg': '#203D52',
+    success: '#ACE5A4',
+    'success-bg': '#24442D',
+    warning: '#FFD38A',
+    'warning-bg': '#4F3716',
+    error: '#FFB9B7',
+    'error-bg': '#55292D',
+    scrim: '#080D0CA6',
+    shadow: '#080D0C66',
+  },
+} as const
+
+export type ErpColors = Record<keyof typeof erpColors.light, string>
+
+/**
  * Status colors. Kept distinct from the brand accent and tuned so MUI's auto-contrast
  * (contrastThreshold raised to 4.5 in the theme) picks an AA-compliant text color.
+ * `success` is the light ERP success role (the default palette's successGreen).
  */
 export const status = {
-  success: '#0A7F5A', // == the default palette's successGreen
+  success: erpColors.light.success,
   warning: '#B45309', // amber-700 — AA under white text, unlike amber-600
   error: '#DC2626', // red-600
   info: '#0369A1', // sky-700
 } as const
 
-/** Corner radii. md (8) is the default surface radius for direction B. */
+/** Corner radii (DESIGN.md `rounded`). md (6) is the default control radius. */
 export const radius = {
-  sm: 6,
-  md: 8,
-  lg: 12,
-  pill: 999,
+  sm: 4,
+  md: 6,
+  lg: 8,
+  pill: 9999,
 } as const
 
 /**
- * Elevation tier (direction B = 3 steps). Shadows are Deep-Ocean-tinted (not pure black)
- * so depth reads as "ink", calm rather than heavy. `card` for resting surfaces, `overlay`
- * for menus/popovers/dialogs, `header` for the sticky grid/app-bar hairline.
+ * Elevation tier. DESIGN.md Elevation: a flat working plane with no resting
+ * shadows, so `card` is `none` and resting surfaces separate by divider.
+ * `overlay` for floating menus/popovers/dialogs, `header` for the app-bar
+ * hairline. Shadows are Deep-Ocean-tinted (not pure black).
  */
 export const elevation = {
   none: 'none',
-  card: '0 1px 2px 0 rgba(15,23,42,0.06), 0 1px 3px 0 rgba(15,23,42,0.04)',
-  overlay: '0 4px 12px -2px rgba(15,23,42,0.12), 0 2px 6px -2px rgba(15,23,42,0.08)',
+  card: 'none',
+  // Light-mode form of the single DESIGN.md overlay shadow (0 8px 24px 0 with
+  // the `shadow` role); buildAppTheme substitutes the active mode's shadow.
+  overlay: '0 8px 24px 0 rgba(21, 29, 28, 0.15)',
   header: '0 1px 0 0 rgba(15,23,42,0.08)',
 } as const
 
-/** Font stacks. Inter if present (load via next/font in the shell), else system UI. */
-export const fontFamily =
-  "'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif"
+/** Font stack (DESIGN.md `typography`): local system UI only, no downloaded type. */
+export const fontFamily = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif'
 export const fontFamilyMono =
   "'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
 
 /**
- * Type scale. Data-dense base (body 14px) with a deliberate, compressed hierarchy and
- * tight heading leading. `tabularNums` is applied to numeric data surfaces (grid cells,
- * number inputs) so figures align in columns.
+ * Type scale (DESIGN.md `typography`), mapped onto the existing MUI variant
+ * names so consumers keep their current variant values: h1/h2/h3 directly,
+ * h4 is the existing page-title slot and renders at the h1 scale, body1 is
+ * `body`, body2/caption are `helper`, subtitle2 is `label`, h5/subtitle1 are
+ * `h3` and h6 is `action`. Semantic heading levels stay explicit at callers
+ * (component prop), never inferred from the variant. `tabularNums` is applied
+ * to numeric data surfaces (grid cells, number inputs) so figures align.
  */
 export const typeScale = {
-  h1: { fontSize: '1.75rem', lineHeight: 1.2, fontWeight: 700, letterSpacing: '-0.01em' },
-  h2: { fontSize: '1.5rem', lineHeight: 1.25, fontWeight: 700, letterSpacing: '-0.01em' },
-  h3: { fontSize: '1.25rem', lineHeight: 1.3, fontWeight: 600, letterSpacing: '-0.005em' },
-  h4: { fontSize: '1.125rem', lineHeight: 1.35, fontWeight: 600 },
-  h5: { fontSize: '1rem', lineHeight: 1.4, fontWeight: 600 },
-  h6: { fontSize: '0.875rem', lineHeight: 1.4, fontWeight: 600, letterSpacing: '0.02em' },
-  subtitle1: { fontSize: '0.9375rem', lineHeight: 1.45, fontWeight: 600 },
-  subtitle2: { fontSize: '0.8125rem', lineHeight: 1.45, fontWeight: 600 },
-  body1: { fontSize: '0.875rem', lineHeight: 1.5 },
-  body2: { fontSize: '0.8125rem', lineHeight: 1.5 },
-  caption: { fontSize: '0.75rem', lineHeight: 1.4 },
+  h1: { fontSize: '1.5rem', lineHeight: '2rem', fontWeight: 700, letterSpacing: '-0.02em' },
+  h2: { fontSize: '1.125rem', lineHeight: '1.5rem', fontWeight: 700, letterSpacing: '-0.01em' },
+  h3: { fontSize: '1rem', lineHeight: '1.5rem', fontWeight: 600, letterSpacing: '0em' },
+  h4: { fontSize: '1.5rem', lineHeight: '2rem', fontWeight: 700, letterSpacing: '-0.02em' },
+  h5: { fontSize: '1rem', lineHeight: '1.5rem', fontWeight: 600, letterSpacing: '0em' },
+  h6: { fontSize: '0.875rem', lineHeight: '1.25rem', fontWeight: 600, letterSpacing: '0em' },
+  subtitle1: { fontSize: '1rem', lineHeight: '1.5rem', fontWeight: 600, letterSpacing: '0em' },
+  subtitle2: { fontSize: '0.8125rem', lineHeight: '1.125rem', fontWeight: 600, letterSpacing: '0em' },
+  body1: { fontSize: '0.875rem', lineHeight: '1.25rem', fontWeight: 400, letterSpacing: '0em' },
+  body2: { fontSize: '0.8125rem', lineHeight: '1.125rem', fontWeight: 400, letterSpacing: '0em' },
+  caption: { fontSize: '0.8125rem', lineHeight: '1.125rem', fontWeight: 400, letterSpacing: '0em' },
 } as const
 
 /** Numeric figures align in columns; used by grid cells + number inputs. */
@@ -93,19 +173,32 @@ export const tabularNums = 'tabular-nums' as const
 export const layout = {
   /** Max width of a single-column data-entry form. */
   formMaxWidth: 560,
+  /** Max width of the home launcher grid. */
+  homeMaxWidth: 920,
+  /** Max width of hub, dashboard and catalog pages. */
+  hubMaxWidth: 1080,
+  /** Max width of a simple single-column form without chatter or wide widgets. */
+  simpleFormMaxWidth: 820,
   /** Max readable width for centered page content. */
   contentMaxWidth: 1280,
   /** Compact grid row height (px) for data density. */
   gridRowHeight: 40,
-  gridHeaderHeight: 42,
+  gridHeaderHeight: 36,
+  /** Touch grid heights (px): phone width or a coarse pointer (DESIGN.md Data tables and trees). */
+  gridTouchRowHeight: 48,
+  gridTouchHeaderHeight: 44,
   /** Page-content inset — applied once, around everything except the fixed top bar
    * (RootLayout), so no view (list, form, dashboard, settings) ever touches or crosses
-   * the screen edge. 5% of the viewport on each axis; horizontal is the one an
-   * overflowing child (e.g. Graph's canvas) must never be allowed to escape. */
-  pageInsetX: '5vw',
-  pageInsetY: '5vh',
-  /** Page inset on a phone (below `phoneMaxWidth`): 5vw/5vh would waste the small screen. */
-  pageInsetPhone: '8px',
+   * the screen edge. Fixed px per breakpoint (DESIGN.md Layout): `pageInsetPhone`
+   * below 600, `pageInsetTablet` from 600, `pageInsetX`/`pageInsetY` from 1200.
+   * Horizontal is the one an overflowing child (e.g. Graph's canvas) must never
+   * be allowed to escape. */
+  pageInsetX: '24px',
+  pageInsetY: '24px',
+  /** Page inset on a phone (below `phoneMaxWidth`). */
+  pageInsetPhone: '12px',
+  /** Page inset from `phoneMaxWidth` (600) up to the `lg` breakpoint (1200). */
+  pageInsetTablet: '16px',
   /** "Phone" boundary (px), pinned to MUI's `sm` breakpoint (600) so the CSS side
    * (`sx` breakpoint values, which keep using `xs`/`sm` directly) and the JS side can
    * never drift apart. The ONE named number for JavaScript phone-width branches —
@@ -194,16 +287,22 @@ export const layout = {
 } as const
 
 /**
- * Motion. Short and restrained; the theme also disables it under prefers-reduced-motion
- * and the "performance" UI style collapses it entirely. Things ENTER a little slower than
- * they LEAVE (the eye follows an arrival, not a departure), on a decelerating curve; exits
- * accelerate away. `easing` stays the general-purpose curve for state changes.
+ * Motion (DESIGN.md Motion and micro-interaction): foreground/fill state
+ * changes (120 ms, ease-out), overlay enter (160 ms, ease-out) / exit
+ * (120 ms, ease-in), and snappy tactile press/icon cues (100 ms / 160 ms,
+ * cubic-bezier(0.22, 1, 0.36, 1)) in pretty mode only. No staggered entrance,
+ * looping decoration or hover displacement; focus, typing, selection and
+ * validation respond immediately. The theme collapses it under
+ * prefers-reduced-motion and the "performance" UI style collapses it to
+ * 0.01 ms with Fade overlays while keeping status text, final positions and
+ * completion handlers. `short`/`standard` alias state and `page` aliases enter.
  */
 export const motion = {
-  duration: { short: 120, standard: 200, enter: 240, exit: 160, page: 320 },
-  easing: 'cubic-bezier(0.4, 0, 0.2, 1)',
-  easingEnter: 'cubic-bezier(0.2, 0, 0, 1)',
-  easingExit: 'cubic-bezier(0.4, 0, 1, 1)',
+  duration: { state: 120, press: 100, short: 120, standard: 120, enter: 160, exit: 120, page: 160 },
+  easing: 'ease-out',
+  easingEnter: 'ease-out',
+  easingExit: 'ease-in',
+  easingSnappy: 'cubic-bezier(0.22, 1, 0.36, 1)',
 } as const
 
 /** Convert a hex color to an rgba() string (used for focus rings / tints). */

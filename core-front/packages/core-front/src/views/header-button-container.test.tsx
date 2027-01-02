@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { HeaderButtonDescriptor } from './descriptor'
 import { headerButtonRegistry, registerHeaderButtonAction, type HeaderButtonContext } from './header-button-actions'
 import { HeaderButtonContainer } from './header-button-container'
@@ -139,6 +139,70 @@ describe('HeaderButtonContainer', () => {
     expect(screen.queryByRole('button', { name: 'Confirm' })).not.toBeInTheDocument()
   })
 
+  describe('save/workflow priority', () => {
+    const validateButton: HeaderButtonDescriptor = { name: 'warehouse.validateMove', label: 'Validate' }
+    const confirmButton2: HeaderButtonDescriptor = { name: 'warehouse.confirmMove', label: 'Confirm move' }
+    const cancelButton: HeaderButtonDescriptor = {
+      name: 'warehouse.cancelMove',
+      label: 'Cancel',
+      variant: 'secondary',
+    }
+    const renderPriority = (props: {
+      buttons: HeaderButtonDescriptor[]
+      saveHasPriority?: boolean
+      handlers?: Record<string, () => void>
+    }) => {
+      for (const name of ['warehouse.validateMove', 'warehouse.confirmMove', 'warehouse.cancelMove']) {
+        registerHeaderButtonAction({ entity: 'stock_move', name, handler: props.handlers?.[name] ?? (() => undefined) })
+      }
+      return render(
+        <HeaderButtonContainer
+          entity="stock_move"
+          buttons={props.buttons}
+          recordId="m1"
+          draft={{ status: 'planned' }}
+          onFieldsCommit={vi.fn()}
+          saveHasPriority={props.saveHasPriority}
+        />,
+      )
+    }
+
+    it('emphasizes only the first visible primary workflow action by default', () => {
+      renderPriority({ buttons: [validateButton, confirmButton2, cancelButton] })
+      expect(screen.getByRole('button', { name: 'Validate' }).className).toContain('contained')
+      expect(screen.getByRole('button', { name: 'Confirm move' }).className).toContain('outlined')
+      expect(screen.getByRole('button', { name: 'Cancel' }).className).toContain('outlined')
+    })
+
+    it('emphasizes the first primary even when a secondary button comes first', () => {
+      renderPriority({ buttons: [cancelButton, validateButton, confirmButton2] })
+      expect(screen.getByRole('button', { name: 'Validate' }).className).toContain('contained')
+      expect(screen.getByRole('button', { name: 'Confirm move' }).className).toContain('outlined')
+      expect(screen.getByRole('button', { name: 'Cancel' }).className).toContain('outlined')
+    })
+
+    it('demotes every workflow button to outlined when Save has priority, without disabling it', async () => {
+      const handler = vi.fn()
+      renderPriority({
+        buttons: [validateButton, confirmButton2, cancelButton],
+        saveHasPriority: true,
+        handlers: { 'warehouse.validateMove': handler },
+      })
+      const validate = screen.getByRole('button', { name: 'Validate' })
+      expect(validate.className).toContain('outlined')
+      expect(screen.getByRole('button', { name: 'Confirm move' }).className).toContain('outlined')
+      expect(validate).toBeEnabled()
+      fireEvent.click(validate)
+      await waitFor(() => expect(handler).toHaveBeenCalledTimes(1))
+    })
+
+    it('keeps the first primary contained when saveHasPriority is explicitly false', () => {
+      renderPriority({ buttons: [validateButton, confirmButton2], saveHasPriority: false })
+      expect(screen.getByRole('button', { name: 'Validate' }).className).toContain('contained')
+      expect(screen.getByRole('button', { name: 'Confirm move' }).className).toContain('outlined')
+    })
+  })
+
   it('runs the registered handler with entity, recordId, draft, setFieldAndCommit and relationOps', async () => {
     let received: HeaderButtonContext | null = null
     registerHeaderButtonAction({
@@ -248,6 +312,61 @@ describe('HeaderButtonContainer', () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Close session' }))
       fireEvent.click(await screen.findByRole('button', { name: 'Confirm' }))
       await waitFor(() => expect(handler).toHaveBeenCalledTimes(1))
+    })
+  })
+
+  describe('promptForm', () => {
+    const payButton: HeaderButtonDescriptor = { name: 'accounting.registerPayment', label: 'Register payment' }
+    it('opens an editable dialog seeded from initial and resolves the confirmed values', async () => {
+      const answered = vi.fn()
+      registerHeaderButtonAction({
+        entity: 'account_move',
+        name: 'accounting.registerPayment',
+        handler: async (ctx) =>
+          answered(
+            await ctx.promptForm!({
+              title: 'Register payment',
+              initial: { amount: 120, method: 'transfer', reference: '' },
+              fields: [
+                { name: 'amount', label: 'Amount', type: 'number', required: true },
+                { name: 'method', label: 'Method', type: 'selection', options: ['cash', 'transfer'], required: true },
+                { name: 'reference', label: 'Reference', type: 'text' },
+              ],
+            }),
+          ),
+      })
+      render(
+        <HeaderButtonContainer entity="account_move" buttons={[payButton]} recordId="m1" draft={{}} onFieldsCommit={vi.fn()} />,
+      )
+      fireEvent.click(screen.getByRole('button', { name: 'Register payment' }))
+      const dialog = await screen.findByRole('dialog')
+      expect(within(dialog).getByLabelText(/Amount/)).toHaveValue(120)
+      fireEvent.change(within(dialog).getByLabelText(/Amount/), { target: { value: '75' } })
+      fireEvent.change(within(dialog).getByLabelText('Reference'), { target: { value: 'PO-9' } })
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }))
+      await waitFor(() => expect(answered).toHaveBeenCalledWith({ amount: 75, method: 'transfer', reference: 'PO-9' }))
+    })
+
+    it('resolves null on Cancel', async () => {
+      const answered = vi.fn()
+      registerHeaderButtonAction({
+        entity: 'account_move',
+        name: 'accounting.registerPayment',
+        handler: async (ctx) =>
+          answered(
+            await ctx.promptForm!({
+              title: 'Register payment',
+              fields: [{ name: 'amount', label: 'Amount', type: 'number', required: true }],
+              initial: { amount: 10 },
+            }),
+          ),
+      })
+      render(
+        <HeaderButtonContainer entity="account_move" buttons={[payButton]} recordId="m1" draft={{}} onFieldsCommit={vi.fn()} />,
+      )
+      fireEvent.click(screen.getByRole('button', { name: 'Register payment' }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
+      await waitFor(() => expect(answered).toHaveBeenCalledWith(null))
     })
   })
 })

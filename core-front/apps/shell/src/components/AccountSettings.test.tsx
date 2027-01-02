@@ -82,13 +82,32 @@ describe('AccountSettings', () => {
     fireEvent.click(within(screen.getByRole('listbox')).getByText('français'))
 
     expect(await screen.findByText('Validation failed')).toBeInTheDocument()
-    expect(screen.getByRole('combobox', { name: 'Display language' })).toHaveTextContent(/Workspace default/)
+    expect(screen.getByRole('combobox', { name: 'Display language' })).toHaveTextContent(
+      /Workspace default/,
+    )
     expect(useI18nStore.getState().locale).toBeNull()
+  })
+
+  it('renders bare content (the route owns the 720px column) and lets a long language label wrap in the listbox', () => {
+    translationRegistry.register({ module: 'crm', locale: 'zh-Hant-HK', entries: { Name: '名稱' } })
+    useI18nStore.setState({ locale: null, enabledLocales: ['zh-Hant-HK', 'fr'] })
+    render(<AccountSettings preferences={prefs('zh-Hant-HK', null)} />)
+
+    expect(
+      screen.getByRole('combobox', { name: 'Display language' }).closest('.MuiContainer-root'),
+    ).toBeNull()
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Display language' }))
+    const option = within(screen.getByRole('listbox')).getByRole('option', { name: /中文/ })
+    // A long endonym wraps instead of being ellipsized away.
+    expect(option).toHaveStyle({ whiteSpace: 'normal', overflowWrap: 'anywhere' })
   })
 
   it('renders read-only with a warning when preferences could not be read', () => {
     render(<AccountSettings preferences={null} />)
-    expect(screen.getByRole('combobox', { name: 'Display language' })).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByRole('combobox', { name: 'Display language' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    )
     expect(screen.getByText(/could not be loaded/)).toBeInTheDocument()
   })
 })

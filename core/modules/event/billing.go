@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	eerpmail "core/internal/mail"
+	"core/modules/accounting"
 	"core/modules/sale"
 	"core/orm"
 
@@ -60,31 +61,92 @@ func (s *Service) charge(ctx context.Context, tx *orm.Tx, ev Event, b *EventBook
 	if price <= 0 {
 		return "", nil
 	}
-	inv, err := sale.CreateInvoice(ctx, tx, sale.InvoiceRequest{
-		TenantID: ev.TenantID, CustomerID: b.ContactID, CustomerName: b.Name, CustomerEmail: b.Email,
-		Subject:   ev.Name,
-		VariantID: *ev.ProductVariantID, Quantity: float64(b.Seats), UnitPrice: override,
+	// No logged-in user: the workspace's default company's move.
+	var companyID uuid.UUID
+	if err := tx.QueryRow(ctx, `SELECT id FROM company WHERE tenant_id = $1 AND deleted_at IS NULL
+		ORDER BY is_default DESC, created_at LIMIT 1`, ev.TenantID).Scan(&companyID); err != nil {
+		return "", err
+	}
+	bookingID := b.ID
+	moveID, err := accounting.CreateMove(ctx, tx, accounting.MoveRequest{
+		MoveType: "out_invoice", CompanyID: companyID,
+		PartnerID: b.ContactID, PartnerName: b.Name, PartnerEmail: b.Email,
+		Subject: ev.Name, OriginTable: "event_booking", OriginID: &bookingID, OriginRef: PaymentReference(b.ID),
+		Lines: []accounting.MoveRequestLine{{VariantID: *ev.ProductVariantID, Quantity: float64(b.Seats), UnitPrice: override}},
 	})
 	if err != nil {
 		return "", err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE event_booking SET invoice_id = $2, updated_at = now() WHERE id = $1`, b.ID, inv.ID); err != nil {
+	// The charged price (a session's override, else the variant's) is final:
+	// lock the lines so posting does not re-price them.
+	locked := true
+	moveLines, err := orm.MustRepo[accounting.AccountMoveLine](tx).FindAll(ctx,
+		orm.Cond("move_id = $1 AND tenant_id = $2", moveID, ev.TenantID))
+	if err != nil {
 		return "", err
 	}
-	b.InvoiceID = &inv.ID
+	for _, ml := range moveLines {
+		ml.PriceLocked = &locked
+		if _, err := orm.MustRepo[accounting.AccountMoveLine](tx).Update(ctx, ml, ml.ID); err != nil {
+			return "", err
+		}
+	}
+	if err := accounting.Post(ctx, tx, ev.TenantID, moveID); err != nil {
+		return "", err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE event_booking SET invoice_id = $2, updated_at = now() WHERE id = $1`, b.ID, moveID); err != nil {
+		return "", err
+	}
+	b.InvoiceID = &moveID
 	currency, err := sale.WorkspaceCurrency(ctx, tx, ev.TenantID)
 	if err != nil {
 		return "", err
 	}
-	return strings.TrimSpace(fmt.Sprintf("%.2f %s", *inv.Total, currency)), nil
+	var total float64
+	if err := tx.QueryRow(ctx, `SELECT COALESCE(amount_total, 0) FROM account_move WHERE id = $1`, moveID).Scan(&total); err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(fmt.Sprintf("%.2f %s", total, currency)), nil
 }
 
-// releaseInvoice cancels a cancelled booking's invoice — never a paid one.
+// releaseInvoice cancels a cancelled booking's unpaid move — never a
+// partially-paid or paid one (accounting.Cancel refuses a posted move with
+// live payments anyway, and a partial move must keep its payment).
 func releaseInvoice(ctx context.Context, tx *orm.Tx, tenant uuid.UUID, invoiceID *uuid.UUID) error {
 	if invoiceID == nil {
 		return nil
 	}
-	_, err := sale.SetInvoiceStatus(ctx, tx, tenant, *invoiceID, "cancelled", "paid")
+	var state, paymentState string
+	err := tx.QueryRow(ctx, `SELECT state, payment_state FROM account_move WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`, *invoiceID, tenant).Scan(&state, &paymentState)
+	if isNoRows(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if state == "cancelled" || paymentState != "not_paid" {
+		return nil
+	}
+	return accounting.Cancel(ctx, tx, tenant, *invoiceID)
+}
+
+// payMove registers a payment for the move's remaining amount; a move
+// already paid is left alone.
+func payMove(ctx context.Context, tx *orm.Tx, tenant, moveID uuid.UUID, method string, provider *string) error {
+	var state, paymentState string
+	var residual float64
+	err := tx.QueryRow(ctx, `SELECT state, payment_state, COALESCE(amount_residual, 0) FROM account_move
+		WHERE id = $1 AND tenant_id = $2 AND deleted_at IS NULL`, moveID, tenant).Scan(&state, &paymentState, &residual)
+	if err != nil {
+		return err
+	}
+	if paymentState == "paid" {
+		return nil
+	}
+	if state != "posted" || residual <= 0 {
+		return ErrState
+	}
+	_, err = accounting.RegisterPayment(ctx, tx, tenant, moveID, accounting.Payment{Amount: residual, Method: method, Provider: provider})
 	return err
 }
 
@@ -104,7 +166,7 @@ func (s *Service) MarkPaid(ctx context.Context, tenant, id uuid.UUID) error {
 		return ErrState
 	}
 	return orm.Transact(ctx, s.db, func(tx *orm.Tx) error {
-		if _, err := sale.SetInvoiceStatus(ctx, tx, tenant, *invoiceID, "paid", "cancelled"); err != nil {
+		if err := payMove(ctx, tx, tenant, *invoiceID, "cash", nil); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, `UPDATE event_booking SET paid_at = COALESCE(paid_at, now()), updated_at = now() WHERE id = $1`, id)

@@ -11,6 +11,18 @@ msgstr ""
 msgid "Menu"
 msgstr ""
 
+#: src/components/AppTopBar.tsx
+msgid "Module pages"
+msgstr ""
+
+#: src/components/AppTopBar.tsx
+msgid "Breadcrumb trail"
+msgstr ""
+
+#: src/components/AppTopBar.tsx
+msgid "Account menu"
+msgstr ""
+
 #: src/components/AppTopBar.tsx app/settings/SettingsHub.tsx
 msgid "Settings"
 msgstr ""
@@ -493,10 +505,25 @@ msgstr ""
 msgid "Remove filter"
 msgstr ""
 
+msgid "Delete saved filter"
+msgstr ""
+
+msgid "Unapply saved filter"
+msgstr ""
+
 msgid "Add filter"
 msgstr ""
 
 msgid "No table is declared for publication."
+msgstr ""
+
+msgid "No fields are declared for publication."
+msgstr ""
+
+msgid "No website users yet."
+msgstr ""
+
+msgid "No outgoing emails."
 msgstr ""
 
 msgid "Path — the website lives under the ERP address"
@@ -888,6 +915,15 @@ msgid "Maximum number of records"
 msgstr ""
 
 msgid "No records"
+msgstr ""
+
+msgid "No matches"
+msgstr ""
+
+msgid "Remove a filter to see more records."
+msgstr ""
+
+msgid "Try a different search."
 msgstr ""
 
 msgid "Picture position"
@@ -1361,6 +1397,12 @@ msgstr ""
 msgid "Location"
 msgstr ""
 
+msgid "Latitude"
+msgstr ""
+
+msgid "Longitude"
+msgstr ""
+
 msgid "Service zone"
 msgstr ""
 
@@ -1455,6 +1497,18 @@ msgid "Sign in with"
 msgstr ""
 
 msgid "the company directory"
+msgstr ""
+
+msgid "Show password"
+msgstr ""
+
+msgid "Hide password"
+msgstr ""
+
+msgid "Met"
+msgstr ""
+
+msgid "Not met"
 msgstr ""
 
 msgid "Single sign-on failed. Try again or use another method."
@@ -2231,6 +2285,9 @@ msgid "Map details"
 msgstr ""
 
 msgid "Legend"
+msgstr ""
+
+msgid "Selected page"
 msgstr ""
 
 msgid "A page of the site"
@@ -3485,6 +3542,9 @@ msgstr ""
 msgid "Risks to export"
 msgstr ""
 
+msgid "Select at least one risk to export."
+msgstr ""
+
 msgid "Clear selection"
 msgstr ""
 
@@ -4243,6 +4303,12 @@ msgstr ""
 msgid "Near-critical within (days)"
 msgstr ""
 
+msgid "Leave empty to use the default."
+msgstr ""
+
+msgid "Enter a number of 0 or more days."
+msgstr ""
+
 msgid "Show tasks"
 msgstr ""
 
@@ -4292,6 +4358,21 @@ msgid "Company"
 msgstr ""
 
 msgid "The companies hosted on this workspace and their profiles."
+msgstr ""
+
+msgid "Hex"
+msgstr ""
+
+msgid "Enter a hex color, e.g. #1E293B"
+msgstr ""
+
+msgid "Primary action"
+msgstr ""
+
+msgid "Secondary"
+msgstr ""
+
+msgid "Secondary text"
 msgstr ""
 
 msgid "Global settings"
@@ -4346,6 +4427,163 @@ msgid "Search applications, pages and settings…"
 msgstr ""
 
 msgid "Type an application name followed by \":\" to search inside it."
+msgstr ""
+
+msgid "Resize chatter panel"
+msgstr ""
+
+msgid "No installed applications."
+msgstr ""
+
+msgid "Using module settings"
+msgstr ""
+
+msgid "Overrides module settings"
+msgstr ""
+
+msgid "Inherits module default"
+msgstr ""
+
+msgid "Enter a value between 16 and 2000."
+msgstr ""
+
+msgid "0 – 720 hours"
+msgstr ""
+
+msgid "Enter a whole number from 0 to 720 hours."
+msgstr ""
+
+msgid "1 – 168 hours"
+msgstr ""
+
+msgid "Enter a whole number from 1 to 168 hours."
+msgstr ""
+
+msgid "Enter a whole number from {min} to {max} {unit}."
+msgstr ""
+
+msgid "{min} – {max} {unit}"
+msgstr ""
+
+msgid "Current favicon"
+msgstr ""
+
+msgid "No favicon uploaded"
+msgstr ""
+
+msgid "No favicon uploaded — the company logo is used."
+msgstr ""
+
+msgid "Enter a host name."
+msgstr ""
+
+msgid "Enter a bare host name, such as www.example.com."
+msgstr ""
+
+msgid "The website and ERP hosts must differ."
+msgstr ""
+
+msgid "Each contact must be a mailto:, tel: or https:// address."
+msgstr ""
+
+msgid "Choose an expiry date in the future, at most a year away."
+msgstr ""
+
+msgid "Enter an https:// URL."
+msgstr ""
+
+msgid "Enter a comma-separated list of language tags, such as en, fr."
+msgstr ""
+
+msgid "Enter a valid email address."
+msgstr ""
+
+msgid "Keep this field to {max} characters."
+msgstr ""
+
+msgid "Keep the free text to {max} characters."
+msgstr ""
+
+msgid "Keep the extra lines to {max} characters."
+msgstr ""
+
+msgid "Enter a positive rate, or clear the field to use the live rate."
+msgstr ""
+
+msgid "Enter a three-letter ISO code, other than the workspace currency or one already offered."
+msgstr ""
+
+msgid "Risks"
+msgstr ""
+
+msgid "Max criticity"
+msgstr ""
+
+msgid "No active projects"
+msgstr ""
+
+#: src/teams/AccessDialog.tsx src/teams/ShareDialog.tsx src/teams/GroupsDialog.tsx
+msgid "selected person"
+msgstr ""
+
+#: src/teams/AccessDialog.tsx src/teams/ShareDialog.tsx src/teams/GroupsDialog.tsx
+msgid "selected people"
+msgstr ""
+
+#: src/teams/AccessDialog.tsx
+msgid "selected group"
+msgstr ""
+
+#: src/teams/AccessDialog.tsx
+msgid "selected groups"
+msgstr ""
+
+#: src/teams/AccessDialog.tsx src/teams/MembersDialog.tsx
+msgid "member"
+msgstr ""
+
+#: src/teams/AccessDialog.tsx src/teams/MembersDialog.tsx
+msgid "members"
+msgstr ""
+
+#: src/teams/TodoPane.tsx
+msgid "Overdue"
+msgstr ""
+
+#: src/teams/TodoPane.tsx
+msgid "Personal list"
+msgstr ""
+
+#: src/teams/TodoPane.tsx
+msgid "Team list"
+msgstr ""
+
+#: src/pos/ui/Till.tsx
+msgid "Online"
+msgstr ""
+
+#: src/pos/ui/Till.tsx
+msgid "Offline"
+msgstr ""
+
+#: src/pos/ui/Till.tsx
+msgid "Syncing"
+msgstr ""
+
+#: src/pos/ui/Till.tsx
+msgid "Sync failed"
+msgstr ""
+
+#: src/pos/ui/Till.tsx src/pos/ui/Settings.tsx
+msgid "Not sent yet"
+msgstr ""
+
+#: src/pos/ui/Collection.tsx
+msgid "Edit quantity"
+msgstr ""
+
+#: src/pos/ui/Payment.tsx
+msgid "Card payment successful"
 msgstr ""
 
 msgid "Taxes are computed by ascending rank: each rank applies to the base plus the taxes of the previous ranks, and taxes sharing a rank share the same base."

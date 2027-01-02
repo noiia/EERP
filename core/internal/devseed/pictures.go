@@ -49,7 +49,7 @@ var pictureTargets = []pictureTarget{
 	{"crm", "crm", "picture", "picture", kindPhoto, `SELECT id FROM crm WHERE tenant_id = $1 AND ` + seededCRM},
 	{"crm", "crm", "signature", "signature", kindSignature, `SELECT id FROM crm WHERE tenant_id = $1 AND ` + seededCRM},
 	{"quotes", "quote", "logo", "logo", kindLogo, `SELECT id FROM quote WHERE tenant_id = $1 AND number LIKE 'SQ-%'`},
-	{"invoices", "invoice", "logo", "logo", kindLogo, `SELECT id FROM invoice WHERE tenant_id = $1 AND number LIKE 'SI-%'`},
+	{"invoices", "account_move", "logo", "logo", kindLogo, `SELECT id FROM account_move WHERE tenant_id = $1 AND number LIKE 'INV-%'`},
 	// Photo rows have no flag: the row itself is the carousel slide.
 	{"property", "property_management_photo", "picture", "", kindPhoto, `SELECT ph.id FROM property_management_photo ph
 		JOIN property_management p ON p.id = ph.property_management_id WHERE ph.tenant_id = $1 AND p.name LIKE 'Seed property %'`},

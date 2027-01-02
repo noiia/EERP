@@ -53,15 +53,34 @@ describe('DeleteDataButton', () => {
     expect(await screen.findByText('Tables deleted: crm_lead, crm_tag')).toBeInTheDocument()
   })
 
-  it('shows the scheduled chip', () => {
+  it('shows the scheduled chip as a warning status', () => {
     render(<DeleteDataButton {...base} purge={{ id: 'p', purge_at: '2026-12-20T00:00:00Z' }} />)
-    expect(screen.getByText(/Data deletion scheduled/)).toBeInTheDocument()
+    expect(screen.getByText(/Data deletion scheduled/).closest('.MuiChip-root')).toHaveClass(/MuiChip-colorWarning/)
     expect(screen.queryByRole('button')).not.toBeInTheDocument()
   })
 
-  it('shows the deleted chip', () => {
+  it('shows the deleted chip as a success status', () => {
     render(<DeleteDataButton {...base} dataPurgedAt="2026-12-01T00:00:00Z" />)
-    expect(screen.getByText('Data deleted')).toBeInTheDocument()
+    expect(screen.getByText('Data deleted').closest('.MuiChip-root')).toHaveClass(/MuiChip-colorSuccess/)
+  })
+
+  it('denies deletion for an active module: no dialog and no schedule', () => {
+    render(<DeleteDataButton {...base} active />)
+    fireEvent.click(screen.getByRole('button', { name: 'Delete data' }))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(scheduleMock).not.toHaveBeenCalled()
+  })
+
+  it('labels the confirmation dialog and cancelling does not schedule', async () => {
+    render(<DeleteDataButton {...base} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Delete data' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveAttribute('aria-labelledby', 'delete-data-dialog-title')
+    expect(document.getElementById('delete-data-dialog-title')).toHaveTextContent('Delete data')
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(scheduleMock).not.toHaveBeenCalled()
+    expect(refreshMock).not.toHaveBeenCalled()
   })
 
   it('shows an ErrorAlert when scheduling fails', async () => {
@@ -70,7 +89,8 @@ describe('DeleteDataButton', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Delete data' }))
     const buttons = await screen.findAllByRole('button', { name: 'Delete data' })
     fireEvent.click(buttons[buttons.length - 1])
-    expect(await screen.findByText('conflict')).toBeInTheDocument()
+    const failure = await screen.findByText('conflict')
+    expect(failure.closest('[role="dialog"]')).not.toBeNull()
     expect(refreshMock).not.toHaveBeenCalled()
   })
 })

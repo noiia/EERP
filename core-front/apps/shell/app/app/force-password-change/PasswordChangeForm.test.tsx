@@ -79,6 +79,34 @@ describe('PasswordChangeForm', () => {
   })
 })
 
+describe('PasswordChangeForm reveal', () => {
+  it('reveals and re-masks both password fields, keeping new-password autocomplete', () => {
+    render(<PasswordChangeForm profile={profile} />)
+    const fields = [
+      screen.getByLabelText(/^New password/) as HTMLInputElement,
+      screen.getByLabelText(/^Confirm new password/) as HTMLInputElement,
+    ]
+    for (const field of fields) {
+      expect(field.type).toBe('password')
+      expect(field.autocomplete).toBe('new-password')
+    }
+    const toggles = screen.getAllByRole('button', { name: 'Show password' })
+    expect(toggles).toHaveLength(2)
+    fireEvent.click(toggles[0])
+    expect(fields[0].type).toBe('text')
+    expect(fields[1].type).toBe('password')
+    fireEvent.click(screen.getAllByRole('button', { name: 'Hide password' })[0])
+    expect(fields[0].type).toBe('password')
+  })
+
+  it('disables the fields, not only the submit, when the profile is missing', () => {
+    render(<PasswordChangeForm profile={null} />)
+    expect(screen.getByLabelText(/^Email/)).toBeDisabled()
+    expect(screen.getByLabelText(/^New password/)).toBeDisabled()
+    expect(screen.getByLabelText(/^Confirm new password/)).toBeDisabled()
+  })
+})
+
 describe('PasswordChangeForm wizard', () => {
   it('explains why and shows the strength bar while typing', () => {
     render(<PasswordChangeForm profile={{ email: 'a@x.io' } as SelfUserProfile} />)

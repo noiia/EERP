@@ -2,6 +2,7 @@
 import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import Button from '@mui/material/Button'
+import CircularProgress from '@mui/material/CircularProgress'
 import Stack from '@mui/material/Stack'
 import Tooltip from '@mui/material/Tooltip'
 import { ErrorAlert, toApiError, serializeError, usePermission, useT, type SerializedError } from '@eerp/core-front'
@@ -43,6 +44,7 @@ export function ReloadButton({ name, type }: { name: string; type?: string }) {
           </Button>
         </span>
       </Tooltip>
+      {pending && <CircularProgress size={16} aria-label={t('Reload')} />}
       <ErrorAlert error={error} />
     </Stack>
   )

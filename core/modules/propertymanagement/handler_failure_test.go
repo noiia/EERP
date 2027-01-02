@@ -10,7 +10,7 @@ import (
 	"core/internal/company"
 	"core/internal/settings"
 	"core/internal/testdb"
-	"core/modules/sale"
+	"core/modules/accounting"
 	"core/modules/warehouse"
 	"core/orm"
 
@@ -43,12 +43,13 @@ func TestHandler_RefusalsAndDatabaseDown(t *testing.T) {
 	}
 	db := testdb.Closed(t).DB
 	h := NewHandler(
+		db,
 		orm.MustRepo[PropertyManagement](db),
 		orm.MustRepo[PropertyManagementEquipment](db),
 		orm.MustRepo[PropertyManagementEquipmentStatus](db),
 		orm.MustRepo[PropertyManagementBillingLine](db),
 		orm.MustRepo[PropertyManagementBillingLineTax](db),
-		orm.MustRepo[sale.SaleTax](db),
+		orm.MustRepo[accounting.AccountTax](db),
 		orm.MustRepo[PropertyManagementRentReceipt](db),
 		orm.MustRepo[PropertyManagementRentReceiptLine](db),
 		orm.MustRepo[warehouse.ProductUoms](db),

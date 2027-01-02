@@ -9,6 +9,7 @@ import (
 	"core/internal/devseed"
 	"core/internal/testdb"
 
+	_ "core/modules/accounting"
 	_ "core/modules/auth"
 	_ "core/modules/company"
 	_ "core/modules/contact"
@@ -26,8 +27,8 @@ import (
 var seededTables = []string{
 	"event_booking", "event_session", "event_availability", "event",
 	"property_management_rent_receipt_line", "property_management_rent_receipt", "property_management",
-	"sale_line_tax", "sale_line", "invoice", "quote_line_tax", "quote_line", "quote", "crm_tag", "tag", "crm", "contact",
-	"variant_tax", "product_variant", "product", "sale_tax", "graph_field", "app_settings", "company",
+	"account_payment", "account_move_line_tax", "account_move_line", "account_move", "quote_line_tax", "quote_line", "quote", "crm_tag", "tag", "crm", "contact",
+	"variant_tax", "product_variant", "product", "account_product_tax", "account_product_supplier_tax", "account_tax", "graph_field", "app_settings", "company",
 }
 
 // TestSeed runs the full-volume seed just over the graph threshold into a
@@ -35,7 +36,7 @@ var seededTables = []string{
 // that a second run is refused.
 func TestSeed(t *testing.T) {
 	app := testdb.Open(t)
-	testdb.MigrateModules(t, app, "auth", "company", "settings", "graphfield", "contact", "crm", "warehouse", "sale", "propertymanagement", "event")
+	testdb.MigrateModules(t, app, "auth", "company", "settings", "graphfield", "contact", "crm", "warehouse", "sale", "accounting", "propertymanagement", "event")
 	ctx := context.Background()
 	tenant := uuid.New()
 	t.Cleanup(func() {
@@ -58,18 +59,19 @@ func TestSeed(t *testing.T) {
 		created[r.Entity] += r.Created // event_booking comes in two steps (sessions, slots)
 	}
 	for entity, want := range map[string]int64{
-		"company": 3, "sale_tax": 6, "product": int64(n), "product_variant": int64(n), "contact": int64(n), "crm": int64(n),
-		"crm_tag": int64(n), "quote": int64(n), "quote_line": 2 * int64(n), "invoice": int64(n), "sale_line": 2 * int64(n),
+		"company": 3, "account_tax": 8, "product": int64(n), "product_variant": int64(n), "contact": int64(n), "crm": int64(n),
+		"crm_tag": int64(n), "quote": int64(n), "quote_line": 2 * int64(n), "account_move": 2 * int64(n), "account_move_line": 4 * int64(n),
+		"account_product_supplier_tax": int64(n),
 		"property_management": int64(n / 100), "property_management_rent_receipt": int64(n), "property_management_rent_receipt_line": int64(n),
-		"graph view: invoice": 8, "graph view: contact": 4,
+		"graph view: account_move": 8, "graph view: contact": 4,
 		"event": int64(n / 100), "event_session": int64(n / 10), "event_booking": int64(n),
 	} {
 		if created[entity] != want {
 			t.Errorf("%s: created %d, want %d", entity, created[entity], want)
 		}
 	}
-	if created["sale_line_tax"] == 0 {
-		t.Error("expected some sale lines to carry extra tax tags")
+	if created["account_move_line_tax"] == 0 {
+		t.Error("expected some move lines to carry extra tax tags")
 	}
 
 	one := func(sql string) float64 {
@@ -80,17 +82,43 @@ func TestSeed(t *testing.T) {
 		}
 		return v
 	}
-	// Invoice totals are the sum of their lines; a tagged line's total stacks
-	// its VAT, percentage tags and fixed amounts like sale.computeLineTotal.
-	if d := one(`SELECT coalesce(max(abs(i.total - s.tot)), 0) FROM invoice i
-		JOIN (SELECT invoice_id, sum(total) tot FROM sale_line WHERE tenant_id = $1 GROUP BY invoice_id) s ON s.invoice_id = i.id`); d > 0.01 {
-		t.Errorf("invoice total differs from its lines by %v", d)
+	// Move totals are the sum of their lines; a tagged line's total stacks
+	// its VAT, percentage tags and fixed amounts like accounting.ComputeLineTotal.
+	if d := one(`SELECT coalesce(max(abs(m.amount_total - s.tot)), 0) FROM account_move m
+		JOIN (SELECT move_id, sum(total) tot FROM account_move_line WHERE tenant_id = $1 GROUP BY move_id) s ON s.move_id = m.id`); d > 0.01 {
+		t.Errorf("move total differs from its lines by %v", d)
 	}
 	if d := one(`SELECT coalesce(max(abs(l.total - round((l.subtotal * (1 + x.rate) + x.fixed)::numeric, 2))), 0)
-		FROM sale_line l JOIN (SELECT slt.sale_line_id,
+		FROM account_move_line l JOIN (SELECT ml.move_line_id,
 			sum(CASE WHEN t.kind = 'fixed' THEN 0 ELSE t.rate END) rate, sum(CASE WHEN t.kind = 'fixed' THEN t.amount ELSE 0 END) fixed
-			FROM sale_line_tax slt JOIN sale_tax t ON t.id = slt.sale_tax_id WHERE slt.tenant_id = $1 GROUP BY 1) x ON x.sale_line_id = l.id`); d > 0.01 {
+			FROM account_move_line_tax ml JOIN account_tax t ON t.id = ml.tax_id WHERE ml.tenant_id = $1 GROUP BY 1) x ON x.move_line_id = l.id`); d > 0.01 {
 		t.Errorf("tagged line total off by %v", d)
+	}
+	// Seeded moves are posted, numbered and tied to a company: invoices
+	// (INV-, out_invoice) and bills (BILL-, in_invoice).
+	if d := one(`SELECT count(*) FROM account_move WHERE tenant_id = $1 AND (state <> 'posted' OR company_id IS NULL
+		OR (number LIKE 'INV-%' AND move_type <> 'out_invoice') OR (number LIKE 'BILL-%' AND move_type <> 'in_invoice')
+		OR (number NOT LIKE 'INV-%' AND number NOT LIKE 'BILL-%'))`); d != 0 {
+		t.Errorf("%v seeded moves are not posted INV-/BILL- moves with a company", d)
+	}
+	if d := one(`SELECT count(*) FROM account_move WHERE tenant_id = $1 AND number LIKE 'BILL-%'`); d != float64(n) {
+		t.Errorf("bills = %v, want %d", d, n)
+	}
+	// Bill lines carry only purchase taxes; every paid move has exactly one
+	// payment summing to its amount_paid, and unpaid moves have none.
+	if d := one(`SELECT count(*) FROM account_move_line_tax ml JOIN account_move_line l ON l.id = ml.move_line_id
+		JOIN account_move m ON m.id = l.move_id JOIN account_tax t ON t.id = ml.tax_id
+		WHERE m.tenant_id = $1 AND m.number LIKE 'BILL-%' AND t.type_tax_use <> 'purchase'`); d != 0 {
+		t.Errorf("%v bill line taxes are not purchase taxes", d)
+	}
+	if d := one(`SELECT coalesce(max(abs(m.amount_paid - coalesce(p.paid, 0))), 0) FROM account_move m
+		LEFT JOIN (SELECT move_id, sum(amount) paid FROM account_payment WHERE tenant_id = $1 GROUP BY move_id) p ON p.move_id = m.id
+		WHERE m.tenant_id = $1 AND (m.number LIKE 'INV-%' OR m.number LIKE 'BILL-%')`); d > 0.01 {
+		t.Errorf("payments do not sum to amount_paid (off by %v)", d)
+	}
+	if d := one(`SELECT count(*) FROM account_payment p JOIN account_move m ON m.id = p.move_id
+		WHERE p.tenant_id = $1 AND m.payment_state = 'not_paid'`); d != 0 {
+		t.Errorf("%v payments on not_paid moves", d)
 	}
 	if d := one(`SELECT coalesce(max(abs(total - subtotal - tax_amount)), 0) FROM quote WHERE tenant_id = $1`); d > 0.01 {
 		t.Errorf("quote total != subtotal + tax (off by %v)", d)
@@ -105,8 +133,8 @@ func TestSeed(t *testing.T) {
 	if got := one(`SELECT count(*) FROM graph_field WHERE tenant_id = $1`); got != 11 {
 		t.Errorf("calculated fields = %v, want 11", got)
 	}
-	if got := one(`SELECT avg(total) FROM invoice WHERE tenant_id = $1`); got <= 0 || math.IsNaN(got) {
-		t.Errorf("invoices have no totals: %v", got)
+	if got := one(`SELECT avg(amount_total) FROM account_move WHERE tenant_id = $1`); got <= 0 || math.IsNaN(got) {
+		t.Errorf("moves have no totals: %v", got)
 	}
 
 	// Events: seat counts match the bookings holding seats and never pass
@@ -139,7 +167,7 @@ func TestSeed(t *testing.T) {
 // seeds the rest, reusing the earlier rows instead of seeding them twice.
 func TestSeed_Groups(t *testing.T) {
 	app := testdb.Open(t)
-	testdb.MigrateModules(t, app, "auth", "company", "settings", "graphfield", "contact", "crm", "warehouse", "sale", "propertymanagement", "event")
+	testdb.MigrateModules(t, app, "auth", "company", "settings", "graphfield", "contact", "crm", "warehouse", "sale", "accounting", "propertymanagement", "event")
 	ctx := context.Background()
 	tenant := uuid.New()
 	t.Cleanup(func() {
@@ -163,21 +191,21 @@ func TestSeed_Groups(t *testing.T) {
 	if _, err := devseed.SeedWithProgress(ctx, app.DB, nil, tenant, n, []string{"crm"}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if count("crm") != n || count("contact") != n || count("invoice") != 0 || count("product") != 0 {
-		t.Fatalf("crm only: crm %d contact %d invoice %d product %d", count("crm"), count("contact"), count("invoice"), count("product"))
+	if count("crm") != n || count("contact") != n || count("account_move") != 0 || count("product") != 0 {
+		t.Fatalf("crm only: crm %d contact %d account_move %d product %d", count("crm"), count("contact"), count("account_move"), count("product"))
 	}
 
 	if _, err := devseed.SeedWithProgress(ctx, app.DB, nil, tenant, n, []string{"invoices"}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if count("invoice") != n || count("product") != n || count("contact") != n || count("quote") != 0 {
-		t.Fatalf("then invoices: invoice %d product %d contact %d (want no second batch) quote %d",
-			count("invoice"), count("product"), count("contact"), count("quote"))
+	if count("account_move") != 2*n || count("product") != n || count("contact") != n || count("quote") != 0 {
+		t.Fatalf("then invoices: account_move %d product %d contact %d (want no second batch) quote %d",
+			count("account_move"), count("product"), count("contact"), count("quote"))
 	}
 	var orphans int
-	_ = app.DB.QueryRow(ctx, `SELECT count(*) FROM invoice i WHERE i.tenant_id = $1 AND NOT EXISTS (SELECT 1 FROM contact c WHERE c.id = i.customer_id)`, tenant).Scan(&orphans)
+	_ = app.DB.QueryRow(ctx, `SELECT count(*) FROM account_move m WHERE m.tenant_id = $1 AND NOT EXISTS (SELECT 1 FROM contact c WHERE c.id = m.partner_id)`, tenant).Scan(&orphans)
 	if orphans != 0 {
-		t.Errorf("%d invoices point at no seeded contact", orphans)
+		t.Errorf("%d moves point at no seeded contact", orphans)
 	}
 
 	status, err := devseed.Groups(ctx, app.DB, tenant)
@@ -198,8 +226,8 @@ func TestSeed_Groups(t *testing.T) {
 	if _, err := devseed.SeedWithProgress(ctx, app.DB, nil, tenant, n, nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	if count("quote") != n || count("event_booking") != n || count("invoice") != n || count("crm") != n {
-		t.Errorf("rest: quote %d booking %d invoice %d crm %d", count("quote"), count("event_booking"), count("invoice"), count("crm"))
+	if count("quote") != n || count("event_booking") != n || count("account_move") != 2*n || count("crm") != n {
+		t.Errorf("rest: quote %d booking %d account_move %d crm %d", count("quote"), count("event_booking"), count("account_move"), count("crm"))
 	}
 	if _, err := devseed.SeedWithProgress(ctx, app.DB, nil, tenant, n, []string{"crm"}, nil); !errors.Is(err, devseed.ErrAlreadySeeded) {
 		t.Errorf("re-seeding a seeded group: %v, want ErrAlreadySeeded", err)

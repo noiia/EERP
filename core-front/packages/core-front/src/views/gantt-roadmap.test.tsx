@@ -50,6 +50,22 @@ describe('roadmap label slots', () => {
 })
 
 describe('GanttRoadmap', () => {
+  it('marks each milestone diamond with its status, not color alone', () => {
+    const now = new Date()
+    const day = (offset: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset)
+    render(
+      <GanttRoadmap
+        milestones={[
+          { id: 'done', name: 'Done', day: day(-2), reached: true },
+          { id: 'late', name: 'Late', day: day(-1), reached: false },
+          { id: 'next', name: 'Next', day: day(1), reached: false },
+        ]}
+      />,
+    )
+    expect(screen.getByTestId('gantt-roadmap-milestone-done')).toHaveAttribute('data-status', 'reached')
+    expect(screen.getByTestId('gantt-roadmap-milestone-late')).toHaveAttribute('data-status', 'late')
+    expect(screen.getByTestId('gantt-roadmap-milestone-next')).toHaveAttribute('data-status', 'upcoming')
+  })
   it('says so when there is no milestone', () => {
     render(<GanttRoadmap milestones={[]} />)
     expect(screen.getByText('No milestones yet.')).toBeInTheDocument()

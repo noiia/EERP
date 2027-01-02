@@ -75,13 +75,23 @@ export function RiskTrend({ risk }: { risk: MetricsRiskPoint[] }) {
 
   const tooltipAt = (j: number) => {
     const p = risk[j]!
-    const crit = p.max_criticity != null ? `Max criticity: ${format(p.max_criticity)}, ` : ''
+    const crit = p.max_criticity != null ? `${t('Max criticity')}: ${format(p.max_criticity)}, ` : ''
     return `${dayLabel(p.date, locale)} — ${crit}${BANDS.map((b) => `${t(b.label)}: ${format(p[b.id])}`).join(', ')}`
   }
 
   return (
     <Box sx={{ width: '100%' }}>
       <svg viewBox={`0 0 ${VIEW_W} ${HEIGHT}`} style={{ width: '100%', height: 'auto', display: 'block' }} role="img" aria-label={t('Risk trend')}>
+        <text
+          x={10}
+          y={(PAD.top + plotBottom) / 2}
+          transform={`rotate(-90 10 ${(PAD.top + plotBottom) / 2})`}
+          textAnchor="middle"
+          fontSize={11}
+          fill={palette.chrome.mutedInk}
+        >
+          {t('Risks')}
+        </text>
         {/* Left axis: the counts. */}
         {ticks.map((tick) => {
           const y = yFor(tick)
@@ -98,7 +108,7 @@ export function RiskTrend({ risk }: { risk: MetricsRiskPoint[] }) {
             labels sit inside the plot's right edge (no room for an outside
             gutter at the shared right padding). */}
         {critTicks.map((tick) => (
-          <text key={tick} x={VIEW_W - PAD.right - 2} y={yCrit(tick)} textAnchor="end" dominantBaseline="middle" fontSize={10} fill={palette.chrome.primaryInk} opacity={0.6}>
+          <text key={tick} x={VIEW_W - PAD.right - 2} y={yCrit(tick)} textAnchor="end" dominantBaseline="middle" fontSize={10} fill={palette.chrome.primaryInk}>
             {format(tick)}
           </text>
         ))}
@@ -130,7 +140,16 @@ export function RiskTrend({ risk }: { risk: MetricsRiskPoint[] }) {
           const x0 = Math.max(PAD.left, xFor(i) - colW / 2)
           return (
             <Tooltip key={x} title={tooltipAt(i)} followCursor disableInteractive enterDelay={0} leaveDelay={0}>
-              <rect data-rt-hit={x} x={x0} y={PAD.top} width={Math.min(colW, VIEW_W - PAD.right - x0)} height={Math.max(1, innerH)} fill="transparent" />
+              <rect
+                data-rt-hit={x}
+                x={x0}
+                y={PAD.top}
+                width={Math.min(colW, VIEW_W - PAD.right - x0)}
+                height={Math.max(1, innerH)}
+                fill="transparent"
+                tabIndex={0}
+                aria-label={tooltipAt(i)}
+              />
             </Tooltip>
           )
         })}
@@ -144,6 +163,15 @@ export function RiskTrend({ risk }: { risk: MetricsRiskPoint[] }) {
             </Typography>
           </Stack>
         ))}
+        <Stack direction="row" spacing={0.5} sx={{ alignItems: 'center' }}>
+          <svg width={16} height={10} aria-hidden style={{ flexShrink: 0 }}>
+            <line x1={0} y1={5} x2={16} y2={5} stroke={palette.chrome.primaryInk} strokeWidth={2} strokeLinecap="round" />
+            <circle cx={8} cy={5} r={3} fill={palette.chrome.primaryInk} />
+          </svg>
+          <Typography variant="caption" noWrap color="text.secondary">
+            {t('Max criticity')}
+          </Typography>
+        </Stack>
       </Stack>
     </Box>
   )

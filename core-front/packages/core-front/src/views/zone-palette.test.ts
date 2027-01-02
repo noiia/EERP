@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { erpColors } from './tokens'
 import { contrastRatio, readableZoneColor, ZONE_PALETTE, ZONE_TEXT, ZONE_TOKEN_LABELS, zoneHex } from './zone-palette'
 
 describe('zone palette', () => {
@@ -21,6 +22,15 @@ describe('zone palette', () => {
     expect(contrastRatio('#ffffff', '#000000')).toBeCloseTo(21)
     expect(contrastRatio('#000000', '#FFFFFF')).toBeCloseTo(21)
     expect(contrastRatio('#777777', '#777777')).toBeCloseTo(1)
+  })
+
+  it('keeps categorical pastels apart from workflow semantic colors', () => {
+    const semantic = new Set(
+      (Object.values(erpColors) as Record<string, string>[])
+        .flatMap((roles) => [roles.primary, roles.info, roles.success, roles.warning, roles.error, roles.focus])
+        .map((c) => c.toLowerCase()),
+    )
+    for (const hex of Object.values(ZONE_PALETTE)) expect(semantic.has(hex.toLowerCase())).toBe(false)
   })
 
   it('accepts only light custom hex colors', () => {

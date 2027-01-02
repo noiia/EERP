@@ -1,5 +1,5 @@
 'use client'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import Button from '@mui/material/Button'
 import Checkbox from '@mui/material/Checkbox'
 import FormControlLabel from '@mui/material/FormControlLabel'
@@ -21,6 +21,7 @@ export default function PasswordPolicyForm({ initial }: { initial: PasswordPolic
   const t = useT()
   const [p, setP] = useState(initial)
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
+  const minLengthRef = useRef<HTMLInputElement>(null)
 
   async function save() {
     const res = await savePasswordPolicy(p)
@@ -29,17 +30,21 @@ export default function PasswordPolicyForm({ initial }: { initial: PasswordPolic
         ? { ok: true, text: t('Saved.') }
         : { ok: false, text: res.message || t('Could not save.') },
     )
+    // A rejected policy leaves the user at the first fixable field (the
+    // minimum length), not at the Save button (DESIGN.md Forms and validation).
+    if (!res.ok) minLengthRef.current?.focus()
   }
 
   return (
-    <Stack spacing={2}>
+    <Stack spacing={2} sx={{ maxWidth: 720, width: '100%' }}>
       <Typography variant="h6">{t('Password policy')}</Typography>
-      <Typography variant="body2" color="text.secondary">
+      <Typography variant="body2" color="text.secondary" sx={{ maxWidth: '70ch', overflowWrap: 'anywhere' }}>
         {t(
           'Applies when a password is set (new accounts, password changes); existing passwords keep working.',
         )}
       </Typography>
       <TextField
+        inputRef={minLengthRef}
         id="password-policy-min"
         label={t('Minimum length')}
         type="number"

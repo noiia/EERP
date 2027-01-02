@@ -42,7 +42,17 @@ export function useAutoHideHeader(pinned: boolean) {
       setPointed(true)
     }, []),
     scheduleHide: useCallback(() => hideAfter(HIDE_AFTER_LEAVE_MS), [hideAfter]),
-    toggle: useCallback(() => setToggled((v) => !v), []),
+    // The chevron must hide even while the pointer is over the bar or it holds
+    // focus: hiding clears those too, so a click while hovering/focused
+    // reliably hides and the next click re-reveals.
+    toggle: useCallback(() => {
+      const hide = pinned || pointed || toggled || focused
+      setToggled(!hide)
+      if (hide) {
+        setPointed(false)
+        setFocused(false)
+      }
+    }, [pinned, pointed, toggled, focused]),
     focusProps: {
       onFocus: useCallback(() => setFocused(true), []),
       onBlur: useCallback((e: FocusEvent<HTMLElement>) => {

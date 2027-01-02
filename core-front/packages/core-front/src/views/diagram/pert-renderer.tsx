@@ -31,7 +31,7 @@ type DependencyValue = { type: string; lag: number; manual?: boolean }
 import { useRelationLabels } from '../use-relation-labels'
 import type { EntityActions, HasId } from '../stores'
 import { layoutPert, layoutRectangle } from './auto-layout'
-import { DiagramCanvas, DiagramCapNotice, DiagramLoading, useDiagramRecords, type DiagramRegion } from './diagram-canvas'
+import { DIAGRAM_DIM_OPACITY, DiagramCanvas, DiagramCapNotice, DiagramLoading, useDiagramRecords, type DiagramRegion } from './diagram-canvas'
 import { ToolButton } from './toolbar'
 import { ExchangeMenu } from '../exchange/exchange-menu'
 import { useUndoHistory } from './history'
@@ -114,7 +114,7 @@ export function PertRenderer<T extends HasId>({
   const theme = useTheme()
   // Every color, width and opacity below comes from the PERT encodings the legend lists.
   const plainLink = markOf(PERT, 'pert.link', theme)
-  const closedOpacity = markOf(PERT, 'pert.closed', theme).opacity
+  const closedMark = markOf(PERT, 'pert.closed', theme)
   const { format } = useNumberFormat()
   const dateFormat = useFormatStore((s) => s.dateFormat)
   const ops = useRelationOps()
@@ -288,9 +288,10 @@ export function PertRenderer<T extends HasId>({
       relationLabel,
       onRemove: () => setDrawn(id, false),
       badges:
-        local?.noEstimate || crit === 'critical' || crit === 'near' ? (
+        local?.noEstimate || closed || crit === 'critical' || crit === 'near' ? (
           <>
             {local?.noEstimate ? <Chip size="small" color="warning" label={t('No estimate')} /> : null}
+            {closed ? <Chip size="small" label={t('Closed')} /> : null}
             <CriticalityBadge criticality={crit} />
           </>
         ) : undefined,
@@ -311,8 +312,14 @@ export function PertRenderer<T extends HasId>({
       data,
       className: [crit === 'critical' && 'critical', crit === 'near' && 'near-critical', closed && 'closed'].filter(Boolean).join(' ') || undefined,
       style: {
-        ...(mark ? { outline: `${mark.width}px ${mark.dash ? 'dashed' : 'solid'} ${mark.outline}`, borderRadius: 4 } : {}),
-        ...(closed || dimmed ? { opacity: dimmed ? DIM_OPACITY : closedOpacity } : {}),
+        ...(mark
+          ? { outline: `${mark.width}px ${mark.dash ? 'dashed' : 'solid'} ${mark.outline}`, borderRadius: 4 }
+          : closed && closedMark.outline
+            ? { outline: `${closedMark.width ?? 1}px ${closedMark.dash ? 'dashed' : 'solid'} ${closedMark.outline}`, borderRadius: 4 }
+            : {}),
+        // Closed is a legend encoding at the readable dim (0.85, not 0.5); its chip and
+        // dashed outline keep it distinct from a dimmed off-path box at the same opacity.
+        ...(closed || dimmed ? { opacity: dimmed ? DIAGRAM_DIM_OPACITY : closedMark.opacity } : {}),
       },
     }
   })
@@ -337,7 +344,8 @@ export function PertRenderer<T extends HasId>({
           stroke: m.color,
           strokeWidth: m.width,
           ...(m.dash ? { strokeDasharray: '6 4' } : {}),
-          ...(criticalDim && lc === 'normal' ? { opacity: DIM_OPACITY } : {}),
+          // A labeled edge carries text: keep its label at the readable dim.
+          ...(criticalDim && lc === 'normal' ? { opacity: text ? DIAGRAM_DIM_OPACITY : DIM_OPACITY } : {}),
         },
       }
     })

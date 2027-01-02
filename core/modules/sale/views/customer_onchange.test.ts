@@ -18,7 +18,7 @@ describe('Customer on_change', () => {
     expect(action).not.toHaveBeenCalled()
   })
 
-  it.each(['quote', 'invoice'])('%s fires it on the Customer only', (entity) => {
-    expect(behaviorRegistry.onChangeFor(entity).map((h) => h.onChange)).toEqual([['customer_id']])
+  it('quote fires it on the Customer only', () => {
+    expect(behaviorRegistry.onChangeFor('quote').map((h) => h.onChange)).toEqual([['customer_id']])
   })
 })

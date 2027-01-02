@@ -23,8 +23,47 @@ type Diff struct{ Missing, Changed, Extra, NotValid []string }
 // (an old database may carry search indexes or columns a fresh one lacks).
 func (d Diff) Failed() bool { return len(d.Missing)+len(d.Changed) > 0 }
 
+// legacyRenames are the tables accounting.MigrateLegacySale renames on an
+// upgrade: an upgraded database carries them as legacy_*, a fresh reference
+// database still carries the original names. The rename is intentional, so
+// the diff compares under the original names instead of reporting every
+// column as missing.
+var legacyRenames = map[string]string{
+	"legacy_invoice":           "invoice",
+	"legacy_sale_line":         "sale_line",
+	"legacy_sale_line_tax":     "sale_line_tax",
+	"legacy_invoice_recipient": "invoice_recipient",
+	"legacy_sale_tax":          "sale_tax",
+	"legacy_product_tax":       "product_tax",
+}
+
+// normalizeLegacy maps an upgraded schema's legacy_* tables back to their
+// original names, in keys (column:/constraint:/trigger:) and in index
+// definitions, so it can be compared with a fresh reference schema.
+func normalizeLegacy(got Schema) Schema {
+	out := make(Schema, len(got))
+	for k, v := range got {
+		for legacy, orig := range legacyRenames {
+			for _, prefix := range []string{"column:", "constraint:", "trigger:"} {
+				if rest, ok := strings.CutPrefix(k, prefix); ok {
+					if name, _, cut := strings.Cut(rest, "."); cut && name == legacy {
+						k = prefix + orig + rest[len(name):]
+					}
+				}
+			}
+			v = strings.ReplaceAll(v, "ON "+legacy, "ON "+orig)
+			v = strings.ReplaceAll(v, "ON ONLY "+legacy, "ON ONLY "+orig)
+			v = strings.ReplaceAll(v, "ON public."+legacy, "ON public."+orig)
+			v = strings.ReplaceAll(v, "ON ONLY public."+legacy, "ON ONLY public."+orig)
+		}
+		out[k] = v
+	}
+	return out
+}
+
 // DiffSchemas compares an upgraded schema (got) with a fresh reference (ref).
 func DiffSchemas(ref, got Schema) Diff {
+	got = normalizeLegacy(got)
 	var d Diff
 	for k, g := range got {
 		if c, ok := strings.CutPrefix(k, notValidPrefix); ok {

@@ -19,6 +19,9 @@ import FilesPage from './[id]/files/page'
 import SharedPage from './shared/page'
 import DirectChannelPage from './direct/[channel]/page'
 import LinkPage from './links/[token]/page'
+import TeamTodoPage from './[id]/todo/[list]/page'
+import TodoListsPage from './todo/page'
+import PersonalTodoPage from './todo/[list]/page'
 import { render, screen } from '@testing-library/react'
 
 describe('teams pages', () => {
@@ -93,6 +96,16 @@ describe('teams pages', () => {
     render(await LinkPage({ params: Promise.resolve({ token: 'abc' }) }))
     expect(screen.getByText('This link has expired, been revoked, or does not exist.')).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Download file' })).toBeNull()
+  })
+
+  it('both to-do scopes keep their auth and module gates, drawing nothing themselves', async () => {
+    await expect(TeamTodoPage({ params: Promise.resolve({ id: 't1', list: 'l1' }) })).resolves.toBeNull()
+    await expect(TodoListsPage()).resolves.toBeNull()
+    await expect(PersonalTodoPage({ params: Promise.resolve({ list: 'l2' }) })).resolves.toBeNull()
+    active.mockResolvedValue(new Set())
+    await expect(TeamTodoPage({ params: Promise.resolve({ id: 't1', list: 'l1' }) })).rejects.toThrow('NOT_FOUND')
+    await expect(TodoListsPage()).rejects.toThrow('NOT_FOUND')
+    await expect(PersonalTodoPage({ params: Promise.resolve({ list: 'l2' }) })).rejects.toThrow('NOT_FOUND')
   })
 
   it('a download link page is a 404 while the module is inactive', async () => {

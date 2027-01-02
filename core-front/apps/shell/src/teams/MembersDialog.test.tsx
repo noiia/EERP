@@ -36,6 +36,19 @@ describe('MembersDialog', () => {
     expect(onChanged).toHaveBeenCalled()
   })
 
+  it('shows a localized member count and keeps a refused add inside the dialog', async () => {
+    addMember.mockRejectedValueOnce(new Error('Already a member.'))
+    open()
+    expect(await screen.findByText('1 member')).toBeInTheDocument()
+    const input = screen.getByRole('combobox', { name: /add a person/i })
+    fireEvent.mouseDown(input)
+    fireEvent.change(input, { target: { value: 'b' } })
+    fireEvent.click(await screen.findByRole('option', { name: /Bob/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^add$/i }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Already a member.')
+    expect(onChanged).not.toHaveBeenCalled()
+  })
+
   it('changes a role and removes a member', async () => {
     open()
     const row = screen.getByRole('listitem', { name: 'Alice' })

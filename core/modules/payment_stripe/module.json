@@ -3,6 +3,7 @@
     "type": "go",
     "name": "payment_stripe",
     "display_name": "Stripe payments",
+    "menu_icon": "credit-card",
     "version": "0.0.1",
     "author": "",
     "description": "Online card payment through Stripe Checkout (event bookings)",

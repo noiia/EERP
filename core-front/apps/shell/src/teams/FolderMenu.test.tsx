@@ -41,6 +41,13 @@ describe('FolderMenu', () => {
   }
   const items = () => screen.getAllByRole('menuitem').map((i) => i.textContent)
 
+  it('opens from an icon button, not a text glyph', () => {
+    render(<FolderMenu teamId="t1" folder={folder} role="owner" channels={channels} members={members} onChanged={onChanged} onAccessSaved={vi.fn()} />)
+    const button = screen.getByRole('button', { name: 'Folder options Docs' })
+    expect(button.querySelector('svg')).not.toBeNull()
+    expect(button.textContent).toBe('')
+  })
+
   it('follows the role: owners get everything, guests only download', () => {
     open('owner')
     expect(items()).toEqual(['New subfolder', 'Download', 'Rename', 'Move', 'Manage access', 'Delete'])

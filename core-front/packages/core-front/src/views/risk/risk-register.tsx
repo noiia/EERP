@@ -45,8 +45,9 @@ export function RiskRegister({ rows, categories, responsible, onOpen, heat = fal
           <Box component="li" key={r.id}>
             <ButtonBase
               component="div"
+              aria-label={`${r.name} (${dash(r.criticity)})`}
               onClick={() => onOpen(r.id)}
-              sx={{ width: '100%', minHeight: 40, p: 1.5, border: 1, borderColor: 'divider', borderRadius: 1, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, textAlign: 'left', bgcolor: heat ? heatBg(colors[i]) : undefined }}
+              sx={{ width: '100%', minHeight: 48, p: 1.5, border: 1, borderColor: 'divider', borderRadius: 1, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, textAlign: 'left', bgcolor: heat ? heatBg(colors[i]) : undefined }}
             >
               <Box sx={{ minWidth: 0 }}>
                 <Box sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{r.name}</Box>
@@ -63,11 +64,29 @@ export function RiskRegister({ rows, categories, responsible, onOpen, heat = fal
     <TableContainer>
       <Table size="small">
         <TableHead>
-          <TableRow>{table.heads.map((h) => <TableCell key={h}>{h}</TableCell>)}</TableRow>
+          <TableRow>{table.heads.map((h) => <TableCell key={h} scope="col">{h}</TableCell>)}</TableRow>
         </TableHead>
         <TableBody>
           {rows.map((r, i) => (
-            <TableRow key={r.id} hover data-heat={heat ? (colors[i]?.join(',') ?? '') : undefined} sx={{ cursor: 'pointer', bgcolor: heat ? heatBg(colors[i]) : undefined }} onClick={() => onOpen(r.id)}>
+            <TableRow
+              key={r.id}
+              hover
+              data-heat={heat ? (colors[i]?.join(',') ?? '') : undefined}
+              tabIndex={0}
+              aria-label={r.name}
+              sx={(th) => ({
+                cursor: 'pointer',
+                bgcolor: heat ? heatBg(colors[i]) : undefined,
+                '&:focus-visible': { outline: `2px solid ${th.erp?.focus ?? th.palette.primary.main}`, outlineOffset: -2 },
+              })}
+              onClick={() => onOpen(r.id)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault()
+                  onOpen(r.id)
+                }
+              }}
+            >
               {table.rows[i].map((v, j) => <TableCell key={j}>{dash(v)}</TableCell>)}
             </TableRow>
           ))}

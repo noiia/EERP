@@ -5,63 +5,71 @@ import { motion, useUiStore } from '@eerp/core-front'
 
 // The ERP's pretty/performance switch (Settings → Global settings). Mounted only by
 // the ERP layout, so these global rules exist only while an /app page is open — the
-// public site never sees them. Global (not a wrapper's sx) on purpose: menus,
-// dialogs and popovers portal to <body>, outside any ERP wrapper element.
+// public site, the editor canvas's SiteTheme and /print never see them. Global
+// (not a wrapper's sx) on purpose: menus, dialogs and popovers portal to <body>,
+// outside any ERP wrapper element. Every selector is therefore scoped to the ERP
+// page (.erp-page) or to an overlay portal root, so portal styling cannot leak
+// into SiteTheme or report CSS that shares the document.
 
-const ease = motion.easing
-const enter = motion.easingEnter
-const soft = '0 2px 8px -2px rgba(15,23,42,0.10), 0 1px 3px rgba(15,23,42,0.06)'
-const lifted = '0 10px 24px -6px rgba(15,23,42,0.18), 0 4px 10px -4px rgba(15,23,42,0.10)'
-const floating = '0 24px 48px -12px rgba(15,23,42,0.28)'
+// ERP roots whose surfaces these rules own: the page, the top bar and the
+// overlay portal roots (menus, dialogs, popovers portal to <body>). Wrapped in
+// :is(...) so descendant combinators bind to every root, never just the last.
+const ERP_SCOPE =
+  ':is(.erp-page, .MuiAppBar-root, .MuiDialog-root, .MuiDrawer-root, .MuiPopover-root, .MuiMenu-root, .MuiModal-root, .MuiSnackbar-root)'
 
-// Entrance keyframes only set their START: with `backwards` fill the element ends on
-// its own styles (e.g. a muted log entry's 0.72 opacity), never on a forced keyframe.
+// Pretty (DESIGN.md Motion): 120 ms foreground/fill state transitions plus
+// GPU-composited tactile press, subtle tile/icon hover growth, smooth accordion
+// chevron rotation, and a single-shot bell nudge. Transform and keyframe rules
+// live under prefers-reduced-motion: no-preference; no entrance keyframes,
+// stagger, infinite pulse, hover displacement or shadows.
 const pretty = {
-  '@keyframes erp-enter': { from: { opacity: 0, transform: 'translateY(8px)' } },
-  '@keyframes erp-rise': { from: { opacity: 0, transform: 'translateY(4px)' } },
-  '@keyframes erp-pop': { from: { opacity: 0, transform: 'scale(0.94)' } },
-  '@keyframes erp-fade': { from: { opacity: 0 } },
-  // Each page's content eases in on navigation (the ERP layout's content box), its
-  // first blocks one after another so the page assembles rather than blinks in.
-  '.erp-page > *': { animation: `erp-enter ${motion.duration.page}ms ${enter} backwards` },
-  '.erp-page > *:nth-of-type(2)': { animationDelay: '50ms' },
-  '.erp-page > *:nth-of-type(3)': { animationDelay: '100ms' },
-  '.erp-page > *:nth-of-type(n + 4)': { animationDelay: '150ms' },
-  // Objects appearing inside a page: cards, chips, list rows, graph tiles, feed entries.
-  '.erp-appear': { animation: `erp-rise ${motion.duration.enter}ms ${enter} backwards` },
-  '.MuiChip-root': { animation: `erp-pop ${motion.duration.standard}ms ${enter} backwards` },
-  '.MuiDataGrid-row': { animation: `erp-fade ${motion.duration.standard}ms ${enter} backwards` },
-  // The grid item itself is positioned with a transform by react-grid-layout, so the
-  // tile inside it is what scales in.
-  '.react-grid-item > *': { animation: `erp-pop ${motion.duration.enter}ms ${enter} backwards` },
-  // The bell's "something new" dot (NotificationBell): a slow pulse until opened.
-  '@keyframes erp-breathe': {
-    '0%, 100%': { transform: 'scale(1)', opacity: 1 },
-    '50%': { transform: 'scale(1.6)', opacity: 0.45 },
+  '@keyframes erp-bell-nudge': {
+    '0%': { transform: 'rotate(0deg)' },
+    '25%': { transform: 'rotate(10deg)' },
+    '55%': { transform: 'rotate(-8deg)' },
+    '80%': { transform: 'rotate(4deg)' },
+    '100%': { transform: 'rotate(0deg)' },
   },
-  '.erp-breathe': { animation: `erp-breathe 1.8s ${ease} infinite` },
-  '.MuiAppBar-root': { boxShadow: soft },
-  '.MuiCard-root, .MuiPaper-outlined': {
-    boxShadow: soft,
-    transition: `box-shadow 200ms ${ease}`,
+  [`${ERP_SCOPE} :is(.MuiButton-root, .MuiTableRow-root, .MuiListItemButton-root, .MuiMenuItem-root, .MuiChip-root, .MuiTab-root)`]: {
+    transition: `background-color ${motion.duration.state}ms ${motion.easing}, color ${motion.duration.state}ms ${motion.easing}, border-color ${motion.duration.state}ms ${motion.easing}`,
   },
-  '.MuiCard-root:hover': { boxShadow: lifted },
-  '.MuiButton-root': {
-    transition: `background-color 150ms ${ease}, box-shadow 150ms ${ease}, transform 150ms ${ease}`,
-  },
-  '.MuiButton-contained:hover': { boxShadow: soft, transform: 'translateY(-1px)' },
-  '.MuiButton-root:active': { transform: 'none' },
-  '.MuiPopover-paper, .MuiMenu-paper, .MuiAutocomplete-paper': { boxShadow: lifted },
-  '.MuiDialog-paper': { boxShadow: floating },
-  '.MuiTableRow-root, .MuiListItemButton-root, .MuiMenuItem-root, .MuiChip-root, .MuiTab-root': {
-    transition: `background-color 150ms ${ease}, color 150ms ${ease}`,
+  '@media (prefers-reduced-motion: no-preference)': {
+    [`${ERP_SCOPE} :is(.MuiButton-root, .MuiIconButton-root, .MuiChip-root, .erp-launcher-tile, .erp-hub-tile)`]: {
+      transition: `background-color ${motion.duration.state}ms ${motion.easing}, color ${motion.duration.state}ms ${motion.easing}, border-color ${motion.duration.state}ms ${motion.easing}, transform ${motion.duration.press}ms ${motion.easingSnappy}`,
+    },
+    [`${ERP_SCOPE} :is(.MuiButton-root, .MuiIconButton-root, .MuiChip-root, .erp-launcher-tile, .erp-hub-tile):active:not(:disabled):not(.Mui-disabled)`]: {
+      transform: 'scale(0.97)',
+    },
+    [`${ERP_SCOPE} :is(.erp-launcher-tile, .erp-hub-tile) .erp-tile-icon`]: {
+      transition: `transform ${motion.duration.enter}ms ${motion.easingSnappy}`,
+    },
+    [`${ERP_SCOPE} .erp-launcher-tile:hover .erp-tile-icon, ${ERP_SCOPE} .erp-hub-tile:hover .erp-tile-icon`]: {
+      transform: 'scale(1.08)',
+    },
+    [`${ERP_SCOPE} .MuiIconButton-root svg`]: {
+      transition: `transform ${motion.duration.enter}ms ${motion.easingSnappy}`,
+    },
+    [`${ERP_SCOPE} .MuiIconButton-root:hover:not(:disabled):not(.Mui-disabled) svg`]: {
+      transform: 'scale(1.06)',
+    },
+    [`${ERP_SCOPE} .MuiAccordionSummary-expandIconWrapper`]: {
+      transition: `transform 200ms ${motion.easingSnappy}`,
+    },
+    [`${ERP_SCOPE} .erp-bell-has-new`]: {
+      animationName: 'erp-bell-nudge',
+      animationDuration: '360ms',
+      animationTimingFunction: motion.easingSnappy,
+      animationIterationCount: '1',
+      transformOrigin: 'top center',
+    },
   },
 }
 
 const performance = (theme: Theme) => ({
   // Same collapse as the theme's prefers-reduced-motion rule (0.01ms, not none, so
-  // anything waiting on transitionend/animationend still gets it).
-  '*, *::before, *::after': {
+  // anything waiting on transitionend/animationend still gets it), scoped to ERP
+  // surfaces and overlay portals rather than the whole document.
+  [`${ERP_SCOPE} *, ${ERP_SCOPE} *::before, ${ERP_SCOPE} *::after`]: {
     animationDuration: '0.01ms !important',
     animationIterationCount: '1 !important',
     transitionDuration: '0.01ms !important',
@@ -69,14 +77,14 @@ const performance = (theme: Theme) => ({
     scrollBehavior: 'auto !important',
   },
   // Focused buttons keep their focus-ring shadow (WCAG 2.4.7).
-  '.MuiPaper-root, .MuiAppBar-root, .MuiButton-root:not(.Mui-focusVisible), .MuiFab-root:not(.Mui-focusVisible)': {
+  [`${ERP_SCOPE} .MuiPaper-root, .MuiAppBar-root, ${ERP_SCOPE} .MuiButton-root:not(.Mui-focusVisible), ${ERP_SCOPE} .MuiFab-root:not(.Mui-focusVisible)`]: {
     boxShadow: 'none !important',
   },
   // Without shadows, floating surfaces need an edge to stand off the page.
-  '.MuiPopover-paper, .MuiDialog-paper, .MuiDrawer-paper, .MuiSnackbarContent-root': {
+  [`${ERP_SCOPE} :is(.MuiPopover-paper, .MuiMenu-paper, .MuiDialog-paper, .MuiDrawer-paper, .MuiSnackbarContent-root)`]: {
     border: `1px solid ${theme.palette.divider}`,
   },
-  '.MuiTouchRipple-root': { display: 'none' },
+  [`${ERP_SCOPE} .MuiTouchRipple-root`]: { display: 'none' },
 })
 
 export function ErpUiStyle() {

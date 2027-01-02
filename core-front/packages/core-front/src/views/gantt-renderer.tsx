@@ -15,7 +15,6 @@ import Menu from '@mui/material/Menu'
 import MenuItem from '@mui/material/MenuItem'
 import Popover from '@mui/material/Popover'
 import Select from '@mui/material/Select'
-import Slider from '@mui/material/Slider'
 import Stack from '@mui/material/Stack'
 import ToggleButton from '@mui/material/ToggleButton'
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup'
@@ -379,13 +378,6 @@ export function GanttRenderer<T extends HasId>({
   const [exportSpan, setExportSpan] = useState<{ first: Date; last: Date } | null>(null)
   const range = exportSpan ? spanRange(zoom, exportSpan.first, exportSpan.last) : viewRange(zoom, anchor, phone)
   const totalDays = dayDiff(range.end, range.start)
-  // The slider spans one view either side of its base; moving out of that (Today, Previous…) recenters it.
-  const [sliderBase, setSliderBase] = useState(range.start)
-  let sliderValue = dayDiff(range.start, sliderBase)
-  if (!exportSpan && Math.abs(sliderValue) > totalDays) {
-    setSliderBase(range.start)
-    sliderValue = 0
-  }
   const fromIso = isoDate(range.start)
   const untilIso = isoDate(range.end)
 
@@ -1180,6 +1172,30 @@ export function GanttRenderer<T extends HasId>({
               />
             ))
           : null}
+        {/* A text cue on wide bars: the dates, not the fill alone, say when it
+            runs. Narrow bars keep the accessible name instead, and custom
+            color stripes stay text-free so the dates stay readable. */}
+        {right - left >= Math.max(3, Math.ceil(totalDays * 0.12)) && !colors.get(record.id) ? (
+          <Typography
+            variant="caption"
+            aria-hidden
+            sx={{
+              position: 'absolute',
+              left: 6,
+              top: '50%',
+              transform: 'translateY(-50%)',
+              maxWidth: 'calc(100% - 12px)',
+              overflow: 'hidden',
+              whiteSpace: 'nowrap',
+              textOverflow: 'ellipsis',
+              color: 'primary.contrastText',
+              fontWeight: 600,
+              pointerEvents: 'none',
+            }}
+          >
+            {addDays(range.start, bs).toLocaleDateString()} – {addDays(range.start, be).toLocaleDateString()}
+          </Typography>
+        ) : null}
       </Box>
     )
   }
@@ -1633,9 +1649,9 @@ export function GanttRenderer<T extends HasId>({
                 <Typography
                   key={c.getTime()}
                   variant="caption"
-                  color="text.secondary"
+                  color="text.primary"
                   noWrap
-                  sx={{ position: 'absolute', top: 0, pl: 0.5 }}
+                  sx={{ position: 'absolute', top: 0, pl: 0.5, fontWeight: 600 }}
                   style={{ left: pct(dayDiff(c, range.start)) }}
                 >
                   {columnLabel(zoom, c)}
@@ -1692,6 +1708,7 @@ export function GanttRenderer<T extends HasId>({
                         title={text}
                         aria-label={`${t('Milestone')} ${text}`}
                         data-testid={`gantt-milestone-${m.id}`}
+                        data-status={m.reached ? 'reached' : late ? 'late' : 'upcoming'}
                         onPointerDown={(ev: React.PointerEvent) => ev.stopPropagation()}
                         onClick={() => {
                           if (milestones?.formPath) router.push(erpPath(milestones.formPath.replace(':id', m.id)))
@@ -1715,17 +1732,15 @@ export function GanttRenderer<T extends HasId>({
                 </Box>
               </>
             ) : null}
-            {rows.length > 0 ? (
-              <Box
-                data-testid="gantt-grid-lines"
-                aria-hidden
-                sx={{ gridColumn: 2, gridRow: `2 / span ${rows.length + msRow}`, position: 'relative', pointerEvents: 'none' }}
-              >
-                {gridLines(zoom, range.start, totalDays).map((d) => (
-                  <Box key={d} sx={{ position: 'absolute', top: 0, bottom: 0, width: '1px', bgcolor: 'divider' }} style={{ left: pct(d) }} />
-                ))}
-              </Box>
-            ) : null}
+            <Box
+              data-testid="gantt-grid-lines"
+              aria-hidden
+              sx={{ gridColumn: 2, gridRow: `2 / span ${Math.max(1, rows.length + msRow)}`, position: 'relative', pointerEvents: 'none', zIndex: 0, ...(rows.length === 0 ? { minHeight: ROW_H } : {}) }}
+            >
+              {gridLines(zoom, range.start, totalDays).map((d) => (
+                <Box key={d} sx={{ position: 'absolute', top: 0, bottom: 0, width: '1px', bgcolor: 'divider' }} style={{ left: pct(d) }} />
+              ))}
+            </Box>
             {rows.map((row, i) => (
               <Box key={row.record.id} data-testid={`gantt-row-${row.record.id}`} sx={{ display: 'contents' }}>
                 <Box sx={{ gridColumn: 1, gridRow: i + 2 + msRow, display: 'flex', alignItems: 'center', minWidth: 0, pl: tree[i].depth * (phone ? 0.75 : 1.5) }}>
@@ -1891,20 +1906,6 @@ export function GanttRenderer<T extends HasId>({
             ) : null}
           </Box>
           </LegendFrame>
-          <Box sx={{ display: 'grid', gridTemplateColumns: phone ? '88px minmax(0, 1fr)' : 'minmax(96px, 200px) minmax(0, 1fr)', px: 1 }}>
-            <Slider
-              size="small"
-              aria-label={t('Timeline position')}
-              min={-totalDays}
-              max={totalDays}
-              value={sliderValue}
-              track={false}
-              valueLabelDisplay="auto"
-              valueLabelFormat={(v) => addDays(sliderBase, v).toLocaleDateString()}
-              onChange={(_e, v) => setAnchor(addDays(sliderBase, v as number))}
-              sx={{ gridColumn: 2 }}
-            />
-          </Box>
         </Box>
 
         {wizard?.mode === 'edit' ? (

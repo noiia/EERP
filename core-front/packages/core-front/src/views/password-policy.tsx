@@ -97,10 +97,27 @@ export function PasswordRules({ policy, password }: { policy: PasswordPolicy; pa
             <FontAwesomeIcon
               icon={byPrefixAndName.fas[met ? 'check' : 'xmark']}
               size="xs"
+              aria-hidden="true"
               color={met ? 'var(--mui-palette-success-main)' : 'var(--mui-palette-text-secondary)'}
             />
             <Typography variant="caption" color={met ? 'success.main' : 'text.secondary'}>
               {passwordRuleLabel(t, policy, code)}
+              <Box
+                component="span"
+                sx={{
+                  position: 'absolute',
+                  width: 1,
+                  height: 1,
+                  margin: -1,
+                  padding: 0,
+                  overflow: 'hidden',
+                  clip: 'rect(0, 0, 0, 0)',
+                  whiteSpace: 'nowrap',
+                  border: 0,
+                }}
+              >
+                {` ${met ? t('Met') : t('Not met')}`}
+              </Box>
             </Typography>
           </Box>
         )
@@ -180,7 +197,7 @@ export function PasswordStrengthBar({ password }: { password: string }) {
             sx={{
               height: 6,
               flex: 1,
-              borderRadius: 3,
+              borderRadius: '3px',
               bgcolor: i <= score ? `${level.color}.main` : 'action.disabledBackground',
               transition: 'background-color 150ms',
             }}

@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { canonicalEvent, canonicalTicket, chainHash, generateDeviceKey, genesis, type WireEvent } from './chain'
-import { CATALOG_PAGE, fetchCatalog, lastDatabase, mergeCatalog, openPosStore, OtherDatabase, rememberDatabase, storeName, SessionOpenError, UnsyncedError, type PosStore, type TicketDraft } from './store'
+import { CATALOG_PAGE, fetchCatalog, INITIAL_CATALOG_PAGE, lastDatabase, mergeCatalog, openPosStore, OtherDatabase, rememberDatabase, storeName, SessionOpenError, UnsyncedError, type PosStore, type TicketDraft } from './store'
 import type { Bootstrap, CardSale } from './types'
 
 const draft = (total: number): TicketDraft => ({ session_id: 's', market_id: 'm', kind: 'sale', cancels_ref: null, issued_at: '2026-01-01T00:00:00Z', lines: [], payments: [], total_ttc: total, total_tax: 0, change: 0 })
@@ -201,7 +201,7 @@ describe('PosStore', () => {
       ? ({ market: { id: 'm1', name: 'new' }, company: {}, products: [p('b', 'Beta 2'), p('d', 'Delta')], removed: ['c'], synced_at: 't2' }) as unknown as Bootstrap
       : ({ market: { id: 'm1', name: 'old' }, company: {}, products: [p('a', 'Alpha'), p('b', 'Beta'), p('c', 'Gamma')], synced_at: 't1' }) as unknown as Bootstrap)
     expect((await fetchCatalog(s, bootstrap, 'm1')).more).toBe(false)
-    expect(bootstrap).toHaveBeenLastCalledWith('m1', undefined, { after: undefined, limit: CATALOG_PAGE })
+    expect(bootstrap).toHaveBeenLastCalledWith('m1', undefined, { after: undefined, limit: INITIAL_CATALOG_PAGE })
     const { boot: next, more } = await fetchCatalog(s, bootstrap, 'm1')
     expect(bootstrap).toHaveBeenLastCalledWith('m1', 't1', { after: undefined, limit: CATALOG_PAGE })
     expect(more).toBe(false)
@@ -234,6 +234,37 @@ describe('PosStore', () => {
     expect((await fetchCatalog(s, bootstrap, 'm1')).boot.synced_at).toBe('t3')
     expect(asked()).toEqual(['t1', 'x'])
     expect(await fetchCatalog(s, bootstrap, 'm1')).toMatchObject({ more: false, boot: { synced_at: 't5' } })
+  })
+
+  it('requests INITIAL_CATALOG_PAGE on cold start and CATALOG_PAGE on continuation pages', async () => {
+    const page = (products: string[], next: string | null, synced_at: string) => ({ market: { id: 'm1' }, company: {}, products: products.map((id) => ({ id, name: id })), next, synced_at }) as unknown as Bootstrap
+    const bootstrap = vi.fn()
+      .mockResolvedValueOnce(page(['a'], 'a', 't1'))
+      .mockResolvedValueOnce(page(['b'], null, 't2'))
+    expect(INITIAL_CATALOG_PAGE).toBe(200)
+    expect(CATALOG_PAGE).toBe(2000)
+    await fetchCatalog(s, bootstrap, 'm1')
+    expect(bootstrap).toHaveBeenNthCalledWith(1, 'm1', undefined, { after: undefined, limit: INITIAL_CATALOG_PAGE })
+    await fetchCatalog(s, bootstrap, 'm1')
+    expect(bootstrap).toHaveBeenNthCalledWith(2, 'm1', undefined, { after: 'a', limit: CATALOG_PAGE })
+  })
+
+  it('mergeCatalog keeps the cached products reference on empty deltas and sorts deterministically on changes', () => {
+    const p = (id: string, name: string) => ({ id, name }) as Bootstrap['products'][number]
+    const cached = { market: { id: 'm1' }, products: [p('p1', 'Alpha')], removed: [] } as unknown as Bootstrap
+    const unchanged = mergeCatalog(cached, { market: { id: 'm1' }, products: [], removed: [] } as unknown as Bootstrap)
+    expect(unchanged.products).toBe(cached.products)
+    expect(unchanged.removed).toEqual([])
+    const unchangedNoRemoved = mergeCatalog(cached, { market: { id: 'm1' }, products: [] } as unknown as Bootstrap)
+    expect(unchangedNoRemoved.products).toBe(cached.products)
+    const removedOnly = mergeCatalog(cached, { market: { id: 'm1' }, products: [], removed: ['p1'] } as unknown as Bootstrap)
+    expect(removedOnly.products).toEqual([])
+    const changed = mergeCatalog(cached, {
+      market: { id: 'm1' },
+      products: [p('b', 'Crème'), p('a', 'creme'), p('c', 'Zeste')],
+      removed: [],
+    } as unknown as Bootstrap)
+    expect(changed.products.map((x) => x.id)).toEqual(['p1', 'a', 'b', 'c'])
   })
 
   it('merges nothing from another database', async () => {

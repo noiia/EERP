@@ -37,4 +37,39 @@ describe('TilePicture', () => {
       expect(set).toHaveBeenCalledTimes(n)
     }
   })
+
+  it('shows a skeleton while loading and reveals the image on load', () => {
+    const { container } = render(<TilePicture id="p-load" version="v1" />)
+    const img = container.querySelector('img')!
+    expect(container.querySelector('.MuiSkeleton-root')).not.toBeNull()
+    expect(img).toHaveStyle({ opacity: '0' })
+
+    fireEvent.load(img)
+    expect(container.querySelector('.MuiSkeleton-root')).toBeNull()
+    expect(img).toHaveStyle({ opacity: '1' })
+    expect(container.querySelector('svg[data-icon="box-open"]')).toBeNull()
+  })
+
+  it('shows the box-open fallback and hides the broken image after retries fail', () => {
+    const { container, rerender } = render(<TilePicture id="p-fail" version="v1" />)
+    const img = container.querySelector('img')!
+
+    for (let i = 0; i < 3; i++) {
+      fireEvent.error(img)
+      if (i < 2) {
+        expect(container.querySelector('.MuiSkeleton-root')).not.toBeNull()
+        expect(container.querySelector('svg[data-icon="box-open"]')).toBeNull()
+        act(() => { vi.advanceTimersByTime(2000) })
+      }
+    }
+
+    expect(container.querySelector('.MuiSkeleton-root')).toBeNull()
+    expect(img).toHaveStyle({ display: 'none' })
+    expect(container.querySelector('svg[data-icon="box-open"]')).not.toBeNull()
+
+    rerender(<TilePicture id="p-next" version="v1" />)
+    expect(container.querySelector('.MuiSkeleton-root')).not.toBeNull()
+    expect(container.querySelector('svg[data-icon="box-open"]')).toBeNull()
+    expect(img).not.toHaveStyle({ display: 'none' })
+  })
 })

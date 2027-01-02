@@ -104,14 +104,18 @@ export function ColorTagDialog({
                   aria-label={t('Color')}
                   value={color}
                   onChange={(e: React.ChangeEvent<HTMLInputElement>) => setColor(e.target.value)}
-                  sx={{
-                    width: 40,
-                    height: 40,
+                  sx={(theme) => ({
+                    width: 44,
+                    height: 44,
                     p: 0,
                     border: 'none',
                     bgcolor: 'transparent',
                     cursor: 'pointer',
-                  }}
+                    '&:focus-visible': {
+                      outline: `2px solid ${theme.erp?.focus ?? theme.palette.primary.main}`,
+                      outlineOffset: 2,
+                    },
+                  })}
                 />
                 <TextField
                   label={t('Name')}

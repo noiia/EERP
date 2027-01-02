@@ -15,6 +15,7 @@ import (
 	"core/internal/devseed"
 	"core/internal/notify"
 	"core/internal/testdb"
+	_ "core/modules/accounting"
 	_ "core/modules/notify"
 	"core/orm"
 
@@ -25,7 +26,7 @@ import (
 func TestHandler_SeedRunsInBackground(t *testing.T) {
 	app := testdb.Open(t)
 	testdb.MigrateModules(t, app, "auth", "company", "settings", "graphfield", "contact", "crm", "warehouse",
-		"sale", "propertymanagement", "event", "notify")
+		"sale", "accounting", "propertymanagement", "event", "notify")
 	ctx := context.Background()
 	tenant, user := uuid.New(), uuid.New()
 	t.Cleanup(func() {

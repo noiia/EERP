@@ -185,9 +185,8 @@ type PropertyManagementBillingLine struct {
 // PropertyManagementBillingLine's own `taxes` tags field
 // (property_management_billing_line_views.ts) — mirrors sale.SaleLineTax
 // exactly, scoped to a billing line instead of a sale line. SaleTaxID
-// references sale.SaleTax by bare uuid only (see that type's own doc
-// comment on why no Go import of the sale package is needed for the
-// reference itself — a real import IS taken in handler.go, to actually
+// references accounting.AccountTax by bare uuid only (the column keeps the
+// historical name; a real import IS taken in handler.go, to actually
 // resolve/compute against the tax's Rate/Amount/Kind).
 type PropertyManagementBillingLineTax struct {
 	model.BaseModel
@@ -299,7 +298,7 @@ type PropertyManagementRentReceiptLine struct {
 	// TaxLabel existed) still reads back correctly; generateRentReceipt
 	// (property_management_views.ts) no longer writes it. TaxLabel is what
 	// every new line carries instead: the source billing line's own `taxes`
-	// many2many (property_management_billing_line_tax -> sale.SaleTax),
+	// many2many (property_management_billing_line_tax -> accounting.AccountTax),
 	// resolved to a printable "name (rate%)"/"name (amount)" comma-joined
 	// string at generation time — a plain snapshot, not a live FK, same
 	// "capture at document time" discipline as every other field here (a

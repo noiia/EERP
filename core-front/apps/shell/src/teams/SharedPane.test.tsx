@@ -42,6 +42,15 @@ describe('SharedPane', () => {
     ).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull()
   })
+  it('scrolls only the table and announces each file type', async () => {
+    render(<SharedPane />)
+    const scroll = await screen.findByTestId('teams-shared-scroll')
+    expect(scroll).toContainElement(screen.getByRole('table'))
+    expect(scroll).not.toContainElement(screen.getByText('Shared with me'))
+    expect(screen.getByText('PDF')).toBeInTheDocument()
+    expect(screen.getByText('DOCX')).toBeInTheDocument()
+  })
+
   it('lists files with team and sharer', async () => {
     render(<SharedPane />)
     expect(await screen.findByRole('link', { name: 'plan.pdf' })).toHaveAttribute(

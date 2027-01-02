@@ -253,6 +253,39 @@ describe('TimesheetWeek', () => {
     expect(await screen.findByText('No matching tasks')).toBeInTheDocument()
   })
 
+  it('the grid scrolls inside its own box with semantic headers, sticky task column, aligned figures and a task link', async () => {
+    stubWeek([entry('e1', 't1', w(0), 2)], [task('t1', 'Alpha')])
+    render(<TimesheetWeek userId="ada" />)
+    const row = await screen.findByRole('row', { name: 'Alpha' })
+    expect(row.closest('table')!.parentElement).toHaveStyle({ overflowX: 'auto', maxWidth: '100%' })
+    expect(screen.getAllByRole('columnheader')[0]).toHaveAttribute('scope', 'col')
+    expect(screen.getAllByRole('columnheader')[0]).toHaveStyle({ position: 'sticky', left: '0px' })
+    expect(within(row).getByRole('rowheader')).toHaveAttribute('scope', 'row')
+    const total = within(row).getAllByRole('cell').at(-1)!
+    expect(total).toHaveTextContent('2')
+    expect(total).toHaveStyle({ fontFeatureSettings: '"tnum" 1, "lnum" 1' })
+    expect(within(row).getByRole('link', { name: 'Alpha' })).toHaveAttribute('href', '/app/project/tasks/t1')
+  })
+
+  it('a Sunday ?week= param normalizes to the Monday of that week', async () => {
+    searchParams.value = `week=${w(6)}` // Sunday of the current week
+    stubWeek([entry('e1', 't1', w(0), 2)], [task('t1', 'Alpha')])
+    render(<TimesheetWeek userId="ada" />)
+    await screen.findByRole('spinbutton', { name: 'Alpha Mon' })
+    expect(screen.getByText(`${w(0)} – ${w(6)}`)).toBeInTheDocument()
+    expect(listRecords).toHaveBeenCalledWith(
+      'project_timesheet',
+      expect.objectContaining({ gte: { date: w(0) }, lt: { date: w(7) } }),
+    )
+  })
+
+  it('a logged zero shows 0 while an unlogged cell stays blank', async () => {
+    stubWeek([entry('e0', 't1', w(0), 0)], [task('t1', 'Alpha')])
+    render(<TimesheetWeek userId="ada" />)
+    expect(await screen.findByRole('spinbutton', { name: 'Alpha Mon' })).toHaveValue('0')
+    expect(screen.getByRole('spinbutton', { name: 'Alpha Tue' })).toHaveValue('')
+  })
+
   it('the page is a 404 while the project module is inactive', async () => {
     activeModules.value = new Set()
     await expect(TimesheetWeekPage()).rejects.toThrow('NOT_FOUND')

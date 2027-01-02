@@ -68,6 +68,28 @@ describe('ZoneRecordInput with one zone', () => {
   })
 })
 
+describe('geo filter inputs shrink to their slot', () => {
+  it('GeoCenterInput address field can shrink below its content', () => {
+    render(<GeoCenterInput value="" onChange={vi.fn()} />)
+    expect(screen.getByRole('combobox', { name: 'Near an address' }).closest('.MuiAutocomplete-root')).toHaveStyle({
+      minWidth: '0px',
+      flex: '1 1 auto',
+    })
+  })
+
+  it('ZoneRecordInput autocomplete can shrink below its content', () => {
+    render(
+      <RelationOpsProvider ops={{ list: vi.fn() } as unknown as RelationOps}>
+        <ZoneRecordInput zones={[{ entity: 'a', field: 'za', label: 'Zone A' }]} value="" onChange={vi.fn()} />
+      </RelationOpsProvider>,
+    )
+    expect(screen.getByRole('combobox', { name: 'Zone A' }).closest('.MuiAutocomplete-root')).toHaveStyle({
+      minWidth: '0px',
+      flex: '1 1 auto',
+    })
+  })
+})
+
 describe('GeoCenterInput', () => {
   afterEach(() => {
     vi.unstubAllGlobals()

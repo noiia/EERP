@@ -1,5 +1,6 @@
 'use client'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import Dialog from '@mui/material/Dialog'
 import DialogActions from '@mui/material/DialogActions'
@@ -20,6 +21,11 @@ export function FolderPicker({ open, teamId, exclude, moveError, onPick, onClose
   const [current, setCurrent] = useState<string | undefined>()
   const [listing, setListing] = useState<FolderListing | null>(null)
   const [error, setError] = useState('')
+  const firstItem = useRef<HTMLDivElement>(null)
+  // The listing loads after the dialog opens, so focus the first destination once it arrives.
+  useEffect(() => {
+    if (open && listing) firstItem.current?.focus()
+  }, [open, listing])
 
   useEffect(() => {
     if (open) setCurrent(undefined)
@@ -34,12 +40,14 @@ export function FolderPicker({ open, teamId, exclude, moveError, onPick, onClose
       <DialogContent>
         <Typography variant="body2" color="text.secondary">/ {listing?.path.map((p) => p.name).join(' / ')}</Typography>
         {(error || moveError) && <Typography color="error" variant="body2">{error || moveError}</Typography>}
-        <List dense>
-          {current && <ListItemButton onClick={() => setCurrent(listing?.folder?.parent_id ?? undefined)}><ListItemText primary=".." /></ListItemButton>}
-          {listing?.folders.filter((f) => f.id !== exclude).map((f) => (
-            <ListItemButton key={f.id} onClick={() => setCurrent(f.id)}><ListItemText primary={f.name} /></ListItemButton>
-          ))}
-        </List>
+        <Box sx={{ overflow: 'auto', maxHeight: 320 }}>
+          <List dense>
+            {current && <ListItemButton ref={firstItem} sx={{ minHeight: 44 }} onClick={() => setCurrent(listing?.folder?.parent_id ?? undefined)}><ListItemText primary=".." /></ListItemButton>}
+            {listing?.folders.filter((f) => f.id !== exclude).map((f, i) => (
+              <ListItemButton key={f.id} ref={!current && i === 0 ? firstItem : undefined} sx={{ minHeight: 44 }} onClick={() => setCurrent(f.id)}><ListItemText primary={f.name} sx={{ overflowWrap: 'anywhere' }} /></ListItemButton>
+            ))}
+          </List>
+        </Box>
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}><T text="Cancel" /></Button>

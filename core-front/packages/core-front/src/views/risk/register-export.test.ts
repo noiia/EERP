@@ -71,6 +71,15 @@ describe('registerPdf', () => {
     const long = Array.from({ length: 80 }, (_, i) => row({ id: String(i), criticity: i }))
     expect(registerPdf(long, 'Apollo', new Date('2026-11-20')).getNumberOfPages()).toBeGreaterThan(1)
   })
+
+  it('exports a filtered sheet renumbered from R1 and an empty sheet header-only', () => {
+    const filtered = registerPdf([row({ name: 'Only', criticity: 18 })], 'Apollo', new Date('2026-11-20')).output()
+    expect(filtered).toContain('R1')
+    expect(filtered).not.toContain('R2')
+    const empty = registerPdf([], 'Apollo', new Date('2026-11-20')).output()
+    expect(empty).toContain('Risk')
+    expect(empty).not.toContain('R1')
+  })
 })
 
 describe('downloadRegister', () => {
