@@ -1,8 +1,10 @@
 'use client'
 import { useState, type ReactNode } from 'react'
 import type { EntityListOptions } from '../api/list-options'
+import type { KanbanColumnsConfig } from '../api/view-fields'
 import { usePermission } from '../auth/Can'
 import { moduleRegistry } from '../registry'
+import type { KanbanColumn } from './kanban-columns'
 import { useRelationOps, type RelationRecord } from './relation-ops'
 import { RelationCreateWizard } from './relation-widgets'
 
@@ -50,6 +52,21 @@ export function useQuickCreate(
         />
       ) : null,
   }
+}
+
+/** The status value a Kanban column's empty-zone entry opens with: the
+ * column key for plain selection columns, the single stage id for a scoped
+ * many2one column, and nothing for a merged many2one column (several
+ * scopes' stages share it, so the form leaves the status to the user). */
+export function columnStatus(config: KanbanColumnsConfig | undefined, column: KanbanColumn | null): string | undefined {
+  if (!column) return undefined
+  if (!config) return column.key
+  return column.stages.length === 1 ? column.stages[0]!.id : undefined
+}
+
+/** The preset a Kanban column's entry opens with, mouse or keyboard alike. */
+export function columnPreset(statusField: string, status: string | undefined): Record<string, unknown> {
+  return status === undefined ? {} : { [statusField]: status }
 }
 
 /** A click that landed on the view's own background, not on a card, bar or control. */

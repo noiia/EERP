@@ -26,7 +26,7 @@ function Tile({
 }) {
   return (
     <Card variant="outlined">
-      <CardActionArea href={erpPath(href)} sx={{ p: 2, minHeight: 100 }}>
+      <CardActionArea href={erpPath(href)} sx={{ p: 2, minHeight: 80 }}>
         <Stack
           direction="row"
           spacing={1}
@@ -35,7 +35,24 @@ function Tile({
           <Typography variant="h6" component="span">
             {title}
           </Typography>
-          {unread > 0 && <Badge badgeContent={unread} color="primary" sx={{ mr: 1.5 }} />}
+          {unread > 0 && (
+            <Badge
+              badgeContent={unread}
+              color="primary"
+              sx={{
+                mr: 1.5,
+                '& .MuiBadge-badge': {
+                  minWidth: 24,
+                  height: 24,
+                  padding: '0 8px',
+                  borderRadius: '4px',
+                  fontSize: '0.8125rem',
+                  fontWeight: 600,
+                  lineHeight: '1.5rem',
+                },
+              }}
+            />
+          )}
         </Stack>
         {subtitle && (
           <Typography variant="body2" color="text.secondary">
@@ -60,14 +77,10 @@ export function TeamsDashboard() {
   }, [])
 
   return (
-    <Container maxWidth={false} sx={{ py: { xs: 2, md: 3 } }}>
+    <Container maxWidth={false} disableGutters>
       <Stack spacing={2}>
-        <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center' }}>
-          <Typography
-            variant="h4"
-            component="h1"
-            sx={{ fontSize: { xs: '1.5rem', sm: '2.125rem' } }}
-          >
+        <Stack direction="row" sx={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 2 }}>
+          <Typography variant="h4" component="h1">
             <T text="Teams" />
           </Typography>
           <Button variant="contained" onClick={() => setCreating(true)}>
@@ -78,7 +91,7 @@ export function TeamsDashboard() {
           sx={{
             display: 'grid',
             gap: 2,
-            gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(4, 1fr)' },
+            gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, 1fr)', md: 'repeat(auto-fill, minmax(240px, 1fr))' },
           }}
         >
           <Tile href="/teams/todo" title={t('To do lists')} />

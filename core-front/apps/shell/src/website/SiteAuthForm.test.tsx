@@ -8,7 +8,10 @@ vi.mock('@/lib/password-policy-actions', () => ({
   getPasswordPolicy: async () => ({ min_length: 10, require_upper: true, require_lower: true, require_digit: true, require_special: false }),
 }))
 
+import { ThemeProvider, createTheme } from '@mui/material/styles'
+import { buildAppTheme, DEFAULT_PALETTE, erpColors } from '@eerp/core-front'
 import { SiteAuthForm } from './SiteAuthForm'
+import { SiteTheme } from './SiteTheme'
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -71,6 +74,26 @@ describe('SiteAuthForm', () => {
 
     expect(await screen.findByText('Invalid email or password.')).toBeTruthy()
     expect(pushMock).not.toHaveBeenCalled()
+  })
+
+  it('a public banner under a nested SiteTheme does not take ERP colors from the outer theme', async () => {
+    const site = createTheme({ palette: { mode: 'light' } })
+    vi.stubGlobal('fetch', vi.fn(async () => json(401, { error: { message: 'invalid credentials' } })))
+    render(
+      <ThemeProvider theme={buildAppTheme(DEFAULT_PALETTE, 'light')}>
+        <SiteTheme>
+          <SiteAuthForm mode="login" />
+        </SiteTheme>
+      </ThemeProvider>,
+    )
+    fill({ email: 'v@x.fr', password: 'wrongpass' })
+    fireEvent.click(screen.getByRole('button', { name: /log in/i }))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Invalid email or password.')
+    // The site theme's own error color, not the inherited ERP error pair.
+    expect(alert).toHaveStyle({ backgroundColor: site.palette.error.main })
+    expect(alert).not.toHaveStyle({ backgroundColor: erpColors.light['error-bg'] })
   })
 
   it('the login/signup cross-links keep a safe next', () => {

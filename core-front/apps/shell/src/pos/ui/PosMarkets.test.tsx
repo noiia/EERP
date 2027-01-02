@@ -17,6 +17,15 @@ describe('PosMarkets', () => {
     expect(screen.queryByRole('button', { name: 'Set password' })).toBeNull()
   })
 
+  it('uses 56 px touch controls for market entry and the password dialog', () => {
+    render(<PosMarkets markets={markets} canSetPassword />)
+    expect(getComputedStyle(screen.getByRole('link', { name: 'Open the till' })).minHeight).toBe('56px')
+    expect(getComputedStyle(screen.getByRole('button', { name: 'Set password' })).minHeight).toBe('56px')
+    fireEvent.click(screen.getByRole('button', { name: 'Set password' }))
+    expect(getComputedStyle(screen.getByRole('button', { name: 'Cancel' })).minHeight).toBe('56px')
+    expect(getComputedStyle(screen.getByRole('button', { name: 'Save' })).minHeight).toBe('56px')
+  })
+
   it('says when there is no market', () => {
     render(<PosMarkets markets={[]} canSetPassword />)
     expect(screen.getByText('No market yet. Create one in Markets.')).toBeTruthy()

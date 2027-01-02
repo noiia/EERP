@@ -13,6 +13,10 @@ import { FAR_LABEL_SX, SimpleExport, useDetailed } from './task-box'
 // when that task has none. Never dragged, saved or connected by hand (ADR-039).
 
 export const DELIVERABLE_BOX_SIZE = { w: 240, h: 72 }
+// The far face is one 28px line at lineHeight 1.2 (33.6px): two lines (67.2px)
+// plus the 16px of vertical padding would exceed the 72px box, so it clamps
+// to a single line and breaks long words instead of overflowing.
+const FAR_ONE_LINE_SX = { ...FAR_LABEL_SX, lineHeight: 1.2, overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: 1, WebkitBoxOrient: 'vertical', overflowWrap: 'anywhere' } as const
 
 export interface DeliverableBoxData extends Record<string, unknown> {
   /** The milestone's label; null = the empty placeholder of `taskName`. */
@@ -41,7 +45,10 @@ function DeliverableBoxImpl({ data, positionAbsoluteX, positionAbsoluteY }: Node
       elevation={0}
       onClick={data.onOpen}
       onKeyDown={(e) => {
-        if (e.key === 'Enter') data.onOpen()
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault()
+          data.onOpen()
+        }
       }}
       sx={{
         width: '100%',
@@ -53,6 +60,7 @@ function DeliverableBoxImpl({ data, positionAbsoluteX, positionAbsoluteY }: Node
         justifyContent: 'center',
         gap: 0.5,
         borderRadius: 1,
+        overflow: 'hidden',
         cursor: 'pointer',
         bgcolor: tile.color,
         border: `1px ${tile.dash ? 'dashed' : 'solid'} ${tile.outline}`,
@@ -61,12 +69,12 @@ function DeliverableBoxImpl({ data, positionAbsoluteX, positionAbsoluteY }: Node
       {/* The arrow from the task ends here; no hand-drawn link starts or ends on it. */}
       <Handle type="target" position={Position.Top} isConnectable={false} style={{ opacity: 0 }} />
       {empty ? (
-        <Typography variant="subtitle2" color="text.secondary" noWrap={far} sx={{ textAlign: 'center', ...(far ? FAR_LABEL_SX : {}) }}>
+        <Typography variant="subtitle2" color="text.secondary" sx={{ textAlign: 'center', whiteSpace: 'normal', ...(far ? FAR_ONE_LINE_SX : { overflowWrap: 'anywhere' }) }}>
           {t('No milestone yet for {name}').replace('{name}', data.taskName)}
         </Typography>
       ) : (
         <>
-          <Typography variant="subtitle2" noWrap sx={far ? FAR_LABEL_SX : undefined}>
+          <Typography variant="subtitle2" sx={far ? FAR_ONE_LINE_SX : { whiteSpace: 'normal', overflowWrap: 'anywhere' }}>
             {data.label}
           </Typography>
           {!far && data.counts ? (

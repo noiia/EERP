@@ -3,8 +3,8 @@ import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import type { ZonesConfig } from '../api/view-fields'
 import { RelationOpsProvider, type RelationOps } from './relation-ops'
-import { ZONE_PALETTE } from './zone-palette'
-import { toZones, useZones, zoneBand, zoneDay, zoneLanes, zoneLegendItems, type Zone } from './zones'
+import { ZONE_PALETTE, ZONE_TEXT } from './zone-palette'
+import { toZones, useZones, zoneBand, zoneDay, zoneLanes, zoneLegendItems, zoneTitleColors, type Zone } from './zones'
 
 const cfg: ZonesConfig = { entity: 'project_zone', scopeField: 'project_id', startField: 'date_start', endField: 'date_end', labelField: 'name', colorField: 'color', kindField: 'kind' }
 const zone = (id: string, start: [number, number], end: [number, number], extra: Partial<Zone> = {}): Zone => ({
@@ -42,6 +42,13 @@ describe('zones', () => {
 
   it('stacks the titles of overlapping zones on separate lanes', () => {
     expect(zoneLanes([zone('a', [1, 1], [1, 10]), zone('b', [1, 5], [1, 20]), zone('c', [1, 11], [1, 12]), zone('d', [2, 1], [2, 2])])).toEqual([0, 1, 0, 0])
+  })
+
+  it('keeps zone titles in ZONE_TEXT on the solid pastel in both modes, bands translucent', () => {
+    // zoneTitleColors takes no mode: the AA pair is identical in light and dark.
+    expect(zoneTitleColors(ZONE_PALETTE.sky)).toEqual({ bgcolor: ZONE_PALETTE.sky, color: ZONE_TEXT })
+    expect(zoneBand(zone('a', [1, 1], [1, 2]), false).backgroundColor).toBe('rgba(195, 222, 250, 0.4)')
+    expect(zoneBand(zone('a', [1, 1], [1, 2]), true).backgroundColor).toBe('rgba(195, 222, 250, 0.22)')
   })
 
   it('hatches an unavailability, so it never relies on color alone', () => {

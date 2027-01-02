@@ -4,6 +4,7 @@
     "depends": ["auth"],
     "name": "cron",
     "display_name": "Cron",
+    "menu_icon": "clock",
     "version": "0.0.1",
     "author": "Edwin Lecomte",
     "description": "Background scheduled actions",

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { useSessionStore } from '@eerp/core-front'
 import type { ModulePurge } from '@/lib/module-purges'
 
@@ -80,6 +80,34 @@ describe('ModulePurgeSettings', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Roll back' })) })
     expect(m.rollbackPurge).toHaveBeenCalledWith('p1')
     expect(m.listPurges).toHaveBeenCalledTimes(2)
+  })
+
+  it('aligns purge figures, contains long table lists and marks pending distinctly', async () => {
+    m.listPurges.mockResolvedValue([purge({ tables: ['a_very_long_table_name', 'another_long_table_name'] })])
+    await mount()
+    const table = screen.getByRole('table')
+    const header = within(table).getAllByRole('columnheader')
+    for (const index of [2, 3, 7]) expect(header[index]).toHaveStyle({ textAlign: 'right' })
+    const row = within(table).getAllByRole('row')[1]
+    const cells = within(row).getAllByRole('cell')
+    for (const index of [2, 3, 7]) expect(cells[index]).toHaveStyle({ textAlign: 'right', fontVariantNumeric: 'tabular-nums' })
+    expect(cells[1]).toHaveStyle({ overflowWrap: 'anywhere' })
+    expect(within(row).getByText('Pending').closest('.MuiChip-root')).toHaveClass(/MuiChip-colorWarning/)
+    expect(screen.getByRole('table').parentElement).toHaveStyle({ overflowX: 'auto' })
+  })
+
+  it('marks a failed row distinctly from a pending one', async () => {
+    m.listPurges.mockResolvedValue([purge({ status: 'failed', error: 'lock timeout' })])
+    await mount()
+    expect(screen.getByText('Failed').closest('.MuiChip-root')).toHaveClass(/MuiChip-colorError/)
+  })
+
+  it('disables the delay controls while saving', async () => {
+    m.setPurgeDelay.mockReturnValue(new Promise<number>(() => {}))
+    await mount()
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })) })
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+    expect(screen.getByRole('progressbar')).toBeInTheDocument()
   })
 
   it('saves the delay', async () => {

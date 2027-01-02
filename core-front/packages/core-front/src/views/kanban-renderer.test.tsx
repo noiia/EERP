@@ -482,6 +482,19 @@ describe('KanbanRenderer with many2one columns', () => {
     await waitFor(() => expect(taskUpdate).toHaveBeenCalledWith('t3', { stage_id: 'a-new' }))
   })
 
+  it('refuses a desktop Move to a merged column without a match, like a drop', async () => {
+    grant('task:task:write')
+    await renderBoard({ initialData: tasks })
+    await waitFor(() => expect(groupNames()).toEqual(['New', 'Review', 'In progress', 'Done', 'No status']))
+    fireEvent.click(screen.getByRole('button', { name: 'Move Write spec' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Review' }))
+    await screen.findByText('No column named Review exists for this card.')
+    expect(taskUpdate).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Move Loose end' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'New' }))
+    await waitFor(() => expect(taskUpdate).toHaveBeenCalledWith('t3', { stage_id: 'a-new' }))
+  })
+
   it('queries a merged column with in[] over its ids', async () => {
     await renderBoard({ serverOptions: {} })
     await waitFor(() =>
@@ -704,10 +717,57 @@ describe('KanbanRenderer on phone', () => {
     expect(screen.queryByRole('button', { name: /^Move / })).toBeNull()
   })
 
-  it('keeps 240px columns and no Move button on desktop', () => {
+  it('keeps 240px columns and exposes a Move button on desktop', () => {
     renderBoard()
     expect(getComputedStyle(screen.getByRole('group', { name: 'open' })).flexBasis).toBe('240px')
+    const button = screen.getByRole('button', { name: 'Move Acme' })
+    expect(button).toHaveStyle({ width: '40px', height: '40px' })
+  })
+
+  it('moves a card on desktop with the Move menu, without navigating', async () => {
+    renderBoard()
+    fireEvent.click(screen.getByRole('button', { name: 'Move Acme' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'won' }))
+    await waitFor(() => expect(update).toHaveBeenCalledWith('1', { status: 'won' }))
+    expect(screen.getByRole('group', { name: 'won' })).toHaveTextContent('Acme')
+    expect(pushMock).not.toHaveBeenCalled()
+  })
+
+  it('hides "Move to" on desktop without write permission', () => {
+    grant('deals:deals:read')
+    renderBoard()
     expect(screen.queryByRole('button', { name: /^Move / })).toBeNull()
+  })
+
+  it('restores the source lane when a desktop Move of the same record is rejected', async () => {
+    renderBoard()
+    // Writer move succeeds: Acme open -> won.
+    fireEvent.click(screen.getByRole('button', { name: 'Move Acme' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'won' }))
+    await waitFor(() => expect(update).toHaveBeenCalledWith('1', { status: 'won' }))
+    expect(screen.getByRole('group', { name: 'won' })).toHaveTextContent('Acme')
+    // The same record's next move is rejected: it stays in won, the source lane.
+    update.mockRejectedValue(new ApiError({ code: 'FORBIDDEN', message: 'no', status: 403 }))
+    fireEvent.click(screen.getByRole('button', { name: 'Move Acme' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'lost' }))
+    await screen.findByText('FORBIDDEN')
+    expect(screen.getByRole('group', { name: 'won' })).toHaveTextContent('Acme')
+    expect(screen.getByRole('group', { name: 'lost' })).not.toHaveTextContent('Acme')
+    update.mockImplementation(async (id: string, body: Partial<Deal>) => ({ id, ...body }) as Deal)
+  })
+
+  it('heads lanes with counts and pads cards 12px', () => {
+    renderBoard()
+    expect(screen.getByText('open (1)')).toBeInTheDocument()
+    expect(screen.getByText('won (1)')).toBeInTheDocument()
+    expect(screen.getByText('lost (0)')).toBeInTheDocument()
+    expect(screen.getByText('No status (1)')).toBeInTheDocument()
+    const card = screen.getByTestId('kanban-card-1')
+    const contentStyle = getComputedStyle(card.querySelector('.MuiCardContent-root')!)
+    expect(contentStyle.paddingTop).toBe('12px')
+    expect(contentStyle.paddingBottom).toBe('12px')
+    // Card stack: <Stack spacing={1}> in renderBoardColumn (8px gap).
+    expect(card.parentElement).toHaveClass('MuiStack-root')
   })
 })
 

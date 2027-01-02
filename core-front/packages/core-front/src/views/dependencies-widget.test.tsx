@@ -119,6 +119,23 @@ describe('relation/dependencies', () => {
     await waitFor(() => expect(screen.queryByText('Test')).toBeNull())
   })
 
+  it('edits a relationship from 44 px buttons outside the timeline', async () => {
+    renderWidget(stubOps())
+    const edit = await screen.findByRole('button', { name: 'Edit dependency Design' })
+    expect(edit).toHaveStyle({ width: '44px', height: '44px' })
+    expect(screen.getByRole('button', { name: 'Remove dependency Test' })).toHaveStyle({ width: '44px', height: '44px' })
+  })
+
+  it('returns focus to the edit button when the wizard is cancelled', async () => {
+    renderWidget(stubOps())
+    const edit = await screen.findByRole('button', { name: 'Edit dependency Design' })
+    edit.focus()
+    fireEvent.click(edit)
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(document.activeElement).toBe(edit)
+  })
+
   it('shows a refused removal and keeps the row', async () => {
     renderWidget(stubOps({ remove: vi.fn(async () => Promise.reject(new Error('nope'))) }))
     fireEvent.click(await screen.findByRole('button', { name: 'Remove dependency Test' }))

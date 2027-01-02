@@ -1,4 +1,10 @@
-import { DEFAULT_PALETTE, isHexColor, type ThemeMode, type ThemePalette } from '@eerp/core-front'
+import {
+  DEFAULT_PALETTE,
+  isHexColor,
+  normalizePalette,
+  type ThemeMode,
+  type ThemePalette,
+} from '@eerp/core-front'
 
 // The theme (light/dark + brand palette) lives in the browser's persisted UI store —
 // which the server never sees, so it used to render every page light and the client
@@ -21,7 +27,9 @@ export function serializeThemeCookie(mode: ThemeMode, palette: ThemePalette): st
 }
 
 /** The theme a cookie value carries, or null when absent or malformed (never trust a
- * cookie's colors blindly: they end up in CSS). Missing palette slots take the default. */
+ * cookie's colors blindly: they end up in CSS). Every present color is validated
+ * before `normalizePalette` upgrades either historical default or fills missing
+ * slots with the defaults, so a malformed cookie is rejected, never repaired. */
 export function parseThemeCookie(raw: string | undefined): InitialTheme | null {
   if (!raw) return null
   let value: unknown
@@ -32,14 +40,20 @@ export function parseThemeCookie(raw: string | undefined): InitialTheme | null {
   }
   const v = value as { mode?: unknown; palette?: Record<string, unknown> } | null
   if (!v || (v.mode !== 'light' && v.mode !== 'dark')) return null
-  const palette: ThemePalette = { ...DEFAULT_PALETTE }
+  if (
+    v.palette !== undefined &&
+    (typeof v.palette !== 'object' || v.palette === null || Array.isArray(v.palette))
+  ) {
+    return null
+  }
+  const stored: Partial<ThemePalette> = {}
   for (const key of Object.keys(DEFAULT_PALETTE) as (keyof ThemePalette)[]) {
     const color = v.palette?.[key]
     if (color === undefined) continue
     if (typeof color !== 'string' || !isHexColor(color)) return null
-    palette[key] = color
+    stored[key] = color
   }
-  return { mode: v.mode, palette }
+  return { mode: v.mode, palette: normalizePalette(stored) }
 }
 
 /** Client-side: writes the cookie for the next server render. */

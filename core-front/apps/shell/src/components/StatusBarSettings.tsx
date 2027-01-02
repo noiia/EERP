@@ -38,10 +38,12 @@ export interface StatusBarEntityRow {
 
 function effective(row: StatusBarEntityRow): { field: string; steps: string[] } {
   const field =
-    row.fields.find((f) => f.name === row.config.field) ?? row.fields.find((f) => f.name === row.moduleField)
+    row.fields.find((f) => f.name === row.config.field) ??
+    row.fields.find((f) => f.name === row.moduleField)
   const options = field?.options ?? []
   const applies = row.config.field == null || row.config.field === field?.name
-  const steps = applies && row.config.steps ? row.config.steps.filter((s) => options.includes(s)) : []
+  const steps =
+    applies && row.config.steps ? row.config.steps.filter((s) => options.includes(s)) : []
   return { field: field?.name ?? row.moduleField, steps: steps.length > 0 ? steps : options }
 }
 
@@ -86,10 +88,18 @@ function StatusBarRow({ row, canEdit }: { row: StatusBarEntityRow; canEdit: bool
   }
 
   const overridden = saved.field != null || saved.steps != null
+  const moduleFieldLabel = row.fields.find((f) => f.name === row.moduleField)?.label
   return (
     <Stack spacing={1.5} sx={{ maxWidth: 560 }}>
-      <Typography variant="subtitle2">{row.entity}</Typography>
-      <FormControl size="small" disabled={!canEdit}>
+      <Typography variant="subtitle2" sx={{ overflowWrap: 'anywhere' }}>
+        {row.entity}
+      </Typography>
+      <Typography variant="caption" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
+        {overridden
+          ? t('Overrides module settings')
+          : `${t('Inherits module default')}: ${moduleFieldLabel ? t(moduleFieldLabel) : row.moduleField}`}
+      </Typography>
+      <FormControl size="small" sx={{ minWidth: 180 }} disabled={!canEdit}>
         <InputLabel id={`status-bar-field-${row.entity}`}>{t('Field')}</InputLabel>
         <Select
           labelId={`status-bar-field-${row.entity}`}
@@ -108,6 +118,7 @@ function StatusBarRow({ row, canEdit }: { row: StatusBarEntityRow; canEdit: bool
         {options.map((option) => (
           <FormControlLabel
             key={option}
+            sx={{ minHeight: 44, alignItems: 'center' }}
             control={
               <Checkbox
                 size="small"
@@ -122,7 +133,12 @@ function StatusBarRow({ row, canEdit }: { row: StatusBarEntityRow; canEdit: bool
       </FormGroup>
       {canEdit && (
         <Stack direction="row" spacing={1}>
-          <Button variant="contained" size="small" disabled={steps.length === 0} onClick={saveCurrent}>
+          <Button
+            variant="contained"
+            size="small"
+            disabled={steps.length === 0}
+            onClick={saveCurrent}
+          >
             {t('Save')}
           </Button>
           {overridden && (
@@ -140,14 +156,22 @@ function StatusBarRow({ row, canEdit }: { row: StatusBarEntityRow; canEdit: bool
   )
 }
 
-export default function StatusBarSettings({ rows, canEdit }: { rows: StatusBarEntityRow[]; canEdit: boolean }) {
+export default function StatusBarSettings({
+  rows,
+  canEdit,
+}: {
+  rows: StatusBarEntityRow[]
+  canEdit: boolean
+}) {
   const t = useT()
   if (rows.length === 0) return null
   return (
     <Stack spacing={2}>
       <Typography variant="subtitle1">{t('Status bar')}</Typography>
       <Typography variant="body2" color="text.secondary">
-        {t('The steps shown at the top of the form, taken from one of its selection fields. By default: the field the app chose, with every one of its values.')}
+        {t(
+          'The steps shown at the top of the form, taken from one of its selection fields. By default: the field the app chose, with every one of its values.',
+        )}
       </Typography>
       {rows.map((row) => (
         <StatusBarRow key={row.entity} row={row} canEdit={canEdit} />

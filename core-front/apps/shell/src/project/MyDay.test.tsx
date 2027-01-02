@@ -131,6 +131,32 @@ describe('MyDay', () => {
     await waitFor(() => expect(screen.queryByRole('row', { name: 't1' })).not.toBeInTheDocument())
   })
 
+  it('groups by semantic date headings, scopes table scroll and aligns figures, with a task link and zero spent hours', async () => {
+    stubMyDay([
+      task('t-edge', { deadline: dayOffset(7), spent_hours: 0 }),
+      task('t-after', { deadline: dayOffset(8), spent_hours: 2 }),
+      task('t-none', { deadline: null, spent_hours: 0 }),
+    ])
+    render(<MyDay />)
+    // today+7 is the last This week day; today+8 is Later.
+    expect(await screen.findByRole('heading', { level: 2, name: 'This week' })).toBeInTheDocument()
+    expect(within(screen.getByRole('region', { name: 'This week' })).getByRole('row', { name: 't-edge' })).toBeTruthy()
+    expect(within(screen.getByRole('region', { name: 'Later' })).getByRole('row', { name: 't-after' })).toBeTruthy()
+    const row = screen.getByRole('row', { name: 't-edge' })
+    // The table scrolls inside its own box, never sideways across the page.
+    expect(row.closest('table')!.parentElement).toHaveStyle({ overflowX: 'auto', maxWidth: '100%' })
+    expect(screen.getAllByRole('columnheader')[0]).toHaveAttribute('scope', 'col')
+    expect(within(row).getByRole('rowheader')).toHaveAttribute('scope', 'row')
+    // Zero spent hours is a figure, not a blank or a dash; deadline absence stays a dash.
+    const spent = within(row).getAllByRole('cell')[1]
+    expect(spent).toHaveTextContent('0')
+    expect(spent).toHaveStyle({ fontFeatureSettings: '"tnum" 1, "lnum" 1' })
+    expect(within(row).getByRole('link', { name: 't-edge' })).toHaveAttribute('href', '/app/project/tasks/t-edge')
+    const noneRow = screen.getByRole('row', { name: 't-none' })
+    expect(within(noneRow).getAllByRole('cell')[0]).toHaveTextContent('—')
+    expect(within(noneRow).getAllByRole('cell')[1]).toHaveTextContent('0')
+  })
+
   it('the page is a 404 while the project module is inactive', async () => {
     activeModules.value = new Set()
     await expect(MyDayPage()).rejects.toThrow('NOT_FOUND')
@@ -143,13 +169,24 @@ describe('MyDay', () => {
     expect(screen.getByText('No open tasks')).toBeInTheDocument()
   })
 
+  it('shows a structured empty state, not a bare line, with no open tasks', async () => {
+    stubMyDay([])
+    render(<MyDay />)
+    expect(await screen.findByRole('heading', { name: 'No open tasks' })).toBeInTheDocument()
+    expect(screen.getByText('Nothing is assigned to you right now.')).toBeInTheDocument()
+    // The empty state is a padded outlined card, like the other work surfaces.
+    const card = screen.getByText('No open tasks').closest('.MuiCard-root')
+    expect(card).not.toBeNull()
+    expect(card).toHaveStyle({ padding: '32px' })
+  })
+
   it('the top bar shows the Project menus on /project/my-day', async () => {
     const registry = new ModuleRegistry()
     registry.register(projectModule, { appMode: true })
     useSessionStore.getState().setIdentity(identity)
     vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 204 })))
     render(<AppTopBar identity={identity} headerMenus={registry.headerMenus()} />)
-    const nav = screen.getByRole('navigation', { name: 'module pages' })
+    const nav = screen.getByRole('navigation', { name: /module pages/i })
     fireEvent.click(within(nav).getByRole('button', { name: 'Planning' }))
     expect(await screen.findByRole('menuitem', { name: 'My day' })).toBeInTheDocument()
     vi.unstubAllGlobals()

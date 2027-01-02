@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
 // The flat list navigates to a record's form on row click via the App Router.
 // mockPathname backs FormRenderer's own handleDelete (its own doc comment) —
@@ -51,7 +51,7 @@ import { moduleRegistry } from '../registry'
 import { menuActionRegistry, registerMenuAction } from './menu-actions'
 import { useRecordLabelStore } from './record-label-store'
 import { RelationOpsProvider, type RelationOps, type RelationRecord } from './relation-ops'
-import { CreateBar, EntityView, newFormSeed } from './renderers'
+import { CreateBar, EntityView, isWideFormDescriptor, newFormSeed } from './renderers'
 import { useSessionStore, type Identity } from './session-store'
 import { useUiStore } from './ui-store'
 import { useUndoToastStore } from './undo-toast'
@@ -126,6 +126,15 @@ describe('FormRenderer status breadcrumb', () => {
     await waitFor(() => expect(screen.getByText('won').closest('[aria-current="step"]')).not.toBeNull())
   })
 
+  it('commits exactly once when a permitted CRM step is picked', async () => {
+    useSessionStore.setState({ identity: identityWith(['crm:crm:write']) })
+    const actions = leadActions()
+    render(<EntityView descriptor={leadForm} initialData={[lead]} actions={actions} />)
+    fireEvent.click(screen.getByRole('button', { name: 'won', hidden: true }))
+    await waitFor(() => expect(actions.update).toHaveBeenCalledTimes(1))
+    expect(actions.update.mock.calls[0][1]).toMatchObject({ status: 'won' })
+  })
+
   it('lists the admin override\'s steps', () => {
     useSessionStore.setState({ identity: identityWith(['crm:crm:write']) })
     render(
@@ -168,6 +177,75 @@ describe('FormRenderer status breadcrumb', () => {
     )
     expect(screen.getByRole('combobox', { name: 'Status' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'won', hidden: true })).not.toBeInTheDocument()
+  })
+})
+
+describe('stock movement toolbar priority', () => {
+  interface StockMove {
+    id: string
+    note: string
+    status: string
+  }
+  const planned = { visible: { field: 'status', op: 'eq', value: 'planned' } } as const
+  const moveForm: ViewDescriptor<StockMove> = {
+    entity: 'stock_move',
+    viewType: 'form',
+    fields: [
+      { name: 'note', label: 'Note', type: 'text' },
+      { name: 'status', label: 'Status', type: 'text' },
+    ],
+    headerButtons: [
+      { name: 'warehouse.validateMove', label: 'Validate', states: planned },
+      { name: 'warehouse.cancelMove', label: 'Cancel', variant: 'secondary', states: planned },
+    ],
+  }
+  const move: StockMove = { id: 'm1', note: 'First', status: 'planned' }
+  const moveActions = () => ({
+    create: vi.fn(async (b: Partial<StockMove>) => ({ id: 'new', note: '', status: 'planned', ...b }) as StockMove),
+    update: vi.fn(async (id: string, b: Partial<StockMove>) => ({ ...move, ...b, id }) as StockMove),
+  })
+
+  it('keeps Validate enabled and emphasized on a clean persisted planned movement', () => {
+    useSessionStore.setState({ identity: identityWith(['stock_move:stock_move:write']) })
+    render(<EntityView descriptor={moveForm} initialData={[move]} actions={moveActions()} />)
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+    const validate = screen.getByRole('button', { name: 'Validate' })
+    expect(validate).toBeEnabled()
+    expect(validate.className).toContain('contained')
+    expect(screen.getByRole('button', { name: 'Cancel' }).className).toContain('outlined')
+    expect(screen.getByRole('button', { name: 'Options' })).toBeDisabled()
+  })
+
+  it('keeps Validate enabled but demotes it to outlined after a draft edit, and restores emphasis on Reset', () => {
+    useSessionStore.setState({ identity: identityWith(['stock_move:stock_move:write']) })
+    render(<EntityView descriptor={moveForm} initialData={[move]} actions={moveActions()} />)
+    fireEvent.change(screen.getByPlaceholderText('Note'), { target: { value: 'Edited' } })
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
+    const validate = screen.getByRole('button', { name: 'Validate' })
+    expect(validate).toBeEnabled()
+    expect(validate.className).toContain('outlined')
+    fireEvent.click(screen.getByRole('button', { name: 'Reset' }))
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Validate' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Validate' }).className).toContain('contained')
+  })
+
+  it('saves exactly once and restores workflow emphasis once the save settles', async () => {
+    useSessionStore.setState({ identity: identityWith(['stock_move:stock_move:write']) })
+    const actions = moveActions()
+    render(<EntityView descriptor={moveForm} initialData={[move]} actions={actions} />)
+    fireEvent.change(screen.getByPlaceholderText('Note'), { target: { value: 'Edited' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(actions.update).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled())
+    expect(screen.getByRole('button', { name: 'Validate' }).className).toContain('contained')
+  })
+
+  it('does not pass Save priority on a read-only descriptor', () => {
+    useSessionStore.setState({ identity: identityWith(['stock_move:stock_move:write']) })
+    render(<EntityView descriptor={{ ...moveForm, readOnly: true }} initialData={[move]} actions={moveActions()} />)
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Validate' }).className).toContain('contained')
   })
 })
 
@@ -273,6 +351,98 @@ describe('banners above the view', () => {
   })
 })
 
+describe('field error navigation on a failed save', () => {
+  interface Tabbed {
+    id: string
+    name: string
+    secret: string
+  }
+  const tabbedForm: ViewDescriptor<Tabbed> = {
+    entity: 'crm',
+    viewType: 'form',
+    fields: [
+      { name: 'name', label: 'Name', type: 'text' },
+      // Not client-required: the failure comes from the server's
+      // VALIDATION_ERROR, past native validation and requiredMissing.
+      { name: 'secret', label: 'Secret', type: 'text' },
+    ],
+    layout: [
+      {
+        kind: 'notebook',
+        children: [
+          { kind: 'page', title: 'First', children: [{ kind: 'field', name: 'name' }] },
+          { kind: 'page', title: 'Second', children: [{ kind: 'field', name: 'secret' }] },
+        ],
+      },
+    ],
+  }
+  const record: Tabbed = { id: 't1', name: 'Ada', secret: '' }
+
+  it('a failed save reveals the second tab once and focuses its first fixable field', async () => {
+    const update = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new ApiError({ code: 'VALIDATION_ERROR', message: 'missing required fields: secret', status: 422, fields: ['secret'] }),
+      )
+      .mockResolvedValueOnce({ ...record, name: 'Bob', secret: 'fixed' })
+    render(
+      <EntityView
+        descriptor={tabbedForm}
+        initialData={[record]}
+        actions={{ create: vi.fn(), update }}
+      />,
+    )
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Bob' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    const input = await screen.findByLabelText('Secret')
+    await waitFor(() => expect(input).toHaveFocus())
+    expect(screen.getByRole('tab', { name: 'Second' })).toHaveAttribute('aria-selected', 'true')
+    expect(input).toHaveAttribute('aria-invalid', 'true')
+    expect(input).toHaveAccessibleDescription()
+    expect(update).toHaveBeenCalledTimes(1)
+    // Correct the draft and retry: the feedback clears through the save lifecycle.
+    fireEvent.change(input, { target: { value: 'fixed' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+    expect(input).not.toHaveAttribute('aria-invalid', 'true')
+  })
+
+  it('a hidden-only validation error focuses the summary and never exposes the hidden field', async () => {
+    const hiddenForm: ViewDescriptor<Tabbed> = {
+      ...tabbedForm,
+      fields: [
+        { name: 'name', label: 'Name', type: 'text' },
+        { name: 'secret', label: 'Secret', type: 'text', required: true, invisible: true },
+      ],
+    }
+    const update = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new ApiError({ code: 'VALIDATION_ERROR', message: 'missing required fields: secret', status: 422, fields: ['secret'] }),
+      )
+      .mockResolvedValueOnce({ ...record, name: 'Bob' })
+    render(
+      <EntityView
+        descriptor={hiddenForm}
+        initialData={[record]}
+        actions={{ create: vi.fn(), update }}
+      />,
+    )
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Bob' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    const alert = await screen.findByRole('alert')
+    await waitFor(() => expect(alert).toHaveFocus())
+    expect(screen.queryByLabelText('Secret')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Name')).not.toHaveFocus()
+    expect(update).toHaveBeenCalledTimes(1)
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Bob again' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(update).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull())
+  })
+})
+
 describe('EntityView', () => {
   it('renders an error alert with the code and request id, no renderer', () => {
     render(
@@ -301,6 +471,277 @@ describe('EntityView', () => {
     // docs/roadmaps/responsive-displays.md, Phase 3.
     fireEvent.change(screen.getByPlaceholderText('Name'), { target: { value: 'Ada' } })
     expect(save).toBeEnabled()
+  })
+
+  it('centers a simple un-layouted form descriptor at 820px when chatter is absent', () => {
+    render(<EntityView descriptor={formDescriptor} initialData={[]} actions={noopActions} />)
+    const form = document.querySelector('form')
+    expect(form).not.toBeNull()
+    expect(form).toHaveStyle({
+      maxWidth: '820px',
+      width: '100%',
+      marginLeft: 'auto',
+      marginRight: 'auto',
+    })
+  })
+
+  it('centers a read-only simple un-layouted form at 820px with no Save or Reset (denied edit)', () => {
+    render(
+      <EntityView descriptor={{ ...formDescriptor, readOnly: true }} initialData={[]} actions={noopActions} />,
+    )
+    const form = document.querySelector('form')
+    expect(form).not.toBeNull()
+    expect(form).toHaveStyle({
+      maxWidth: '820px',
+      width: '100%',
+      marginLeft: 'auto',
+      marginRight: 'auto',
+    })
+    expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument()
+  })
+
+  describe('adaptive width centering', () => {
+    const simpleForm: ViewDescriptor<Contact & { email: string }> = {
+      entity: 'crm',
+      viewType: 'form',
+      fields: [
+        { name: 'name', label: 'Name', type: 'text' },
+        { name: 'email', label: 'Email', type: 'text' },
+      ],
+      layout: [
+        {
+          kind: 'group',
+          columns: 1,
+          children: [
+            { kind: 'field', name: 'name' },
+            { kind: 'field', name: 'email' },
+          ],
+        },
+      ],
+    }
+
+    it('isWideFormDescriptor detects simple vs wide forms', () => {
+      expect(isWideFormDescriptor(simpleForm, false)).toBe(false)
+      expect(isWideFormDescriptor(simpleForm, true)).toBe(true)
+
+      expect(
+        isWideFormDescriptor(
+          {
+            ...simpleForm,
+            layout: [
+              {
+                kind: 'notebook',
+                children: [{ kind: 'page', title: 'Main', children: [{ kind: 'field', name: 'name' }] }],
+              },
+            ],
+          },
+          false,
+        ),
+      ).toBe(true)
+
+      expect(
+        isWideFormDescriptor(
+          {
+            ...simpleForm,
+            layout: [
+              {
+                kind: 'group',
+                columns: 2,
+                children: [
+                  { kind: 'field', name: 'name' },
+                  { kind: 'field', name: 'email' },
+                ],
+              },
+            ],
+          },
+          false,
+        ),
+      ).toBe(true)
+
+      expect(
+        isWideFormDescriptor(
+          {
+            ...simpleForm,
+            fields: [
+              ...simpleForm.fields,
+              { name: 'lines', type: 'relation', relation: { entity: 'line', kind: 'one2many', inverseField: 'crm_id' } },
+            ],
+          },
+          false,
+        ),
+      ).toBe(true)
+
+      expect(
+        isWideFormDescriptor(
+          {
+            ...simpleForm,
+            fields: [
+              ...simpleForm.fields,
+              { name: 'tags', type: 'relation', relation: { entity: 'tag', kind: 'many2many', via: 'crm_tag' } },
+            ],
+          },
+          false,
+        ),
+      ).toBe(true)
+
+      expect(
+        isWideFormDescriptor(
+          {
+            ...simpleForm,
+            fields: [...simpleForm.fields, { name: 'loc', type: 'geo' }],
+          },
+          false,
+        ),
+      ).toBe(true)
+
+      for (const widget of ['table', 'html', 'code', 'carousel', 'dependencies', 'mindmap', 'summary']) {
+        expect(
+          isWideFormDescriptor(
+            {
+              ...simpleForm,
+              fields: [...simpleForm.fields, { name: 'extra', type: 'text', widget }],
+            },
+            false,
+          ),
+        ).toBe(true)
+      }
+
+      expect(
+        isWideFormDescriptor(
+          {
+            ...simpleForm,
+            fields: [...simpleForm.fields, { name: 'extra', type: 'text', widget: 'relation-summary' }],
+          },
+          false,
+        ),
+      ).toBe(false)
+
+      const unlayouted = (fields: ViewDescriptor<Record<string, unknown>>['fields']): ViewDescriptor<Record<string, unknown>> => ({
+        entity: 'crm',
+        viewType: 'form',
+        fields,
+      })
+
+      expect(
+        isWideFormDescriptor(
+          unlayouted(Array.from({ length: 6 }, (_, i) => ({ name: `f${i}`, type: 'text' as const }))),
+          false,
+        ),
+      ).toBe(false)
+
+      expect(
+        isWideFormDescriptor(
+          unlayouted(Array.from({ length: 7 }, (_, i) => ({ name: `f${i}`, type: 'text' as const }))),
+          false,
+        ),
+      ).toBe(true)
+
+      expect(
+        isWideFormDescriptor(
+          unlayouted([
+            { name: 'name', type: 'text' },
+            { name: 'notes', type: 'text', widget: 'long' },
+          ]),
+          false,
+        ),
+      ).toBe(true)
+    })
+
+    it('centers a simple single-column form at 820px when chatter is absent', () => {
+      render(
+        <EntityView
+          descriptor={simpleForm}
+          initialData={[]}
+          actions={noopActions as unknown as EntityActions<Contact & { email: string }>}
+          chatterVisible={false}
+        />,
+      )
+      const form = document.querySelector('form')
+      expect(form).not.toBeNull()
+      expect(form).toHaveStyle({
+        maxWidth: '820px',
+        width: '100%',
+        marginLeft: 'auto',
+        marginRight: 'auto',
+      })
+    })
+
+    it('keeps multi-column, notebook and chatter forms at maxWidth 100%', () => {
+      const { rerender } = render(
+        <EntityView
+          descriptor={{
+            ...simpleForm,
+            layout: [
+              {
+                kind: 'group',
+                columns: 2,
+                children: [
+                  { kind: 'field', name: 'name' },
+                  { kind: 'field', name: 'email' },
+                ],
+              },
+            ],
+          }}
+          initialData={[]}
+          actions={noopActions as unknown as EntityActions<Contact & { email: string }>}
+          chatterVisible={false}
+        />,
+      )
+      expect(document.querySelector('form')).toHaveStyle({ maxWidth: '100%', width: '100%' })
+
+      rerender(
+        <EntityView
+          descriptor={{
+            ...simpleForm,
+            layout: [
+              {
+                kind: 'notebook',
+                children: [{ kind: 'page', title: 'Main', children: [{ kind: 'field', name: 'name' }] }],
+              },
+            ],
+          }}
+          initialData={[]}
+          actions={noopActions as unknown as EntityActions<Contact & { email: string }>}
+          chatterVisible={false}
+        />,
+      )
+      expect(document.querySelector('form')).toHaveStyle({ maxWidth: '100%', width: '100%' })
+
+      const ops: ChatterOps = {
+        list: vi.fn(async () => []),
+        create: vi.fn(async () => ({ id: 'm1', authorId: 'u1', author: 'Ada', kind: 'message' as const, body: '', createdAt: '' })),
+      }
+      rerender(
+        <ChatterOpsProvider ops={ops}>
+          <EntityView
+            descriptor={simpleForm}
+            initialData={[]}
+            actions={noopActions as unknown as EntityActions<Contact & { email: string }>}
+            chatterVisible
+          />
+        </ChatterOpsProvider>,
+      )
+      expect(document.querySelector('form')).toHaveStyle({ maxWidth: '100%', width: '100%' })
+    })
+
+    it('caps DashboardRenderer at 1080px centered', () => {
+      const dashDescriptor: ViewDescriptor<Contact> = { ...formDescriptor, viewType: 'dashboard' }
+      const { container } = render(
+        <EntityView
+          descriptor={dashDescriptor}
+          initialData={[]}
+          actions={noopActions}
+          widgets={[{ id: 'w1', title: 'Contacts', href: '/crm/list', count: 12 }]}
+        />,
+      )
+      expect(container.firstElementChild).toHaveStyle({
+        maxWidth: '1080px',
+        width: '100%',
+        marginLeft: 'auto',
+        marginRight: 'auto',
+      })
+    })
   })
 
   it('reports the record\'s title-field value to record-label-store, for the shell breadcrumb', async () => {
@@ -663,6 +1104,199 @@ describe('EntityView', () => {
     expect(pushMock).not.toHaveBeenCalled()
   })
 
+  describe('keyboard activation, selection and numeric columns', () => {
+    interface LeadRow {
+      id: string
+      name: string
+      status: string
+      total: number
+    }
+    // Custom order: status first, identifying name second (variant 'title'),
+    // numeric total last. Identifying must be name, not the first column.
+    const crmList: ViewDescriptor<LeadRow> = {
+      entity: 'crm',
+      viewType: 'tree',
+      formPath: '/crm/:id',
+      fields: [
+        { name: 'status', label: 'Status', type: 'selection', selection: { options: ['incoming', 'won'] } },
+        { name: 'name', label: 'Name', type: 'text' },
+        { name: 'total', label: 'Total', type: 'number' },
+      ],
+      layout: [
+        {
+          kind: 'group',
+          children: [
+            { kind: 'field', name: 'status' },
+            { kind: 'field', name: 'name', variant: 'title' },
+            { kind: 'field', name: 'total' },
+          ],
+        },
+      ],
+    }
+    const rows: LeadRow[] = [
+      { id: 'c1', name: 'Ada', status: 'incoming', total: 9876543210.5 },
+      { id: 'c2', name: 'Grace', status: 'won', total: 42 },
+    ]
+    const cell = (rowId: string, field: string) =>
+      document.querySelector<HTMLElement>(`.MuiDataGrid-row[data-id="${rowId}"] .MuiDataGrid-cell[data-field="${field}"]`)!
+
+    it('checkbox click selects only; Enter on the identifying cell opens one record', () => {
+      render(<EntityView descriptor={crmList} initialData={rows} actions={noopActions as unknown as EntityActions<LeadRow>} />)
+      const row = document.querySelector<HTMLElement>('.MuiDataGrid-row[data-id="c1"]')!
+      fireEvent.click(within(row).getByRole('checkbox'))
+      expect(pushMock).not.toHaveBeenCalled()
+      expect(row.classList.contains('Mui-selected')).toBe(true)
+
+      fireEvent.keyDown(cell('c1', 'name'), { key: 'Space' })
+      expect(pushMock).not.toHaveBeenCalled()
+
+      fireEvent.keyDown(cell('c1', 'name'), { key: 'Enter' })
+      expect(pushMock).toHaveBeenCalledTimes(1)
+      expect(pushMock).toHaveBeenCalledWith('/app/crm/c1')
+    })
+
+    it('row click: clicking a non-identifying cell opens the record', () => {
+      render(<EntityView descriptor={crmList} initialData={rows} actions={noopActions as unknown as EntityActions<LeadRow>} />)
+      fireEvent.click(cell('c1', 'total'))
+      expect(pushMock).toHaveBeenCalledTimes(1)
+      expect(pushMock).toHaveBeenCalledWith('/app/crm/c1')
+    })
+
+    it('row click: clicking the identifying link opens the record only once', () => {
+      render(<EntityView descriptor={crmList} initialData={rows} actions={noopActions as unknown as EntityActions<LeadRow>} />)
+      fireEvent.click(screen.getByRole('link', { name: 'Ada' }))
+      expect(pushMock).toHaveBeenCalledTimes(1)
+      expect(pushMock).toHaveBeenCalledWith('/app/crm/c1')
+    })
+
+    it('row click: clicking the selection checkbox cell does not navigate', () => {
+      render(<EntityView descriptor={crmList} initialData={rows} actions={noopActions as unknown as EntityActions<LeadRow>} />)
+      const row = document.querySelector<HTMLElement>('.MuiDataGrid-row[data-id="c1"]')!
+      fireEvent.click(within(row).getByRole('checkbox'))
+      expect(pushMock).not.toHaveBeenCalled()
+      expect(row.classList.contains('Mui-selected')).toBe(true)
+    })
+
+    it('row click: clicking a nested a or button inside a cell does not navigate', () => {
+      render(<EntityView descriptor={crmList} initialData={rows} actions={noopActions as unknown as EntityActions<LeadRow>} />)
+      const totalCell = cell('c1', 'total')
+      const button = document.createElement('button')
+      button.textContent = 'Nested action'
+      totalCell.appendChild(button)
+      fireEvent.click(button)
+      expect(pushMock).not.toHaveBeenCalled()
+
+      const link = document.createElement('a')
+      link.href = '/nested'
+      link.textContent = 'Nested link'
+      totalCell.appendChild(link)
+      fireEvent.click(link)
+      expect(pushMock).not.toHaveBeenCalled()
+    })
+
+    it('row keyboard: Enter on a non-identifying cell opens the record', () => {
+      render(<EntityView descriptor={crmList} initialData={rows} actions={noopActions as unknown as EntityActions<LeadRow>} />)
+      fireEvent.keyDown(cell('c1', 'status'), { key: 'Enter' })
+      expect(pushMock).toHaveBeenCalledTimes(1)
+      expect(pushMock).toHaveBeenCalledWith('/app/crm/c1')
+      expect(screen.queryByRole('link', { name: 'incoming' })).not.toBeInTheDocument()
+      expect(screen.getByRole('link', { name: 'Ada' })).toBeInTheDocument()
+    })
+
+    it('row keyboard: Enter on the focused identifying link does not navigate through onCellKeyDown', () => {
+    render(<EntityView descriptor={crmList} initialData={rows} actions={noopActions as unknown as EntityActions<LeadRow>} />)
+    // The link's own activation (native Enter -> click) is the sole path; the
+    // cell key handler must not also open the record.
+    fireEvent.keyDown(screen.getByRole('link', { name: 'Ada' }), { key: 'Enter' })
+    expect(pushMock).not.toHaveBeenCalled()
+  })
+
+  it('row click: a list without formPath never navigates on row click', () => {
+      render(
+        <EntityView
+          descriptor={{ ...crmList, formPath: undefined }}
+          initialData={rows}
+          actions={noopActions as unknown as EntityActions<LeadRow>}
+        />,
+      )
+      fireEvent.click(cell('c1', 'total'))
+      fireEvent.keyDown(cell('c1', 'total'), { key: 'Enter' })
+      expect(pushMock).not.toHaveBeenCalled()
+    })
+
+    it('aligns numeric cells and headers to the end with tabular digits and keeps long totals whole', () => {
+      render(<EntityView descriptor={crmList} initialData={rows} actions={noopActions as unknown as EntityActions<LeadRow>} />)
+      const totalCell = cell('c1', 'total')
+      expect(totalCell.textContent).toContain('9876543210.5')
+      expect(totalCell.classList.contains('erp-numeric-cell')).toBe(true)
+      const header = document.querySelector<HTMLElement>('.MuiDataGrid-columnHeader[data-field="total"]')!
+      expect(header.classList.contains('erp-numeric-header')).toBe(true)
+      expect(cell('c1', 'name').classList.contains('erp-numeric-cell')).toBe(false)
+      expect(cell('c1', 'status').classList.contains('erp-numeric-cell')).toBe(false)
+    })
+
+    it('renders no identifying link and does not navigate on Enter without formPath', () => {
+      render(
+        <EntityView
+          descriptor={{ ...crmList, formPath: undefined }}
+          initialData={rows}
+          actions={noopActions as unknown as EntityActions<LeadRow>}
+        />,
+      )
+      fireEvent.keyDown(cell('c1', 'name'), { key: 'Enter' })
+      fireEvent.click(cell('c1', 'name'))
+      expect(pushMock).not.toHaveBeenCalled()
+      expect(screen.queryByRole('link', { name: 'Ada' })).not.toBeInTheDocument()
+    })
+
+    it('badges only the status cell, with the entity tone, leaving other selections plain', () => {
+      interface InvoiceRow {
+        id: string
+        name: string
+        status: string
+        kind: string
+      }
+      const invoiceList: ViewDescriptor<InvoiceRow> = {
+        entity: 'invoice',
+        viewType: 'tree',
+        fields: [
+          { name: 'status', label: 'Status', type: 'selection', selection: { options: ['draft', 'paid', 'overdue', 'cancelled'] } },
+          { name: 'name', label: 'Name', type: 'text' },
+          { name: 'kind', label: 'Kind', type: 'selection', selection: { options: ['fixed', 'discount'] } },
+        ],
+      }
+      render(
+        <EntityView
+          descriptor={invoiceList}
+          initialData={[
+            { id: 'i1', name: 'Ada', status: 'overdue', kind: 'fixed' },
+            { id: 'i2', name: 'Grace', status: 'cancelled', kind: 'discount' },
+            { id: 'i3', name: 'Noa', status: '', kind: 'fixed' },
+          ]}
+          actions={noopActions as unknown as EntityActions<InvoiceRow>}
+        />,
+      )
+      const statusCell = (id: string) =>
+        document.querySelector<HTMLElement>(`.MuiDataGrid-row[data-id="${id}"] .MuiDataGrid-cell[data-field="status"]`)!
+      expect(statusCell('i1').querySelector('[data-tone="warning"]')).not.toBeNull()
+      expect(statusCell('i2').querySelector('[data-tone="neutral"]')).not.toBeNull()
+      expect(statusCell('i3').querySelector('[data-tone]')).toBeNull()
+      expect(statusCell('i3').textContent).toBe('')
+      // A non-status selection stays plain text, never a badge.
+      const kindCell = document.querySelector<HTMLElement>('.MuiDataGrid-row[data-id="i1"] .MuiDataGrid-cell[data-field="kind"]')!
+      expect(kindCell.querySelector('[data-tone]')).toBeNull()
+      expect(kindCell).toHaveTextContent('fixed')
+    })
+
+    it('badges a CRM status with its own mapping, not the invoice one', () => {
+      render(<EntityView descriptor={crmList} initialData={rows} actions={noopActions as unknown as EntityActions<LeadRow>} />)
+      const statusCell = (id: string) =>
+        document.querySelector<HTMLElement>(`.MuiDataGrid-row[data-id="${id}"] .MuiDataGrid-cell[data-field="status"]`)!
+      expect(statusCell('c1').querySelector('[data-tone="info"]')).not.toBeNull()
+      expect(statusCell('c2').querySelector('[data-tone="success"]')).not.toBeNull()
+    })
+  })
+
   describe('list selection (checkboxes, Select all, bulk actions)', () => {
     afterEach(() => {
       menuActionRegistry.clear()
@@ -981,6 +1615,138 @@ describe('EntityView', () => {
     })
   })
 
+  describe('grid outcomes and paging', () => {
+    const treeDescriptor: ViewDescriptor<Contact> = { ...formDescriptor, viewType: 'tree' }
+    const page = (from: number, n: number) =>
+      Array.from({ length: n }, (_, i) => ({ id: `r${from + i}`, name: `Row ${from + i}` }))
+
+    it('distinguishes an unfiltered empty collection from no matches, keeping headers', () => {
+      render(<EntityView descriptor={treeDescriptor} initialData={[]} actions={noopActions} />)
+      expect(screen.getByRole('grid')).toBeInTheDocument()
+      expect(screen.getByText('Name')).toBeInTheDocument()
+      expect(screen.getByText('No records')).toBeInTheDocument()
+      expect(screen.queryByText('No matches')).not.toBeInTheDocument()
+    })
+
+    it('shows no matches (not no records) for a filtered read that returns nothing', async () => {
+      const listPage = vi.fn(async () => ({ records: [], total: 0 }))
+      mockSearchParams = new URLSearchParams('filter[name]=Ada')
+      render(
+        <RelationOpsProvider ops={{ list: vi.fn(), listPage, get: vi.fn(), create: vi.fn(), remove: vi.fn() }}>
+          <EntityView descriptor={treeDescriptor} initialData={page(1, 20)} actions={noopActions} />
+        </RelationOpsProvider>,
+      )
+      expect(await screen.findByText('No matches')).toBeInTheDocument()
+      expect(screen.getByText(/Remove a filter/)).toBeInTheDocument()
+      expect(screen.queryByText('No records')).not.toBeInTheDocument()
+      expect(screen.getByText('Name = Ada')).toBeInTheDocument()
+    })
+
+    it('does not claim zero matches when a filtered read fails: alert, header and Create stay', async () => {
+      const listPage = vi.fn(async () => {
+        throw new Error('boom')
+      })
+      useSessionStore.setState({ identity: identityWith(['crm:contacts:write']) })
+      mockSearchParams = new URLSearchParams('filter[name]=Ada')
+      render(
+        <RelationOpsProvider ops={{ list: vi.fn(), listPage, get: vi.fn(), create: vi.fn(), remove: vi.fn() }}>
+          <EntityView
+            descriptor={{ ...treeDescriptor, formPath: '/crm/:id', createPermission: 'crm:contacts:write' }}
+            initialData={[]}
+            actions={noopActions}
+            title="Contacts"
+          />
+        </RelationOpsProvider>,
+      )
+      expect(await screen.findByRole('alert')).toBeVisible()
+      expect(screen.queryByText('No matches')).not.toBeInTheDocument()
+      expect(screen.queryByText('No records')).not.toBeInTheDocument()
+      expect(screen.getByRole('grid')).toBeInTheDocument()
+      expect(screen.getByText('Name')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Create' })).toBeInTheDocument()
+    })
+
+    it('does not claim zero matches when a non-paged filtered read fails: alert, header and Create stay', async () => {
+      const list = vi.fn(async () => {
+        throw new Error('boom')
+      })
+      useSessionStore.setState({ identity: identityWith(['crm:contacts:write']) })
+      mockSearchParams = new URLSearchParams('filter[name]=Ada')
+      render(
+        <RelationOpsProvider ops={{ list, get: vi.fn(), create: vi.fn(), remove: vi.fn() }}>
+          <EntityView
+            descriptor={{ ...treeDescriptor, formPath: '/crm/:id', createPermission: 'crm:contacts:write' }}
+            initialData={[]}
+            actions={noopActions}
+            title="Contacts"
+          />
+        </RelationOpsProvider>,
+      )
+      expect(await screen.findByRole('alert')).toBeVisible()
+      expect(screen.queryByText('No matches')).not.toBeInTheDocument()
+      expect(screen.queryByText('No records')).not.toBeInTheDocument()
+      expect(screen.queryByText(/Remove a filter/)).not.toBeInTheDocument()
+      expect(screen.getByRole('grid')).toBeInTheDocument()
+      expect(screen.getByText('Name')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Create' })).toBeInTheDocument()
+      expect(screen.getByText('Name = Ada')).toBeInTheDocument()
+    })
+
+    it('keeps existing rows visible while a page refresh is pending, then replaces them', async () => {
+      let resolvePage!: (value: { records: RelationRecord[]; total: number }) => void
+      const listPage = vi.fn(
+        () =>
+          new Promise<{ records: RelationRecord[]; total: number }>((resolve) => {
+            resolvePage = resolve
+          }),
+      )
+      render(
+        <RelationOpsProvider ops={{ list: vi.fn(), listPage, get: vi.fn(), create: vi.fn(), remove: vi.fn() }}>
+          <EntityView descriptor={treeDescriptor} initialData={page(1, 20)} recordTotal={100} actions={noopActions} />
+        </RelationOpsProvider>,
+      )
+      fireEvent.click(screen.getByRole('button', { name: /next page/i }))
+      await waitFor(() => expect(listPage).toHaveBeenCalled())
+      expect(screen.getByText('Row 1')).toBeInTheDocument()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      resolvePage({ records: page(21, 1), total: 100 })
+      expect(await screen.findByText('Row 21')).toBeInTheDocument()
+      expect(screen.queryByText('Row 1')).not.toBeInTheDocument()
+    })
+
+    it('keeps the previous page on a failed refresh instead of claiming zero matches', async () => {
+      const listPage = vi.fn(async () => {
+        throw new Error('boom')
+      })
+      render(
+        <RelationOpsProvider ops={{ list: vi.fn(), listPage, get: vi.fn(), create: vi.fn(), remove: vi.fn() }}>
+          <EntityView descriptor={treeDescriptor} initialData={page(1, 20)} recordTotal={100} actions={noopActions} />
+        </RelationOpsProvider>,
+      )
+      fireEvent.click(screen.getByRole('button', { name: /next page/i }))
+      expect(await screen.findByRole('alert')).toBeVisible()
+      expect(screen.getByText('Row 1')).toBeInTheDocument()
+      expect(screen.queryByText('No matches')).not.toBeInTheDocument()
+      expect(screen.queryByText('No records')).not.toBeInTheDocument()
+    })
+
+    it('guards the first and last pages with exact totals', async () => {
+      const listPage = vi.fn(async () => ({ records: page(21, 1), total: 21 }))
+      render(
+        <RelationOpsProvider ops={{ list: vi.fn(), listPage, get: vi.fn(), create: vi.fn(), remove: vi.fn() }}>
+          <EntityView descriptor={treeDescriptor} initialData={page(1, 20)} recordTotal={21} actions={noopActions} />
+        </RelationOpsProvider>,
+      )
+      expect(screen.getByRole('button', { name: /previous page/i })).toBeDisabled()
+      expect(screen.getByRole('button', { name: /next page/i })).toBeEnabled()
+      fireEvent.click(screen.getByRole('button', { name: /next page/i }))
+      await screen.findByText('Row 21')
+      expect(screen.getByRole('button', { name: /previous page/i })).toBeEnabled()
+      expect(screen.getByRole('button', { name: /next page/i })).toBeDisabled()
+      expect(screen.getByText('21–21 of 21')).toBeInTheDocument()
+    })
+  })
+
   describe('built-in form Delete (docs/adr/ADR-015-undo-toast.md)', () => {
     it('hidden with no crm:crm:delete permission, even with remove bound', () => {
       const remove = vi.fn(async () => {})
@@ -1237,6 +2003,80 @@ describe('EntityView', () => {
       await waitFor(() => expect(screen.getByRole('button', { name: 'Next record' })).toBeEnabled())
       expect(pushMock).not.toHaveBeenCalled()
       expect(screen.getByText(/^20 \//)).toBeInTheDocument()
+    })
+  })
+
+  describe('record layout', () => {
+    // Emotion class names are unique per style definition, so rules for ONE
+    // element's own class never collide with an earlier test's leftover
+    // <style> tags. jsdom never matches media queries, so reading the
+    // generated rule text is what proves the breakpoint values.
+    function emotionRules(el: Element): { context: string; body: string }[] {
+      const cls = [...el.classList].find((c) => c.startsWith('css-'))
+      expect(cls).toBeDefined()
+      const css = [...document.querySelectorAll('style')].map((s) => s.textContent ?? '').join('\n')
+      const rules: { context: string; body: string }[] = []
+      const re = new RegExp(`(?:((?:@media|@container)[^{]*?)\\{)?\\.${cls}\\{([^}]*)\\}`, 'g')
+      let m: RegExpExecArray | null
+      while ((m = re.exec(css))) rules.push({ context: m[1] ?? '', body: m[2] ?? '' })
+      return rules
+    }
+
+    it('pads the form 12px on phones, 16px below 1200 and 24px on desktop', () => {
+      const { container } = render(
+        <EntityView descriptor={formDescriptor} initialData={[{ id: '1', name: 'Ada' }]} actions={noopActions} />,
+      )
+      const cardContent = container.querySelector('.MuiCardContent-root')!
+      const rules = emotionRules(cardContent)
+      // MUI emits the `xs` step as `@media (min-width:0px)`, not a bare rule.
+      expect(
+        rules.some(
+          (r) => (r.context === '' || r.context === '@media (min-width:0px)') && r.body.includes('padding:12px'),
+        ),
+      ).toBe(true)
+      expect(
+        rules.some((r) => r.context.includes('@media (min-width:600px)') && r.body.includes('padding:16px')),
+      ).toBe(true)
+      expect(
+        rules.some((r) => r.context.includes('@media (min-width:1200px)') && r.body.includes('padding:24px')),
+      ).toBe(true)
+    })
+
+    it('keeps the chatter stacked below 1500px, beside the form at 1500px, with a single 16px gap', () => {
+      const ops = {
+        list: vi.fn(async () => [] as ChatterMessageRecord[]),
+        create: vi.fn(async (_table: string, _record: string, kind: 'message' | 'log', body: string) => ({
+          id: 'm1',
+          author: 'me@x.com',
+          authorId: 'u1',
+          kind,
+          body,
+          createdAt: '2026-01-01T00:00:00Z',
+        })),
+      }
+      const { container } = render(
+        <ChatterOpsProvider ops={ops}>
+          <EntityView
+            descriptor={formDescriptor}
+            initialData={[{ id: '1', name: 'Ada' }]}
+            actions={noopActions}
+          />
+        </ChatterOpsProvider>,
+      )
+      const wrapper = container.querySelector('.MuiCard-root')!.parentElement!
+      const rules = emotionRules(wrapper)
+      expect(rules.some((r) => !r.context && r.body.includes('flex-direction:column'))).toBe(true)
+      expect(rules.some((r) => !r.context && r.body.includes('gap:16px'))).toBe(true)
+      expect(
+        rules.some(
+          (r) => r.context.includes('@media (min-width:1500px)') && r.body.includes('flex-direction:row'),
+        ),
+      ).toBe(true)
+      // The chatter Card itself must not add a second margin on top of the
+      // flex gap — one 16px gap between form and chatter, per DESIGN.md.
+      const chatterBox = container.querySelector('.MuiCard-root')!.parentElement!.lastElementChild!
+      const chatterRules = emotionRules(chatterBox.querySelector('.MuiCard-root')!)
+      expect(chatterRules.some((r) => r.body.includes('margin-left:12px'))).toBe(false)
     })
   })
 
@@ -1674,7 +2514,7 @@ describe('EntityView', () => {
       mockSearchParams = new URLSearchParams('filter[project_id]=p2')
       rerender(ui())
       await waitFor(() => expect(screen.getByTestId('obs-renderer')).toHaveTextContent('p2'))
-      fireEvent.click(screen.getAllByTestId('CancelIcon')[0])
+      fireEvent.click(screen.getByRole('button', { name: 'Remove filter: Project id = p2' }))
       await waitFor(() => expect(screen.queryByTestId('obs-renderer')).not.toBeInTheDocument())
       expect(screen.queryByRole('button', { name: 'OBS' })).not.toBeInTheDocument()
       // Unfiltered first page is the seeded one; the grid is back and was not left blank/stale.
@@ -1946,6 +2786,66 @@ describe('EntityView', () => {
     expect(screen.getByText('Root')).toBeInTheDocument()
   })
 
+  describe('hierarchy tree', () => {
+    const treeDescriptor: ViewDescriptor<Contact> = { ...formDescriptor, viewType: 'tree' }
+    const hierarchy: Contact[] = [
+      { id: 'root', name: 'Root', parent_id: null },
+      { id: 'beta', name: 'Beta', parent_id: 'root' },
+      { id: 'alpha', name: 'Alpha', parent_id: 'root' },
+    ]
+
+    it('indents hierarchy levels by 16px, matching the list density contract', () => {
+      render(<EntityView descriptor={treeDescriptor} initialData={hierarchy} actions={noopActions} />)
+      expect(screen.getByRole('tree')).toHaveStyle({ '--TreeView-itemChildrenIndentation': '16px' })
+    })
+
+    it('keeps children in their loaded order when expanded', () => {
+      render(<EntityView descriptor={treeDescriptor} initialData={hierarchy} actions={noopActions} />)
+      const root = screen.getByRole('treeitem', { name: 'Root' })
+      fireEvent.keyDown(root, { key: 'ArrowRight' })
+      expect(root).toHaveAttribute('aria-expanded', 'true')
+      const beta = screen.getByRole('treeitem', { name: 'Beta' })
+      const alpha = screen.getByRole('treeitem', { name: 'Alpha' })
+      // Beta precedes Alpha in the document, as loaded (not alphabetical).
+      expect(beta.compareDocumentPosition(alpha) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    })
+
+    it('expands with ArrowRight, selects a child with the keyboard and collapses with ArrowLeft', () => {
+      render(<EntityView descriptor={treeDescriptor} initialData={hierarchy} actions={noopActions} />)
+      const root = screen.getByRole('treeitem', { name: 'Root' })
+      expect(root).toHaveAttribute('aria-expanded', 'false')
+      fireEvent.keyDown(root, { key: 'ArrowRight' })
+      expect(root).toHaveAttribute('aria-expanded', 'true')
+      const beta = screen.getByRole('treeitem', { name: 'Beta' })
+      fireEvent.keyDown(root, { key: 'ArrowDown' })
+      expect(document.activeElement).toBe(beta)
+      fireEvent.keyDown(beta, { key: 'Enter' })
+      expect(beta).toHaveAttribute('aria-selected', 'true')
+      expect(root).toHaveAttribute('aria-selected', 'false')
+      fireEvent.keyDown(beta, { key: 'ArrowLeft' })
+      expect(document.activeElement).toBe(root)
+      fireEvent.keyDown(root, { key: 'ArrowLeft' })
+      expect(root).toHaveAttribute('aria-expanded', 'false')
+    })
+
+    it('draws the focused row with the list 2px inset focus outline', () => {
+      render(<EntityView descriptor={treeDescriptor} initialData={hierarchy} actions={noopActions} />)
+      const root = screen.getByRole('treeitem', { name: 'Root' })
+      expect(root.querySelector('.MuiTreeItem-content')).not.toHaveAttribute('data-focused')
+      fireEvent.keyDown(root, { key: 'ArrowRight' })
+      fireEvent.keyDown(root, { key: 'ArrowDown' })
+      const beta = screen.getByRole('treeitem', { name: 'Beta' })
+      expect(document.activeElement).toBe(beta)
+      // The focus outline rule only bites when MUI X marks the focused
+      // row's content: assert the attribute, not just the generated rule.
+      expect(beta.querySelector('.MuiTreeItem-content')).toHaveAttribute('data-focused')
+      expect(root.querySelector('.MuiTreeItem-content')).not.toHaveAttribute('data-focused')
+      const css = [...document.querySelectorAll('style')].map((s) => s.textContent ?? '').join('\n')
+      expect(css).toContain('MuiTreeItem-content[data-focused]')
+      expect(css).toContain('inset 0 0 0 2px')
+    })
+  })
+
   it('labels hierarchical tree items "<order> - <name>" by the order field', () => {
     type Row = { id: string; name: string; wbs_number: string; parent_id: string | null }
     const tasks: ViewDescriptor<Row> = {
@@ -1992,6 +2892,57 @@ describe('EntityView', () => {
     expect(prefetchMock).toHaveBeenCalledWith('/app/crm/list')
   })
 
+  it('lays dashboard tiles in one filling grid, not fixed 4-column cells', () => {
+    // Settings -> Users has exactly three blocks; the old fixed lg:3 Grid
+    // left the fourth cell empty on desktop. Tiles must share a single
+    // auto-fit grid container (the settings-hub pattern) so empty tracks
+    // collapse and the tiles stretch across the row.
+    const dashDescriptor: ViewDescriptor<Contact> = { ...formDescriptor, viewType: 'dashboard' }
+    render(
+      <EntityView
+        descriptor={dashDescriptor}
+        initialData={[]}
+        actions={noopActions}
+        widgets={[
+          { id: 'w1', title: 'Users', href: '/settings/users/accounts', count: 1 },
+          { id: 'w2', title: 'Roles', href: '/settings/users/roles', count: 8 },
+          { id: 'w3', title: 'Rights', href: '/settings/users/rights', count: 4 },
+        ]}
+      />,
+    )
+    const links = screen.getAllByRole('link')
+    expect(links).toHaveLength(3)
+    const container = links[0].parentElement?.parentElement
+    expect(container).not.toBeNull()
+    for (const link of links) {
+      // Each tile sits in its own wrapper cell of the same grid container...
+      expect(link.parentElement?.parentElement).toBe(container)
+      // ...and no tile sits in a fixed-size MUI Grid cell any more.
+      expect(link.parentElement?.className).not.toContain('MuiGrid')
+    }
+    expect(container?.className).toContain('MuiBox-root')
+  })
+
+  it('spaces dashboard tiles 16px apart with a 300px minimum tile width', () => {
+    const dashDescriptor: ViewDescriptor<Contact> = { ...formDescriptor, viewType: 'dashboard' }
+    render(
+      <EntityView
+        descriptor={dashDescriptor}
+        initialData={[]}
+        actions={noopActions}
+        widgets={[{ id: 'w1', title: 'Contacts', href: '/crm/list', count: 12 }]}
+      />,
+    )
+    const link = screen.getByRole('link')
+    const container = link.parentElement?.parentElement
+    expect(container).not.toBeNull()
+    expect(getComputedStyle(container!).gap).toBe('16px')
+    const cssText = Array.from(document.querySelectorAll('style'))
+      .map((s) => s.textContent ?? '')
+      .join('\n')
+    expect(cssText).toContain('repeat(auto-fit, minmax(300px, 1fr))')
+  })
+
   it('renders the descriptor dashboardLinks as tiles after the counts', () => {
     const dashDescriptor: ViewDescriptor<Contact> = {
       ...formDescriptor,
@@ -2028,6 +2979,55 @@ describe('EntityView', () => {
       />,
     )
     expect(screen.getByText('—')).toBeInTheDocument()
+  })
+
+  it('renders flat 56px links with the label first and the count as a separate element at the end', () => {
+    const dashDescriptor: ViewDescriptor<Contact> = { ...formDescriptor, viewType: 'dashboard' }
+    render(
+      <EntityView
+        descriptor={dashDescriptor}
+        initialData={[]}
+        actions={noopActions}
+        widgets={[{ id: 'w1', title: 'Contacts', href: '/crm/list', count: 12 }]}
+      />,
+    )
+    const link = screen.getByRole('link')
+    expect(getComputedStyle(link).minHeight).toBe('56px')
+    expect(getComputedStyle(link).display).toBe('flex')
+    const label = screen.getByText('Contacts')
+    const count = screen.getByText('12')
+    expect(label).not.toBe(count)
+    expect(link.contains(label)).toBe(true)
+    expect(link.contains(count)).toBe(true)
+    // Count sits at the end, in its own element, never fused into the label.
+    expect(count).toBe(link.lastElementChild)
+    expect(label.textContent).toBe('Contacts')
+    expect(count.textContent).toBe('12')
+  })
+
+  it('warns instead of showing zero when a count fails to load', () => {
+    const dashDescriptor: ViewDescriptor<Contact> = { ...formDescriptor, viewType: 'dashboard' }
+    render(
+      <EntityView
+        descriptor={dashDescriptor}
+        initialData={[]}
+        actions={noopActions}
+        widgets={[
+          { id: 'w1', title: 'Contacts', href: '/crm/list', count: null },
+          { id: 'w2', title: 'Pages', href: '/website/pages', count: 0 },
+        ]}
+      />,
+    )
+    expect(screen.getByText(/Some counts could not be loaded/)).toBeInTheDocument()
+    expect(screen.getAllByText(/Contacts/).length).toBeGreaterThan(0)
+    expect(screen.getByText('—')).toBeInTheDocument()
+    // The failed count is unavailable, not zero: only the genuinely-zero
+    // widget renders a 0, and the failed one renders no count number.
+    const links = screen.getAllByRole('link')
+    const failedLink = links.find((l) => l.textContent?.includes('Contacts'))!
+    expect(failedLink).not.toHaveTextContent('0')
+    const zeroLink = links.find((l) => l.textContent?.includes('Pages'))!
+    expect(zeroLink).toHaveTextContent('0')
   })
 })
 
@@ -2119,6 +3119,36 @@ describe('DisplayModeSwitcher on phone', () => {
     renderTasks()
     expect(screen.getByRole('group', { name: 'Display mode' })).toBeInTheDocument()
   })
+
+  it('marks the phone mode button as a menu and places the banner slot before it', () => {
+    setViewportWidth(390)
+    renderTasks()
+    expect(screen.getByRole('button', { name: /Display mode/ })).toHaveAttribute('aria-haspopup', 'menu')
+    const bannerSlot = document.querySelector('[data-banner-slot]')!
+    const modeButton = screen.getByRole('button', { name: /Display mode/ })
+    expect(bannerSlot.compareDocumentPosition(modeButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
+  it('marks the selected desktop mode with bold weight and a 2px primary underline', () => {
+    renderTasks()
+    const selected = screen.getByRole('button', { name: 'List', pressed: true })
+    expect(selected).toHaveStyle({ fontWeight: '700' })
+    expect(selected).toHaveStyle({ boxShadow: 'inset 0 -2px 0 currentColor' })
+    expect(screen.getByRole('button', { name: 'Kanban' })).not.toHaveStyle({ fontWeight: '700' })
+  })
+
+  it('falls back to List when the persisted mode is no longer enabled', () => {
+    useUiStore.setState({ viewMode: { crm: 'kanban' } })
+    const listOnly: ViewDescriptor<Contact> = {
+      entity: 'crm',
+      viewType: 'tree',
+      fields: [{ name: 'name', label: 'Name', type: 'text' }],
+    }
+    render(<EntityView descriptor={listOnly} initialData={[{ id: '1', name: 'Ada' }]} actions={noopActions} />)
+    expect(screen.getByRole('grid')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Kanban' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'List', pressed: true })).toBeInTheDocument()
+  })
 })
 
 describe('List on phone (390px)', () => {
@@ -2175,5 +3205,122 @@ describe('List on phone (390px)', () => {
     renderList()
     expect(screen.getByTestId('list-title-row')).not.toHaveStyle({ flexWrap: 'wrap' })
     expect(screen.getByTestId('list-grid')).not.toHaveStyle({ overflowX: 'auto' })
+  })
+
+  it('wraps phone actions onto their own row instead of exceeding the grid', () => {
+    setViewportWidth(390)
+    renderList()
+    expect(screen.getByTestId('list-search-row')).toHaveStyle({ flexWrap: 'wrap' })
+    expect(screen.getByRole('heading', { name: 'Contacts' })).toHaveStyle({ minWidth: '0px' })
+  })
+
+  // Regression: `px: 12` in the grid sx is MUI's 8px spacing scale (96px per
+  // side), so each column's min-content exceeded its computed width, the
+  // 48px selection header rendered at 192px and every list overflowed by
+  // ~149px. The inset must stay a literal 12px (DESIGN.md cell inset).
+  it('gives grid cells and headers a literal 12px inset, not the spacing scale', async () => {
+    renderList()
+    await screen.findByText('Ada')
+    const header = document.querySelector<HTMLElement>('.MuiDataGrid-columnHeader')!
+    const cell = document.querySelector<HTMLElement>('.MuiDataGrid-cell')!
+    expect(window.getComputedStyle(header).paddingLeft).toBe('12px')
+    expect(window.getComputedStyle(header).paddingRight).toBe('12px')
+    expect(window.getComputedStyle(cell).paddingLeft).toBe('12px')
+    expect(window.getComputedStyle(header).overflowX).toBe('hidden')
+  })
+
+  it('hides Create from a reader while keeping search and selection on phone', () => {
+    setViewportWidth(390)
+    useSessionStore.setState({ identity: identityWith(['crm:crm:read']) })
+    render(<EntityView descriptor={list} initialData={[{ id: '1', name: 'Ada' }]} actions={noopActions} title="Contacts" />)
+    expect(screen.queryByRole('button', { name: 'Create' })).not.toBeInTheDocument()
+    expect(screen.getByPlaceholderText('Search…')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Select all/ })).toBeInTheDocument()
+  })
+
+  it('badges two individually checked rows and offers their bulk actions', () => {
+    useSessionStore.setState({ identity: identityWith(['*:*:*']) })
+    render(
+      <EntityView
+        descriptor={list}
+        initialData={[
+          { id: '1', name: 'Ada' },
+          { id: '2', name: 'Grace' },
+        ]}
+        actions={noopActions}
+        title="Contacts"
+      />,
+    )
+    const checkboxes = screen.getAllByRole('checkbox')
+    fireEvent.click(checkboxes[1])
+    fireEvent.click(checkboxes[2])
+    expect(screen.getByText('2')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Actions' })).toBeInTheDocument()
+  })
+
+  it('shows no selection bar when no rows are loaded', () => {
+    useSessionStore.setState({ identity: identityWith(['*:*:*']) })
+    render(<EntityView descriptor={list} initialData={[]} actions={noopActions} title="Contacts" />)
+    expect(screen.queryByRole('button', { name: /Select all/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Actions' })).not.toBeInTheDocument()
+  })
+})
+
+describe('grid density (useGridMetrics)', () => {
+  const list: ViewDescriptor<Contact> = {
+    entity: 'crm',
+    viewType: 'tree',
+    formPath: '/crm/:id',
+    createPermission: 'crm:crm:write',
+    fields: [{ name: 'name', label: 'Name', type: 'text' }],
+  }
+  // The viewport stub only evaluates width queries, so `(pointer: coarse)`
+  // would always read as matching. Override that one query only, restore after.
+  function setPointerCoarse(coarse: boolean): () => void {
+    const previous = window.matchMedia
+    window.matchMedia = ((query: string) => {
+      if (query.includes('(pointer: coarse)')) {
+        return {
+          get matches() { return coarse },
+          media: query,
+          onchange: null,
+          addListener: () => {},
+          removeListener: () => {},
+          addEventListener: () => {},
+          removeEventListener: () => {},
+          dispatchEvent: () => false,
+        } as MediaQueryList
+      }
+      return previous(query)
+    }) as typeof window.matchMedia
+    return () => { window.matchMedia = previous }
+  }
+
+  it('renders 40px rows and a 36px header on a fine pointer at 1280px', async () => {
+    setViewportWidth(1280)
+    const restore = setPointerCoarse(false)
+    try {
+      useSessionStore.setState({ identity: identityWith(['*:*:*']) })
+      render(<EntityView descriptor={list} initialData={[{ id: '1', name: 'Ada' }]} actions={noopActions} title="Contacts" />)
+      await screen.findByText('Ada')
+      const row = document.querySelector<HTMLElement>('.MuiDataGrid-row')!
+      expect(row.style.minHeight).toBe('40px')
+      const gridRoot = document.querySelector<HTMLElement>('.MuiDataGrid-root')!
+      expect(gridRoot.style.getPropertyValue('--DataGrid-headerHeight').trim()).toBe('36px')
+    } finally { restore() }
+  })
+
+  it('renders 48px rows and a 44px header on a coarse pointer at 1280px', async () => {
+    setViewportWidth(1280)
+    const restore = setPointerCoarse(true)
+    try {
+      useSessionStore.setState({ identity: identityWith(['*:*:*']) })
+      render(<EntityView descriptor={list} initialData={[{ id: '1', name: 'Ada' }]} actions={noopActions} title="Contacts" />)
+      await screen.findByText('Ada')
+      const row = document.querySelector<HTMLElement>('.MuiDataGrid-row')!
+      expect(row.style.minHeight).toBe('48px')
+      const gridRoot = document.querySelector<HTMLElement>('.MuiDataGrid-root')!
+      expect(gridRoot.style.getPropertyValue('--DataGrid-headerHeight').trim()).toBe('44px')
+    } finally { restore() }
   })
 })

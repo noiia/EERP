@@ -7,11 +7,10 @@ import { erpPath } from '../navigation'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import Card from '@mui/material/Card'
-import CardActionArea from '@mui/material/CardActionArea'
 import CardContent from '@mui/material/CardContent'
 import CircularProgress from '@mui/material/CircularProgress'
-import Grid from '@mui/material/Grid'
 import IconButton from '@mui/material/IconButton'
+import Link from '@mui/material/Link'
 import Stack from '@mui/material/Stack'
 import { useCompanyStore } from './company-store'
 import { exactIfRounded, useNumberFormat } from './format-store'
@@ -21,6 +20,7 @@ import ToggleButtonGroup from '@mui/material/ToggleButtonGroup'
 import Menu from '@mui/material/Menu'
 import MenuItem from '@mui/material/MenuItem'
 import Typography from '@mui/material/Typography'
+import { useTheme } from '@mui/material/styles'
 import type { DataGridProps, GridColDef, GridRowSelectionModel, GridSortModel } from '@mui/x-data-grid'
 import { DataGrid, GraphRenderer, InsightsRenderer, MatrixRenderer, ObsRenderer, PbsRenderer, PertRenderer, RichTreeView, RiskRenderer, WbsRenderer } from './lazy-widgets'
 import type { TreeViewDefaultItemModelProperties } from '@mui/x-tree-view/models'
@@ -52,6 +52,7 @@ import {
   normalizeLayout,
   titleFieldName,
   type FieldDescriptor,
+  type LayoutNode,
   type ViewDescriptor,
 } from './descriptor'
 import { CHATTER_REFRESH, useEntityRefreshStore } from './entity-refresh-store'
@@ -63,7 +64,7 @@ import { FormActionsMenu } from './form-actions-menu'
 import { HeaderButtonContainer } from './header-button-container'
 import { byPrefixAndName, FontAwesomeIcon } from './icons'
 import { KanbanRenderer } from './kanban-renderer'
-import { usePhone } from './use-phone'
+import { useGridMetrics, usePhone } from './use-phone'
 import { LayoutForm } from './layout-renderer'
 import { orderLabel } from './layout-fields'
 import { useListNavStore, type ListNav } from './list-nav-store'
@@ -76,6 +77,7 @@ import { useRelationOps } from './relation-ops'
 import { junctionColumns, relationOf, type PendingManyToMany } from './relation-widgets'
 import { SearchBar } from './search-bar'
 import { StatusBar } from './status-bar'
+import { StatusBadge } from './status-badge'
 import { BannerScope, BannerSlot, ViewBanner } from './banner'
 import { FormContextProvider } from './form-context'
 import { trackSave } from './save-feedback'
@@ -213,10 +215,10 @@ export function CreateBar<T extends HasId>({ descriptor }: { descriptor: ViewDes
   })
   const query = filters.size > 0 ? `?${filters.toString()}` : ''
   return (
-    <Box sx={{ display: 'flex', justifyContent: 'flex-end' }}>
+    <Box sx={{ display: 'flex', justifyContent: 'flex-end', minWidth: 0 }}>
       <Button
         variant="contained"
-        sx={phone ? { minHeight: 40 } : undefined}
+        sx={phone ? { minHeight: 40, minWidth: 0, whiteSpace: 'normal' } : undefined}
         onClick={() => router.push(erpPath(formPath.replace(':id', 'new')) + query)}
       >
         {t('Create')}
@@ -407,6 +409,54 @@ function FormListNav({ entity, recordId }: { entity: string; recordId?: string }
   )
 }
 
+const WIDE_FORM_WIDGETS = new Set([
+  'table',
+  'html',
+  'code',
+  'carousel',
+  'dependencies',
+  'mindmap',
+  'summary',
+])
+
+function hasWideLayoutNode(nodes: LayoutNode[]): boolean {
+  for (const node of nodes) {
+    if (node.kind === 'field') continue
+    if (node.kind === 'notebook') return true
+    if (node.kind === 'group' && (node.columns ?? 1) >= 2) return true
+    if (hasWideLayoutNode(node.children)) return true
+  }
+  return false
+}
+
+/** True when a form needs full width instead of `layout.simpleFormMaxWidth`. */
+export function isWideFormDescriptor<T>(
+  descriptor: ViewDescriptor<T>,
+  showChatter: boolean,
+): boolean {
+  if (showChatter) return true
+  if (
+    descriptor.fields.some(
+      (f) =>
+        f.type === 'geo' ||
+        f.relation?.kind === 'one2many' ||
+        f.relation?.kind === 'many2many' ||
+        (f.widget != null && WIDE_FORM_WIDGETS.has(f.widget)),
+    )
+  ) {
+    return true
+  }
+  // Synthesized form layouts always emit a 2-column group and notebook, so
+  // classify un-layouted forms by field count and long-text fields directly.
+  if (!descriptor.layout) {
+    return (
+      descriptor.fields.length > 6 ||
+      descriptor.fields.some((f) => f.type === 'text' && f.widget === 'long')
+    )
+  }
+  return hasWideLayoutNode(normalizeLayout(descriptor))
+}
+
 function FormRenderer<T extends HasId>({
   descriptor,
   initialData,
@@ -486,6 +536,8 @@ function FormRenderer<T extends HasId>({
     () => (statusEditable && statusBar ? new Set([statusBar.field.name]) : undefined),
     [statusEditable, statusBar?.field.name],
   )
+  // Stable identity per store error: field-error focus recovery keys on it.
+  const serializedError = useMemo(() => (error ? serializeError(error) : null), [error])
   const layout = normalizeLayout(descriptor)
   const titleField = titleFieldName(layout) ?? layoutFieldOrder(layout)[0]
   const titleValue = titleField ? (draft as Record<string, unknown>)[titleField] : undefined
@@ -671,6 +723,8 @@ function FormRenderer<T extends HasId>({
     }
   }
 
+  const wideForm = isWideFormDescriptor(descriptor, chatterVisible && Boolean(chatterOps))
+
   return (
     // The form's banner scope: every error/notice raised anywhere in it — a
     // save, a delete, a header button, a widget — shows in the slot between
@@ -682,13 +736,14 @@ function FormRenderer<T extends HasId>({
       component="form"
       onSubmit={onSubmit}
       aria-busy={submitting}
-      // Full width inside RootLayout's page inset (docs/roadmaps/
-      // responsive-displays.md, Phase 3) — the old formMaxWidth cap made
-      // sense for a single flat column but wastes most of a wide screen now
-      // that the default anatomy is a header + two responsive columns.
-      // The relation wizard's dialog (relation-widgets.tsx) sizes itself off
-      // its own layout.wizardWidth/wizardWideWidth tokens instead.
-      sx={{ maxWidth: '100%', width: '100%' }}
+      // Simple single-column forms without chatter or wide widgets center at
+      // layout.simpleFormMaxWidth; multi-column, notebook, chatter and wide-
+      // widget forms stay full width inside RootLayout's page inset.
+      sx={
+        wideForm
+          ? { maxWidth: '100%', width: '100%' }
+          : { maxWidth: layoutTokens.simpleFormMaxWidth, width: '100%', mx: 'auto' }
+      }
     >
       {/* Top toolbar: Reset + Save sit immediately left of the form's options
           menu (docs/adr/ADR-011) — the group's left edge lands exactly where
@@ -701,7 +756,7 @@ function FormRenderer<T extends HasId>({
           than living inside the form-card's own column, as it used to) — so
           the chatter panel's top edge lines up with the form Card's top edge
           instead of sitting a whole toolbar-row lower than it. */}
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 2 }}>
+      <Box sx={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 1, mb: 2 }}>
         {!descriptor.readOnly && (
           <>
         <IconButton
@@ -753,6 +808,7 @@ function FormRenderer<T extends HasId>({
           onFieldsCommit={onHeaderButtonCommit}
           onRunAction={onHeaderButtonAction}
           onNavigate={(path) => router.push(erpPath(path))}
+          saveHasPriority={dirty && !descriptor.readOnly}
         />
         {statusBar && (
           <StatusBar
@@ -783,9 +839,10 @@ function FormRenderer<T extends HasId>({
         }}
       >
         <Card sx={{ flex: 1, minWidth: 0, width: '100%' }}>
-          <CardContent sx={{ p: 3 }}>
+          {/* DESIGN.md Forms and validation: 24px desktop, 16px below 1200, 12px on phones. */}
+          <CardContent sx={{ p: { xs: 1.5, sm: 2, lg: 3 } }}>
             <Stack spacing={2.5}>
-              <ErrorAlert error={error ? serializeError(error) : null} fields={descriptor.fields} />
+              <ErrorAlert error={serializedError} fields={descriptor.fields} />
               <ErrorAlert error={deleteError} />
               <PictureSizeProvider size={pictureSize}>
                 <LayoutForm
@@ -795,6 +852,7 @@ function FormRenderer<T extends HasId>({
                   entity={descriptor.entity}
                   recordId={(draft as { id?: string }).id ?? null}
                   hidden={hiddenFields}
+                  error={serializedError}
                 />
               </PictureSizeProvider>
             </Stack>
@@ -921,14 +979,15 @@ function RowsPerPageInput({
       // The native Select this replaces carries its own marginRight — a
       // custom slot component starts with none, so without this the
       // "X–Y of Z" displayed-rows text sits flush against the input.
-      sx={{ ml: 1, mr: 4 }}
+      // flexShrink: 0 + explicit width keep 2-3 digit page sizes readable at 390/768px.
+      sx={{ ml: 1, mr: { xs: 1.5, sm: 3 }, width: 56, flexShrink: 0 }}
       slotProps={{
         htmlInput: {
           id,
           'aria-labelledby': labelId,
           min: 1,
           max: MAX_PAGE_SIZE,
-          style: { width: 48, textAlign: 'right' },
+          style: { width: 56, textAlign: 'right' },
         },
       }}
     />
@@ -981,7 +1040,7 @@ function DisplayModeSwitcher({
   if (phone) {
     const label = `${t('Display mode')}: ${t(MODE_LABELS[mode])}`
     return (
-      <Box sx={{ mb: 1 }}>
+      <Box sx={{ mt: 1.5, mb: 1.5 }}>
         <Button
           fullWidth
           variant="outlined"
@@ -1013,7 +1072,7 @@ function DisplayModeSwitcher({
     )
   }
   return (
-    <Box sx={{ display: 'flex', justifyContent: 'flex-end', mb: 1 }}>
+    <Box sx={{ display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', mt: 1.5, mb: 1.5 }}>
       <ToggleButtonGroup
         size="small"
         exclusive
@@ -1022,13 +1081,48 @@ function DisplayModeSwitcher({
           if (next) onChange(next)
         }}
         aria-label={t('Display mode')}
+        sx={{ flexWrap: 'wrap', minWidth: 0 }}
       >
         {candidates.map((candidate) => (
-          <ToggleButton key={candidate} value={candidate} data-entity={entity}>
+          <ToggleButton
+            key={candidate}
+            value={candidate}
+            data-entity={entity}
+            sx={
+              candidate === mode
+                ? { fontWeight: 700, boxShadow: 'inset 0 -2px 0 currentColor', color: 'primary.main' }
+                : undefined
+            }
+          >
             {t(MODE_LABELS[candidate])}
           </ToggleButton>
         ))}
       </ToggleButtonGroup>
+    </Box>
+  )
+}
+
+/** The DataGrid's no-rows overlay, split by outcome: an unfiltered empty
+ * collection, a removable criterion (structured filter or live search) that
+ * matched nothing, and (suppressed by the caller) a failed read. Headers stay
+ * visible either way; only the message differs. */
+function GridNoRowsOverlay({ variant }: { variant: 'empty' | 'filtered' | 'search' }) {
+  const t = useT()
+  return (
+    <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 1, px: 4, py: 4, textAlign: 'center' }}>
+      <Typography variant="h3" component="p">
+        {t(variant === 'empty' ? 'No records' : 'No matches')}
+      </Typography>
+      {variant === 'filtered' ? (
+        <Typography variant="body2" color="text.secondary">
+          {t('Remove a filter to see more records.')}
+        </Typography>
+      ) : null}
+      {variant === 'search' ? (
+        <Typography variant="body2" color="text.secondary">
+          {t('Try a different search.')}
+        </Typography>
+      ) : null}
     </Box>
   )
 }
@@ -1043,7 +1137,9 @@ function TreeRenderer<T extends HasId>({
   title,
 }: EntityViewProps<T>) {
   const t = useT()
+  const theme = useTheme()
   const phone = usePhone()
+  const gridMetrics = useGridMetrics()
   const unitSystem = useUnitStore((s) => s.system)
   const currencyDecimals = useCompanyStore((s) => s.currencyDecimals)
   const numberFormat = useNumberFormat()
@@ -1068,8 +1164,13 @@ function TreeRenderer<T extends HasId>({
   // The search bar's structured filters — Graph mode aggregates server-side
   // over every row matching them (ADR-023).
   const [activeFilters, setActiveFilters] = useState<EntityListOptions | undefined>(undefined)
+  // A live-typed quick-find result (SearchBar calls onResults with a fresh
+  // array; clearing restores `initialData` by identity). Distinct from a
+  // structured filter: it is a query, not a removable chip.
+  const [hasLiveSearch, setHasLiveSearch] = useState(false)
   useEffect(() => {
     setLiveRecords(initialData)
+    setHasLiveSearch(false)
   }, [initialData])
   // The DataGrid's pagination state (page + rows per page). Server-paged (see
   // below) it drives the page request; otherwise it's a client-side view over
@@ -1115,20 +1216,21 @@ function TreeRenderer<T extends HasId>({
     [descriptor.listFilter, activeFilters, sortOrder],
   )
   const availability = availableDisplayModes(effective, baseOptions)
-  // OBS depends on the live filters: once the pin is lost the persisted 'obs' reads as List everywhere.
-  // Insights/Matrices ride the same pin rule (ADR-041).
-  const mode =
-    (storedMode === 'obs' && !availability.obs) ||
-    (storedMode === 'risk' && !availability.risk) ||
-    (storedMode === 'insights' && !availability.insights) ||
-    (storedMode === 'matrix' && !availability.matrix) ||
-    (storedMode === 'pbs' && !availability.pbs)
-      ? 'list'
-      : storedMode
+  // Any persisted mode that is no longer available reads as List — including
+  // OBS/Insights/Matrices, which depend on the live filters' pin (ADR-041).
+  const mode = availability[storedMode] ? storedMode : 'list'
   const onFiltersChange = (options: EntityListOptions | undefined) => {
     setActiveFilters(options)
     setLiveResults(null)
+    setHasLiveSearch(false)
+    setPageError(null)
     setPaginationModel((p) => ({ ...p, page: 0 }))
+  }
+  // Non-paged filtered reads fail inside SearchBar (no listPage effect to
+  // catch them): show the same alert that suppresses the no-rows overlay,
+  // instead of letting an empty grid claim zero matches.
+  const onFilterError = (error: unknown) => {
+    setPageError(serializeError(toApiError(error)))
   }
   useEffect(() => {
     if (!paged || mode !== 'list' || liveResults) return
@@ -1164,8 +1266,10 @@ function TreeRenderer<T extends HasId>({
   // Quick-find results (or the cleared-query fallback, SearchBar's `fallback`
   // — initialData by identity) feed every mode exactly as before.
   const onSearchResults = (records: T[]) => {
+    const isFallback = records === initialData
+    setHasLiveSearch(!isFallback)
     if (!paged) return setLiveRecords(records)
-    if (records === initialData) {
+    if (isFallback) {
       setLiveResults(null)
       return
     }
@@ -1411,19 +1515,44 @@ function TreeRenderer<T extends HasId>({
       // for the common (no explicit `layout`) descriptor this is identical to
       // fields declaration order (the "Tree columns keep using fields order"
       // contract), but an explicit layout's field order now drives it too.
-      const columns: GridColDef[] = layoutFieldOrder(normalizeLayout(descriptor))
+      const { formPath } = descriptor
+      const fieldsByName = new Map(descriptor.fields.map((f) => [f.name, f]))
+      // Visible columns in layout order. A geo field is a map, not a cell:
+      // it stays in a tree's fields for the search bar's near/inside/covers
+      // filters but never becomes a column.
+      const orderedFields = layoutFieldOrder(normalizeLayout(descriptor))
         .map((name) => fieldsByName.get(name))
-        // A geo field is a map, not a cell: it stays in a tree's fields for
-        // the search bar's near/inside/covers filters but never becomes a column.
         .filter((f): f is FieldDescriptor => f != null && f.type !== 'geo')
-        .map((f) => {
-          // Phone: columns keep a readable width and the grid scrolls sideways instead.
-          const col: GridColDef = { field: f.name, headerName: t(fieldLabel(f)), flex: 1, ...(phone && { minWidth: 140 }) }
-          if (serverPaged && !isServerSortable(f)) col.sortable = false
-          if (descriptor.inlineEditFields?.includes(f.name) && canWrite && !descriptor.readOnly) {
-            col.editable = true
-            col.type = 'number'
-          }
+      // The identifying cell is a visual affordance for the row's route:
+      // the layout's title field when one is designated, else the first
+      // visible column. Activation itself lives on the whole row (onRowClick
+      // below), not on this cell alone.
+      const identifyingField =
+        orderedFields.find((f) => f.name === titleFieldName(normalizeLayout(descriptor)))?.name ?? orderedFields[0]?.name
+      const openRecord = (id: string | number) => {
+        if (formPath) router.push(erpPath(formPath.replace(':id', String(id))))
+      }
+      const columns: GridColDef[] = orderedFields.map((f) => {
+        const isIdentifying = Boolean(formPath) && f.name === identifyingField
+        const isNumeric = f.type === 'number' || f.type === 'distance'
+        // Phone: columns keep a 140px readable width and the grid scrolls sideways;
+        // desktop/tablet keep a 110px floor so resizing from phone never crushes columns.
+        const col: GridColDef = {
+          field: f.name,
+          headerName: t(fieldLabel(f)),
+          flex: 1,
+          minWidth: phone ? 140 : 110,
+          // Numeric figures align to the end with tabular digits; the
+          // formatters below stay untouched (no renderCell override here).
+          ...(isNumeric
+            ? { align: 'right', headerAlign: 'right', cellClassName: 'erp-numeric-cell', headerClassName: 'erp-numeric-header' }
+            : {}),
+        }
+        if (serverPaged && !isServerSortable(f)) col.sortable = false
+        if (descriptor.inlineEditFields?.includes(f.name) && canWrite && !descriptor.readOnly) {
+          col.editable = true
+          col.type = 'number'
+        }
           // 'user-presence' is display-only: the row IS a user record (its
           // own id is the user id), so this renders that row's avatar + live
           // presence bubble beside the field's own value instead of the bare
@@ -1464,6 +1593,45 @@ function TreeRenderer<T extends HasId>({
               </Stack>
             )
           }
+          // Business status only: a `status` selection cell renders as a
+          // semantic badge (status-badge.tsx). Other selection fields keep
+          // plain text, and a missing value stays empty.
+          if (f.type === 'selection' && f.name === 'status') {
+            col.renderCell = (params) => {
+              if (params.value == null || params.value === '') return null
+              const raw = String(params.value)
+              return (
+                <StatusBadge
+                  entity={descriptor.entity}
+                  value={raw}
+                  label={f.selection?.labels?.[raw] ?? raw}
+                />
+              )
+            }
+          }
+          // The identifying cell marks the row's route visually: an
+          // underlined primary link, tabbable through the grid's own cell
+          // focus (tabIndex -1, so it adds no second tab stop). Special
+          // renderCells above keep their own presentation. Row activation
+          // lives in onRowClick below; this link's own onClick is the sole
+          // handler when it is the click target, because the row handler
+          // skips targets inside an `a`.
+          if (isIdentifying && !col.renderCell) {
+            col.renderCell = (params) => (
+              <Typography
+                component="a"
+                href={formPath ? erpPath(formPath.replace(':id', String(params.id))) : undefined}
+                tabIndex={-1}
+                onClick={(event) => {
+                  event.preventDefault()
+                  openRecord(params.id)
+                }}
+                sx={{ color: 'primary.main', textDecoration: 'underline', fontWeight: 600, cursor: 'pointer' }}
+              >
+                {params.formattedValue ?? params.value ?? ''}
+              </Typography>
+            )
+          }
           return col
         })
       // Rows from a `near` search carry `_distance_m` (meters from the center).
@@ -1472,9 +1640,27 @@ function TreeRenderer<T extends HasId>({
           field: '_distance_m',
           headerName: t('Distance'),
           sortable: false,
+          align: 'right',
+          headerAlign: 'right',
+          cellClassName: 'erp-numeric-cell',
+          headerClassName: 'erp-numeric-header',
           valueFormatter: (v: unknown) => formatDistance(v as number | null, unitSystem, i18nLocale),
         })
       }
+      // Empty advice only for a completed read: a failed page keeps the
+      // ErrorAlert above and suppresses the overlay, and an empty result
+      // under a removable criterion (structured filter or live search) is
+      // "no matches", not an empty collection. descriptor.listFilter is an
+      // immutable route constraint, not a removable criterion, so it never
+      // turns an empty page into "no matches".
+      const noRowsVariant: 'empty' | 'filtered' | 'search' | null = pageError
+        ? null
+        : activeFilters
+          ? 'filtered'
+          : hasLiveSearch || liveResults != null
+            ? 'search'
+            : 'empty'
+      const focusColor = theme.erp?.focus ?? theme.palette.primary.main
       // Inline edit (descriptor.inlineEditFields): commit through
       // actions.update wrapped in trackSave, keep the edited value in the
       // shared liveRecords until the next load, and throw on failure so
@@ -1491,24 +1677,97 @@ function TreeRenderer<T extends HasId>({
         setLiveRecords((prev) => prev.map((r) => (r.id === newRow.id ? ({ ...r, [field]: value } as T) : r)))
         return { ...newRow, [field]: value }
       }
-      // A formPath makes rows navigable: clicking one opens that record's form.
-      const { formPath } = descriptor
       content = (
         <Box data-testid="list-grid" sx={{ width: '100%', ...(phone && { overflowX: 'auto' }) }}>
           <DataGrid
             rows={liveRecords}
             columns={columns}
             autoHeight
+            rowHeight={gridMetrics.rowHeight}
+            columnHeaderHeight={gridMetrics.columnHeaderHeight}
             checkboxSelection
+            checkboxColDef={{ width: 48, minWidth: 48 }}
             disableRowSelectionOnClick
             rowSelectionModel={selectionModel}
             onRowSelectionModelChange={setSelectionModel}
-            onRowClick={
+            // Activation lives on the whole row: checkbox clicks and Space
+            // keep selecting (the selection model is untouched, via
+            // disableRowSelectionOnClick above), and nested controls inside
+            // a cell are never treated as row navigation, so a link click
+            // cannot double-fire through the row handler.
+            onRowClick={(params, event) => {
+              if (!formPath) return
+              if (
+                (event.target as HTMLElement).closest(
+                  'a, button, input, select, textarea, [role="button"], [role="checkbox"], [role="switch"], [role="menuitem"]',
+                )
+              )
+                return
+              openRecord(params.id)
+            }}
+            onCellKeyDown={
               formPath
-                ? (params) => router.push(erpPath(formPath.replace(':id', String(params.id))))
+                ? (params, event) => {
+                    if (event.key !== 'Enter') return
+                    // Same guard as onRowClick: Enter on a focused link or
+                    // other interactive element inside the cell activates
+                    // that element itself, so opening here would double-fire.
+                    if (
+                      (event.target as HTMLElement).closest(
+                        'a, button, input, select, textarea, [role="button"], [role="checkbox"], [role="switch"], [role="menuitem"]',
+                      )
+                    )
+                      return
+                    event.preventDefault()
+                    event.stopPropagation()
+                    openRecord(params.id)
+                    // Space is deliberately not handled here: the grid's own
+                    // selection behavior owns it.
+                  }
                 : undefined
             }
-            sx={formPath ? { '& .MuiDataGrid-row': { cursor: 'pointer' } } : undefined}
+            sx={{
+              // DESIGN.md Data tables: subtle header band, centered selection
+              // checkbox aligned with row checkboxes, literal 12px cell inset.
+              '& .MuiDataGrid-columnHeaders, & .MuiDataGrid-columnHeader': {
+                backgroundColor: theme.erp?.subtle ?? theme.palette.action.hover,
+              },
+              '& .MuiDataGrid-cell': { px: '12px' },
+              '& .MuiDataGrid-columnHeader': { px: '12px', overflow: 'hidden' },
+              '& .MuiDataGrid-columnHeaderCheckbox .MuiDataGrid-columnHeaderDraggableContainer, & .MuiDataGrid-columnHeaderCheckbox .MuiDataGrid-columnHeaderTitleContainer, & .MuiDataGrid-columnHeaderCheckbox .MuiDataGrid-columnHeaderTitleContainerContent': {
+                display: 'flex',
+                justifyContent: 'center',
+                overflow: 'visible',
+                padding: 0,
+              },
+              '& .MuiDataGrid-cellCheckbox': {
+                justifyContent: 'center',
+              },
+              '& .erp-numeric-cell, & .erp-numeric-header': {
+                justifyContent: 'flex-end',
+                textAlign: 'right',
+                fontVariantNumeric: tabularNums,
+              },
+              '& .erp-numeric-header .MuiDataGrid-columnHeaderTitle': {
+                textAlign: 'right',
+                fontVariantNumeric: tabularNums,
+              },
+              // Selected tint and keyboard focus are independent: the row
+              // keeps its selected fill on hover, and only the focused
+              // cell draws the 2 px inset focus outline.
+              '& .MuiDataGrid-row.Mui-selected, & .MuiDataGrid-row.Mui-selected:hover': {
+                backgroundColor: theme.palette.action.selected,
+                color: theme.erp?.['on-selected'] ?? theme.palette.text.primary,
+              },
+              '& .MuiDataGrid-cell:focus, & .MuiDataGrid-cell:focus-within': {
+                outline: 'none',
+                boxShadow: `inset 0 0 0 2px ${focusColor}`,
+                zIndex: 1,
+              },
+              '& .MuiDataGrid-row.Mui-selected .MuiDataGrid-cell:focus, & .MuiDataGrid-row.Mui-selected .MuiDataGrid-cell:focus-within': {
+                boxShadow: `inset 0 0 0 2px ${focusColor}`,
+              },
+            }}
             // Server-paged: rowCount is Go's total over every matching row and
             // each page change fetches that page (the effect above). An
             // estimated total is shown, never trusted (gridApiRef's effect).
@@ -1537,6 +1796,7 @@ function TreeRenderer<T extends HasId>({
             processRowUpdate={descriptor.inlineEditFields?.length ? processRowUpdate : undefined}
             onProcessRowUpdateError={(error) => setInlineEditError(serializeError(toApiError(error)))}
             loading={pageLoading}
+            slots={{ noRowsOverlay: () => (noRowsVariant ? <GridNoRowsOverlay variant={noRowsVariant} /> : null) }}
             paginationModel={paginationModel}
             onPaginationModelChange={setPaginationModel}
             pageSizeOptions={ALL_PAGE_SIZES}
@@ -1565,6 +1825,7 @@ function TreeRenderer<T extends HasId>({
       onResults={onSearchResults}
       fallback={initialData}
       onFiltersChange={onFiltersChange}
+      onFilterError={onFilterError}
       pagedByParent={paged}
     />
   )
@@ -1598,7 +1859,13 @@ function TreeRenderer<T extends HasId>({
     />
   ) : null
   const searchRow = (
-    <Stack direction="row" spacing={2} sx={{ alignItems: 'center', justifyContent: 'center', ...(phone && { width: '100%' }) }}>
+    <Stack
+      data-testid="list-search-row"
+      direction="row"
+      spacing={2}
+      useFlexGap
+      sx={{ alignItems: 'center', justifyContent: 'center', flexWrap: 'wrap', minWidth: 0, ...(phone && { width: '100%' }) }}
+    >
       {searchBar}
       {selectionBar}
     </Stack>
@@ -1610,9 +1877,22 @@ function TreeRenderer<T extends HasId>({
     <Box>
       {bulkEdit}
       {title != null ? (
-        // Phone: title and Create share line 1, the search bar wraps to its own line.
-        <Box data-testid="list-title-row" sx={{ display: 'flex', alignItems: 'flex-start', gap: 2, ...(phone && { flexWrap: 'wrap' }) }}>
-          <Typography variant="h4" component="h1" sx={{ flexShrink: 0, ...(phone && { flex: 1 }) }}>
+        // Wrap before controls collide at intermediate/phone widths; phone puts
+        // title and Create on line 1 and search on line 2.
+        <Box
+          data-testid="list-title-row"
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 2,
+            ...(phone ? { flexWrap: 'wrap' } : { '@media (max-width: 899.95px)': { flexWrap: 'wrap' } }),
+          }}
+        >
+          <Typography
+            variant="h4"
+            component="h1"
+            sx={{ flexShrink: 0, ...(phone && { flex: 1, minWidth: 0, overflowWrap: 'break-word' }) }}
+          >
             {t(title)}
           </Typography>
           {/* Built-in search/filter bar (docs/adr/ADR-014-search-filter-bar.md) —
@@ -1622,7 +1902,7 @@ function TreeRenderer<T extends HasId>({
               result shows up identically across List/Kanban/Calendar/Graph. The
               selection toolbar (SelectionBar) rides along on the SAME row, right
               of the search bar. */}
-          <Box data-testid="list-search-slot" sx={{ flex: 1, display: 'flex', justifyContent: 'center', ...(phone && { order: 1, flexBasis: '100%' }) }}>
+          <Box data-testid="list-search-slot" sx={{ flex: 1, minWidth: 0, display: 'flex', justifyContent: 'center', ...(phone && { order: 1, flexBasis: '100%' }) }}>
             {searchRow}
           </Box>
           <Box sx={{ flexShrink: 0 }}>
@@ -1658,6 +1938,8 @@ function HierarchyTree<T extends HasId & TreeNode>({
 }) {
   const [store] = useState(() => createTreeStore(descriptor, initialData))
   const expanded = useStore(store, (s) => s.expanded)
+  const theme = useTheme()
+  const gridMetrics = useGridMetrics()
   const labelField = layoutFieldOrder(normalizeLayout(descriptor))[0]
 
   const toItem = (node: T): TreeViewDefaultItemModelProperties => ({
@@ -1674,8 +1956,18 @@ function HierarchyTree<T extends HasId & TreeNode>({
   return (
     <RichTreeView
       items={items}
+      // DESIGN.md Data tables and trees: 16px per hierarchy level, rows at
+      // the list's density, and the focused row's 2px inset outline (the
+      // list's cell focus treatment, not the default fill alone).
+      itemChildrenIndentation={16}
+      itemHeight={gridMetrics.rowHeight}
       expandedItems={Array.from(expanded)}
       onItemExpansionToggle={(_event, itemId) => store.getState().toggle(itemId)}
+      sx={{
+        '& .MuiTreeItem-content[data-focused]': {
+          boxShadow: `inset 0 0 0 2px ${theme.erp?.focus ?? theme.palette.primary.main}`,
+        },
+      }}
     />
   )
 }
@@ -1697,70 +1989,137 @@ function DashboardRenderer<T extends HasId>({
   const unavailable = items.filter((w) => typeof w.count !== 'number').map((w) => t(w.title))
 
   return (
-    // The dashboard's banner scope: its banners show above the tiles.
+    <Box sx={{ maxWidth: layoutTokens.hubMaxWidth, width: '100%', mx: 'auto' }}>
+    {/* The dashboard's banner scope: its banners show above the tiles. */}
     <BannerScope>
     <BannerSlot />
     <ErrorAlert error={refreshError ? serializeError(refreshError) : null} />
     <ViewBanner status="warning" open={unavailable.length > 0}>
       {t('Some counts could not be loaded')}: {unavailable.join(', ')}
     </ViewBanner>
-    <Grid container spacing={2}>
+    {/* Same filling grid as the settings hub (SettingsHub): two columns on
+        small screens, then auto-fit tracks that collapse when empty, so a
+        dashboard with e.g. three blocks (Settings -> Users) stretches them
+        across the full width instead of leaving a fixed 4-column grid's
+        last cell empty. */}
+    <Box
+      sx={{
+        display: 'grid',
+        gap: 2,
+        gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+        [mobileMediaQuery]: {
+          gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
+        },
+      }}
+    >
       {items.map((widget) => {
         // The server seeds count (number) or null when that list view failed to load.
+        // A null count is unavailable, never zero: it renders a dash and the
+        // warning banner above names the failed widget.
         const count = widget.count
         const href = typeof widget.href === 'string' ? widget.href : undefined
         const block = (
-          <CardContent sx={{ p: 2 }}>
-            {/* Name in bold, top-left; the entry count below it. */}
-            <Typography sx={{ fontWeight: 700 }}>{t(widget.title)}</Typography>
+          <>
+            <Typography sx={{ fontWeight: 600, minWidth: 0, overflowWrap: 'anywhere' }}>
+              {t(widget.title)}
+            </Typography>
             <Typography
-              variant="h4"
-              component="div"
-              sx={{ mt: 0.5, fontVariantNumeric: tabularNums }}
+              component="span"
+              sx={{
+                ml: 'auto',
+                fontWeight: 700,
+                fontVariantNumeric: tabularNums,
+                whiteSpace: 'nowrap',
+              }}
             >
               {typeof count === 'number' ? formatTotal(count, widget.countEstimated === true) : '—'}
             </Typography>
-          </CardContent>
+          </>
         )
+        const linkProps = {
+          sx: {
+            display: 'flex',
+            alignItems: 'center',
+            gap: 1.5,
+            minHeight: 56,
+            boxSizing: 'border-box',
+            px: 1.5,
+            width: '100%',
+            border: '1px solid',
+            borderColor: 'divider',
+            borderRadius: '6px',
+            backgroundColor: 'background.paper',
+            color: 'text.primary',
+            textDecoration: 'none',
+            '&:hover': { backgroundColor: 'action.hover' },
+          },
+        } as const
         return (
-          <Grid key={widget.id} size={{ xs: 12, sm: 6, md: 3 }}>
-            <Card variant="outlined">
-              {href ? (
-                // A client-side navigation, not a full page load (IntentLink).
-                <CardActionArea component={IntentLink} href={erpPath(href)}>
-                  {block}
-                </CardActionArea>
-              ) : (
-                block
-              )}
-            </Card>
-          </Grid>
+          <Box key={widget.id} sx={{ minWidth: 0 }}>
+            {href ? (
+              // A client-side navigation, not a full page load (IntentLink).
+              <Link component={IntentLink} href={erpPath(href)} underline="none" {...linkProps}>
+                {block}
+              </Link>
+            ) : (
+              <Box {...linkProps}>{block}</Box>
+            )}
+          </Box>
         )
       })}
       {/* Module pages the dashboard links to (descriptor.dashboardLinks), after the counts. */}
       {(descriptor.dashboardLinks ?? []).map((link) => {
         const icon = link.icon ? byPrefixAndName.fas[link.icon] : undefined
         return (
-          <Grid key={`link:${link.path}`} size={{ xs: 12, sm: 6, md: 3 }}>
-            <Card variant="outlined" sx={{ height: '100%' }}>
-              <CardActionArea component={IntentLink} href={erpPath(link.path)} sx={{ height: '100%' }}>
-                <CardContent sx={{ p: 2 }}>
-                  <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-                    {icon && <FontAwesomeIcon icon={icon} />}
-                    <Typography sx={{ fontWeight: 700 }}>{t(link.title)}</Typography>
-                  </Stack>
-                  {link.description && (
-                    <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-                      {t(link.description)}
-                    </Typography>
-                  )}
-                </CardContent>
-              </CardActionArea>
-            </Card>
-          </Grid>
+          <Box key={`link:${link.path}`} sx={{ minWidth: 0 }}>
+            <Link
+              component={IntentLink}
+              href={erpPath(link.path)}
+              underline="none"
+              sx={{
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'center',
+                gap: 1.5,
+                minHeight: 56,
+                boxSizing: 'border-box',
+                px: 1.5,
+                py: 1,
+                width: '100%',
+                border: '1px solid',
+                borderColor: 'divider',
+                borderRadius: '6px',
+                backgroundColor: 'background.paper',
+                color: 'text.primary',
+                textDecoration: 'none',
+                '&:hover': { backgroundColor: 'action.hover' },
+              }}
+            >
+              <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', minWidth: 0 }}>
+                {icon && (
+                  <Box
+                    component="span"
+                    aria-hidden
+                    sx={{ fontSize: 20, lineHeight: 1, display: 'flex', flexShrink: 0 }}
+                  >
+                    <FontAwesomeIcon icon={icon} />
+                  </Box>
+                )}
+                <Typography sx={{ fontWeight: 600, minWidth: 0, overflowWrap: 'anywhere' }}>
+                  {t(link.title)}
+                </Typography>
+              </Stack>
+              {link.description && (
+                <Typography variant="body2" color="text.secondary">
+                  {t(link.description)}
+                </Typography>
+              )}
+            </Link>
+          </Box>
         )
       })}
-    </Grid>
+    </Box>
     </BannerScope>
+    </Box>
   )
 }

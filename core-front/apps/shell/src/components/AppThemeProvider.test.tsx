@@ -13,6 +13,8 @@ function ThemeProbe() {
     <>
       <span data-testid="primary">{theme.palette.primary.main}</span>
       <span data-testid="mode">{theme.palette.mode}</span>
+      <span data-testid="paper">{theme.palette.background.paper}</span>
+      <span data-testid="erp-primary">{theme.erp?.primary ?? ''}</span>
     </>
   )
 }
@@ -33,13 +35,28 @@ describe('AppThemeProvider', () => {
   })
 
   it('reflects a palette edit', () => {
+    useUiStore.getState().setPaletteColor('goBlue', '#123456')
+    render(
+      <AppThemeProvider>
+        <ThemeProbe />
+      </AppThemeProvider>,
+    )
+    expect(screen.getByTestId('primary')).toHaveTextContent('#123456')
+    expect(useUiStore.getState().palette.goBlue).toBe('#123456')
+  })
+
+  it('keeps an unsafe edit raw in the store but renders the safe fallback', () => {
     useUiStore.getState().setPaletteColor('goBlue', '#abcdef')
     render(
       <AppThemeProvider>
         <ThemeProbe />
       </AppThemeProvider>,
     )
-    expect(screen.getByTestId('primary')).toHaveTextContent('#abcdef')
+    // The correction is render-only: the stored preference is never rewritten.
+    expect(screen.getByTestId('primary')).toHaveTextContent('#00665E')
+    expect(screen.getByTestId('erp-primary')).toHaveTextContent('#00665E')
+    expect(useUiStore.getState().palette.goBlue).toBe('#abcdef')
+    expect(decodeURIComponent(document.cookie)).toContain('#abcdef')
   })
 
   it('renders on the server with the theme the cookie carries, not the store default', () => {
@@ -50,13 +67,31 @@ describe('AppThemeProvider', () => {
       </AppThemeProvider>,
     )
     expect(html).toContain('>dark<')
-    // The palette too (light mode: dark mode lightens the primary for contrast).
+    expect(html).toContain('>#222624<')
+    // The palette too, resolved the same way on the server as on hydration.
     const custom = renderToString(
       <AppThemeProvider initial={{ mode: 'light', palette: { ...DEFAULT_PALETTE, goBlue: '#123456' } }}>
         <ThemeProbe />
       </AppThemeProvider>,
     )
     expect(custom).toContain('#123456')
+    const unsafe = renderToString(
+      <AppThemeProvider initial={{ mode: 'light', palette: { ...DEFAULT_PALETTE, goBlue: '#abcdef' } }}>
+        <ThemeProbe />
+      </AppThemeProvider>,
+    )
+    expect(unsafe).toContain('>#00665E<')
+    expect(unsafe).not.toContain('#abcdef')
+  })
+
+  it('hands over to the store after hydration, keeping the cookie render for the first paint', () => {
+    render(
+      <AppThemeProvider initial={{ mode: 'dark', palette: DEFAULT_PALETTE }}>
+        <ThemeProbe />
+      </AppThemeProvider>,
+    )
+    // Effects have run (mounted), so the settled store theme (light default) wins.
+    expect(screen.getByTestId('mode')).toHaveTextContent('light')
   })
 
   it('stores the theme in the cookie the server reads, on load and on every change', () => {

@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { ApiError } from '../api/errors'
@@ -150,5 +151,52 @@ describe('DependencyWizard', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
     await waitFor(() => expect(onClose).toHaveBeenCalled())
     expect(onDelete).toHaveBeenCalled()
+  })
+
+  it('returns focus to the opener when cancelled', async () => {
+    function Harness() {
+      const [open, setOpen] = useState(false)
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>
+            Open dependency wizard
+          </button>
+          <DependencyWizard open={open} task={tasks[0]} tasks={tasks} links={[]} onSave={vi.fn(async () => {})} onClose={() => setOpen(false)} />
+        </>
+      )
+    }
+    render(<Harness />)
+    const opener = screen.getByRole('button', { name: 'Open dependency wizard' })
+    opener.focus()
+    fireEvent.click(opener)
+    await screen.findByRole('dialog')
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(document.activeElement).toBe(opener)
+  })
+
+  it('shows a pending indicator and blocks dismissal while saving', async () => {
+    let resolveSave: () => void = () => {}
+    const onSave = vi.fn(() => new Promise<void>((resolve) => (resolveSave = resolve)))
+    const onClose = vi.fn()
+    render(<DependencyWizard open task={tasks[0]} tasks={tasks} links={[]} onSave={onSave} onClose={onClose} />)
+    fireEvent.click(screen.getByRole('radio', { name: /Finish to finish/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Predecessor' }))
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Successor' }))
+    fireEvent.click(within(await screen.findByRole('listbox')).getByText('Gamma'))
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }))
+    expect(await screen.findByRole('progressbar')).toBeInTheDocument()
+    expect(screen.getByRole('dialog')).toHaveAttribute('aria-busy', 'true')
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled()
+    expect(onClose).not.toHaveBeenCalled()
+    resolveSave()
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+  })
+
+  it('sizes the paper as a wizard (95% of the viewport), not the 480 px standard dialog', () => {
+    render(<DependencyWizard open task={tasks[0]} tasks={tasks} links={[]} onSave={vi.fn()} onClose={vi.fn()} />)
+    expect(window.getComputedStyle(screen.getByRole('dialog')).maxWidth).toBe('95%')
   })
 })

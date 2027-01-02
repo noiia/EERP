@@ -47,6 +47,7 @@ export default function UnitSettings({
 
       <FormControl disabled={!canEdit || saving}>
         <RadioGroup
+          sx={{ gap: 1 }}
           value={system}
           onChange={(e) => {
             const next = e.target.value as UnitSystem

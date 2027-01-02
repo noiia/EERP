@@ -44,6 +44,12 @@ describe('TaxSettings', () => {
     expect(await screen.findByText('Missing permission settings:tax:write')).toBeInTheDocument()
   })
 
+  it('separates the radio options by one 8px step', () => {
+    render(<TaxSettings canEdit initialSettings={excluded} />)
+    const group = screen.getByLabelText(/tax computed on top of the price/i).closest('.MuiRadioGroup-root')
+    expect(group).toHaveStyle({ gap: '8px' })
+  })
+
   it('shows Saving… then Saved through the save-feedback host', async () => {
     let resolveSave!: (result: { ok: true }) => void
     saveMock.mockImplementation(() => new Promise<{ ok: true }>((resolve) => { resolveSave = resolve }))

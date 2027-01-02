@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { ImageAttachments } from './ImageAttachments'
 import { preloadLazyComponents } from '@eerp/core-front'
 
@@ -74,6 +74,21 @@ describe('ImageAttachments', () => {
       'href',
       '/api/teams/files/f1/download',
     )
+  })
+
+  it('restores focus to the thumbnail when the viewer is dismissed', async () => {
+    render(
+      <ImageAttachments
+        attachments={[a({ id: 'f1', filename: 'one.png', mime: 'image/png', kind: 'file' })]}
+      />,
+    )
+    const thumb = screen.getByRole('button', { name: 'one.png' })
+    thumb.focus()
+    fireEvent.click(thumb)
+    const dialog = await screen.findByRole('dialog')
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(document.activeElement).toBe(thumb)
   })
 
   it('shows a deleted file as such', () => {

@@ -235,6 +235,70 @@ describe('RiskRenderer', () => {
     await waitFor(() => expect(screen.queryByTestId('register-export')).toBeNull())
   })
 
+  it('labels the export dialog, caps its width and scopes the empty-selection error inside it', async () => {
+    setup(rows())
+    fireEvent.click(await screen.findByRole('tab', { name: 'Register' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Export XLSX' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Risks to export' })
+    const paper = dialog.closest('.MuiDialog-paper') as HTMLElement
+    expect(parseFloat(getComputedStyle(paper).maxWidth) || parseFloat(getComputedStyle(paper).width)).toBeLessThanOrEqual(480)
+    expect(screen.queryByRole('alert')).toBeNull()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Clear selection' }))
+    const alert = await within(dialog).findByRole('alert')
+    expect(alert.textContent).toMatch(/at least one risk/i)
+    expect(within(dialog).getByRole('button', { name: 'Export' })).toBeDisabled()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Select all' }))
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('shows the scoped empty-selection error when there are no risks to export', async () => {
+    setup([])
+    fireEvent.click(await screen.findByRole('tab', { name: 'Register' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Export XLSX' }))
+    const dialog = within(await screen.findByRole('dialog', { name: 'Risks to export' }))
+    expect(await dialog.findByRole('alert')).toBeTruthy()
+    expect(dialog.queryAllByRole('checkbox')).toHaveLength(0)
+    expect(dialog.getByRole('button', { name: 'Export' })).toBeDisabled()
+  })
+
+  it('returns focus to the Export button after cancelling the export dialog', async () => {
+    setup(rows())
+    fireEvent.click(await screen.findByRole('tab', { name: 'Register' }))
+    const opener = screen.getByRole('button', { name: 'Export' })
+    opener.focus()
+    fireEvent.click(opener)
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Export XLSX' }))
+    const dialog = within(await screen.findByRole('dialog'))
+    expect(document.activeElement).not.toBe(opener)
+    fireEvent.click(dialog.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(document.activeElement).toBe(opener)
+  })
+
+  it('aligns numeric sheet headers with their cells and keeps scrolling inside the 1600px sheet', async () => {
+    let capturedEl: HTMLElement | null = null
+    vi.mocked(exportPng).mockImplementationOnce(async (el: HTMLElement) => { capturedEl = el })
+    setup(rows())
+    fireEvent.click(await screen.findByRole('tab', { name: 'Register' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Export PNG' }))
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Export' }))
+    await waitFor(() => expect(exportPng).toHaveBeenCalledTimes(1))
+    const el = capturedEl as unknown as HTMLElement
+    expect(el.style.width).toBe('1600px')
+    expect(el.style.overflowX).toBe('auto')
+    const heads = [...el.querySelectorAll('th')]
+    expect(heads).toHaveLength(6)
+    for (const h of heads) expect(h).toHaveAttribute('scope', 'col')
+    expect(heads[4].style.textAlign).toBe('right')
+    expect(heads[5].style.textAlign).toBe('right')
+    const firstRowCells = el.querySelectorAll('tbody tr')[0].querySelectorAll('td')
+    expect(firstRowCells[4].style.textAlign).toBe('right')
+    expect(firstRowCells[5].style.textAlign).toBe('right')
+  })
+
   it('exports the matrix with the current and after-remediation versions in one image', async () => {
     let captured = ''
     vi.mocked(exportPng).mockImplementationOnce(async (el: HTMLElement) => {
@@ -292,7 +356,7 @@ describe('RiskRenderer', () => {
       const chip = within(cell).getByRole('button')
       expect(chip.textContent).toBe('6 - A very long …')
       expect(chip.getAttribute('aria-label')).toBe('6 - A very long risk name')
-      expect(getComputedStyle(chip).minHeight).toBe('40px')
+      expect(getComputedStyle(chip).minHeight).toBe('44px')
       expect(screen.getByText('L3').getAttribute('title')).toBe('Likelihood 3')
       expect(screen.getByText('S4').getAttribute('title')).toBe('Severity 4')
       expect(screen.queryByText('Likelihood 3')).toBeNull()
@@ -308,7 +372,7 @@ describe('RiskRenderer', () => {
       expect(within(items[0]).getByText('Late vendor')).toBeTruthy()
       expect(within(items[0]).getByText('Internal')).toBeTruthy()
       const card = within(items[0]).getByRole('button')
-      expect(getComputedStyle(card).minHeight).toBe('40px')
+      expect(getComputedStyle(card).minHeight).toBe('48px')
       fireEvent.click(card)
       expect(push).toHaveBeenCalledWith('/app/project/risks/Late vendor')
       push.mockClear()
@@ -324,5 +388,53 @@ describe('RiskRenderer', () => {
     expect((cell.parentElement as HTMLElement).style.gridTemplateColumns || getComputedStyle(cell.parentElement as HTMLElement).gridTemplateColumns).toContain('120px')
     fireEvent.click(screen.getByRole('tab', { name: 'Register' }))
     expect(await screen.findByRole('table')).toBeTruthy()
+  })
+
+  it('labels both matrix scales and names each cell band without color alone', async () => {
+    setup(rows())
+    expect(await screen.findByText('Likelihood / Severity')).toBeTruthy()
+    const empty = screen.getByTestId('cell-1:1')
+    expect(within(empty).getByText('Low')).toBeTruthy()
+    expect(empty).toHaveAttribute('aria-label', 'Likelihood 1, Severity 1, Low')
+  })
+
+  it('selects a matrix cell by click and by keyboard, without opening a risk', async () => {
+    setup(rows())
+    const cell = await screen.findByTestId('cell-2:3')
+    fireEvent.click(cell)
+    expect(cell).toHaveAttribute('data-selected', 'true')
+    expect(cell).not.toHaveAttribute('role')
+    expect(cell).not.toHaveAttribute('aria-pressed')
+    expect(push).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByTestId('cell-1:2'))
+    expect(cell).not.toHaveAttribute('data-selected')
+    fireEvent.click(screen.getByTestId('cell-2:3'))
+    expect(screen.getByTestId('cell-1:2')).not.toHaveAttribute('data-selected')
+    fireEvent.focus(screen.getByTestId('cell-1:2'))
+    fireEvent.keyDown(screen.getByTestId('cell-1:2'), { key: 'Enter' })
+    expect(screen.getByTestId('cell-1:2')).toHaveAttribute('data-selected', 'true')
+  })
+
+  it('opens a desktop register row by keyboard', async () => {
+    setup(rows())
+    fireEvent.click(await screen.findByRole('tab', { name: 'Register' }))
+    const row = await screen.findByRole('row', { name: /Late vendor/ })
+    expect(row).toHaveAttribute('tabindex', '0')
+    fireEvent.focus(row)
+    fireEvent.keyDown(row, { key: 'Enter' })
+    expect(push).toHaveBeenCalledWith('/app/project/risks/Late vendor')
+  })
+
+  it('opens an Ishikawa risk by keyboard and pans the drawing locally', async () => {
+    setup(rows())
+    fireEvent.click(await screen.findByRole('tab', { name: 'Ishikawa' }))
+    const label = await screen.findByRole('button', { name: 'Late vendor' })
+    expect(label).toHaveAttribute('tabindex', '0')
+    fireEvent.focus(label)
+    fireEvent.keyDown(label, { key: 'Enter' })
+    expect(push).toHaveBeenCalledWith('/app/project/risks/Late vendor')
+    const svg = screen.getByRole('group', { name: 'Ishikawa' })
+    expect(getComputedStyle(svg.parentElement as HTMLElement).overflow).toBe('auto')
+    expect(svg.style.minWidth).toBeTruthy()
   })
 })

@@ -135,6 +135,8 @@ describe('relation/colortags', () => {
     fireEvent.click(await screen.findByText('Create a new Color'))
 
     const dialog = await screen.findByRole('dialog')
+    // The color input is a 44px touch target, whatever the mode.
+    expect(getComputedStyle(within(dialog).getByLabelText('Color')).height).toBe('44px')
     expect(within(dialog).getByLabelText('Name')).toHaveValue('Urgent')
     // Only these two inputs: no generic entity form.
     expect(dialog.querySelectorAll('input')).toHaveLength(2)

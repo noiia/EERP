@@ -50,7 +50,15 @@ export function ReportChatterEntry({ message }: { message: ChatterMessageRecord 
         <ButtonBase
           onClick={() => setOpen(true)}
           aria-label={`${t('Preview')}: ${label}`}
-          sx={{ borderRadius: 1, flexShrink: 0, alignSelf: 'flex-start' }}
+          sx={(theme) => ({
+            borderRadius: 1,
+            flexShrink: 0,
+            alignSelf: 'flex-start',
+            '&:focus-visible': {
+              outline: `2px solid ${theme.erp?.focus ?? theme.palette.primary.main}`,
+              outlineOffset: 2,
+            },
+          })}
         >
           <PdfThumbnail url={url} width={72} />
         </ButtonBase>
@@ -73,10 +81,10 @@ export function ReportChatterEntry({ message }: { message: ChatterMessageRecord 
         ) : null}
         {allowed ? (
           <Stack direction="row" spacing={1} sx={{ mt: 0.5 }}>
-            <Button size="small" onClick={() => setOpen(true)}>
+            <Button size="small" variant="outlined" onClick={() => setOpen(true)}>
               {t('Preview')}
             </Button>
-            <Button size="small" component="a" href={reportOutputURL(report.id, true)} download>
+            <Button size="small" variant="contained" component="a" href={reportOutputURL(report.id, true)} download>
               {t('Download')}
             </Button>
           </Stack>

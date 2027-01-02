@@ -60,6 +60,29 @@ describe('FormatSettings', () => {
     expect(useFormatStore.getState().thousandsSeparator).toBe(',')
   })
 
+  it('renders bare content (the route owns the column) with separator fields that share the row', () => {
+    render(<FormatSettings canEdit />)
+    expect(screen.getByLabelText('Decimal separator').closest('.MuiContainer-root')).toBeNull()
+    // Both separators flex to share one row on desktop, stacking below 600px.
+    expect(screen.getByLabelText('Decimal separator').closest('.MuiFormControl-root')).toHaveStyle({
+      flex: '1 1 0%',
+    })
+    expect(
+      screen.getByLabelText('Thousands separator').closest('.MuiFormControl-root'),
+    ).toHaveStyle({
+      flex: '1 1 0%',
+    })
+  })
+
+  it('previews each short date pattern with an example date', async () => {
+    render(<FormatSettings canEdit />)
+    fireEvent.mouseDown(screen.getByLabelText('Short date format'))
+    const listbox = await screen.findByRole('listbox')
+    expect(listbox).toHaveTextContent('dd/MM/yyyy (31/12/2026)')
+    expect(listbox).toHaveTextContent('yyyy/MM/dd (2026/12/31)')
+    expect(listbox).toHaveTextContent("The language's own")
+  })
+
   it('renders read-only without the write permission', () => {
     render(<FormatSettings canEdit={false} />)
     expect(screen.getByLabelText('Decimal separator')).toHaveAttribute('aria-disabled', 'true')

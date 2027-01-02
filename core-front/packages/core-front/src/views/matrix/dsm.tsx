@@ -12,6 +12,7 @@ import { DiagramLoading } from '../diagram/diagram-canvas'
 import { compareOrder } from '../diagram/wbs'
 import { useGraphPalette } from '../graph-widgets'
 import { useRelationOps, type RelationRecord } from '../relation-ops'
+import { usePhone } from '../use-phone'
 import type { MatrixTask } from './matrix-renderer'
 
 const DSM_TASK_CAP = 150
@@ -46,7 +47,14 @@ export function Dsm({ tasks, config, onOpen }: DsmProps) {
   const { categorical } = useGraphPalette()
   const [deps, setDeps] = useState<RelationRecord[] | null>(null)
   const [error, setError] = useState<SerializedError | null>(null)
+  // Pointer preview, keyboard focus and the last activated mark are three
+  // independent states: hover and focus highlight the row/column, focus
+  // alone draws the outline, and selection persists after activation.
   const [hover, setHover] = useState<{ r: number; c: number } | null>(null)
+  const [focused, setFocused] = useState<{ r: number; c: number } | null>(null)
+  const [selected, setSelected] = useState<{ r: number; c: number } | null>(null)
+  const phone = usePhone()
+  const rowHeight = phone ? 48 : 40
 
   const listPage = ops?.listPage
   const { entity, toField, fromField } = config.dependencies
@@ -102,15 +110,27 @@ export function Dsm({ tasks, config, onOpen }: DsmProps) {
   if (!deps) return <DiagramLoading />
 
   const cellStyle = (r: number, c: number): CSSProperties => {
-    if (r === c) return { backgroundColor: th.palette.action.disabled }
-    if (marks.has(`${r}:${c}`)) return { backgroundColor: categorical[0] }
-    if (hover && (hover.r === r || hover.c === c)) return { backgroundColor: th.palette.action.hover }
-    return {}
+    const style: CSSProperties = {}
+    if (r === c) style.backgroundColor = th.palette.action.disabled
+    else if (marks.has(`${r}:${c}`)) style.backgroundColor = categorical[0]
+    else if ((hover && (hover.r === r || hover.c === c)) || (focused && (focused.r === r || focused.c === c)))
+      style.backgroundColor = th.palette.action.hover
+    // Focus is an outline on the focused cell only, never a recolor of the
+    // whole row/column; selection is a stronger border, kept through hover.
+    if (focused && focused.r === r && focused.c === c) {
+      style.outline = `2px solid ${th.erp?.focus ?? th.palette.primary.main}`
+      style.outlineOffset = -2
+    }
+    return style
   }
-  const headerStyle = (edge: 'top' | 'left'): CSSProperties => ({
+  const headerStyle = (edge: 'top' | 'left' | 'corner'): CSSProperties => ({
     position: 'sticky',
-    ...(edge === 'top' ? { top: 0 } : { left: 0 }),
-    zIndex: 1,
+    ...(edge === 'top' ? { top: 0, textAlign: 'center' as const } : {}),
+    ...(edge === 'left' ? { left: 0, textAlign: 'left' as const } : {}),
+    ...(edge === 'corner' ? { top: 0, left: 0 } : {}),
+    zIndex: edge === 'corner' ? 3 : 2,
+    boxSizing: 'border-box',
+    height: edge === 'left' ? rowHeight : 36,
     backgroundColor: th.palette.background.paper,
     border: `1px solid ${th.palette.divider}`,
     padding: th.spacing(0.5, 1),
@@ -133,7 +153,7 @@ export function Dsm({ tasks, config, onOpen }: DsmProps) {
         <table style={{ borderCollapse: 'collapse', width: 'max-content' }}>
           <thead>
             <tr>
-              <th style={{ ...headerStyle('left'), zIndex: 2 }} aria-label="corner" />
+              <th data-testid="dsm-corner" style={headerStyle('corner')} aria-label="corner" />
               {rows.map((task, c) => (
                 <th key={task.id} data-testid={`dsm-col-${c}`} scope="col" style={{ ...headerStyle('top'), minWidth: 96 }}>
                   {task.name}
@@ -144,7 +164,7 @@ export function Dsm({ tasks, config, onOpen }: DsmProps) {
           <tbody>
             {rows.map((row, r) => (
               <tr key={row.id}>
-                <th data-testid={`dsm-row-${r}`} scope="row" style={{ ...headerStyle('left'), textAlign: 'left', maxWidth: 240, whiteSpace: 'normal', overflowWrap: 'anywhere' }}>
+                <th data-testid={`dsm-row-${r}`} scope="row" style={{ ...headerStyle('left'), maxWidth: 240, whiteSpace: 'normal', overflowWrap: 'anywhere' }}>
                   {row.name}
                 </th>
                 {rows.map((col, c) => {
@@ -155,15 +175,24 @@ export function Dsm({ tasks, config, onOpen }: DsmProps) {
                       key={col.id}
                       data-testid={`dsm-cell-${r}-${c}`}
                       data-diagonal={diagonal ? '' : undefined}
-                      style={{ ...cellStyle(r, c), width: 44, height: 44, border: `1px solid ${th.palette.divider}` }}
+                      data-hovered={hover && (hover.r === r || hover.c === c) ? 'true' : undefined}
+                      data-focused={focused && (focused.r === r || focused.c === c) ? 'true' : undefined}
+                      data-selected={selected && selected.r === r && selected.c === c ? 'true' : undefined}
+                      style={{ ...cellStyle(r, c), width: rowHeight, height: rowHeight, boxSizing: 'border-box', border: `${selected && selected.r === r && selected.c === c ? 2 : 1}px solid ${th.palette.divider}` }}
                       onMouseEnter={() => setHover({ r, c })}
+                      onMouseLeave={() => setHover((h) => (h && (h.r === r || h.c === c) ? null : h))}
+                      onFocus={() => setFocused({ r, c })}
+                      onBlur={() => setFocused((f) => (f && f.r === r && f.c === c ? null : f))}
                     >
                       {marked ? (
                         <Button
                           data-testid={`dsm-mark-${r}-${c}`}
                           size="small"
                           aria-label={col.name}
-                          onClick={() => onOpen(row.id)}
+                          onClick={() => {
+                            setSelected({ r, c })
+                            onOpen(row.id)
+                          }}
                           sx={{ width: '100%', height: '100%', minWidth: 32, minHeight: 32, p: 0, borderRadius: '50%' }}
                         >
                           <Typography variant="body2" color="common.contrast" sx={{ display: 'block', textAlign: 'center' }}>

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { CatalogRenderer } from './catalog-renderer'
 import type { ViewDescriptor } from './descriptor'
+import { byPrefixAndName, type IconDefinition } from './icons'
 import { useRecentlyChangedStore } from './recently-changed-store'
 
 // Catalog rows navigate to a record's form via the App Router, exactly like
@@ -13,7 +14,7 @@ vi.mock('next/navigation', () => ({
 
 interface ModuleRecord {
   id: string
-  icon?: string
+  icon?: string | IconDefinition
   display_name: string
   description?: string
 }
@@ -50,6 +51,25 @@ describe('CatalogRenderer', () => {
     expect(pushMock).not.toHaveBeenCalled()
   })
 
+  it('keeps the row action outside the row button so it never opens the record', () => {
+    const onAction = vi.fn()
+    render(
+      <CatalogRenderer
+        descriptor={descriptor}
+        initialData={[{ id: 'crm', display_name: 'CRM' }]}
+        rowAction={(r) => <button onClick={onAction}>{`toggle ${r.id}`}</button>}
+      />,
+    )
+    const action = screen.getByRole('button', { name: 'toggle crm' })
+    const rowButton = screen.getByRole('button', { name: /CRM/ })
+    expect(rowButton.contains(action)).toBe(false)
+    fireEvent.click(action)
+    expect(onAction).toHaveBeenCalledTimes(1)
+    expect(pushMock).not.toHaveBeenCalled()
+    fireEvent.click(rowButton)
+    expect(pushMock).toHaveBeenCalledWith('/app/appstore/crm')
+  })
+
   it('renders one row per record with its title and subtitle values', () => {
     render(
       <CatalogRenderer
@@ -68,15 +88,61 @@ describe('CatalogRenderer', () => {
     expect(screen.getByText('📇')).toBeInTheDocument()
   })
 
-  it('falls back to a letter avatar when the record has no icon value', () => {
-    render(
+  it('renders an FA7 SVG icon for an IconDefinition or built-in FA7 icon name', () => {
+    const { container } = render(
+      <CatalogRenderer
+        descriptor={descriptor}
+        initialData={[
+          {
+            id: 'auth',
+            icon: byPrefixAndName.fas['shield-halved'],
+            display_name: 'Accounts',
+            description: 'Auth module',
+          },
+          {
+            id: 'appstore',
+            icon: 'puzzle-piece',
+            display_name: 'App Store',
+            description: 'Store module',
+          },
+        ]}
+      />,
+    )
+    expect(container.querySelector('svg[data-icon="shield-halved"]')).toBeInTheDocument()
+    expect(container.querySelector('svg[data-icon="puzzle-piece"]')).toBeInTheDocument()
+  })
+
+  it('falls back to the cubes icon instead of a letter avatar when the record has no icon value', () => {
+    const { container } = render(
       <CatalogRenderer
         descriptor={descriptor}
         initialData={[{ id: 'crm', display_name: 'CRM', description: 'CRM core module' }]}
       />,
     )
-    // No icon in the data — the avatar shows the title's first letter, uppercased.
-    expect(screen.getByText('C')).toBeInTheDocument()
+    expect(container.querySelector('svg[data-icon="cubes"]')).toBeInTheDocument()
+    expect(screen.queryByText('C')).not.toBeInTheDocument()
+  })
+
+  it('falls back to the cubes icon instead of crashing on a malformed icon object', () => {
+    const { container } = render(
+      <CatalogRenderer
+        descriptor={descriptor}
+        initialData={[
+          {
+            id: 'broken',
+            icon: { iconName: 'foo' } as unknown as IconDefinition,
+            display_name: 'Broken',
+            description: 'Malformed icon',
+          },
+          {
+            id: 'bad-data',
+            icon: { prefix: 'fas', iconName: 'foo', icon: 'not-an-array' } as unknown as IconDefinition,
+            display_name: 'Bad data',
+          },
+        ]}
+      />,
+    )
+    expect(container.querySelectorAll('svg[data-icon="cubes"]')).toHaveLength(2)
   })
 
   it('clicking a row navigates to formPath with :id replaced by the record id', () => {

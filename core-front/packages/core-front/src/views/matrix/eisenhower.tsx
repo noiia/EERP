@@ -121,7 +121,7 @@ export function Eisenhower({ tasks, config, canWrite }: EisenhowerProps) {
                 fullWidth
                 size="small"
                 onClick={() => setCollapsed((c) => ({ ...c, [quadrant.id]: !c[quadrant.id] }))}
-                sx={{ justifyContent: 'flex-start', textTransform: 'none', fontWeight: 'medium', py: phone ? 1.25 : 1, minHeight: phone ? 40 : undefined }}
+                sx={{ justifyContent: 'flex-start', textTransform: 'none', fontWeight: 'medium', py: phone ? 1.25 : 1, minHeight: phone ? 48 : 36 }}
               >
                 {t(quadrant.label)} ({rows.length})
               </Button>
@@ -145,7 +145,7 @@ export function Eisenhower({ tasks, config, canWrite }: EisenhowerProps) {
                             size="small"
                             variant="outlined"
                             onClick={() => moveField(task.id, !important)}
-                            sx={{ mt: 0.5, minHeight: phone ? 40 : undefined }}
+                            sx={{ mt: 0.5, minHeight: phone ? 40 : 36 }}
                           >
                             {t('Toggle priority')}
                           </Button>

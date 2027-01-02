@@ -3,6 +3,7 @@ import { TextPastelWidget } from './pastel-widget'
 import { forwardRef, useId, useState, type ComponentType } from 'react'
 import Box from '@mui/material/Box'
 import FormControlLabel from '@mui/material/FormControlLabel'
+import FormHelperText from '@mui/material/FormHelperText'
 import { RelationDependenciesWidget } from './dependencies-widget'
 import type { InputBaseComponentProps } from '@mui/material/InputBase'
 import IconButton from '@mui/material/IconButton'
@@ -47,6 +48,7 @@ import {
 } from './relation-widgets'
 import { exactIfRounded, useNumberFormat } from './format-store'
 import { tabularNums } from './tokens'
+import { useFieldError } from './form-context'
 
 // The widget layer: one component per (type, widget) pair of the FIELD_WIDGETS
 // matrix. Engine-internal — modules select widgets DECLARATIVELY on their field
@@ -89,19 +91,130 @@ export interface WidgetProps {
   draft?: Record<string, unknown>
 }
 
+// ── shared standard-field chrome ──────────────────────────────────────────────
+
+/**
+ * The one persistent label for standard fields (DESIGN.md Forms and
+ * validation): a label token (13/18, weight 600) sitting 4 px above its
+ * control, never inset into the box. A required field gets a visible `*`
+ * and the input itself carries `required`/`aria-required` via
+ * `fieldHtmlInput`. With `hideLabel` the label is visually hidden but
+ * still associated by `htmlFor`, so the control keeps its accessible name.
+ */
+export function FieldLabel({
+  field,
+  htmlFor,
+  id,
+  disabled,
+}: {
+  field: FieldDescriptor
+  htmlFor?: string
+  /** Element id for controls named via aria-labelledby (selects, radio groups). */
+  id?: string
+  disabled?: boolean
+}) {
+  const t = useT()
+  if (field.hideLabel) {
+    return (
+      <Box
+        component="label"
+        htmlFor={htmlFor}
+        sx={{
+          position: 'absolute',
+          width: 1,
+          height: 1,
+          margin: -1,
+          padding: 0,
+          overflow: 'hidden',
+          clip: 'rect(0, 0, 0, 0)',
+          whiteSpace: 'nowrap',
+          border: 0,
+        }}
+      >
+        {t(fieldLabel(field))}
+      </Box>
+    )
+  }
+  return (
+    <Box
+      component="label"
+      id={id}
+      htmlFor={htmlFor}
+      sx={{
+        display: 'block',
+        marginBottom: 0.5,
+        fontSize: '0.8125rem',
+        lineHeight: '1.125rem',
+        fontWeight: 600,
+        color: disabled ? 'text.secondary' : 'text.primary',
+      }}
+    >
+      {t(fieldLabel(field))}
+      {field.required ? (
+        <span aria-hidden="true">{' *'}</span>
+      ) : null}
+    </Box>
+  )
+}
+
+/** Scoped validation feedback for one field: MUI's error border plus the
+ * single linked helper (which also gives the input aria-invalid and an
+ * aria-describedby pointing at it). Empty when the field has no error. */
+function useFieldErrorProps(field: FieldDescriptor): { error?: boolean; helperText?: string } {
+  const message = useFieldError(field.name)
+  return message ? { error: true, helperText: message } : {}
+}
+
+/** Programmatic required state for a standard input, plus caller extras. */
+function fieldHtmlInput<T extends Record<string, unknown>>(
+  field: FieldDescriptor,
+  extra: T = {} as T,
+): T & { required: boolean; 'aria-required': boolean } {
+  return { ...extra, required: Boolean(field.required), 'aria-required': Boolean(field.required) }
+}
+
+/** Shared defaults for standard single-line fields: 44 px touch height,
+ * 16 px touch text, and 4 px helpers (DESIGN.md Layout / Forms). The 40 px
+ * desktop height, radius and focus ring come from the theme. */
+const standardFieldSx = {
+  '& .MuiOutlinedInput-root': {
+    '@media (pointer: coarse)': { minHeight: 44 },
+  },
+  '& .MuiInputBase-input': {
+    '@media (pointer: coarse)': { fontSize: '1rem', lineHeight: '1.5rem' },
+  },
+  '& .MuiFormHelperText-root': { marginTop: '4px' },
+} as const
+
+/** Numeric fields: end-aligned tabular figures on top of the shared defaults. */
+const numericFieldSx = {
+  ...standardFieldSx,
+  '& .MuiInputBase-input': {
+    textAlign: 'right',
+    fontVariantNumeric: tabularNums,
+    '@media (pointer: coarse)': { fontSize: '1rem', lineHeight: '1.5rem' },
+  },
+} as const
+
 // ── text ──────────────────────────────────────────────────────────────────────
 
 function TextSimpleWidget({ field, value, onChange, disabled }: WidgetProps) {
-  const t = useT()
+  const id = useId()
+  const errorProps = useFieldErrorProps(field)
   return (
-    <TextField
-      label={field.hideLabel ? undefined : t(fieldLabel(field))}
-      required={field.required}
-      disabled={disabled}
-      fullWidth
-      value={(value as string) ?? ''}
-      onChange={(e) => onChange(e.target.value)}
-    />
+    <Box>
+      <FieldLabel field={field} htmlFor={id} disabled={disabled} />
+      <TextField
+        id={id}
+        disabled={disabled}
+        fullWidth
+        value={(value as string) ?? ''}
+        onChange={(e) => onChange(e.target.value)}
+        slotProps={{ htmlInput: fieldHtmlInput(field) }}
+        sx={standardFieldSx}
+        {...errorProps}
+      />
+    </Box>
   )
 }
 
@@ -117,18 +230,24 @@ function TextColorWidget({ field, value, onChange, disabled }: WidgetProps) {
   const t = useT()
   const raw = typeof value === 'string' ? value : ''
   const valid = isHexColor(raw)
+  const fieldError = useFieldError(field.name)
+  const id = useId()
   return (
-    <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'center' }}>
-      <Box
-        component="input"
-        type="color"
-        aria-label={`${fieldLabel(field)} swatch`}
+    <Box>
+      <FieldLabel field={field} htmlFor={id} disabled={disabled} />
+      <Box sx={{ display: 'flex', gap: 1.5, alignItems: 'flex-start' }}>
+        <Box
+          component="input"
+          type="color"
+          aria-label={`${fieldLabel(field)} swatch`}
         value={valid ? raw : '#000000'}
         disabled={disabled}
         onChange={(e: React.ChangeEvent<HTMLInputElement>) => onChange(e.target.value)}
         sx={{
           width: 32,
           height: 32,
+          mt: '4px',
+          flexShrink: 0,
           p: 0,
           border: 'none',
           borderRadius: '50%',
@@ -143,16 +262,18 @@ function TextColorWidget({ field, value, onChange, disabled }: WidgetProps) {
           '&::-moz-color-swatch': { border: 'none', borderRadius: '50%' },
         }}
       />
-      <TextField
-        label={field.hideLabel ? undefined : t(fieldLabel(field))}
-        required={field.required}
-        disabled={disabled}
-        fullWidth
-        value={raw}
-        error={raw !== '' && !valid}
-        helperText={raw !== '' && !valid ? t('Enter a hex color, e.g. #1E293B') : undefined}
-        onChange={(e) => onChange(e.target.value)}
-      />
+        <TextField
+          id={id}
+          disabled={disabled}
+          fullWidth
+          value={raw}
+          error={Boolean(fieldError) || (raw !== '' && !valid)}
+          helperText={fieldError ?? (raw !== '' && !valid ? t('Enter a hex color, e.g. #1E293B') : undefined)}
+          onChange={(e) => onChange(e.target.value)}
+          slotProps={{ htmlInput: fieldHtmlInput(field) }}
+          sx={standardFieldSx}
+        />
+      </Box>
     </Box>
   )
 }
@@ -173,18 +294,22 @@ function TextPasswordWidget({ field, value, onChange, disabled }: WidgetProps) {
   const policyOps = usePasswordPolicyOps()
   const policy = usePasswordPolicy(policyOps?.get)
   const typed = (value as string) ?? ''
+  const id = useId()
+  const errorProps = useFieldErrorProps(field)
   return (
     <Box>
+      <FieldLabel field={field} htmlFor={id} disabled={disabled} />
       <TextField
-        label={field.hideLabel ? undefined : t(fieldLabel(field))}
-        required={field.required}
+        id={id}
         disabled={disabled}
         fullWidth
         type={visible ? 'text' : 'password'}
+        {...errorProps}
         autoComplete="new-password"
         value={(value as string) ?? ''}
         onChange={(e) => onChange(e.target.value)}
         slotProps={{
+          htmlInput: fieldHtmlInput(field),
           input: {
             endAdornment: (
               <InputAdornment position="end">
@@ -203,6 +328,7 @@ function TextPasswordWidget({ field, value, onChange, disabled }: WidgetProps) {
             ),
           },
         }}
+        sx={standardFieldSx}
       />
       {policyOps && typed !== '' && <PasswordRules policy={policy} password={typed} />}
     </Box>
@@ -221,16 +347,21 @@ function TextUrlWidget({ field, value, onChange, disabled }: WidgetProps) {
   const t = useT()
   const raw = typeof value === 'string' ? value : ''
   const href = raw && !/^[a-z][a-z0-9+.-]*:/i.test(raw) ? `https://${raw}` : raw
+  const id = useId()
+  const errorProps = useFieldErrorProps(field)
   return (
-    <TextField
-      label={field.hideLabel ? undefined : t(fieldLabel(field))}
-      required={field.required}
-      disabled={disabled}
-      fullWidth
-      value={raw}
-      onChange={(e) => onChange(e.target.value)}
-      slotProps={{
-        input: {
+    <Box>
+      <FieldLabel field={field} htmlFor={id} disabled={disabled} />
+      <TextField
+        id={id}
+        disabled={disabled}
+        fullWidth
+        value={raw}
+        {...errorProps}
+        onChange={(e) => onChange(e.target.value)}
+        slotProps={{
+          htmlInput: fieldHtmlInput(field),
+          input: {
           endAdornment: (
             <InputAdornment position="end">
               <IconButton
@@ -248,7 +379,9 @@ function TextUrlWidget({ field, value, onChange, disabled }: WidgetProps) {
           ),
         },
       }}
-    />
+        sx={standardFieldSx}
+      />
+    </Box>
   )
 }
 
@@ -261,38 +394,52 @@ function TextUrlWidget({ field, value, onChange, disabled }: WidgetProps) {
  * DISPLAY decoration: the stored value is never rewritten with a leading "@".
  */
 function TextUsernameWidget({ field, value, onChange, disabled }: WidgetProps) {
-  const t = useT()
   const atFormat = useAccountsStore((s) => s.usernameAtFormat)
+  const id = useId()
+  const errorProps = useFieldErrorProps(field)
   return (
-    <TextField
-      label={field.hideLabel ? undefined : t(fieldLabel(field))}
-      required={field.required}
-      disabled={disabled}
-      fullWidth
-      value={(value as string) ?? ''}
-      onChange={(e) => onChange(e.target.value)}
-      slotProps={
-        atFormat
-          ? { input: { startAdornment: <InputAdornment position="start">@</InputAdornment> } }
-          : undefined
-      }
-    />
+    <Box>
+      <FieldLabel field={field} htmlFor={id} disabled={disabled} />
+      <TextField
+        id={id}
+        disabled={disabled}
+        fullWidth
+        value={(value as string) ?? ''}
+        {...errorProps}
+        onChange={(e) => onChange(e.target.value)}
+        slotProps={
+          atFormat
+            ? {
+                htmlInput: fieldHtmlInput(field),
+                input: { startAdornment: <InputAdornment position="start">@</InputAdornment> },
+              }
+            : { htmlInput: fieldHtmlInput(field) }
+        }
+        sx={standardFieldSx}
+      />
+    </Box>
   )
 }
 
 function TextLongWidget({ field, value, onChange, disabled }: WidgetProps) {
-  const t = useT()
+  const id = useId()
+  const errorProps = useFieldErrorProps(field)
   return (
-    <TextField
-      label={field.hideLabel ? undefined : t(fieldLabel(field))}
-      required={field.required}
-      disabled={disabled}
-      fullWidth
-      multiline
-      minRows={4}
-      value={(value as string) ?? ''}
-      onChange={(e) => onChange(e.target.value)}
-    />
+    <Box>
+      <FieldLabel field={field} htmlFor={id} disabled={disabled} />
+      <TextField
+        id={id}
+        disabled={disabled}
+        fullWidth
+        multiline
+        minRows={4}
+        value={(value as string) ?? ''}
+        {...errorProps}
+        onChange={(e) => onChange(e.target.value)}
+        slotProps={{ htmlInput: fieldHtmlInput(field) }}
+        sx={standardFieldSx}
+      />
+    </Box>
   )
 }
 
@@ -301,12 +448,14 @@ function TextLongWidget({ field, value, onChange, disabled }: WidgetProps) {
 /** text/html: rich text stored as HTML — the server must sanitize it (html-editor.tsx). */
 function TextHtmlWidget({ field, value, onChange, disabled }: WidgetProps) {
   const t = useT()
+  const fieldError = useFieldError(field.name)
   return (
     <HtmlEditor
       label={field.hideLabel ? undefined : t(fieldLabel(field))}
       value={(value as string) ?? ''}
       onChange={onChange}
       disabled={disabled}
+      error={fieldError}
     />
   )
 }
@@ -346,11 +495,7 @@ function TableWidget({ field, value }: WidgetProps) {
 
   return (
     <Box>
-      {!field.hideLabel && (
-        <Typography variant="caption" color="text.secondary" component="legend">
-          {t(fieldLabel(field))}
-        </Typography>
-      )}
+      <FieldLabel field={field} />
       {rows.length === 0 ? (
         <Typography variant="body2" color="text.secondary">
           {t(emptyLabel)}
@@ -360,7 +505,20 @@ function TableWidget({ field, value }: WidgetProps) {
         // scrollbar to just this table when its declared columns don't fit —
         // a wide notebook-page table (e.g. the App Store's Views/Reports
         // pages) never pushes the surrounding page/tab sideways.
-        <TableContainer>
+        <TableContainer
+          sx={(theme) => ({
+            overflowX: 'auto',
+            maxWidth: '100%',
+            bgcolor: 'background.paper',
+            border: '1px solid',
+            borderColor: 'divider',
+            borderRadius: '6px',
+            '& .MuiTableHead-root .MuiTableCell-root': {
+              backgroundColor: theme.erp?.subtle ?? theme.palette.action.hover,
+              fontWeight: 600,
+            },
+          })}
+        >
           <Table size="small">
             <TableHead>
               <TableRow>
@@ -400,23 +558,37 @@ function TableWidget({ field, value }: WidgetProps) {
  */
 function SelectionWidget({ field, value, onChange, disabled }: WidgetProps) {
   const t = useT()
+  const id = useId()
+  const labelId = useId()
+  const errorProps = useFieldErrorProps(field)
   const options = field.selection?.options ?? []
   return (
-    <TextField
-      select
-      label={field.hideLabel ? undefined : t(fieldLabel(field))}
-      required={field.required}
-      disabled={disabled}
-      fullWidth
-      value={typeof value === 'string' && options.includes(value) ? value : ''}
-      onChange={(e) => onChange(e.target.value)}
-    >
-      {options.map((option) => (
-        <MenuItem key={option} value={option}>
-          {t(field.selection?.labels?.[option] ?? option)}
-        </MenuItem>
-      ))}
-    </TextField>
+    <Box>
+      <FieldLabel field={field} id={labelId} disabled={disabled} />
+      <TextField
+        id={id}
+        select
+        required={field.required}
+        disabled={disabled}
+        fullWidth
+        value={typeof value === 'string' && options.includes(value) ? value : ''}
+        onChange={(e) => onChange(e.target.value)}
+        {...errorProps}
+        slotProps={{
+          htmlInput: fieldHtmlInput(field),
+          select: {
+            inputProps: { 'aria-label': t(fieldLabel(field)) },
+          },
+        }}
+        sx={standardFieldSx}
+      >
+        {options.map((option) => (
+          <MenuItem key={option} value={option}>
+            {t(field.selection?.labels?.[option] ?? option)}
+          </MenuItem>
+        ))}
+      </TextField>
+    </Box>
   )
 }
 
@@ -435,6 +607,7 @@ const RadioRowInput = forwardRef<HTMLDivElement, InputBaseComponentProps>(functi
     labels,
     onPick,
     'aria-labelledby': labelledBy,
+    'aria-required': ariaRequired,
   },
   ref,
 ) {
@@ -444,6 +617,7 @@ const RadioRowInput = forwardRef<HTMLDivElement, InputBaseComponentProps>(functi
       row
       id={id}
       aria-labelledby={labelledBy}
+      aria-required={ariaRequired}
       name={name}
       className={className}
       value={value}
@@ -479,32 +653,44 @@ const RadioRowInput = forwardRef<HTMLDivElement, InputBaseComponentProps>(functi
 function SelectionRadioWidget({ field, value, onChange, disabled }: WidgetProps) {
   const t = useT()
   const id = useId()
+  const labelId = useId()
+  const errorProps = useFieldErrorProps(field)
   const options = field.selection?.options ?? []
   return (
-    <TextField
-      id={id}
-      label={field.hideLabel ? undefined : t(fieldLabel(field))}
-      required={field.required}
-      disabled={disabled}
-      fullWidth
-      value={typeof value === 'string' && options.includes(value) ? value : ''}
-      slotProps={{
-        inputLabel: { shrink: true },
-        input: {
-          inputComponent: RadioRowInput,
-          // No outline: the radios are their own affordance. Hidden rather than
-          // borderless, so the focus/hover rules restyling it can't bring it back.
-          sx: { '& .MuiOutlinedInput-notchedOutline': { display: 'none' } },
-          inputProps: {
-            name: field.name,
-            options,
-            labels: options.map((o) => t(field.selection?.labels?.[o] ?? o)),
-            onPick: onChange,
-            'aria-labelledby': field.hideLabel ? undefined : `${id}-label`,
+    <Box>
+      <FieldLabel field={field} id={labelId} disabled={disabled} />
+      <TextField
+        id={id}
+        disabled={disabled}
+        fullWidth
+        value={typeof value === 'string' && options.includes(value) ? value : ''}
+        {...errorProps}
+        slotProps={{
+          input: {
+            inputComponent: RadioRowInput,
+            // No outline or input chrome: the radios are their own affordance and
+            // each focused Radio draws its own focus ring.
+            sx: {
+              backgroundColor: 'transparent',
+              '&.Mui-disabled': { backgroundColor: 'transparent' },
+              '&.Mui-focused': { outline: 'none' },
+              '& .MuiOutlinedInput-notchedOutline': { display: 'none' },
+            },
+            inputProps: {
+              name: field.name,
+              options,
+              labels: options.map((o) => t(field.selection?.labels?.[o] ?? o)),
+              onPick: onChange,
+              'aria-required': Boolean(field.required),
+              ...(field.hideLabel
+                ? { 'aria-label': t(fieldLabel(field)) }
+                : { 'aria-labelledby': labelId }),
+            },
           },
-        },
-      }}
-    />
+        }}
+        sx={standardFieldSx}
+      />
+    </Box>
   )
 }
 
@@ -536,46 +722,65 @@ function SelectionLinkedWidget({ field, value, onChange, onChangeField, disabled
     }
   }
 
+  const id = useId()
+  const labelId = useId()
+  const errorProps = useFieldErrorProps(field)
   return (
-    <TextField
-      select
-      label={field.hideLabel ? undefined : t(fieldLabel(field))}
-      required={field.required}
-      disabled={disabled}
-      fullWidth
-      value={typeof value === 'string' && options.includes(value) ? value : ''}
-      onChange={(e) => handleChange(e.target.value)}
-    >
-      {options.map((option) => (
-        <MenuItem key={option} value={option}>
-          {t(option)}
-        </MenuItem>
-      ))}
-    </TextField>
+    <Box>
+      <FieldLabel field={field} id={labelId} disabled={disabled} />
+      <TextField
+        id={id}
+        select
+        required={field.required}
+        disabled={disabled}
+        fullWidth
+        value={typeof value === 'string' && options.includes(value) ? value : ''}
+        onChange={(e) => handleChange(e.target.value)}
+        {...errorProps}
+        slotProps={{
+          htmlInput: fieldHtmlInput(field),
+          select: {
+            inputProps: { 'aria-label': t(fieldLabel(field)) },
+          },
+        }}
+        sx={standardFieldSx}
+      >
+        {options.map((option) => (
+          <MenuItem key={option} value={option}>
+            {t(option)}
+          </MenuItem>
+        ))}
+      </TextField>
+    </Box>
   )
 }
 
 // ── date (stock input moved out of the renderer) ──────────────────────────────
 
 function DateWidget({ field, value, onChange, disabled }: WidgetProps) {
-  const t = useT()
   // A native date input's value MUST be exactly 'YYYY-MM-DD' or the browser
   // silently renders it blank. A real Go `time.Time` column round-trips as a
   // full RFC3339 timestamp ("2026-07-10T00:00:00Z"), not a bare date — strip
   // any time/zone suffix rather than passing it straight through.
   const raw = typeof value === 'string' ? value : ''
   const dateOnly = /^\d{4}-\d{2}-\d{2}/.exec(raw)?.[0] ?? ''
+  const id = useId()
+  const errorProps = useFieldErrorProps(field)
   return (
-    <TextField
-      label={field.hideLabel ? undefined : t(fieldLabel(field))}
-      type="date"
-      required={field.required}
-      disabled={disabled}
-      fullWidth
-      slotProps={{ inputLabel: { shrink: true } }}
-      value={dateOnly}
-      onChange={(e) => onChange(e.target.value)}
-    />
+    <Box>
+      <FieldLabel field={field} htmlFor={id} disabled={disabled} />
+      <TextField
+        id={id}
+        type="date"
+        disabled={disabled}
+        fullWidth
+        slotProps={{ htmlInput: fieldHtmlInput(field) }}
+        value={dateOnly}
+        {...errorProps}
+        onChange={(e) => onChange(e.target.value)}
+        sx={standardFieldSx}
+      />
+    </Box>
   )
 }
 
@@ -583,23 +788,28 @@ function DateWidget({ field, value, onChange, disabled }: WidgetProps) {
 // time zone — datetime-local takes 'YYYY-MM-DDTHH:mm' with no zone — and
 // written back as UTC ISO, so the stored instant is exact whatever the zone.
 function DateTimeWidget({ field, value, onChange, disabled }: WidgetProps) {
-  const t = useT()
   const d = typeof value === 'string' && value ? new Date(value) : null
   const local =
     d && !Number.isNaN(d.getTime())
       ? new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
       : ''
+  const id = useId()
+  const errorProps = useFieldErrorProps(field)
   return (
-    <TextField
-      label={field.hideLabel ? undefined : t(fieldLabel(field))}
-      type="datetime-local"
-      required={field.required}
-      disabled={disabled}
-      fullWidth
-      slotProps={{ inputLabel: { shrink: true } }}
-      value={local}
-      onChange={(e) => onChange(e.target.value ? new Date(e.target.value).toISOString() : null)}
-    />
+    <Box>
+      <FieldLabel field={field} htmlFor={id} disabled={disabled} />
+      <TextField
+        id={id}
+        type="datetime-local"
+        disabled={disabled}
+        fullWidth
+        slotProps={{ htmlInput: fieldHtmlInput(field) }}
+        value={local}
+        {...errorProps}
+        onChange={(e) => onChange(e.target.value ? new Date(e.target.value).toISOString() : null)}
+        sx={standardFieldSx}
+      />
+    </Box>
   )
 }
 
@@ -607,12 +817,33 @@ function DateTimeWidget({ field, value, onChange, disabled }: WidgetProps) {
 
 function BooleanSwitchWidget({ field, value, onChange, disabled }: WidgetProps) {
   const t = useT()
+  const id = useId()
+  const labelId = useId()
+  const helperId = useId()
+  const fieldError = useFieldError(field.name)
   return (
-    <FormControlLabel
-      control={<Switch checked={Boolean(value)} onChange={(e) => onChange(e.target.checked)} />}
-      label={field.hideLabel ? '' : t(fieldLabel(field))}
-      disabled={disabled}
-    />
+    <Box>
+      <FieldLabel field={field} id={labelId} htmlFor={id} disabled={disabled} />
+      <Switch
+        id={id}
+        checked={Boolean(value)}
+        onChange={(e) => onChange(e.target.checked)}
+        disabled={disabled}
+        aria-labelledby={field.hideLabel ? undefined : labelId}
+        aria-label={field.hideLabel ? t(fieldLabel(field)) : undefined}
+        slotProps={{
+          input: {
+            'aria-invalid': Boolean(fieldError),
+            'aria-describedby': fieldError ? helperId : undefined,
+          },
+        }}
+      />
+      {fieldError && (
+        <FormHelperText id={helperId} error>
+          {fieldError}
+        </FormHelperText>
+      )}
+    </Box>
   )
 }
 
@@ -683,35 +914,39 @@ function NumberInput({
   endAdornment?: string
   disabled?: boolean
 }) {
-  const t = useT()
+  const id = useId()
+  const errorProps = useFieldErrorProps(field)
   return (
-    // The hover shows the stored value's every digit when the display rounds it.
-    <Tooltip
-      title={input.exact ?? ''}
-      disableHoverListener={!input.exact}
-      disableFocusListener
-      disableTouchListener
-    >
-      <TextField
-        label={field.hideLabel ? undefined : t(fieldLabel(field))}
-        required={field.required}
-        disabled={disabled}
-        fullWidth
-        value={input.text}
-        onFocus={input.onFocus}
-        onBlur={input.onBlur}
-        onChange={(e) => input.onInput(e.target.value)}
-        slotProps={{
-          input: {
-            endAdornment: endAdornment ? (
-              <InputAdornment position="end">{endAdornment}</InputAdornment>
-            ) : undefined,
-          },
-          htmlInput: { inputMode: 'decimal' },
-        }}
-        sx={{ '& input': { fontVariantNumeric: tabularNums } }}
-      />
-    </Tooltip>
+    <Box>
+      <FieldLabel field={field} htmlFor={id} disabled={disabled} />
+      {/* The hover shows the stored value's every digit when the display rounds it. */}
+      <Tooltip
+        title={input.exact ?? ''}
+        disableHoverListener={!input.exact}
+        disableFocusListener
+        disableTouchListener
+      >
+        <TextField
+          id={id}
+          disabled={disabled}
+          fullWidth
+          value={input.text}
+          {...errorProps}
+          onFocus={input.onFocus}
+          onBlur={input.onBlur}
+          onChange={(e) => input.onInput(e.target.value)}
+          slotProps={{
+            input: {
+              endAdornment: endAdornment ? (
+                <InputAdornment position="end">{endAdornment}</InputAdornment>
+              ) : undefined,
+            },
+            htmlInput: fieldHtmlInput(field, { inputMode: 'decimal' }),
+          }}
+          sx={numericFieldSx}
+        />
+      </Tooltip>
+    </Box>
   )
 }
 
@@ -770,25 +1005,24 @@ function NumberPercentWidget({ field, value, onChange, disabled }: WidgetProps) 
  */
 function NumberDurationWidget({ field, value, onChange, disabled }: WidgetProps) {
   const t = useT()
+  const fieldError = useFieldError(field.name)
   const total =
     typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.trunc(value)) : null
   const hours = total === null ? '' : String(Math.floor(total / 60))
   const minutes = total === null ? '' : String(total % 60)
-  const label = t(fieldLabel(field))
   const hUnit = t('h')
   const mUnit = t('min')
   const clock = byPrefixAndName.fas['clock']
   if (disabled) {
     return (
       <Box>
-        {!field.hideLabel && (
-          <Typography variant="caption" color="text.secondary" component="div">
-            {label}
-          </Typography>
-        )}
-        <Typography variant="body1">
+        <FieldLabel field={field} disabled />
+        <Typography variant="body1" aria-invalid={Boolean(fieldError)}>
           {total === null ? '' : `${hours} ${hUnit} ${minutes} ${mUnit}`}
         </Typography>
+        {fieldError && (
+          <FormHelperText error>{fieldError}</FormHelperText>
+        )}
       </Box>
     )
   }
@@ -798,22 +1032,27 @@ function NumberDurationWidget({ field, value, onChange, disabled }: WidgetProps)
     const mm = Math.min(59, Math.max(0, Math.trunc(Number(m) || 0)))
     onChange(hh * 60 + mm)
   }
+  const helperId = useId()
   return (
     <Box>
-      {!field.hideLabel && (
-        <Typography variant="caption" color="text.secondary" component="div">
-          {label}
-        </Typography>
-      )}
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+      <FieldLabel field={field} />
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
         {clock && <FontAwesomeIcon icon={clock} />}
         <TextField
           size="small"
           type="number"
           sx={{ width: 80 }}
           value={hours}
+          error={Boolean(fieldError)}
           onChange={(e) => emit(e.target.value, minutes)}
-          slotProps={{ htmlInput: { min: 0, step: 1, 'aria-label': t('Hours') } }}
+          slotProps={{
+            htmlInput: {
+              min: 0,
+              step: 1,
+              'aria-label': t('Hours'),
+              'aria-describedby': fieldError ? helperId : undefined,
+            },
+          }}
         />
         <span>{hUnit}</span>
         <span>:</span>
@@ -822,11 +1061,25 @@ function NumberDurationWidget({ field, value, onChange, disabled }: WidgetProps)
           type="number"
           sx={{ width: 80 }}
           value={minutes}
+          error={Boolean(fieldError)}
           onChange={(e) => emit(hours, e.target.value)}
-          slotProps={{ htmlInput: { min: 0, max: 59, step: 1, 'aria-label': t('Minutes') } }}
+          slotProps={{
+            htmlInput: {
+              min: 0,
+              max: 59,
+              step: 1,
+              'aria-label': t('Minutes'),
+              'aria-describedby': fieldError ? helperId : undefined,
+            },
+          }}
         />
         <span>{mUnit}</span>
       </Box>
+      {fieldError && (
+        <FormHelperText id={helperId} error sx={{ mt: '4px' }}>
+          {fieldError}
+        </FormHelperText>
+      )}
     </Box>
   )
 }
@@ -834,20 +1087,29 @@ function NumberDurationWidget({ field, value, onChange, disabled }: WidgetProps)
 function NumberStarsWidget({ field, value, onChange, disabled }: WidgetProps) {
   const t = useT()
   const max = typeof field.widgetOptions?.max === 'number' ? field.widgetOptions.max : 3
+  const helperId = useId()
+  const fieldError = useFieldError(field.name)
   return (
-    <Box>
-      {!field.hideLabel && (
-        <Typography variant="caption" color="text.secondary" component="legend">
-          {t(fieldLabel(field))}
-        </Typography>
-      )}
+    <Box
+      role="group"
+      aria-label={t(fieldLabel(field))}
+      aria-invalid={Boolean(fieldError)}
+      aria-describedby={fieldError ? helperId : undefined}
+    >
+      <FieldLabel field={field} />
       <Rating
         max={max}
         precision={0.5}
         readOnly={disabled}
+        name={field.name}
         value={typeof value === 'number' ? value : 0}
         onChange={(_e, next) => onChange(next ?? 0)}
       />
+      {fieldError && (
+        <FormHelperText id={helperId} error>
+          {fieldError}
+        </FormHelperText>
+      )}
     </Box>
   )
 }
@@ -855,19 +1117,28 @@ function NumberStarsWidget({ field, value, onChange, disabled }: WidgetProps) {
 /** One star for a boolean (e.g. a task's priority): clicking it again clears it. */
 function BooleanStarsWidget({ field, value, onChange, disabled }: WidgetProps) {
   const t = useT()
+  const helperId = useId()
+  const fieldError = useFieldError(field.name)
   return (
-    <Box>
-      {!field.hideLabel && (
-        <Typography variant="caption" color="text.secondary" component="legend">
-          {t(fieldLabel(field))}
-        </Typography>
-      )}
+    <Box
+      role="group"
+      aria-label={t(fieldLabel(field))}
+      aria-invalid={Boolean(fieldError)}
+      aria-describedby={fieldError ? helperId : undefined}
+    >
+      <FieldLabel field={field} />
       <Rating
         max={1}
         readOnly={disabled}
+        name={field.name}
         value={value === true ? 1 : 0}
         onChange={(_e, next) => onChange(next === 1)}
       />
+      {fieldError && (
+        <FormHelperText id={helperId} error>
+          {fieldError}
+        </FormHelperText>
+      )}
     </Box>
   )
 }
@@ -945,36 +1216,44 @@ function PhoneWidget({ field, value, onChange, disabled }: WidgetProps) {
     onChange(field.type === 'number' ? Number(`${dial}${digits}`) : `+${dial}${digits}`)
   }
 
+  const id = useId()
+  const errorProps = useFieldErrorProps(field)
   return (
-    <Box sx={{ display: 'flex', gap: 1 }}>
-      <TextField
-        select
-        aria-label={t('Country')}
-        disabled={disabled}
-        value={country.code}
-        onChange={(e) => {
-          setPickedCode(e.target.value)
-          const next = PHONE_COUNTRIES.find((c) => c.code === e.target.value)
-          if (next && parsed.national) commit(next.dial, parsed.national)
-        }}
-        sx={{ minWidth: 110 }}
-      >
-        {PHONE_COUNTRIES.map((c) => (
-          <MenuItem key={c.code} value={c.code}>
-            {c.flag} +{c.dial}
-          </MenuItem>
-        ))}
-      </TextField>
-      <TextField
-        label={field.hideLabel ? undefined : t(fieldLabel(field))}
-        required={field.required}
-        disabled={disabled}
-        fullWidth
-        value={parsed.national}
-        onChange={(e) => commit(country.dial, e.target.value)}
-        slotProps={{ htmlInput: { inputMode: 'tel' } }}
-        sx={{ '& input': { fontVariantNumeric: tabularNums } }}
-      />
+    <Box>
+      <FieldLabel field={field} htmlFor={id} disabled={disabled} />
+      <Box sx={{ display: 'flex', gap: 1, alignItems: 'flex-start' }}>
+        <TextField
+          select
+          aria-label={t('Country')}
+          disabled={disabled}
+          value={country.code}
+          onChange={(e) => {
+            setPickedCode(e.target.value)
+            const next = PHONE_COUNTRIES.find((c) => c.code === e.target.value)
+            if (next && parsed.national) commit(next.dial, parsed.national)
+          }}
+          slotProps={{ select: { inputProps: { 'aria-label': t('Country') } } }}
+          sx={{ minWidth: 110, flexShrink: 0, ...standardFieldSx }}
+        >
+          {PHONE_COUNTRIES.map((c) => (
+            <MenuItem key={c.code} value={c.code}>
+              {c.flag} +{c.dial}
+            </MenuItem>
+          ))}
+        </TextField>
+        <Box sx={{ flexGrow: 1, minWidth: 0 }}>
+          <TextField
+            id={id}
+            disabled={disabled}
+            fullWidth
+            value={parsed.national}
+            onChange={(e) => commit(country.dial, e.target.value)}
+            {...errorProps}
+            slotProps={{ htmlInput: fieldHtmlInput(field, { inputMode: 'tel' }) }}
+            sx={{ ...standardFieldSx, '& .MuiInputBase-input': { fontVariantNumeric: tabularNums, '@media (pointer: coarse)': { fontSize: '1rem', lineHeight: '1.5rem' } } }}
+          />
+        </Box>
+      </Box>
     </Box>
   )
 }

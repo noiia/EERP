@@ -11,8 +11,9 @@ import { useAutoHideHeader } from './office-header'
 /** The top bar of a full-screen document viewer (Euro-Office, a report PDF;
  *  #115): hidden over the document unless pinned (opening, an error shown —
  *  then it sits in the layout), pointed at through the top edge, holding
- *  keyboard focus, or pulled down with the tab on a touch screen. Its parent
- *  must be a `position: relative` flex column. */
+ *  keyboard focus, or revealed from the named pull tab, which stays
+ *  keyboard-focusable on every pointer type. Its parent must be a
+ *  `position: relative` flex column. */
 export function AutoHideBar({ pinned = false, children }: { pinned?: boolean; children: ReactNode }) {
   const t = useT()
   const bar = useAutoHideHeader(pinned)
@@ -39,7 +40,7 @@ export function AutoHideBar({ pinned = false, children }: { pinned?: boolean; ch
             }}
           />
           <IconButton
-            size="small"
+            size="medium"
             aria-label={t(bar.shown ? 'Hide the document bar' : 'Show the document bar')}
             aria-expanded={bar.shown}
             onClick={bar.toggle}
@@ -53,6 +54,8 @@ export function AutoHideBar({ pinned = false, children }: { pinned?: boolean; ch
               left: '50%',
               transform: 'translateX(-50%)',
               zIndex: 3,
+              minWidth: 44,
+              minHeight: 44,
               px: 2,
               borderRadius: '0 0 12px 12px',
               bgcolor: 'background.paper',
@@ -60,7 +63,10 @@ export function AutoHideBar({ pinned = false, children }: { pinned?: boolean; ch
               transition: 'top 200ms ease',
               // A drag at the very top is pull-to-refresh, which would reload the page.
               touchAction: 'none',
-              '@media (hover: hover)': { display: 'none' },
+              // Always rendered when unpinned: on hover-capable screens it is
+              // the named, keyboard-focusable way to reveal the bar (the edge
+              // strip is pointer-only and the hidden bar's controls are
+              // off-screen until focus lands on them).
               '@media (prefers-reduced-motion: reduce)': { transition: 'none' },
             }}
           >

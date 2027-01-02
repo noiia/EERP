@@ -11,6 +11,7 @@ import { BaseEdge, Handle, Position, type Edge, type EdgeProps, type Node, type 
 import { useT } from '../../i18n/translate'
 import { byPrefixAndName, FontAwesomeIcon } from '../icons'
 import { useRelationOps } from '../relation-ops'
+import { usePhone } from '../use-phone'
 import { GRID_BUS_DROP } from './auto-layout'
 import { SimpleExport, useDetailed } from './task-box'
 
@@ -102,6 +103,7 @@ export function FarTitle({ text }: { text: string }) {
 export const ObsBox = memo(function ObsBox({ data, positionAbsoluteX, positionAbsoluteY, targetPosition }: NodeProps<Node<ObsBoxData>>) {
   const t = useT()
   const theme = useTheme()
+  const phone = usePhone()
   const detailed = useDetailed({ x: positionAbsoluteX, y: positionAbsoluteY, ...OBS_BOX_SIZE })
   // A simple export prints every box as its zoomed-out form: its color and title only.
   const simple = useContext(SimpleExport)
@@ -132,23 +134,24 @@ export const ObsBox = memo(function ObsBox({ data, positionAbsoluteX, positionAb
       variant="outlined"
       data-testid="obs-box"
       onDoubleClick={editable ? data.onEdit : undefined}
-      sx={{ width: OBS_BOX_SIZE.w, height: OBS_BOX_SIZE.h, boxSizing: 'border-box', overflow: 'hidden', position: 'relative', p: 1, pr: detailed && !simple && (editable || chevron) ? 4 : 1 }}
-      style={{ backgroundColor: bg, color: fg }}
+      // Background and ink go through sx, not an inline style, so the canvas's
+      // hover and selection rules (higher specificity) can still restyle the box.
+      sx={{ width: OBS_BOX_SIZE.w, height: OBS_BOX_SIZE.h, boxSizing: 'border-box', overflow: 'hidden', position: 'relative', p: 1, pr: detailed && !simple && (editable || chevron) ? 4 : 1, backgroundColor: bg, color: fg }}
     >
       {/* A box in a grid of siblings is entered from the left (the renderer sets targetPosition). */}
       <Handle type="target" position={targetPosition ?? Position.Top} />
       {detailed && !simple ? (
         <>
-          <Typography variant="subtitle2" sx={{ fontWeight: 700 }} noWrap>{row.title}</Typography>
+          <Typography variant="subtitle2" sx={{ fontWeight: 700, whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{row.title}</Typography>
           {lines.map((l, i) => (
             <Typography key={i} variant="body2" sx={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{l}</Typography>
           ))}
           {editable ? (
             <Box className="nodrag" onDoubleClick={stop} sx={{ position: 'absolute', top: 2, right: 2, display: 'flex', flexDirection: 'column' }}>
-              <IconButton size="small" aria-label={t('Color')} onClick={(e) => setMenu(e.currentTarget)} sx={{ color: 'inherit' }}>
+              <IconButton size="small" aria-label={t('Color')} onClick={(e) => setMenu(e.currentTarget)} sx={{ color: 'inherit', ...(phone ? { minWidth: 44, minHeight: 44 } : {}) }}>
                 <FontAwesomeIcon icon={byPrefixAndName.fas['palette']} />
               </IconButton>
-              <IconButton size="small" aria-label={t('Delete')} onClick={data.onDelete} sx={{ color: 'inherit' }}>
+              <IconButton size="small" aria-label={t('Delete')} onClick={data.onDelete} sx={{ color: 'inherit', ...(phone ? { minWidth: 44, minHeight: 44 } : {}) }}>
                 <FontAwesomeIcon icon={byPrefixAndName.fas['trash']} />
               </IconButton>
               <Menu open={!!menu} anchorEl={menu} onClose={() => setMenu(null)}>
@@ -162,7 +165,7 @@ export const ObsBox = memo(function ObsBox({ data, positionAbsoluteX, positionAb
           {chevron ? (
             <Box className="nodrag" onDoubleClick={stop} sx={{ position: 'absolute', bottom: 2, right: 2, display: 'flex', alignItems: 'center' }}>
               {chevron.folded ? <Typography variant="caption" sx={{ fontWeight: 600 }}>{`+${chevron.hidden}`}</Typography> : null}
-              <IconButton size="small" aria-label={chevron.folded ? t('Expand') : t('Collapse')} onClick={chevron.onToggle} sx={{ color: 'inherit' }}>
+              <IconButton size="small" aria-label={chevron.folded ? t('Expand') : t('Collapse')} onClick={chevron.onToggle} sx={{ color: 'inherit', ...(phone ? { minWidth: 44, minHeight: 44 } : {}) }}>
                 <FontAwesomeIcon icon={byPrefixAndName.fas[chevron.folded ? 'chevron-right' : 'chevron-down']} />
               </IconButton>
             </Box>

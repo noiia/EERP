@@ -44,6 +44,10 @@ describe('ReportChatterEntry', () => {
     expect(screen.getByText(/a@x.test, b@x.test/)).toBeInTheDocument()
     expect(screen.getByTestId('thumb')).toHaveTextContent('/api/reports/outputs/o1')
     expect(screen.getByRole('link', { name: 'Download' })).toHaveAttribute('href', '/api/reports/outputs/o1?download=1')
+    // Preview (inspect) and Download (save) stay visually distinct actions,
+    // not two identical text buttons.
+    expect(screen.getByRole('button', { name: 'Preview' })).toHaveClass('MuiButton-outlined')
+    expect(screen.getByRole('link', { name: 'Download' })).toHaveClass('MuiButton-contained')
 
     fireEvent.click(screen.getByRole('button', { name: 'Preview: Invoice' }))
     const frame = screen.getByTitle('Invoice')

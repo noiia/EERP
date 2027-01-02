@@ -83,6 +83,47 @@ describe('LogsButton', () => {
     await waitFor(() => expect(screen.getByText('boom')).toBeInTheDocument())
   })
 
+  it('labels the dialog, keeps its content scrollable and selectable, and groups entries as an accessible log', async () => {
+    useSessionStore.setState({ identity: identityWith(['modules:modules:read']) })
+    getModuleLogsMock.mockResolvedValue([
+      {
+        operationId: 'op-1',
+        operation: 'activate',
+        source: 'backend',
+        level: 'error',
+        message: 'a very long failure message that must wrap instead of overflowing the dialog',
+        createdAt: '2026-07-11T09:00:00.000Z',
+      },
+    ])
+
+    render(<LogsButton name="crm" />)
+    fireEvent.click(screen.getByRole('button', { name: 'Logs' }))
+
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveAttribute('aria-labelledby', 'appstore-logs-title')
+    expect(document.getElementById('appstore-logs-title')).toHaveTextContent('Operation logs')
+    const content = dialog.querySelector('.MuiDialogContent-root') as HTMLElement
+    expect(content.style.maxHeight).toBe('70vh')
+    expect(content.style.overflowY).toBe('auto')
+    expect(content.style.userSelect).toBe('text')
+    const entry = await screen.findByText(/very long failure message/)
+    expect(entry.parentElement).toHaveStyle({ userSelect: 'text', overflowWrap: 'anywhere' })
+    fireEvent.click(screen.getByText('activate'))
+    expect(screen.getByRole('log', { name: 'activate' })).toBeVisible()
+    expect(screen.getByText('error').closest('.MuiChip-root')).toHaveClass(/MuiChip-colorError/)
+  })
+
+  it('keeps a fetch failure inside the dialog', async () => {
+    useSessionStore.setState({ identity: identityWith(['modules:modules:read']) })
+    getModuleLogsMock.mockRejectedValue(new Error('boom'))
+
+    render(<LogsButton name="crm" />)
+    fireEvent.click(screen.getByRole('button', { name: 'Logs' }))
+
+    const failure = await screen.findByText('boom')
+    expect(failure.closest('[role="dialog"]')).not.toBeNull()
+  })
+
   it('shows an empty state when there are no operations yet', async () => {
     useSessionStore.setState({ identity: identityWith(['modules:modules:read']) })
     getModuleLogsMock.mockResolvedValue([])

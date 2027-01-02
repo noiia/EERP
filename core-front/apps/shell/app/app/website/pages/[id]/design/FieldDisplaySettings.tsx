@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import Autocomplete from '@mui/material/Autocomplete'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
@@ -213,7 +213,7 @@ export function FieldDisplayDialog({ table, field, info, display, columns, onSav
       </DialogTitle>
       <DialogContent>
         <Box sx={{ display: 'grid', gap: 3, gridTemplateColumns: { xs: '1fr', md: 'minmax(0, 1fr) 300px' }, alignItems: 'start' }}>
-          <Stack spacing={2.5} sx={{ pt: 1 }}>
+          <Stack spacing={3} sx={{ pt: 1 }}>
             <InspectorSection title={t('Label')}>
               <TextField id={id('custom-label')} size="small" label={t('Custom label')} value={draft.custom_label ?? ''}
                 placeholder={humanize(field)}
@@ -256,7 +256,7 @@ export function FieldDisplayDialog({ table, field, info, display, columns, onSav
           </Box>
         </Box>
       </DialogContent>
-      <DialogActions sx={{ px: 3, pb: 2 }}>
+      <DialogActions sx={{ gap: 1, px: 3, pb: 2 }}>
         <Button color="inherit" onClick={() => onSave(null)} sx={{ mr: 'auto' }}>{t('Reset to automatic')}</Button>
         <Button onClick={onClose}>{t('Cancel')}</Button>
         <Button variant="contained" onClick={() => onSave(draft)}>{t('Apply')}</Button>
@@ -268,7 +268,7 @@ export function FieldDisplayDialog({ table, field, info, display, columns, onSav
 /** A small labelled toggle group (icon position, spacing, color). */
 function Option({ label, value, options, onChange }: { label: string; value: string; options: [string, string][]; onChange: (v: string) => void }) {
   return (
-    <Stack spacing={0.5}>
+    <Stack spacing={1}>
       <Typography variant="caption" color="text.secondary" component="div">{label}</Typography>
       <ToggleButtonGroup size="small" exclusive value={value} aria-label={label} onChange={(_, v: string | null) => v && onChange(v)}>
         {options.map(([v, l]) => <ToggleButton key={v} value={v} sx={{ px: 1.5, py: 0.25, textTransform: 'none' }}>{l}</ToggleButton>)}
@@ -283,30 +283,52 @@ function IconPicker({ kind, icon, onPick }: { kind: FieldKind; icon: FieldIcon |
   const t = useT()
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<SiteIconData[] | null>(null)
+  const [active, setActive] = useState(0) // the one tabbable option (roving focus)
+  const listRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     let live = true
     const timer = setTimeout(() => void searchFieldIcons(query, kind).then((r) => live && setResults(r), () => live && setResults([])), query ? 200 : 0)
     return () => { live = false; clearTimeout(timer) }
   }, [query, kind])
   const picked = useMemo(() => (icon?.name ? `${icon.family ?? 'solid'}:${icon.name}` : null), [icon])
+  // A fresh result set starts on the picked icon, else the first one.
+  useEffect(() => {
+    if (!results) return
+    setActive(Math.max(0, results.findIndex((r) => `${r.family}:${r.name}` === picked)))
+  }, [results, picked])
+  const move = (next: number) => {
+    if (!results?.length) return
+    const index = (next + results.length) % results.length
+    setActive(index)
+    listRef.current?.querySelectorAll<HTMLElement>('[role="option"]')[index]?.focus()
+  }
+  const onListKeyDown = (e: React.KeyboardEvent) => {
+    if (!results?.length) return
+    if (e.key === 'ArrowDown' || e.key === 'ArrowRight') { e.preventDefault(); move(active + 1) }
+    else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') { e.preventDefault(); move(active - 1) }
+    else if (e.key === 'Home') { e.preventDefault(); move(0) }
+    else if (e.key === 'End') { e.preventDefault(); move(results.length - 1) }
+  }
   return (
-    <Stack spacing={1}>
+    <Stack spacing={1.5}>
       <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
         <TextField size="small" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('Search icons (phone, mail, instagram…)')}
           sx={{ flex: 1 }} slotProps={{ htmlInput: { 'aria-label': t('Search icons') }, input: { startAdornment: <InputAdornment position="start"><FontAwesomeIcon icon={byPrefixAndName.fas['magnifying-glass']} /></InputAdornment> } }} />
         {picked && <Button size="small" color="inherit" onClick={() => onPick(null)}>{t('No icon')}</Button>}
       </Stack>
-      <Box role="listbox" aria-label={t('Icons')} sx={{
+      <Box ref={listRef} role="listbox" aria-label={t('Icons')} onKeyDown={onListKeyDown} sx={{
         display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(40px, 1fr))', gap: 0.5,
         maxHeight: 168, overflowY: 'auto', p: 0.5, border: 1, borderColor: 'divider', borderRadius: 1,
       }}>
         {results === null && Array.from({ length: 12 }, (_, i) => <Skeleton key={i} variant="rounded" height={36} />)}
         {results?.length === 0 && <Typography variant="body2" color="text.secondary" sx={{ gridColumn: '1 / -1', p: 1 }}>{t('No icon matches.')}</Typography>}
-        {results?.map((r) => {
+        {results?.map((r, i) => {
           const on = picked === `${r.family}:${r.name}`
           return (
             <Tooltip key={`${r.family}:${r.name}`} title={`${r.name} (${t(r.family === 'solid' ? 'Solid' : r.family === 'regular' ? 'Regular' : 'Brands')})`}>
-              <ButtonBase role="option" aria-selected={on} aria-label={`${r.name}, ${r.family}`} onClick={() => onPick(r)} sx={{
+              <ButtonBase role="option" aria-selected={on} aria-label={`${r.name}, ${r.family}`} tabIndex={i === active ? 0 : -1}
+                onFocus={() => setActive(i)} onClick={() => onPick(r)}
+                onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPick(r) } }} sx={{
                 height: 36, borderRadius: 1, fontSize: 16, color: on ? 'primary.contrastText' : 'text.primary', bgcolor: on ? 'primary.main' : 'transparent',
                 '&:hover': { bgcolor: on ? 'primary.dark' : 'action.hover' }, '&.Mui-focusVisible': { outline: 2, outlineColor: 'primary.main' },
               }}>

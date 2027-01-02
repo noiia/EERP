@@ -1,9 +1,10 @@
-import Container from '@mui/material/Container'
+import Stack from '@mui/material/Stack'
 import { hasPermission } from '@eerp/core-front'
 import { getEffectivePermissions, requireAuth } from '@/lib/session'
 import { getMyLocalePreferences } from '@/lib/preferences'
 import { getMyEventFeed } from '@/lib/event-settings'
 import AccountSettings from '@/components/AccountSettings'
+import SettingsPage from '@/components/SettingsPage'
 import EventFeedSettings from '@/components/EventFeedSettings'
 import AuthorizedApps from '@/components/AuthorizedApps'
 import { listAuthorizedApps } from '@/lib/mcp-oauth'
@@ -20,19 +21,15 @@ export default async function AccountPage() {
     hasPermission(permissions, 'event_session:event_session:read') ? getMyEventFeed() : null,
     listAuthorizedApps(),
   ])
+  // One 720px column for the short account groups: SettingsPage owns the
+  // width once, so every section lines up on a single start edge.
   return (
-    <>
-      <AccountSettings preferences={await getMyLocalePreferences()} />
-      {feed && (
-        <Container maxWidth="md" sx={{ pb: 6 }}>
-          <EventFeedSettings enabled={feed.enabled} />
-        </Container>
-      )}
-      {apps && (
-        <Container maxWidth="md" sx={{ pb: 6 }}>
-          <AuthorizedApps apps={apps} />
-        </Container>
-      )}
-    </>
+    <SettingsPage variant="column">
+      <Stack spacing={4}>
+        <AccountSettings preferences={await getMyLocalePreferences()} />
+        {feed && <EventFeedSettings enabled={feed.enabled} />}
+        {apps && <AuthorizedApps apps={apps} />}
+      </Stack>
+    </SettingsPage>
   )
 }

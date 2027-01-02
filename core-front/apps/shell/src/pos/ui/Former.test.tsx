@@ -4,8 +4,10 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { generateDeviceKey, genesis } from '../chain'
 import { openPosStore, type PosStore } from '../store'
+import { receiptOf, ticketText } from '../printer/ticket'
 import { PosApiError, type Bootstrap, type ZReport } from '../types'
 import { Former } from './Former'
+import { version } from './Payment'
 
 const printHtml = vi.fn()
 const printLinesHtml = vi.fn()
@@ -117,6 +119,58 @@ describe('Former', () => {
   it('opened from Home goes straight to the close dialog of the open session', async () => {
     render(<Former store={store} boot={boot} client={client} closeNow onBack={() => {}} />)
     expect(await screen.findByLabelText('Cash counted (€)')).toBeInTheDocument()
+  })
+
+  it('shows the open session\'s ticket total next to its Open status', async () => {
+    mount()
+    const open = await screen.findByText('Open')
+    const row = open.closest('[role="button"]')!
+    expect(row.textContent).toContain('16,00 €')
+  })
+
+  it('shows a long receipt identically to the printed data, without printing', async () => {
+    const lines = Array.from({ length: 24 }, (_, i) => ({ product_id: 'p', variant_id: null, name: `Long product name number ${i + 1} with a very long label`, quantity: 1, unit_ttc: 100, total_ttc: 100, tax: 5, rate_bp: 550 }))
+    await store.issueTicket({ session_id: S, market_id: 'm1', kind: 'sale', cancels_ref: null, issued_at: new Date().toISOString(), lines, payments: [{ method: 'cash', amount: 2400, card_payment_id: null }], total_ttc: 2400, total_tax: 120, change: 0 })
+    mount()
+    fireEvent.click(await screen.findByText('Open'))
+    fireEvent.click(await screen.findByText(/T01-000002/))
+    const pre = document.querySelector('pre')!
+    const tk = (await store.tickets()).find((x) => x.number === 2)!
+    expect(pre.textContent).toBe(ticketText(receiptOf(boot, tk, version())).join('\n'))
+    expect(getComputedStyle(pre).overflowX).toBe('auto')
+    expect(printHtml).not.toHaveBeenCalled()
+  })
+
+  it('a wrong password does not cancel, then the right one does', async () => {
+    mount()
+    await openTicket()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel ticket' }))
+    fireEvent.change(await screen.findByLabelText('Password'), { target: { value: 'wrong' } })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Unlock' })) })
+    expect(await screen.findByText('Wrong password.')).toBeInTheDocument()
+    expect(await store.tickets()).toHaveLength(1)
+    expect(printHtml).not.toHaveBeenCalled()
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'hunter2' } })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Unlock' })) })
+    fireEvent.click(await screen.findByRole('button', { name: 'No' }))
+    expect(await screen.findByText(/ANNULATION de T01-000001/)).toBeInTheDocument()
+    expect((await store.tickets()).map((t) => t.kind)).toEqual(['cancel', 'sale'])
+    expect(printHtml).not.toHaveBeenCalled()
+  })
+
+  it('closing is blocked offline: no close call, no closing mark, error stays in the dialog', async () => {
+    client.sync.mockRejectedValue(new TypeError('Failed to fetch'))
+    mount()
+    fireEvent.click(await screen.findByText('Open'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Close session' }))
+    fireEvent.change(screen.getByLabelText('Cash counted (€)'), { target: { value: '0' } })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Close' })) })
+    expect(await screen.findByText('Closing a session needs a connection')).toBeInTheDocument()
+    expect(client.closeSession).not.toHaveBeenCalled()
+    expect((await store.currentSession())?.closed_at).toBeFalsy()
+    expect((await store.currentSession())?.closing).toBeFalsy()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(await screen.findByRole('button', { name: 'Close session' })).toBeInTheDocument()
   })
 
   it('shows the receipt with the market header', async () => {

@@ -168,7 +168,7 @@ export default function AuthSettingsForm({
     >
       <MenuItem value="">{t('— none (refuse) —')}</MenuItem>
       {roles.map((r) => (
-        <MenuItem key={r.id} value={r.id}>
+        <MenuItem key={r.id} value={r.id} sx={{ overflowWrap: 'anywhere' }}>
           {r.name}
         </MenuItem>
       ))}
@@ -181,7 +181,7 @@ export default function AuthSettingsForm({
     })
 
   return (
-    <Stack spacing={3} sx={{ maxWidth: 720 }}>
+    <Stack spacing={3} sx={{ maxWidth: 720, width: '100%' }}>
       <TextField
         select
         label={t('Default method')}
@@ -228,7 +228,7 @@ export default function AuthSettingsForm({
           </Button>
         ) : (
           <>
-            <Stack direction="row" spacing={1}>
+            <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }}>
               <Button variant="outlined" onClick={() => setLdap(LLDAP)}>
                 {t('LLDAP defaults')}
               </Button>
@@ -302,6 +302,7 @@ export default function AuthSettingsForm({
               value={ldap.bind_password ?? ''}
               onChange={(e) => setLdap({ bind_password: e.target.value })}
               helperText={ldap.has_bind_password ? stored : undefined}
+              slotProps={{ formHelperText: { sx: { overflowWrap: 'anywhere' } } }}
             />
             <TextField
               label={t('Base DN')}
@@ -354,7 +355,7 @@ export default function AuthSettingsForm({
           <Stack
             key={i}
             spacing={2}
-            sx={{ border: 1, borderColor: 'divider', borderRadius: 1, p: 2 }}
+            sx={{ border: 1, borderColor: 'divider', borderRadius: '8px', p: 2, minWidth: 0, width: '100%', boxSizing: 'border-box' }}
           >
             <TextField
               label={t('Identifier')}
@@ -383,6 +384,7 @@ export default function AuthSettingsForm({
               value={o.client_secret ?? ''}
               onChange={(e) => setOidc(i, { client_secret: e.target.value })}
               helperText={o.has_client_secret ? stored : undefined}
+              slotProps={{ formHelperText: { sx: { overflowWrap: 'anywhere' } } }}
             />
             <TextField
               label={t('Scopes')}
@@ -413,6 +415,7 @@ export default function AuthSettingsForm({
               helperText={t(
                 'Comma-separated. Empty admits every account of this provider — restrict a public provider (Google, Microsoft).',
               )}
+              slotProps={{ formHelperText: { sx: { overflowWrap: 'anywhere' } } }}
             />
             {defaultRoleSelect(o.default_role_id, (v) => setOidc(i, { default_role_id: v }))}
             <TextField
@@ -420,7 +423,7 @@ export default function AuthSettingsForm({
               value={s.callback_url || `${s.erp_url || t('<ERP URL>')}/api/auth/oidc/callback`}
               slotProps={{ input: { readOnly: true } }}
             />
-            <Stack direction="row" spacing={1}>
+            <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }}>
               <Button variant="outlined" onClick={() => void test(`oidc:${o.id}`)}>
                 {t('Test discovery')}
               </Button>
@@ -458,21 +461,22 @@ export default function AuthSettingsForm({
       <Stack spacing={2}>
         <Typography variant="h6">{t('Role mapping')}</Typography>
         {s.role_mapping.map((m, i) => (
-          <Stack key={i} direction="row" spacing={1}>
+          <Stack key={i} direction="row" spacing={1} sx={{ flexWrap: 'wrap', alignItems: 'flex-start' }}>
             <TextField
               label={t('Group')}
               value={m.group}
+              sx={{ flex: 1, minWidth: { xs: '100%', sm: 160 } }}
               onChange={(e) => setMapping(i, { group: e.target.value })}
             />
             <TextField
               select
               label={t('Role')}
               value={m.role_id}
-              sx={{ minWidth: 200 }}
+              sx={{ flex: 1, minWidth: { xs: '100%', sm: 200 } }}
               onChange={(e) => setMapping(i, { role_id: e.target.value })}
             >
               {roles.map((r) => (
-                <MenuItem key={r.id} value={r.id}>
+                <MenuItem key={r.id} value={r.id} sx={{ overflowWrap: 'anywhere' }}>
                   {r.name}
                 </MenuItem>
               ))}
@@ -481,7 +485,7 @@ export default function AuthSettingsForm({
               select
               label={t('Method')}
               value={m.method ?? ''}
-              sx={{ minWidth: 180 }}
+              sx={{ flex: 1, minWidth: { xs: '100%', sm: 180 } }}
               onChange={(e) => setMapping(i, { method: e.target.value })}
               slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}
             >
@@ -489,7 +493,7 @@ export default function AuthSettingsForm({
               {methods
                 .filter((x) => x.id !== 'local')
                 .map((x) => (
-                  <MenuItem key={x.id} value={x.id}>
+                  <MenuItem key={x.id} value={x.id} sx={{ overflowWrap: 'anywhere' }}>
                     {x.label}
                   </MenuItem>
                 ))}

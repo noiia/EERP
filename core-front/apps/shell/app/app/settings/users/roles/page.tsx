@@ -23,9 +23,9 @@ export default async function RolesPage() {
   } as unknown as EntityActions<AnyRecord>
 
   return (
-    // maxWidth={false}: the page's width bound is RootLayout's pageInsetX/pageInsetY
-    // inset, not MUI's own default "lg" cap — see [...module]/page.tsx's note.
-    <Container maxWidth={false} sx={{ py: 4 }}>
+    // maxWidth={false} + disableGutters: the single page inset is RootLayout's;
+    // this wide table inherits full width with no second gutter of its own.
+    <Container maxWidth={false} disableGutters>
       <Stack spacing={3}>
         {/* Title row carries the Create button (right side); CreateBar hides
             itself without roles:roles:write. */}

@@ -52,19 +52,21 @@ export function Home({ store, marketId, title, header, onCollect, onLock, onForm
   }
 
   return (
-    <Stack spacing={2} sx={{ p: 2, height: '100%' }}>
-      <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between' }}>
+    <Stack spacing={2} useFlexGap sx={{ p: 2, height: '100%', overflowY: 'auto' }}>
+      <Stack direction="row" sx={{ alignItems: 'center', justifyContent: 'space-between', flexShrink: 0 }}>
         <Typography variant="h4" component="h1">{title}</Typography>
         {header}
       </Stack>
-      <ErrorAlert error={refused} />
-      <Button variant="contained" sx={big} onClick={() => void start()}><T text="New collection" /></Button>
-      {onCloseSession && current && (
-        <Button variant="outlined" color="warning" sx={big} onClick={onCloseSession}>{current.closing ? <T text="Retry close" /> : <T text="Close session" />}</Button>
-      )}
-      {onFormer && <Button variant="outlined" sx={big} onClick={onFormer}><T text="Former collections" /></Button>}
-      {onSettings && <Button variant="outlined" sx={big} onClick={onSettings}><T text="Settings" /></Button>}
-      <Button variant="outlined" sx={big} onClick={onLock}><T text="Lock" /></Button>
+      <Stack spacing={2} sx={{ maxWidth: 560, width: '100%', mx: 'auto', my: 'auto' }}>
+        <ErrorAlert error={refused} />
+        <Button variant="contained" sx={big} onClick={() => void start()}><T text="New collection" /></Button>
+        {onCloseSession && current && (
+          <Button variant="outlined" color="warning" sx={big} onClick={onCloseSession}>{current.closing ? <T text="Retry close" /> : <T text="Close session" />}</Button>
+        )}
+        {onFormer && <Button variant="outlined" sx={big} onClick={onFormer}><T text="Former collections" /></Button>}
+        {onSettings && <Button variant="outlined" sx={big} onClick={onSettings}><T text="Settings" /></Button>}
+        <Button variant="outlined" sx={big} onClick={onLock}><T text="Lock" /></Button>
+      </Stack>
       <Dialog open={asking} onClose={() => setAsking(false)} fullWidth maxWidth="xs">
         <DialogTitle><T text="Open a session" /></DialogTitle>
         <BannerScope>

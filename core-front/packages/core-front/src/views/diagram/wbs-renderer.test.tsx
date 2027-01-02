@@ -68,6 +68,7 @@ const push = vi.hoisted(() => vi.fn())
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }))
 
 import { WbsRenderer, type WbsRendererProps } from './wbs-renderer'
+import { DIAGRAM_DIM_OPACITY } from './diagram-canvas'
 import { LABEL_BOX_SIZE, TASK_BOX_SIZE } from './task-box'
 import { DELIVERABLE_BOX_SIZE } from './deliverable-box'
 import { RelationOpsProvider, type RelationOps } from '../relation-ops'
@@ -367,9 +368,11 @@ describe('WbsRenderer', () => {
     spy.mockRestore()
   })
 
-  it('shows a spinner while the records load', async () => {
+  it('shows a skeleton while the records load', async () => {
     setup(undefined, true, { serverOptions: {} }, { listPage: vi.fn(() => new Promise<never>(() => {})) })
-    expect(await screen.findByRole('progressbar')).toBeInTheDocument()
+    const status = await screen.findByRole('status', { name: 'Loading' })
+    expect(status).toHaveAttribute('aria-busy', 'true')
+    expect(status.querySelectorAll('.MuiSkeleton-root')).toHaveLength(3)
     expect(screen.queryByTestId('react-flow')).toBeNull()
   })
 
@@ -472,8 +475,8 @@ describe('WbsRenderer', () => {
     act(() => rf.props.onEdgesDelete!([rf.props.edges.find((e) => e.target === 'B')!]))
     expect(actions.update).toHaveBeenCalledWith('B', { parent_id: null })
     await waitFor(() => expect(listPage).toHaveBeenCalledTimes(2))
-    // The re-read runs behind the drawn diagram: no spinner, the canvas stays mounted.
-    expect(screen.queryByRole('progressbar')).toBeNull()
+    // The re-read runs behind the drawn diagram: no skeleton, the canvas stays mounted.
+    expect(screen.queryByRole('status', { name: 'Loading' })).toBeNull()
     expect(screen.getByTestId('node-B')).toBeInTheDocument()
     await act(async () => finish({ records: rows(), total: 4 }))
     expect(screen.getByTestId('node-B')).toBeInTheDocument()
@@ -633,6 +636,40 @@ describe('WBS milestones (deliverables)', () => {
   })
 })
 
+describe('WbsRenderer at 390px', () => {
+  it('keeps hierarchy and long labels in fixed-width boxes, toolbar icon-only', async () => {
+    setViewportWidth(390)
+    try {
+      const longName = 'A very long task name that must not widen the diagram beyond a phone'
+      setup(undefined, true, { initialData: [...rows(), { id: 'E', name: longName, parent_id: 'B', project_id: 'p1', planned_hours: 1 }] })
+      await screen.findByText('Alpha')
+      // Hierarchy (groups, parents, level-3 child) and edges are unchanged at phone width.
+      expect(rf.props.nodes.map((n) => n.id)).toEqual(['group:p1', 'A', 'B', 'E', 'D', 'group:p2', 'C'])
+      expect(rf.props.edges.map((e) => [e.source, e.target])).toEqual([['group:p1', 'A'], ['A', 'B'], ['B', 'E'], ['group:p1', 'D'], ['group:p2', 'C']])
+      // The long label is kept whole inside the fixed 240px box, which scrolls instead of overflowing.
+      expect(within(screen.getByTestId('node-E')).getByLabelText('Name')).toHaveValue(longName)
+      expect(screen.getByTestId('node-E').firstElementChild!).toHaveStyle({ width: `${TASK_BOX_SIZE.w}px`, overflow: 'auto' })
+      // Group roots clip instead of widening: fixed label width, hidden overflow.
+      expect(screen.getByTestId('node-group:p1').firstElementChild!).toHaveStyle({ width: `${LABEL_BOX_SIZE.w}px`, overflow: 'hidden' })
+      // No fixed desktop width on the node area: it stays fluid under the 390px viewport.
+      expect(screen.getByTestId('react-flow').parentElement!.style.width).toBe('')
+      // Narrow navigation: icon-only 44px controls, still reachable (Fit view clicks, Export opens).
+      for (const name of ['How to use this diagram', 'Re-arrange', 'Export', 'Fit view', 'Full screen']) {
+        const button = screen.getByRole('button', { name })
+        expect(button).not.toHaveTextContent(name)
+        expect(button).toHaveStyle({ minWidth: '44px', minHeight: '44px' })
+        expect(button).toBeEnabled()
+      }
+      fireEvent.click(screen.getByRole('button', { name: 'Fit view' }))
+      act(() => fireEvent.click(screen.getByRole('button', { name: 'Export' })))
+      for (const name of ['Export PNG (complete)', 'Export SVG (complete)', 'Export PDF (complete)']) expect(screen.getByRole('menuitem', { name })).toBeInTheDocument()
+      act(() => fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' }))
+    } finally {
+      setViewportWidth(1280)
+    }
+  })
+})
+
 describe('WBS plan exchange', () => {
   const exchange = {
     scopeField: 'project_id',
@@ -677,7 +714,7 @@ describe('WbsRenderer critical path', () => {
     // Critical only: the near-critical box fades, the tree stays whole.
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Show tasks' }))
     fireEvent.click(await screen.findByRole('option', { name: 'Critical only' }))
-    await waitFor(() => expect(style('D').opacity).toBe(0.25))
+    await waitFor(() => expect(style('D').opacity).toBe(DIAGRAM_DIM_OPACITY))
     expect(style('B').opacity).toBeUndefined()
     expect(rf.props.nodes.map((n) => n.id)).toEqual(expect.arrayContaining(['A', 'B', 'D']))
   })

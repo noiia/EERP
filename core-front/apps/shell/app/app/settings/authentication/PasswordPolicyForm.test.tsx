@@ -41,3 +41,24 @@ it('shows the server error', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Save password policy' }))
   expect(await screen.findByText('Minimum length must be between 8 and 72.')).toBeInTheDocument()
 })
+
+it('uses the shared 720px settings column and lets long hints wrap', () => {
+  render(<PasswordPolicyForm initial={initial} />)
+  const root = screen.getByLabelText('Minimum length').closest('.MuiStack-root')
+  expect(root).toHaveStyle({ maxWidth: '720px', width: '100%' })
+  // jsdom resolves the 70ch cap to px, so assert the wrap behavior here.
+  expect(screen.getByText(/Applies when a password is set/)).toHaveStyle({
+    overflowWrap: 'anywhere',
+  })
+})
+
+it('returns keyboard focus to the minimum length field on a failed save', async () => {
+  savePasswordPolicy.mockResolvedValue({
+    ok: false,
+    message: 'Minimum length must be between 8 and 72.',
+  })
+  render(<PasswordPolicyForm initial={initial} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Save password policy' }))
+  expect(await screen.findByText('Minimum length must be between 8 and 72.')).toBeInTheDocument()
+  expect(document.activeElement).toBe(screen.getByLabelText('Minimum length'))
+})

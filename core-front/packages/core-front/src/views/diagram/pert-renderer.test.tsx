@@ -5,7 +5,7 @@ import type { GanttExchangeConfig, ZonesConfig } from '../../api/view-fields'
 import { useUiStore } from '../ui-store'
 
 // React Flow stubbed as in wbs-renderer.test.tsx: each node drawn through its nodeTypes component.
-type RfNode = { id: string; type: string; data: unknown; className?: string; position: { x: number; y: number } }
+type RfNode = { id: string; type: string; data: unknown; className?: string; style?: Record<string, unknown>; position: { x: number; y: number } }
 type RfEdge = { id: string; source: string; target: string; className?: string; markerEnd?: unknown; deletable?: boolean; label?: unknown }
 type RfProps = {
   onNodeDoubleClick?: (e: unknown, n: RfNode) => void
@@ -45,7 +45,10 @@ const push = vi.hoisted(() => vi.fn())
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }))
 
 import { PertRenderer } from './pert-renderer'
+import { DIAGRAM_DIM_OPACITY } from './diagram-canvas'
 import type { TaskBoxData } from './task-box'
+import { TASK_BOX_SIZE } from './task-box'
+import { setViewportWidth } from '../../test/viewport'
 import { RelationOpsProvider, type RelationOps } from '../relation-ops'
 import { ApiError } from '../../api/errors'
 import type { ViewDescriptor } from '../descriptor'
@@ -264,6 +267,46 @@ describe('PertRenderer', () => {
     useUiStore.setState({ criticalPath: { show: false, dim: false, filter: 'all' } })
   })
 
+  it('dims off-path text-bearing boxes at the shared diagram dim, normal edges deeper', async () => {
+    // C is off the critical path as a normal task, so dimming reaches a text-bearing node.
+    const base = sched()
+    const normal = () => ({
+      ...base,
+      tasks: base.tasks.map((t) => (t.id === 'C' ? { ...t, criticality: 'normal', slack: 3, free_slack: 3, drag: null } : t)),
+    })
+    pinned(normal)
+    await waitFor(() => expect(screen.getAllByTestId('criticality-critical')).toHaveLength(3))
+    fireEvent.click(screen.getByRole('button', { name: 'Dim tasks off the path' }))
+    await waitFor(() => expect(node('C').style?.opacity).toBe(DIAGRAM_DIM_OPACITY))
+    expect(node('B').style?.opacity).toBeUndefined()
+    // l2 carries no label and no text: it keeps the deeper edge dim.
+    const edge = rf.props.edges.find((e) => e.id === 'l2') as unknown as { style: Record<string, unknown> }
+    expect(edge.style).toMatchObject({ opacity: 0.25 })
+    useUiStore.setState({ criticalPath: { show: false, dim: false, filter: 'all' } })
+  })
+
+  it('marks a closed task with a chip and dashed outline at a readable opacity', async () => {
+    setup()
+    await waitFor(() => expect(rf.props.edges).toHaveLength(4))
+    // C is closed: text must stay at the shared diagram dim (4.5:1), not 0.5.
+    expect(node('C').style?.opacity).toBe(DIAGRAM_DIM_OPACITY)
+    expect(String(node('C').style?.outline)).toContain('dashed')
+    expect(node('A').style?.opacity).toBeUndefined()
+    // The textual cue lives on the box itself, not only in the legend.
+    expect(within(screen.getByTestId('node-C')).getByText('Closed')).toBeInTheDocument()
+  })
+
+  it('dims a labeled normal edge at the shared diagram dim, keeping its label readable', async () => {
+    const links = diamondLinks().map((l) => (l.id === 'l2' ? { ...l, relation_type: 'ss', lag_days: 1 } : l))
+    pinned(undefined, { links, dep: { ...dep, typeField: 'relation_type', lagField: 'lag_days' } })
+    await waitFor(() => expect(rf.props.edges.find((e) => e.id === 'l2')?.label).toBe('SS +1d'))
+    fireEvent.click(screen.getByRole('button', { name: 'Dim tasks off the path' }))
+    const edge = rf.props.edges.find((e) => e.id === 'l2') as unknown as { style: Record<string, unknown> }
+    await waitFor(() => expect(edge.style).toMatchObject({ opacity: DIAGRAM_DIM_OPACITY }))
+    expect(edge.style.opacity).not.toBe(0.25)
+    useUiStore.setState({ criticalPath: { show: false, dim: false, filter: 'all' } })
+  })
+
   it('saves the mode on the project and reads the schedule again', async () => {
     const { get, ops } = pinned()
     const mode = await screen.findByRole('combobox', { name: 'Critical path mode' })
@@ -326,9 +369,11 @@ describe('PertRenderer', () => {
     expect(rf.props.edges).toHaveLength(4)
   })
 
-  it('shows a spinner while the records load', async () => {
+  it('shows a skeleton while the records load', async () => {
     setup({ serverOptions: {}, listPage: vi.fn(() => new Promise<never>(() => {})) })
-    expect(await screen.findByRole('progressbar')).toBeInTheDocument()
+    const status = await screen.findByRole('status', { name: 'Loading' })
+    expect(status).toHaveAttribute('aria-busy', 'true')
+    expect(status.querySelectorAll('.MuiSkeleton-root')).toHaveLength(3)
     expect(screen.queryByTestId('react-flow')).toBeNull()
   })
 
@@ -565,5 +610,37 @@ describe('PertRenderer zones', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Zones' }))
     await waitFor(() => expect(screen.queryByTestId('diagram-region-z1')).toBeNull())
     act(() => useUiStore.getState().setZonesHidden(false))
+  })
+})
+
+describe('PertRenderer at 390px', () => {
+  it('keeps long and disconnected tasks in fixed-width boxes, dependencies intact, toolbar icon-only', async () => {
+    setViewportWidth(390)
+    try {
+      const longName = 'A very long task name that must not widen the diagram beyond a phone'
+      setup({ tasks: [...diamond(), { id: 'E', name: longName, planned_hours: 8, date_start: null, deadline: null }] })
+      await waitFor(() => expect(rf.props.edges).toHaveLength(4))
+      // Disconnected task E and the diamond all stay, with the same dependency edges.
+      expect(rf.props.nodes.map((n) => n.id).sort()).toEqual(['A', 'B', 'C', 'D', 'E'])
+      expect(rf.props.edges.map((e) => `${e.source}>${e.target}`).sort()).toEqual(['A>B', 'A>C', 'B>D', 'C>D'])
+      // The long label is kept whole inside the fixed 240px box, which scrolls instead of overflowing.
+      expect(within(screen.getByTestId('node-E')).getByLabelText('Name')).toHaveValue(longName)
+      expect(screen.getByTestId('node-E').firstElementChild!).toHaveStyle({ width: `${TASK_BOX_SIZE.w}px`, overflow: 'auto' })
+      // No fixed desktop width on the node area: it stays fluid under the 390px viewport.
+      expect(screen.getByTestId('react-flow').parentElement!.style.width).toBe('')
+      // Narrow navigation: icon-only 44px controls, still reachable (Fit view clicks, Export opens).
+      for (const name of ['How to use this diagram', 'Re-arrange', 'Export', 'Fit view', 'Full screen']) {
+        const button = screen.getByRole('button', { name })
+        expect(button).not.toHaveTextContent(name)
+        expect(button).toHaveStyle({ minWidth: '44px', minHeight: '44px' })
+        expect(button).toBeEnabled()
+      }
+      fireEvent.click(screen.getByRole('button', { name: 'Fit view' }))
+      act(() => fireEvent.click(screen.getByRole('button', { name: 'Export' })))
+      for (const name of ['Export PNG (complete)', 'Export SVG (complete)', 'Export PDF (complete)']) expect(screen.getByRole('menuitem', { name })).toBeInTheDocument()
+      act(() => fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' }))
+    } finally {
+      setViewportWidth(1280)
+    }
   })
 })

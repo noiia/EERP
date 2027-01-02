@@ -2,8 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 const refreshMock = vi.fn()
+const pushMock = vi.fn()
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ refresh: refreshMock }),
+  useRouter: () => ({ refresh: refreshMock, push: pushMock }),
 }))
 
 const setModuleActiveMock = vi.fn()
@@ -20,6 +21,7 @@ function identityWith(permissions: string[]): Identity {
 
 beforeEach(() => {
   refreshMock.mockClear()
+  pushMock.mockClear()
   setModuleActiveMock.mockReset()
   useSessionStore.setState({ identity: null })
   useRecentlyChangedStore.setState({ ids: new Set() })
@@ -129,6 +131,27 @@ describe('ActivateButton', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Deactivate all' }))
     await waitFor(() => expect(setModuleActiveMock).toHaveBeenCalledWith('sale', false))
+  })
+
+  it('labels the dependents dialog, does not navigate, and wraps long dependent names', async () => {
+    useSessionStore.setState({ identity: identityWith(['modules:modules:write']) })
+    setModuleActiveMock.mockResolvedValue({ active: false })
+    render(
+      <ActivateButton
+        name="sale"
+        displayName="Sales"
+        active={true}
+        activeDependents={[{ name: 'a_very_long_dependent_module_name', display_name: 'A very long dependent module name' }]}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Deactivate' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(dialog).toHaveAttribute('aria-labelledby', 'activate-dialog-title')
+    expect(document.getElementById('activate-dialog-title')).toHaveTextContent('Deactivate')
+    expect(screen.getByText('A very long dependent module name')).toHaveStyle({ overflowWrap: 'anywhere' })
+    fireEvent.click(screen.getByRole('button', { name: 'Deactivate all' }))
+    await waitFor(() => expect(setModuleActiveMock).toHaveBeenCalledWith('sale', false))
+    expect(pushMock).not.toHaveBeenCalled()
   })
 
   it('cancelling the dependents dialog changes nothing', async () => {

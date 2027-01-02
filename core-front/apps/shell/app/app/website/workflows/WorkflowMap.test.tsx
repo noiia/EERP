@@ -7,8 +7,8 @@ import type { WfPage } from '@/website/workflow'
 // React Flow's canvas needs real layout (ResizeObserver, sizes) jsdom lacks: the stub
 // renders the nodes/edges it is given and keeps its props, so the tests drive the
 // map's own handlers (onNodeClick, onReconnect) the way React Flow would call them.
-type RfNode = { id: string; data: { label: ReactNode }; selected?: boolean; position: { x: number; y: number }; connectable?: boolean; measured?: { width: number; height: number } }
-type RfEdge = { id: string; source: string; target: string; selected?: boolean; deletable?: boolean; reconnectable?: boolean | string; style?: { stroke?: string } }
+type RfNode = { id: string; data: { label: ReactNode }; selected?: boolean; position: { x: number; y: number }; connectable?: boolean; measured?: { width: number; height: number }; style?: Record<string, unknown> }
+type RfEdge = { id: string; source: string; target: string; selected?: boolean; deletable?: boolean; reconnectable?: boolean | string; style?: { stroke?: string; strokeDasharray?: string; strokeWidth?: number }; labelBgPadding?: [number, number]; labelBgBorderRadius?: number }
 type RfProps = {
   nodes: RfNode[]
   edges: RfEdge[]
@@ -225,6 +225,56 @@ describe('WorkflowMap', () => {
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Remove' })))
     expect(saveLayout).toHaveBeenCalledWith('p-home', [{ ...hero('/about'), config: {} }])
     await waitFor(() => expect(screen.queryByTestId(`edge-${homeEdge}`)).not.toBeInTheDocument())
+  })
+
+  it('wraps a long node label in a bounded, padded box instead of overflowing', () => {
+    const longTitle = 'A very long page title that must wrap inside its workflow box rather than running past it'
+    render(<WorkflowMap pages={[{ ...pages[0], title: longTitle }]} />)
+    expect(screen.getByTestId('node-page:')).toHaveTextContent(longTitle)
+    const node = rf.props.nodes.find((n) => n.id === 'page:')!
+    expect(node.style).toMatchObject({ maxWidth: 280, minWidth: 160, padding: 12, borderRadius: 6 })
+  })
+
+  it('marks a selected node with a focus outline and selected fill, not a primary shadow', () => {
+    render(<WorkflowMap pages={[{ id: 'p-u', slug: 'unpub', title: 'Unpublished', published: false, in_menu: true, layout: [] }, ...pages]} />)
+    fireEvent.click(screen.getByRole('button', { name: /unpublished page in the menu/i }))
+    const node = rf.props.nodes.find((n) => n.id === 'page:unpub')!
+    expect(node.selected).toBe(true)
+    expect(node.style?.outline).toMatch(/^2px solid /)
+    expect(node.style?.boxShadow).toBeUndefined()
+    const other = rf.props.nodes.find((n) => n.id === 'page:')!
+    expect(node.style?.background).not.toBe(other.style?.background)
+  })
+
+  it('distinguishes problem edges by dash pattern as well as colour, and pads their labels', () => {
+    render(<WorkflowMap pages={pages} />)
+    const errorEdge = rf.props.edges.find((e) => e.id === 'p-about:h1:cta_href:next')!
+    expect(errorEdge.style?.strokeDasharray).toBe('2 3')
+    expect(errorEdge.labelBgPadding).toEqual([4, 6])
+    expect(errorEdge.labelBgBorderRadius).toBe(4)
+    const plain = rf.props.edges.find((e) => e.id === homeEdge)!
+    expect(plain.style?.strokeDasharray).toBeUndefined()
+  })
+
+  it('legends problem levels with distinct shapes, not colour alone', () => {
+    render(<WorkflowMap pages={pages} />)
+    expect(screen.getByText('Selected page')).toBeInTheDocument()
+    expect(document.querySelector('.fa-triangle-exclamation')).not.toBeNull()
+    expect(document.querySelector('.fa-circle-exclamation')).not.toBeNull()
+  })
+
+  it('keeps a box clear of a neighbour measured after resize, not the default size', async () => {
+    savePositions.mockResolvedValue(null)
+    render(<WorkflowMap pages={pages} canArrange positions={{ 'page:about': { x: 900, y: 40 } }} />)
+    act(() => rf.props.onNodesChange!([
+      { type: 'dimensions', id: 'page:about', dimensions: { width: 200, height: 60 } },
+      { type: 'dimensions', id: 'page:contact', dimensions: { width: 200, height: 60 } },
+    ]))
+    const contact = { ...rf.props.nodes.find((n) => n.id === 'page:contact')!, position: { x: 905, y: 45 } }
+    await act(async () => rf.props.onNodeDragStop!({}, contact))
+    const saved = savePositions.mock.calls[0][0]['page:contact']
+    // 200px wide + 16px gap, 60px tall + 16px gap.
+    expect(Math.abs(saved.x - 900) >= 216 || Math.abs(saved.y - 40) >= 76).toBe(true)
   })
 
   it('keeps every box measured while one is dragged, so none disappears', () => {

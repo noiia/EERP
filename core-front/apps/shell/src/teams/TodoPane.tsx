@@ -264,13 +264,18 @@ export function TodoPane({
   return (
     <Box sx={{ height: '100%', overflowY: 'auto', p: { xs: 1.5, sm: 3 } }}>
       <Stack direction="row" sx={{ alignItems: 'center', gap: 1, mb: 1.5, flexWrap: 'wrap' }}>
-        <Typography
-          variant="h5"
-          component="h1"
-          sx={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}
-        >
-          {list.name}
-        </Typography>
+        <Stack sx={{ flex: 1, minWidth: 0 }}>
+          <Typography
+            variant="h5"
+            component="h1"
+            sx={{ minWidth: 0, overflowWrap: 'anywhere' }}
+          >
+            {list.name}
+          </Typography>
+          <Typography variant="body2" color="text.secondary">
+            {list.team_id ? <T text="Team list" /> : <T text="Personal list" />}
+          </Typography>
+        </Stack>
         {list.team_id && (
           <ToggleButton size="small" value="mine" selected={mine} onChange={() => setMine(!mine)}>
             <T text="Assigned to me" />
@@ -337,7 +342,12 @@ export function TodoPane({
                 editable={canWrite}
                 onSave={(text) => void patch(it.id, { text })}
               />
-              {late && <Chip size="small" color="error" label={t('Late')} />}
+              {late && <Chip size="small" color="error" label={t('Overdue')} />}
+              {it.checked && (
+                <Typography component="span" variant="body2" color="text.secondary">
+                  <T text="Done" />
+                </Typography>
+              )}
               {list.team_id && (
                 <TextField
                   select

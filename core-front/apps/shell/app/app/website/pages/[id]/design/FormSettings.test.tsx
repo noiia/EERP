@@ -51,6 +51,15 @@ describe('FormSettings', () => {
     await waitFor(() => expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['company', 'name', 'notes', 'phone', 'status']))
   })
 
+  it('a field whose column is no longer offered shows blank and offers only registered columns', async () => {
+    render(<Harness initial={base({ fields: [{ id: 'f1', label: 'Q', type: 'text', column: 'gone', target: 0 }] })} />)
+    const row = await screen.findByTestId('form-field-0')
+    const column = within(row).getByLabelText('Column')
+    expect(column.textContent).not.toContain('gone')
+    fireEvent.mouseDown(column)
+    await waitFor(() => expect(screen.getAllByRole('option').map((o) => o.textContent)).not.toContain('gone'))
+  })
+
   it('target tables come from the registry; an _id column offers the earlier targets', async () => {
     render(<Harness initial={base({ targets: [{ table: 'contact' }, { table: 'crm' }] })} />)
     fireEvent.mouseDown(within(await screen.findByTestId('form-target-1')).getByLabelText('Table'))

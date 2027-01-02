@@ -50,6 +50,13 @@ describe('TeamsShell', () => {
       </TeamsShell>,
     )
     expect(screen.getByText('ws t1 direct d1')).toBeInTheDocument()
+    nav.segments = ['shared']
+    rerender(
+      <TeamsShell>
+        <i>page</i>
+      </TeamsShell>,
+    )
+    expect(screen.getByText('ws t1 shared -')).toBeInTheDocument()
     nav.segments = []
     rerender(
       <TeamsShell>

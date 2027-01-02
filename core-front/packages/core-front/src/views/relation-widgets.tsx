@@ -1,8 +1,9 @@
 'use client'
+import { useEffect, useId, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import { trackSave } from './save-feedback'
-import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import Autocomplete from '@mui/material/Autocomplete'
 import Box from '@mui/material/Box'
+import Checkbox from '@mui/material/Checkbox'
 import Button from '@mui/material/Button'
 import Chip from '@mui/material/Chip'
 import Dialog from '@mui/material/Dialog'
@@ -18,12 +19,7 @@ import Stack from '@mui/material/Stack'
 import Tooltip from '@mui/material/Tooltip'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
-import type {
-  GridColDef,
-  GridRenderCellParams,
-  GridRowParams,
-  GridRowSelectionModel,
-} from '@mui/x-data-grid'
+import type { GridColDef, GridRenderCellParams, GridRowParams } from '@mui/x-data-grid'
 import { DataGrid } from './lazy-widgets'
 import { useRouter } from 'next/navigation'
 import { erpPath } from '../navigation'
@@ -42,12 +38,15 @@ import { byPrefixAndName, FontAwesomeIcon } from './icons'
 import { serializeError } from '../api/errors'
 import { BannerScope, BannerSlot, ViewBanner } from './banner'
 import { ErrorAlert } from './error-alert'
+import { TableSkeleton } from './skeletons'
 import { LayoutForm } from './layout-renderer'
 import { exactIfRounded, useNumberFormat } from './format-store'
 import { useRelationOps, type RelationOps, type RelationRecord } from './relation-ops'
 import { useHasLinksStore } from './required-relation-store'
 import { createFormStore, useFormDraft, useFormError } from './stores'
 import { layout, tabularNums } from './tokens'
+import { useGridMetrics } from './use-phone'
+import { useFieldError } from './form-context'
 import type { WidgetProps } from './widgets'
 
 // Both wizard dialogs (search + create-from-search) share this width: 95% of
@@ -105,6 +104,42 @@ function entityDisplayName(entity: string): string {
 function labelOf(record: RelationRecord, labelField: string): string {
   const raw = record[labelField]
   return raw == null || raw === '' ? record.id : String(raw)
+}
+
+/** RelationListWidget's editable-row column — the keyboard and touch
+ * equivalent of double-clicking a row to edit it in the wizard. Rendered
+ * only when the same `editable` guard passes as for double-click; the
+ * button calls the same open handler, so guard and behavior stay one. */
+function editColumn(
+  t: (s: string) => string,
+  onEdit: (id: string) => void,
+  hiddenRowId?: string,
+): GridColDef {
+  return {
+    field: '__edit',
+    headerName: '',
+    sortable: false,
+    filterable: false,
+    disableColumnMenu: true,
+    width: 56,
+    align: 'center',
+    headerAlign: 'center',
+    renderCell: (params: GridRenderCellParams) => {
+      if (hiddenRowId !== undefined && String(params.id) === hiddenRowId) return null
+      return (
+      <IconButton
+        size="small"
+        aria-label={t('Edit')}
+        onClick={(e) => {
+          e.stopPropagation() // don't also trigger the row's own onRowClick navigation
+          onEdit(String(params.id))
+        }}
+      >
+        <FontAwesomeIcon icon={byPrefixAndName.fas['pen']} size="xs" />
+      </IconButton>
+      )
+    },
+  }
 }
 
 /** Exported so other relation-backed widgets can share this one cast+doc
@@ -248,6 +283,7 @@ function relatedColumns(
   labelField: string,
   t: (s: string) => string,
   extraHidden: string[] = [],
+  minWidth = 120,
 ): GridColDef[] {
   const hidden = new Set([
     'id',
@@ -269,6 +305,7 @@ function relatedColumns(
     field: key,
     headerName: key === labelField ? t('Name') : key,
     flex: 1,
+    minWidth,
   }))
 }
 
@@ -280,10 +317,11 @@ function explicitRelationColumns(
   columns: { key: string; label: string }[],
   labelField: string,
   t: (s: string) => string,
+  minWidth = 120,
 ): GridColDef[] {
   return [
-    { field: labelField, headerName: t('Name'), flex: 1 },
-    ...columns.map((c) => ({ field: c.key, headerName: c.label, flex: 1 })),
+    { field: labelField, headerName: t('Name'), flex: 1, minWidth },
+    ...columns.map((c) => ({ field: c.key, headerName: c.label, flex: 1, minWidth })),
   ]
 }
 
@@ -327,6 +365,14 @@ function deleteColumn(
   }
 }
 
+const fieldLabelSx = {
+  display: 'block',
+  marginBottom: 0.5,
+  fontSize: '0.8125rem',
+  lineHeight: '1.125rem',
+  fontWeight: 600,
+} as const
+
 /** Exported so other relation-backed widgets (carousel-widget.tsx,
  * relation-summary-widget.tsx) can reuse the same inert-posture hint instead
  * of duplicating it. */
@@ -335,7 +381,7 @@ export function MissingOpsHint({ label }: { label: string | null }) {
   return (
     <Box>
       {label != null && (
-        <Typography variant="caption" color="text.secondary" component="legend">
+        <Typography component="legend" sx={{ ...fieldLabelSx, color: 'text.primary' }}>
           {label}
         </Typography>
       )}
@@ -352,7 +398,7 @@ export function UnsavedHint({ label }: { label: string | null }) {
   return (
     <Box>
       {label != null && (
-        <Typography variant="caption" color="text.secondary" component="legend">
+        <Typography component="legend" sx={{ ...fieldLabelSx, color: 'text.primary' }}>
           {label}
         </Typography>
       )}
@@ -477,6 +523,10 @@ export function RelationCreateWizard({
                 // and o2m/m2m render their unsaved-record hint, as on any new form.
                 recordId={record?.id ?? null}
                 hidden={hiddenSet}
+                // Scoped to this wizard: a refused save flags the wizard's own
+                // inputs (e.g. destination_location_id) instead of leaking to
+                // the parent form, whose FieldErrorProvider never sees it.
+                error={error ? serializeError(error) : null}
               />
             </Stack>
           </DialogContent>
@@ -542,6 +592,7 @@ function RelationMultiCreateWizard({
   onCreated: (records: RelationRecord[]) => void
 }) {
   const t = useT()
+  const gridMetrics = useGridMetrics()
   const targetRel = (() => {
     const child = moduleRegistry.formDescriptorFor(rel.entity)
     const field = child?.fields.find((f) => f.name === targetField)
@@ -555,10 +606,11 @@ function RelationMultiCreateWizard({
   const [rows, setRows] = useState<RelationRecord[]>([])
   const [text, setText] = useState('')
   const [app, setApp] = useState<string>('')
-  const [selection, setSelection] = useState<GridRowSelectionModel>({
-    type: 'include',
-    ids: new Set(),
-  })
+  // Source of truth for the picker's selection, kept OUTSIDE the grid's
+  // selection model: MUI X prunes a controlled model to the rows it is
+  // currently handed, so filtering by text/App would silently drop checks
+  // on hidden rows. The grid only ever reconciles the VISIBLE rows below.
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -602,17 +654,65 @@ function RelationMultiCreateWizard({
     return true
   })
 
-  const selectedIds =
-    selection.type === 'include'
-      ? [...selection.ids].map(String)
-      : visible.map((r) => r.id).filter((id) => !selection.ids.has(id))
+  // Selection is owned here, not by the grid's selection model (MUI X prunes
+  // a controlled model to the rows it is handed, so filtering would drop
+  // checks on hidden rows). The header checkbox and row clicks reconcile
+  // only the VISIBLE rows, so a selection survives navigating between
+  // text/App filters and header scope is the filtered set, never all rows.
+  function toggleSelected(id: string) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
+  }
+  const visibleSelected = visible.filter((r) => selectedIds.has(String(r.id))).length
+  const allVisibleSelected = visible.length > 0 && visibleSelected === visible.length
+  function toggleVisible() {
+    setSelectedIds((prev) => {
+      const next = new Set(prev)
+      for (const row of visible) {
+        if (allVisibleSelected) next.delete(String(row.id))
+        else next.add(String(row.id))
+      }
+      return next
+    })
+  }
+  const selectionColumn: GridColDef = {
+    field: '__multi_select',
+    headerName: '',
+    sortable: false,
+    filterable: false,
+    disableColumnMenu: true,
+    width: 48,
+    minWidth: 48,
+    align: 'center',
+    headerAlign: 'center',
+    renderHeader: () => (
+      <Checkbox
+        aria-label={t('Select all')}
+        checked={allVisibleSelected}
+        indeterminate={visibleSelected > 0 && !allVisibleSelected}
+        onChange={toggleVisible}
+      />
+    ),
+    renderCell: (params: GridRenderCellParams) => (
+      <Checkbox
+        aria-label={String(params.row[targetLabelField] ?? params.id)}
+        checked={selectedIds.has(String(params.id))}
+        onChange={() => toggleSelected(String(params.id))}
+        onClick={(e) => e.stopPropagation()}
+      />
+    ),
+  }
 
   async function submit() {
     setSubmitting(true)
     setError(null)
     try {
       const created = await trackSave(() =>
-        Promise.all(selectedIds.map((id) => ops.create(rel.entity, { ...preset, [targetField]: id }))),
+        Promise.all([...selectedIds].map((id) => ops.create(rel.entity, { ...preset, [targetField]: id }))),
       )
       onCreated(created)
       onClose()
@@ -636,16 +736,17 @@ function RelationMultiCreateWizard({
             <ViewBanner status="error" open={Boolean(error)}>
               {error}
             </ViewBanner>
-            <Stack direction="row" spacing={2}>
+            <Stack direction="row" spacing={2} sx={{ flexWrap: 'wrap' }}>
               <TextField
                 label={t('Search')}
                 value={text}
                 onChange={(e) => setText(e.target.value)}
                 fullWidth
                 autoFocus
+                sx={{ flex: '1 1 200px', minWidth: 0 }}
               />
               {groupByModule && apps.length > 0 ? (
-                <FormControl sx={{ minWidth: 200 }}>
+                <FormControl sx={{ flex: '1 1 200px', minWidth: 0 }}>
                   <InputLabel id="multi-create-app-filter">{t('App')}</InputLabel>
                   <Select
                     labelId="multi-create-app-filter"
@@ -665,12 +766,16 @@ function RelationMultiCreateWizard({
             </Stack>
             <DataGrid
               rows={visible}
-              columns={relatedColumns(visible, targetLabelField, t)}
+              columns={[selectionColumn, ...relatedColumns(visible, targetLabelField, t)]}
               autoHeight
+              rowHeight={gridMetrics.rowHeight}
+              columnHeaderHeight={gridMetrics.columnHeaderHeight}
               hideFooter
-              checkboxSelection
-              rowSelectionModel={selection}
-              onRowSelectionModelChange={setSelection}
+              onRowClick={(params) => toggleSelected(String(params.id))}
+              sx={{
+                '& .MuiDataGrid-cell': { px: '12px' },
+                '& .MuiDataGrid-columnHeader': { px: '12px', overflow: 'hidden' },
+              }}
             />
           </Stack>
         </DialogContent>
@@ -681,9 +786,9 @@ function RelationMultiCreateWizard({
           <Button
             variant="contained"
             onClick={submit}
-            disabled={submitting || selectedIds.length === 0}
+            disabled={submitting || selectedIds.size === 0}
           >
-            {t('Add')} {selectedIds.length > 0 ? `(${selectedIds.length})` : ''}
+            {t('Add')} {selectedIds.size > 0 ? `(${selectedIds.size})` : ''}
           </Button>
         </DialogActions>
       </BannerScope>
@@ -723,6 +828,7 @@ function RelationWizard({
   excludeId?: string | null
 }) {
   const t = useT()
+  const gridMetrics = useGridMetrics()
   const labelField = rel.labelField ?? 'name'
   const [text, setText] = useState('')
   const [rows, setRows] = useState<RelationRecord[]>([])
@@ -763,12 +869,18 @@ function RelationWizard({
             rows={rows}
             columns={relatedColumns(rows, labelField, t)}
             autoHeight
+            rowHeight={gridMetrics.rowHeight}
+            columnHeaderHeight={gridMetrics.columnHeaderHeight}
             hideFooter
             onRowClick={(params) => {
               onPick(params.row as RelationRecord)
               onClose()
             }}
-            sx={{ '& .MuiDataGrid-row': { cursor: 'pointer' } }}
+            sx={{
+              '& .MuiDataGrid-cell': { px: '12px' },
+              '& .MuiDataGrid-columnHeader': { px: '12px', overflow: 'hidden' },
+              '& .MuiDataGrid-row': { cursor: 'pointer' },
+            }}
           />
         </Stack>
       </DialogContent>
@@ -798,6 +910,8 @@ export function RelationSearchWidget({
   const [inputText, setInputText] = useState('')
 
   const selectedId = typeof value === 'string' && value !== '' ? value : null
+  const fieldError = useFieldError(field.name)
+  const helperId = useId()
 
   // Resolve the current FK to its display label (the tag text).
   useEffect(() => {
@@ -845,101 +959,115 @@ export function RelationSearchWidget({
   }
 
   return (
-    // Styled to match MUI's own outlined TextField border: a fixed height
-    // (tuned to this theme's actual rendered metrics, not MUI's textbook
-    // default — a sibling number/text field renders shorter than that here)
-    // with the label absolutely positioned over the top border line — never
-    // a legend in normal flow, which would add its own height on top of the
-    // box instead of sitting IN it.
-    // The border itself stays even with hideLabel, same as an unlabelled
-    // TextField still draws its outline with no floating label inside it.
-    <Box sx={outlinedFieldSx}>
+    <Box>
       {!field.hideLabel && (
-        <Typography variant="caption" color="text.secondary" sx={floatingLabelSx}>
+        <Typography
+          component="label"
+          sx={{ ...fieldLabelSx, color: disabled ? 'text.secondary' : 'text.primary' }}
+        >
           {t(fieldLabel(field))}
+          {field.required ? <span aria-hidden="true">{' *'}</span> : null}
         </Typography>
       )}
-      <Stack direction="row" spacing={1} sx={{ alignItems: 'center', width: '100%' }}>
-        {selectedId ? (
-          <RelationTag
-            label={selectedLabel ?? selectedId}
-            disabled={disabled}
-            onUnlink={() => {
-              setSelectedLabel(null)
-              onChange(null)
-            }}
-            onNavigate={
-              formPath ? () => router.push(erpPath(formPath.replace(':id', selectedId))) : undefined
-            }
-          />
-        ) : (
-          <Autocomplete<RelationRecord>
-            options={withCreateOption(options)}
-            // Go already filtered server-side; re-filtering on the label would
-            // hide records whose match is on another column.
-            filterOptions={(x) => x}
-            getOptionLabel={(o) =>
-              isCreateOption(o)
-                ? `${t('Create a new')} ${t(entityDisplayName(rel.entity))}`
-                : labelOf(o, labelField)
-            }
-            // The synthetic create row renders in the theme's PRIMARY color —
-            // the same accent a color="primary" Button uses — so it reads as
-            // an action among the plain-text record options, not a record.
-            renderOption={(props, option) => {
-              const { key, ...optionProps } = props
-              return (
-                <li key={key} {...optionProps}>
-                  {isCreateOption(option) ? (
-                    <Typography component="span" color="primary">
-                      {t('Create a new')} {t(entityDisplayName(rel.entity))}
-                    </Typography>
-                  ) : (
-                    labelOf(option, labelField)
-                  )}
-                </li>
-              )
-            }}
-            isOptionEqualToValue={(o, v) => o.id === v.id}
-            onOpen={prefill}
-            onInputChange={(_e, text, reason) => {
-              // Only user typing counts: selecting an option fires a 'reset'
-              // that must not wipe the text before the wizard reads it.
-              if (reason === 'input') {
-                setInputText(text)
-                search(text)
-              }
-            }}
-            onChange={(_e, option) => {
-              if (!option) return
-              if (isCreateOption(option)) setCreateOpen(true)
-              else pick(option)
-            }}
-            disabled={disabled}
-            fullWidth
-            size="small"
-            renderInput={(params) => (
-              <TextField
-                {...params}
-                placeholder={t('Search…')}
-                // No own border — the outer fieldset (this field's label
-                // box) is the only box drawn; a nested outlined input here
-                // would double up two borders around one field.
-                sx={{ '& .MuiOutlinedInput-notchedOutline': { border: 'none' } }}
+      <Box sx={relationFrameSx(disabled, Boolean(fieldError))}>
+        <Stack direction="row" spacing={1} sx={{ alignItems: 'center', width: '100%', minWidth: 0 }}>
+          {selectedId ? (
+            <Box sx={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 0.5 }}>
+              <RelationTag
+                label={selectedLabel ?? selectedId}
+                disabled={disabled}
+                onUnlink={() => {
+                  setSelectedLabel(null)
+                  onChange(null)
+                }}
+                onNavigate={
+                  formPath ? () => router.push(erpPath(formPath.replace(':id', selectedId))) : undefined
+                }
               />
-            )}
-          />
-        )}
-        {/* The wizard affordance sits at the field's RIGHT (spec). */}
-        <IconButton
-          aria-label={t('Open selection wizard')}
-          onClick={() => setWizardOpen(true)}
-          disabled={disabled}
-          size="small"
-        >
-          <FontAwesomeIcon icon={byPrefixAndName.fas['link']} size="sm" />
-        </IconButton>
-      </Stack>
+            </Box>
+          ) : (
+            <Autocomplete<RelationRecord>
+              options={withCreateOption(options)}
+              // Go already filtered server-side; re-filtering on the label would
+              // hide records whose match is on another column.
+              filterOptions={(x) => x}
+              getOptionLabel={(o) =>
+                isCreateOption(o)
+                  ? `${t('Create a new')} ${t(entityDisplayName(rel.entity))}`
+                  : labelOf(o, labelField)
+              }
+              // The synthetic create row renders in the theme's PRIMARY color —
+              // the same accent a color="primary" Button uses — so it reads as
+              // an action among the plain-text record options, not a record.
+              renderOption={(props, option) => {
+                const { key, ...optionProps } = props
+                return (
+                  <li key={key} {...optionProps}>
+                    {isCreateOption(option) ? (
+                      <Typography component="span" color="primary">
+                        {t('Create a new')} {t(entityDisplayName(rel.entity))}
+                      </Typography>
+                    ) : (
+                      labelOf(option, labelField)
+                    )}
+                  </li>
+                )
+              }}
+              isOptionEqualToValue={(o, v) => o.id === v.id}
+              onOpen={prefill}
+              onInputChange={(_e, text, reason) => {
+                // Only user typing counts: selecting an option fires a 'reset'
+                // that must not wipe the text before the wizard reads it.
+                if (reason === 'input') {
+                  setInputText(text)
+                  search(text)
+                }
+              }}
+              onChange={(_e, option) => {
+                if (!option) return
+                if (isCreateOption(option)) setCreateOpen(true)
+                else pick(option)
+              }}
+              disabled={disabled}
+              fullWidth
+              size="small"
+              renderInput={(params) => (
+                <TextField
+                  {...params}
+                  placeholder={t('Search…')}
+                  error={Boolean(fieldError)}
+                  slotProps={{
+                    ...params.slotProps,
+                    htmlInput: {
+                      ...params.slotProps.htmlInput,
+                      'aria-label': t(fieldLabel(field)),
+                      'aria-describedby': fieldError ? helperId : undefined,
+                    },
+                  }}
+                  // No own border or fill — the outer relationFrameSx owns both,
+                  // so a disabled field or chip never draws a double box.
+                  sx={relationInnerInputSx}
+                />
+              )}
+            />
+          )}
+          {/* The wizard affordance sits at the field's RIGHT (spec). */}
+          <IconButton
+            aria-label={t('Open selection wizard')}
+            onClick={() => setWizardOpen(true)}
+            disabled={disabled}
+            size="small"
+            sx={{ flexShrink: 0 }}
+          >
+            <FontAwesomeIcon icon={byPrefixAndName.fas['link']} size="sm" />
+          </IconButton>
+        </Stack>
+      </Box>
+      {fieldError && (
+        <Typography id={helperId} variant="caption" color="error" sx={{ mt: '4px', display: 'block' }}>
+          {fieldError}
+        </Typography>
+      )}
       <RelationWizard
         open={wizardOpen}
         onClose={() => setWizardOpen(false)}
@@ -963,29 +1091,44 @@ export function RelationSearchWidget({
   )
 }
 
-// The outlined frame both relation pickers draw: MUI's outlined TextField
-// look at this theme's rendered height, label sitting on the top border
-// (never a legend in normal flow, which would add its own height).
-const outlinedFieldSx = {
-  position: 'relative',
-  border: '1px solid',
-  borderColor: 'divider',
-  borderRadius: 1,
-  minHeight: '36px',
+// Persistent-label outlined frame shared by RelationSearchWidget and
+// RelationTagsWidget: matches standard 40 px outlined fields (44 px on coarse
+// pointers) with the same 6 px radius, surface/subtle fill, 2 px error border
+// and single outer focus outline.
+const relationFrameSx = (disabled?: boolean, invalid?: boolean) => (theme: {
+  palette: { background: { paper: string }; action: { disabledBackground: string }; primary: { main: string } }
+  erp?: { subtle: string; focus: string; outline: string }
+}) => ({
+  border: invalid ? '2px solid' : '1px solid',
+  borderColor: invalid ? 'error.main' : 'divider',
+  borderRadius: '6px',
+  minHeight: 40,
+  '@media (pointer: coarse)': { minHeight: 44 },
   boxSizing: 'border-box',
   display: 'flex',
   alignItems: 'center',
-  px: 1.75,
-} as const
+  px: 1.5,
+  py: 0.25,
+  backgroundColor: disabled ? (theme.erp?.subtle ?? theme.palette.action.disabledBackground) : theme.palette.background.paper,
+  '&:focus-within': {
+    outline: `2px solid ${theme.erp?.focus ?? theme.palette.primary.main}`,
+    outlineOffset: 2,
+    ...(invalid ? {} : { borderColor: theme.erp?.outline ?? 'divider' }),
+  },
+})
 
-const floatingLabelSx = {
-  position: 'absolute',
-  top: 0,
-  left: 10,
-  transform: 'translateY(-50%)',
-  bgcolor: 'background.paper',
-  px: 0.5,
-  lineHeight: 1,
+const relationInnerInputSx = {
+  '& .MuiInputBase-root': {
+    '&.Mui-focused': { outline: 'none' },
+  },
+  '& .MuiOutlinedInput-root': {
+    minHeight: 34,
+    padding: '0 !important',
+    backgroundColor: 'transparent',
+    '&.Mui-disabled': { backgroundColor: 'transparent' },
+    '&.Mui-focused': { outline: 'none' },
+  },
+  '& .MuiOutlinedInput-notchedOutline': { display: 'none' },
 } as const
 
 // ── relation/tags (many2many) ─────────────────────────────────────────────────
@@ -1131,6 +1274,14 @@ export function RelationTagsWidget({
   const { labelField, options, search, prefill } = useRelationSearch(ops, rel, recordId)
   const [links, setLinks] = useState<TagLink[]>([])
   const [error, setError] = useState<string | null>(null)
+  const cancelledOptimisticRef = useRef<Set<string>>(new Set())
+  const optimisticSeqRef = useRef(0)
+  const recordIdRef = useRef(recordId)
+  useEffect(() => {
+    recordIdRef.current = recordId
+  }, [recordId])
+  const fieldError = useFieldError(field.name)
+  const helperId = useId()
   const [createOpen, setCreateOpen] = useState(false)
   const [inputText, setInputText] = useState('')
   // widgetOptions.deferred (opt-in, e.g. propertymanagement's current_tenant):
@@ -1241,13 +1392,32 @@ export function RelationTagsWidget({
       onChange({ ...pending, toLink: [...pending.toLink, option] })
       return
     }
-    trackSave(() => ops.create(via, { [cols.own]: recordId, [cols.related]: option.id }))
+    const targetRecordId = recordId
+    const tempId = `optimistic:${++optimisticSeqRef.current}`
+    setLinks((prev) => [...prev, { junctionId: tempId, related: option }])
+    trackSave(() => ops.create(via, { [cols.own]: targetRecordId, [cols.related]: option.id }))
       .then((junction) => {
-        setLinks((prev) => [...prev, { junctionId: junction.id, related: option }])
+        if (cancelledOptimisticRef.current.delete(tempId)) {
+          trackSave(() => ops.remove(via, junction.id)).catch((e: unknown) => {
+            if (recordIdRef.current === targetRecordId) {
+              setError(e instanceof Error ? e.message : String(e))
+            }
+          })
+          return
+        }
+        if (recordIdRef.current !== targetRecordId) return
+        setLinks((prev) =>
+          prev.map((l) => (l.junctionId === tempId ? { ...l, junctionId: junction.id } : l)),
+        )
         setError(null)
         onLinksChange?.()
       })
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
+      .catch((e: unknown) => {
+        cancelledOptimisticRef.current.delete(tempId)
+        if (recordIdRef.current !== targetRecordId) return
+        setLinks((prev) => prev.filter((l) => l.junctionId !== tempId))
+        setError(e instanceof Error ? e.message : String(e))
+      })
   }
 
   const unlink = (link: TagLink & { staged?: boolean }) => {
@@ -1266,33 +1436,59 @@ export function RelationTagsWidget({
       }
       return
     }
+    if (link.junctionId.startsWith('optimistic:')) {
+      cancelledOptimisticRef.current.add(link.junctionId)
+      setLinks((prev) => prev.filter((l) => l.junctionId !== link.junctionId))
+      return
+    }
+    const targetRecordId = recordId
+    let removedIndex = -1
+    setLinks((prev) => {
+      const idx = prev.findIndex((l) => l.junctionId === link.junctionId)
+      if (idx === -1) return prev
+      removedIndex = idx
+      return prev.filter((l) => l.junctionId !== link.junctionId)
+    })
     trackSave(() => ops.remove(via, link.junctionId))
       .then(() => {
-        setLinks((prev) => prev.filter((l) => l.junctionId !== link.junctionId))
+        if (recordIdRef.current !== targetRecordId) return
         setError(null)
         onLinksChange?.()
       })
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
+      .catch((e: unknown) => {
+        if (recordIdRef.current !== targetRecordId) return
+        setLinks((prev) => {
+          if (
+            prev.some((l) => l.junctionId === link.junctionId || l.related.id === link.related.id)
+          ) {
+            return prev
+          }
+          const next = [...prev]
+          const at = removedIndex >= 0 ? Math.min(removedIndex, next.length) : next.length
+          next.splice(at, 0, link)
+          return next
+        })
+        setError(e instanceof Error ? e.message : String(e))
+      })
   }
 
   return (
     <Box>
+      {!field.hideLabel && (
+        <Typography
+          component="legend"
+          sx={{ ...fieldLabelSx, color: disabled ? 'text.secondary' : 'text.primary' }}
+        >
+          {t(fieldLabel(field))}
+          {field.required ? <span aria-hidden="true">{' *'}</span> : null}
+        </Typography>
+      )}
       {/* Same outlined frame as the many2one, so the row lines up with its neighbours. */}
-      <Box sx={outlinedFieldSx}>
-        {!field.hideLabel && (
-          <Typography
-            variant="caption"
-            color="text.secondary"
-            component="legend"
-            sx={floatingLabelSx}
-          >
-            {t(fieldLabel(field))}
-          </Typography>
-        )}
+      <Box sx={relationFrameSx(disabled, Boolean(fieldError))}>
         <Stack
           direction="row"
-          spacing={1}
-          sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 0.5, width: '100%' }}
+          useFlexGap
+          sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 0.75, width: '100%', py: 0.25 }}
         >
           {visible.map((link) => (
             <RelationTag
@@ -1368,13 +1564,27 @@ export function RelationTagsWidget({
                 <TextField
                   {...params}
                   placeholder={t('Add…')}
-                  sx={{ '& .MuiOutlinedInput-notchedOutline': { border: 'none' } }}
+                  error={Boolean(fieldError)}
+                  slotProps={{
+                    ...params.slotProps,
+                    htmlInput: {
+                      ...params.slotProps.htmlInput,
+                      'aria-label': t(fieldLabel(field)),
+                      'aria-describedby': fieldError ? helperId : undefined,
+                    },
+                  }}
+                  sx={relationInnerInputSx}
                 />
               )}
             />
           )}
         </Stack>
       </Box>
+      {fieldError && (
+        <Typography id={helperId} variant="caption" color="error" sx={{ mt: '4px', display: 'block' }}>
+          {fieldError}
+        </Typography>
+      )}
       {/* In the form's banner slot (banner.tsx), not under the field. */}
       <ViewBanner status="error" open={Boolean(error)}>
         {error}
@@ -1429,6 +1639,10 @@ const PREVIEW_ROW_ID = '__preview__'
 
 export function RelationListWidget({ field, disabled, entity, recordId, draft }: WidgetProps) {
   const t = useT()
+  // Read-only grid: no single control to flag, so the helper is shown
+  // under the label and focus falls back to the summary.
+  const fieldError = useFieldError(field.name)
+  const gridMetrics = useGridMetrics()
   const router = useRouter()
   const ops = useRelationOps()
   const rel = relationOf(field)
@@ -1686,19 +1900,30 @@ export function RelationListWidget({ field, disabled, entity, recordId, draft }:
   const displayRows =
     previewRow && paginationModel.page === 0 ? [previewRow, ...literalRows] : literalRows
   const showFooter = paged && rowTotal != null && rowTotal > EMBED_PAGE_SIZE_OPTIONS[0]!
+  const colMinWidth = gridMetrics.rowHeight >= 48 ? 140 : 120
   const columns = explicitColumns
-    ? explicitRelationColumns(explicitColumns, labelField, t)
-    : relatedColumns(displayRows, labelField, t, inverseField ? [inverseField] : [])
+    ? explicitRelationColumns(explicitColumns, labelField, t, colMinWidth)
+    : relatedColumns(displayRows, labelField, t, inverseField ? [inverseField] : [], colMinWidth)
   // Double-click a row to edit it in the creation wizard: rows this table
   // owns (an inverse FK), when the host can update and the form is editable.
   // A table with its own formPath navigates on click instead.
   const editable = Boolean(inverseField && ops.update && !disabled && !rel.formPath)
+  // One handler for both activations: double-click and the Edit button.
+  const openEditRow = (id: string) => {
+    const row = rows.find((r) => r.id === id)
+    if (row) setEditing(row)
+  }
 
   return (
     <Box>
       {!field.hideLabel && (
-        <Typography variant="caption" color="text.secondary" component="legend">
+        <Typography component="legend" sx={{ ...fieldLabelSx, color: 'text.primary' }}>
           {t(fieldLabel(field))}
+        </Typography>
+      )}
+      {fieldError && (
+        <Typography variant="caption" color="error" sx={{ display: 'block', mb: 0.5 }}>
+          {fieldError}
         </Typography>
       )}
       {/* Rows stay read-only inline; creation goes through the wizard line
@@ -1709,15 +1934,28 @@ export function RelationListWidget({ field, disabled, entity, recordId, draft }:
       {/* overflowX: auto scopes the horizontal scrollbar to just this table
           when its columns don't fit — the surrounding notebook page (and the
           rest of the form) never scrolls sideways because of one wide grid. */}
-      <Box sx={{ overflowX: 'auto' }}>
+      <Box sx={{ overflowX: 'auto', mt: 0.5 }}>
+        {loadingRows && rows.length === 0 ? (
+          <Box sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 1, p: 1.5 }}>
+            <TableSkeleton
+              rows={3}
+              columns={Math.max(2, Math.min(4, columns.length))}
+              label={t('Loading')}
+            />
+          </Box>
+        ) : (
         <DataGrid
           rows={displayRows}
-          columns={
-            deletable
-              ? [...columns, deleteColumn(t, disabled, deletingId, handleDeleteRow, PREVIEW_ROW_ID)]
-              : columns
-          }
+          columns={[
+            ...columns,
+            ...(editable ? [editColumn(t, openEditRow, PREVIEW_ROW_ID)] : []),
+            ...(deletable
+              ? [deleteColumn(t, disabled, deletingId, handleDeleteRow, PREVIEW_ROW_ID)]
+              : []),
+          ]}
           autoHeight
+          rowHeight={gridMetrics.rowHeight}
+          columnHeaderHeight={gridMetrics.columnHeaderHeight}
           hideFooter={!showFooter}
           {...(paged
             ? {
@@ -1738,14 +1976,7 @@ export function RelationListWidget({ field, disabled, entity, recordId, draft }:
                 }
               : undefined
           }
-          onRowDoubleClick={
-            editable
-              ? (params: GridRowParams) => {
-                  const row = rows.find((r) => r.id === params.id)
-                  if (row) setEditing(row)
-                }
-              : undefined
-          }
+          onRowDoubleClick={editable ? (params: GridRowParams) => openEditRow(String(params.id)) : undefined}
           // A double-click would also select a word of the row: prevent the
           // second press's default only, so a drag still selects text.
           slotProps={
@@ -1759,10 +1990,16 @@ export function RelationListWidget({ field, disabled, entity, recordId, draft }:
                 }
               : undefined
           }
-          sx={
-            rel.formPath || editable ? { '& .MuiDataGrid-row': { cursor: 'pointer' } } : undefined
-          }
+          sx={{
+            '& .MuiDataGrid-columnHeaders, & .MuiDataGrid-columnHeader': {
+              backgroundColor: (theme) => theme.erp?.subtle ?? theme.palette.action.hover,
+            },
+            '& .MuiDataGrid-cell': { px: '12px' },
+            '& .MuiDataGrid-columnHeader': { px: '12px', overflow: 'hidden' },
+            ...(rel.formPath || editable ? { '& .MuiDataGrid-row': { cursor: 'pointer' } } : {}),
+          }}
         />
+        )}
       </Box>
       <ViewBanner status="error" open={Boolean(deleteError)}>
         {deleteError}
@@ -1966,11 +2203,9 @@ export function TaxTotalsWidget({ field, entity, recordId, draft }: WidgetProps)
   const exactTitle = (n: number) => exactIfRounded(n, numberConfig, decimals) ?? undefined
 
   return (
-    // alignSelf (not ml: 'auto') is what reliably pushes this to the right
-    // edge: the parent ("Order lines" page) is a column flex Stack, whose
-    // default align-items: stretch otherwise pins a maxWidth-capped item to
-    // the START of the cross axis regardless of margin.
-    <Stack spacing={0.5} sx={{ maxWidth: 360, alignSelf: 'flex-end' }}>
+    // ml: 'auto' + width: '100%' pushes the recap to the numeric right edge
+    // even when LayoutForm wraps this field in a block <Box data-field-name>.
+    <Stack spacing={0.5} sx={{ width: '100%', maxWidth: 360, ml: 'auto', alignSelf: 'flex-end' }}>
       {/* gap: 1 (by design, not a one-off fix): justifyContent: 'space-between'
           alone squeezes to near-zero once a row's label is long enough
           relative to the Stack's own maxWidth (e.g. "Untaxed Amount" versus

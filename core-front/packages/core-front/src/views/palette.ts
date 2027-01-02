@@ -2,7 +2,11 @@
 // ERP UI. This module is intentionally dependency-free (no MUI) so the persisted
 // `useUiStore` can hold the palette without dragging the theming engine into the
 // store bundle. `buildAppTheme` (theme.ts) turns a palette into an MUI theme; the
-// settings UI reads `BRAND_COLORS` to render an editor with human labels.
+// settings UI reads `BRAND_COLORS` to render an editor with human labels. The
+// defaults are sourced once from the light roles in `tokens.ts` (`erpColors`);
+// `tokens.ts` does not import this module, so there is no cycle.
+
+import { erpColors } from './tokens'
 
 /** The five brand color slots. Each maps to a role in the MUI theme. */
 export type BrandColorKey =
@@ -24,32 +28,41 @@ export interface BrandColorInfo {
 }
 
 /**
- * Default palette — a calm indigo-on-navy system for long ERP sessions. The slot
- * keys are historical (they're persisted and edited by name); what matters is the
- * role each drives (see BRAND_COLORS). Every text-bearing color clears WCAG AA:
- * - goBlue (primary action) — indigo, 6.3:1 under white button text.
- * - deepOcean (headings, top bar) — near-black navy, 15.8:1 on white.
- * - softWhite (page background) — a faintly cool off-white, easier than pure white.
- * - steelGrey (secondary text, borders) — blue-grey, 5.0:1 on the page background.
- * - successGreen (success, positive figures) — a deep emerald, 5.0:1 under white text.
- * In dark mode the theme lightens the primary until it reads on the dark surfaces.
+ * Default palette — the light ERP roles (DESIGN.md `colors.light`) under the
+ * historical slot keys. The slot keys are persisted and edited by name; what
+ * matters is the role each drives (see BRAND_COLORS): deepOcean is the light
+ * `ink`, goBlue the light `primary`, softWhite the light `canvas`, steelGrey
+ * the light `secondary` and successGreen the light `success`. Every
+ * text-bearing color clears WCAG AA on the page background. In dark mode the
+ * theme lightens the primary until it reads on the dark surfaces.
  */
 export const DEFAULT_PALETTE: ThemePalette = {
-  deepOcean: '#1A2238',
-  goBlue: '#4F46E5',
-  softWhite: '#F5F6FA',
-  steelGrey: '#5E6B85',
-  successGreen: '#0A7F5A',
+  deepOcean: erpColors.light.ink,
+  goBlue: erpColors.light.primary,
+  softWhite: erpColors.light.canvas,
+  steelGrey: erpColors.light.secondary,
+  successGreen: erpColors.light.success,
 }
 
-/** The previous default (slate + Go cyan). A browser that still holds exactly this
- * palette never chose it, so the UI store upgrades it to DEFAULT_PALETTE. */
+/** The oldest default (slate + Go cyan). A browser that still holds exactly this
+ * palette never chose it, so `normalizePalette` upgrades it to DEFAULT_PALETTE. */
 export const LEGACY_DEFAULT_PALETTE: ThemePalette = {
   deepOcean: '#1E293B',
   goBlue: '#00ADD8',
   softWhite: '#F8FAFC',
   steelGrey: '#64748B',
   successGreen: '#10B981',
+}
+
+/** The former indigo-on-navy default, replaced by the stone-and-petrol roles.
+ * Like the older default, a browser holding exactly this palette never chose
+ * it, so `normalizePalette` upgrades it to DEFAULT_PALETTE. */
+export const PREVIOUS_DEFAULT_PALETTE: ThemePalette = {
+  deepOcean: '#1A2238',
+  goBlue: '#4F46E5',
+  softWhite: '#F5F6FA',
+  steelGrey: '#5E6B85',
+  successGreen: '#0A7F5A',
 }
 
 /**
@@ -88,4 +101,32 @@ export const BRAND_COLORS: readonly BrandColorInfo[] = [
 /** A 6-digit (or 3-digit) hex color, e.g. `#1E293B` or `#fff`. */
 export function isHexColor(value: string): boolean {
   return /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(value)
+}
+
+/**
+ * Resolve a stored palette (persisted store state or a validated theme cookie)
+ * into a complete one. A complete, case-insensitive match of either historical
+ * default is upgraded to DEFAULT_PALETTE: holding one verbatim means it was
+ * only ever the default. Any other stored palette is kept as-is, one edited
+ * color included, with missing or non-hex slots filled from DEFAULT_PALETTE.
+ * Callers validate untrusted input (cookie colors) before calling this; it
+ * never repairs a malformed value into a historical match.
+ */
+export function normalizePalette(input?: Partial<ThemePalette>): ThemePalette {
+  if (!input || typeof input !== 'object') return { ...DEFAULT_PALETTE }
+  const matchesHistorical = (historical: ThemePalette): boolean =>
+    (Object.keys(historical) as BrandColorKey[]).every(
+      (key) =>
+        typeof input[key] === 'string' &&
+        (input[key] as string).toUpperCase() === historical[key].toUpperCase(),
+    )
+  if (matchesHistorical(LEGACY_DEFAULT_PALETTE) || matchesHistorical(PREVIOUS_DEFAULT_PALETTE)) {
+    return { ...DEFAULT_PALETTE }
+  }
+  const palette: ThemePalette = { ...DEFAULT_PALETTE }
+  for (const key of Object.keys(DEFAULT_PALETTE) as BrandColorKey[]) {
+    const value = input[key]
+    if (typeof value === 'string' && isHexColor(value)) palette[key] = value
+  }
+  return palette
 }

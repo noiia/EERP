@@ -64,7 +64,7 @@ export function DeleteDataButton({
       />
     )
   }
-  if (dataPurgedAt) return <Chip label={t('Data deleted')} />
+  if (dataPurgedAt) return <Chip color="success" label={t('Data deleted')} />
 
   const confirm = () => {
     setError(null)
@@ -94,8 +94,8 @@ export function DeleteDataButton({
       ) : (
         button
       )}
-      <Dialog open={open} onClose={() => setOpen(false)}>
-        <DialogTitle>{t('Delete data')}</DialogTitle>
+      <Dialog open={open} onClose={() => setOpen(false)} aria-labelledby="delete-data-dialog-title">
+        <DialogTitle id="delete-data-dialog-title">{t('Delete data')}</DialogTitle>
         <DialogContent>
           <DialogContentText>
             {t('Delete the data of {module} on {date}?').replace('{module}', displayName).replace('{date}', date)}

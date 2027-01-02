@@ -4,6 +4,9 @@ import { createTheme, ThemeProvider } from '@mui/material/styles'
 import { darken, lighten } from '@mui/material/styles'
 import { Banner, BannerScope, BannerSlot, bannerColors, infoBannerColor, ViewBanner } from './banner'
 import { ErrorAlert } from './error-alert'
+import { buildAppTheme } from './theme'
+import { DEFAULT_PALETTE } from './palette'
+import { erpColors } from './tokens'
 
 const light = createTheme({ palette: { mode: 'light', primary: { main: '#1d4ed8' } } })
 const dark = createTheme({ palette: { mode: 'dark', primary: { main: '#1d4ed8' } } })
@@ -27,6 +30,42 @@ describe('bannerColors', () => {
   it('an explicit color wins over the status', () => {
     expect(bannerColors(light, 'error', '#00ff00')).toEqual({ bg: '#00ff00', fg: light.palette.getContrastText('#00ff00') })
   })
+
+  it('ERP themes use the paired badge backgrounds and foregrounds, in both modes', () => {
+    for (const mode of ['light', 'dark'] as const) {
+      const theme = buildAppTheme(DEFAULT_PALETTE, mode)
+      const roles = erpColors[mode]
+      expect(bannerColors(theme, 'info')).toEqual({ bg: roles['info-bg'], fg: roles.info })
+      expect(bannerColors(theme, 'warning')).toEqual({ bg: roles['warning-bg'], fg: roles.warning })
+      expect(bannerColors(theme, 'error')).toEqual({ bg: roles['error-bg'], fg: roles.error })
+    }
+  })
+
+  it('an explicit color wins over an ERP status pair too', () => {
+    const theme = buildAppTheme(DEFAULT_PALETTE, 'light')
+    expect(bannerColors(theme, 'error', '#00ff00')).toEqual({ bg: '#00ff00', fg: theme.palette.getContrastText('#00ff00') })
+  })
+
+  it('a plain createTheme theme keeps the historical status colors', () => {
+    expect(bannerColors(light, 'warning').bg).toBe(light.palette.warning.main)
+    expect(bannerColors(light, 'error').bg).toBe(light.palette.error.main)
+    expect(bannerColors(light, 'info').bg).toBe(infoBannerColor(light))
+  })
+
+  it('an ERP marker inherited through a nested plain theme does not leak ERP pairs', () => {
+    const inner = createTheme({ palette: { mode: 'light', primary: { main: '#111111' } } })
+    render(
+      <ThemeProvider theme={buildAppTheme(DEFAULT_PALETTE, 'light')}>
+        <ThemeProvider theme={inner}>
+          <Banner status="error">Public</Banner>
+        </ThemeProvider>
+      </ThemeProvider>,
+    )
+    // MUI merges the outer theme into the inner one, so `theme.erp` is present
+    // here; the banner must still use the inner theme's own error color.
+    expect(screen.getByRole('alert')).toHaveStyle({ backgroundColor: inner.palette.error.main })
+    expect(screen.getByRole('alert')).not.toHaveStyle({ backgroundColor: erpColors.light['error-bg'] })
+  })
 })
 
 describe('Banner', () => {
@@ -47,6 +86,19 @@ describe('Banner', () => {
     render(<Banner onClose={onClose}>Hi</Banner>)
     fireEvent.click(screen.getByRole('button', { name: 'Close' }))
     expect(onClose).toHaveBeenCalled()
+  })
+
+  it('uses 12 px padding, a 16 px leading icon and wrapping actions', () => {
+    const { container } = render(
+      <Banner status="error" title="Oops" action={<button>Copy details</button>}>
+        Something failed
+      </Banner>,
+    )
+    const banner = screen.getByRole('alert')
+    expect(banner).toHaveStyle({ padding: '12px', flexWrap: 'wrap' })
+    const icon = container.querySelector('svg')
+    expect(icon).not.toBeNull()
+    expect(icon).toHaveStyle({ width: '16px', height: '16px' })
   })
 
   it('uses the theme it is rendered in', () => {

@@ -15,12 +15,12 @@ export const RegisterSheetView = forwardRef<HTMLDivElement, { rows: RiskRow[]; t
   const cell = { padding: '10px 12px', border: '2px solid #fff', textAlign: 'center' as const, verticalAlign: 'middle' as const }
   const swatch = (c: string) => <span style={{ display: 'inline-block', width: 10, height: 10, background: c, marginRight: 6 }} />
   return (
-    <div ref={ref} data-testid="register-export" style={{ width: 1600, padding: 24, background: '#fff', color: rgb(SHEET_INK), fontFamily: font, fontSize: 14 }}>
+    <div ref={ref} data-testid="register-export" style={{ width: 1600, overflowX: 'auto', padding: 24, background: '#fff', color: rgb(SHEET_INK), fontFamily: font, fontSize: 14 }}>
       <div style={{ fontSize: 18, fontWeight: 700, marginBottom: 12 }}>{title}</div>
       <table style={{ width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed' }}>
         <colgroup>{SHEET_WIDTHS.map((w, i) => <col key={i} style={{ width: `${(w / total) * 100}%` }} />)}</colgroup>
         <thead>
-          <tr>{SHEET_HEADS.map((h) => <th key={h} style={{ ...cell, background: rgb(SHEET_HEADER), color: '#fff', fontWeight: 700 }}>{t(h)}</th>)}</tr>
+          <tr>{SHEET_HEADS.map((h, i) => <th key={h} scope="col" style={{ ...cell, textAlign: i >= 4 ? 'right' : 'center', background: rgb(SHEET_HEADER), color: '#fff', fontWeight: 700 }}>{t(h)}</th>)}</tr>
         </thead>
         <tbody>
           {sheet.rows.map((r) => (
@@ -28,7 +28,7 @@ export const RegisterSheetView = forwardRef<HTMLDivElement, { rows: RiskRow[]; t
               {r.cells.map((v, i) => {
                 const fill = cellFill(r, i)
                 return (
-                  <td key={i} style={{ ...cell, background: fill ? rgb(fill) : undefined, fontWeight: i === 0 || i === 1 || i >= 4 ? 700 : 400, fontSize: i >= 4 ? 16 : 14 }}>{v}</td>
+                  <td key={i} style={{ ...cell, textAlign: i >= 4 ? 'right' : 'center', background: fill ? rgb(fill) : undefined, fontWeight: i === 0 || i === 1 || i >= 4 ? 700 : 400, fontSize: i >= 4 ? 16 : 14 }}>{v}</td>
                 )
               })}
             </tr>

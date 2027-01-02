@@ -39,6 +39,13 @@ describe('FolderPanel', () => {
     await waitFor(() => expect(onLinked).toHaveBeenCalled())
   })
 
+  it('moves focus into the folder picker on its first destination', async () => {
+    render(<FolderPanel teamId="t1" channelId="c1" folderId={null} role="owner" onLinked={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Link a folder' }))
+    const item = await screen.findByText('Contracts')
+    expect(document.activeElement).toBe(item.closest('[role="button"]'))
+  })
+
   it('shows Go’s message when linking fails', async () => {
     linkFolder.mockRejectedValue(new Error('This folder is already linked to another conversation.'))
     render(<FolderPanel teamId="t1" channelId="c1" folderId={null} role="owner" onLinked={() => {}} />)

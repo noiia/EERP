@@ -282,6 +282,9 @@ export function OfficeDialog({
     <Dialog
       open
       fullScreen
+      // The default sm cap (480px, theme paperWidthSm) would shrink the whole
+      // full-screen viewer to phone width; the editor reads the iframe size.
+      maxWidth={false}
       onClose={() => requestClose.current()}
       aria-labelledby={`${hostId}-title`}
     >
@@ -314,13 +317,16 @@ export function OfficeDialog({
               component="a"
               href={url}
               onClick={download}
+              aria-label={t('Download')}
               aria-busy={preparing}
               startIcon={
                 preparing ? <CircularProgress size={14} /> : <FontAwesomeIcon icon={faArrowDown} />
               }
-              sx={{ display: { xs: 'none', sm: 'inline-flex' } }}
+              sx={{ minHeight: 44, minWidth: 44, px: { xs: 1.5, sm: 2 } }}
             >
-              {t('Download')}
+              <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>
+                {t('Download')}
+              </Box>
             </Button>
             <IconButton aria-label={t('Close')} onClick={() => requestClose.current()}>
               <FontAwesomeIcon icon={faXmark} />
@@ -341,7 +347,13 @@ export function OfficeDialog({
           </ViewBanner>
           <Box
             ref={host}
-            sx={{ flex: 1, minHeight: 0, position: 'relative', bgcolor: 'background.default' }}
+            sx={{
+              flex: 1,
+              width: '100%',
+              minHeight: 0,
+              position: 'relative',
+              bgcolor: 'background.default',
+            }}
           >
             {loading && (
               <Stack

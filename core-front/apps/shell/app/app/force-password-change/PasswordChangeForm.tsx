@@ -4,14 +4,18 @@ import { useRouter } from 'next/navigation'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import Container from '@mui/material/Container'
+import IconButton from '@mui/material/IconButton'
+import InputAdornment from '@mui/material/InputAdornment'
 import Stack from '@mui/material/Stack'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
 import { changeMyPassword, type SelfUserProfile } from '@/lib/force-password-change'
 import { authBffUrl } from '@/lib/auth-url'
 import {
+  byPrefixAndName,
   erpPath,
   failedPasswordRules,
+  FontAwesomeIcon,
   PasswordRules,
   PasswordStrengthBar,
   usePasswordPolicy,
@@ -23,7 +27,9 @@ export default function PasswordChangeForm({ profile }: { profile: SelfUserProfi
   const router = useRouter()
   const [email, setEmail] = useState(profile?.email ?? '')
   const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
   const [confirm, setConfirm] = useState('')
+  const [showConfirm, setShowConfirm] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
   // The workspace rules (#114); the default ones until the policy loads.
@@ -67,7 +73,7 @@ export default function PasswordChangeForm({ profile }: { profile: SelfUserProfi
   }
 
   return (
-    <Container maxWidth="xs" sx={{ py: 8 }}>
+    <Container maxWidth={false} sx={{ maxWidth: 440, width: '100%', mx: 'auto', px: { xs: 1.5, sm: 2 }, py: 8 }}>
       <Box component="form" onSubmit={onSubmit}>
         <Stack spacing={2}>
           <Typography variant="h5" component="h1">
@@ -91,16 +97,39 @@ export default function PasswordChangeForm({ profile }: { profile: SelfUserProfi
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             disabled={!profile}
+            slotProps={{ inputLabel: { shrink: true } }}
           />
           <TextField
             id="force-password-change-new"
             label="New password"
-            type="password"
+            type={showPassword ? 'text' : 'password'}
             autoComplete="new-password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             required
             disabled={!profile}
+            slotProps={{
+              inputLabel: { shrink: true },
+              input: {
+                endAdornment: (
+                  <InputAdornment position="end">
+                    <IconButton
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      aria-pressed={showPassword}
+                      onClick={() => setShowPassword((v) => !v)}
+                      disabled={!profile}
+                      edge="end"
+                      size="small"
+                    >
+                      <FontAwesomeIcon
+                        icon={byPrefixAndName.fas[showPassword ? 'eye-slash' : 'eye']}
+                        size="sm"
+                      />
+                    </IconButton>
+                  </InputAdornment>
+                ),
+              },
+            }}
           />
           {password !== '' && (
             <>
@@ -111,14 +140,36 @@ export default function PasswordChangeForm({ profile }: { profile: SelfUserProfi
           <TextField
             id="force-password-change-confirm"
             label="Confirm new password"
-            type="password"
+            type={showConfirm ? 'text' : 'password'}
             autoComplete="new-password"
             value={confirm}
             onChange={(e) => setConfirm(e.target.value)}
             required
             disabled={!profile}
+            slotProps={{
+              inputLabel: { shrink: true },
+              input: {
+                endAdornment: (
+                  <InputAdornment position="end">
+                    <IconButton
+                      aria-label={showConfirm ? 'Hide password' : 'Show password'}
+                      aria-pressed={showConfirm}
+                      onClick={() => setShowConfirm((v) => !v)}
+                      disabled={!profile}
+                      edge="end"
+                      size="small"
+                    >
+                      <FontAwesomeIcon
+                        icon={byPrefixAndName.fas[showConfirm ? 'eye-slash' : 'eye']}
+                        size="sm"
+                      />
+                    </IconButton>
+                  </InputAdornment>
+                ),
+              },
+            }}
           />
-          <Button type="submit" variant="contained" disabled={pending || !profile}>
+          <Button type="submit" variant="contained" disabled={pending || !profile} fullWidth>
             {pending ? 'Saving…' : 'Save and continue'}
           </Button>
         </Stack>

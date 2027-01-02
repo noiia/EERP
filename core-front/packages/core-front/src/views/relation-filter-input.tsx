@@ -43,7 +43,7 @@ export function RelationFilterInput({
   const common = {
     size: 'small' as const,
     options,
-    sx: { minWidth: 160, flex: 1 },
+    sx: { minWidth: 0, flex: '1 1 auto' },
     filterOptions: (o: Option[]) => o, // the server already searched
     getOptionLabel: (o: Option) => o.label,
     isOptionEqualToValue: (a: Option, b: Option) => a.id === b.id,

@@ -108,6 +108,20 @@ describe('TranslationSettings', () => {
     })
   })
 
+  it('renders bare content (the route owns the 720px column)', () => {
+    render(<TranslationSettings />)
+    expect(
+      screen.getByRole('heading', { name: 'Translations' }).closest('.MuiContainer-root'),
+    ).toBeNull()
+  })
+
+  it('gives Add and Remove a 44px touch target', () => {
+    render(<TranslationSettings canEditDefault />)
+    expect(screen.getByRole('button', { name: 'Add fr' })).toHaveStyle({ minHeight: '44px' })
+    fireEvent.click(screen.getByRole('button', { name: 'Add fr' }))
+    expect(screen.getByRole('button', { name: 'Remove fr' })).toHaveStyle({ minHeight: '44px' })
+  })
+
   it('shows an empty state when no module ships translations', () => {
     translationRegistry.clear()
     render(<TranslationSettings />)
@@ -204,6 +218,62 @@ describe('TranslationSettings', () => {
       const listbox = within(screen.getByRole('listbox'))
       // 'es' ships no catalog — offered anyway so a new translation can start blank.
       expect(listbox.getByText(/español \(es\)/)).toBeInTheDocument()
+    })
+  })
+
+  describe('select popups', () => {
+    // jsdom reports clientWidth 0; give the display element a field width so
+    // the onOpen measurement can pin the menu paper to it.
+    let clientWidthDescriptor: PropertyDescriptor | undefined
+    beforeEach(() => {
+      clientWidthDescriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth')
+      Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+        configurable: true,
+        get: () => 305,
+      })
+    })
+    afterEach(() => {
+      if (clientWidthDescriptor) {
+        Object.defineProperty(HTMLElement.prototype, 'clientWidth', clientWidthDescriptor)
+      } else {
+        delete (HTMLElement.prototype as { clientWidth?: unknown }).clientWidth
+      }
+    })
+
+    function openMenuPaper(label: string) {
+      fireEvent.mouseDown(screen.getByLabelText(label))
+      const listbox = screen.getByRole('listbox')
+      const paper = listbox.closest('.MuiPaper-root')
+      expect(paper).not.toBeNull()
+      return paper as HTMLElement
+    }
+
+    it('pins the Modules multi-select popup to the field width', () => {
+      render(<TranslationSettings />)
+      const paper = openMenuPaper('Modules')
+      expect(paper.style.width).toBe('305px')
+      expect(paper.style.maxWidth).toBe('305px')
+      // Multi-select behavior is unchanged: toggling an option updates the value.
+      fireEvent.click(within(screen.getByRole('listbox')).getByText('shell'))
+      const modulesSelect = document
+        .getElementById('export-modules-label')
+        ?.closest('.MuiFormControl-root')
+        ?.querySelector('.MuiSelect-select')
+      expect(modulesSelect).not.toHaveTextContent('shell')
+    })
+
+    it('pins the Target language popup to the field width', () => {
+      render(<TranslationSettings />)
+      const paper = openMenuPaper('Target language')
+      expect(paper.style.width).toBe('305px')
+      expect(paper.style.maxWidth).toBe('305px')
+    })
+
+    it('pins the Default language popup to the field width', () => {
+      render(<TranslationSettings canEditDefault />)
+      const paper = openMenuPaper('Default language')
+      expect(paper.style.width).toBe('305px')
+      expect(paper.style.maxWidth).toBe('305px')
     })
   })
 })

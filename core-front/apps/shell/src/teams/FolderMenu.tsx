@@ -11,7 +11,8 @@ import Menu from '@mui/material/Menu'
 import MenuItem from '@mui/material/MenuItem'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
-import { T, useSessionStore, useT } from '@eerp/core-front'
+import { faEllipsisVertical } from '@fortawesome/free-solid-svg-icons'
+import { FontAwesomeIcon, T, useSessionStore, useT } from '@eerp/core-front'
 import { createFolder, deleteFolder, folderDownloadUrl, updateFolder, type Channel, type Folder, type Member, type Role } from './client'
 import { AccessDialog } from './AccessDialog'
 import { FolderPicker } from './FolderPicker'
@@ -55,14 +56,16 @@ export function FolderMenu({ teamId, folder, role, channels, members, onChanged,
 
   return (
     <>
-      <IconButton size="small" aria-label={`${t('Folder options')} ${folder.name}`} onClick={(e) => setAnchor(e.currentTarget)}>⋮</IconButton>
+      <IconButton size="small" sx={{ width: 44, height: 44 }} aria-label={`${t('Folder options')} ${folder.name}`} onClick={(e) => setAnchor(e.currentTarget)}>
+        <FontAwesomeIcon icon={faEllipsisVertical} aria-hidden />
+      </IconButton>
       <Menu anchorEl={anchor} open={!!anchor} onClose={() => setAnchor(null)}>
-        {canWrite && <MenuItem onClick={() => open('newFolder')}><T text="New subfolder" /></MenuItem>}
-        <MenuItem component="a" href={folderDownloadUrl(teamId, folder.id)} download onClick={() => setAnchor(null)}><T text="Download" /></MenuItem>
-        {canEdit && <MenuItem onClick={() => open('rename', folder.name)}><T text="Rename" /></MenuItem>}
-        {canEdit && <MenuItem onClick={() => open('move')}><T text="Move" /></MenuItem>}
-        {linked && <MenuItem onClick={() => open('access')}><T text="Manage access" /></MenuItem>}
-        {canEdit && <MenuItem onClick={() => open('delete')} sx={{ color: 'error.main' }}><T text="Delete" /></MenuItem>}
+        {canWrite && <MenuItem sx={{ minHeight: 36, px: 1.5 }} onClick={() => open('newFolder')}><T text="New subfolder" /></MenuItem>}
+        <MenuItem sx={{ minHeight: 36, px: 1.5 }} component="a" href={folderDownloadUrl(teamId, folder.id)} download onClick={() => setAnchor(null)}><T text="Download" /></MenuItem>
+        {canEdit && <MenuItem sx={{ minHeight: 36, px: 1.5 }} onClick={() => open('rename', folder.name)}><T text="Rename" /></MenuItem>}
+        {canEdit && <MenuItem sx={{ minHeight: 36, px: 1.5 }} onClick={() => open('move')}><T text="Move" /></MenuItem>}
+        {linked && <MenuItem sx={{ minHeight: 36, px: 1.5 }} onClick={() => open('access')}><T text="Manage access" /></MenuItem>}
+        {canEdit && <MenuItem onClick={() => open('delete')} sx={{ minHeight: 36, px: 1.5, color: 'error.main' }}><T text="Delete" /></MenuItem>}
       </Menu>
 
       <Dialog open={dlg === 'newFolder' || dlg === 'rename'} onClose={() => setDlg(null)} fullWidth maxWidth="xs">

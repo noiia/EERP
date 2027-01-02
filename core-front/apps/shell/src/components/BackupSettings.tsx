@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import Autocomplete from '@mui/material/Autocomplete'
 import Button from '@mui/material/Button'
+import CircularProgress from '@mui/material/CircularProgress'
 import Checkbox from '@mui/material/Checkbox'
 import Chip from '@mui/material/Chip'
 import FormControlLabel from '@mui/material/FormControlLabel'
@@ -180,7 +181,7 @@ export default function BackupSettings() {
   // sight of these buttons.
   return (
     <BannerScope>
-      <Stack spacing={2}>
+      <Stack spacing={2.5}>
         <BannerSlot />
         <ViewBanner status="error" open={Boolean(error)}>
           {error}
@@ -189,9 +190,9 @@ export default function BackupSettings() {
           {notice}
         </ViewBanner>
 
-        <Typography variant="body2" color="text.secondary">
+        <Typography variant="body2" color="text.secondary" sx={{ minWidth: 0, overflowWrap: 'anywhere' }}>
           {t('Each run writes one restorable zip per database (S3 files included) into')}{' '}
-          <code>{status.backup_dir}</code>.{' '}
+          <code style={{ overflowWrap: 'anywhere' }}>{status.backup_dir}</code>.{' '}
           {t(
             'Point Backrest at that folder, mounted read-only: its snapshots are separate from these runs.',
           )}
@@ -201,16 +202,16 @@ export default function BackupSettings() {
           <Typography variant="body2">
             {t('Scheduler')}: <strong>{draft.enabled ? t('Enabled') : t('Disabled')}</strong>
           </Typography>
-          <Typography variant="body2">
+          <Typography variant="body2" sx={{ fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>
             {t('Next run')}: {when(status.next_run)}
           </Typography>
-          <Typography variant="body2">
+          <Typography variant="body2" sx={{ fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>
             {t('Last success')}: {when(status.last_success)}
           </Typography>
-          <Typography variant="body2">
+          <Typography variant="body2" sx={{ fontVariantNumeric: 'tabular-nums', overflowWrap: 'anywhere' }}>
             {t('Last failure')}: {when(status.last_failure?.at)}
           </Typography>
-          <Typography variant="body2">
+          <Typography variant="body2" sx={{ fontVariantNumeric: 'tabular-nums' }}>
             {t('Local backups')}: {status.local_count} ({formatBytes(status.local_bytes)})
           </Typography>
         </Stack>
@@ -224,6 +225,7 @@ export default function BackupSettings() {
         )}
 
         <FormControlLabel
+          sx={{ ml: 0 }}
           control={
             <Checkbox
               checked={draft.enabled}
@@ -238,6 +240,7 @@ export default function BackupSettings() {
           {databases.map((db) => (
             <FormControlLabel
               key={db}
+              sx={{ ml: 0 }}
               label={db}
               control={
                 <Checkbox
@@ -254,6 +257,7 @@ export default function BackupSettings() {
             />
           ))}
           <FormControlLabel
+            sx={{ ml: 0 }}
             control={
               <Checkbox
                 checked={draft.include_s3}
@@ -355,13 +359,14 @@ export default function BackupSettings() {
             {t('Run now')}
           </Button>
           {running && (
-            <Button variant="outlined" color="warning" onClick={cancel}>
+            <Button variant="outlined" color="warning" onClick={cancel} disabled={busy}>
               {t('Cancel backup')}
             </Button>
           )}
-          <Button variant="text" onClick={cleanup} disabled={busy}>
+          <Button variant="text" color="error" onClick={cleanup} disabled={busy}>
             {t('Clean up now')}
           </Button>
+          {busy && <CircularProgress size={16} />}
         </Stack>
 
         <TableContainer sx={{ overflowX: 'auto' }}>
@@ -371,10 +376,10 @@ export default function BackupSettings() {
                 <TableCell>{t('ID')}</TableCell>
                 <TableCell>{t('Started')}</TableCell>
                 <TableCell>{t('Ended')}</TableCell>
-                <TableCell>{t('Duration')}</TableCell>
+                <TableCell align="right">{t('Duration')}</TableCell>
                 <TableCell>{t('Status')}</TableCell>
                 <TableCell>{t('Databases')}</TableCell>
-                <TableCell>{t('Size')}</TableCell>
+                <TableCell align="right">{t('Size')}</TableCell>
                 <TableCell>{t('Details')}</TableCell>
               </TableRow>
             </TableHead>
@@ -386,10 +391,10 @@ export default function BackupSettings() {
               )}
               {runs.map((r) => (
                 <TableRow key={`${r.id}-${r.started_at}`}>
-                  <TableCell sx={{ whiteSpace: 'nowrap' }}>{r.id}</TableCell>
-                  <TableCell sx={{ whiteSpace: 'nowrap' }}>{when(r.started_at)}</TableCell>
-                  <TableCell sx={{ whiteSpace: 'nowrap' }}>{when(r.finished_at)}</TableCell>
-                  <TableCell sx={{ whiteSpace: 'nowrap' }}>
+                  <TableCell sx={{ whiteSpace: 'nowrap', overflowWrap: 'anywhere', fontVariantNumeric: 'tabular-nums' }}>{r.id}</TableCell>
+                  <TableCell sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{when(r.started_at)}</TableCell>
+                  <TableCell sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{when(r.finished_at)}</TableCell>
+                  <TableCell align="right" sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>
                     {duration(r.started_at, r.finished_at)}
                   </TableCell>
                   <TableCell>
@@ -399,9 +404,9 @@ export default function BackupSettings() {
                       label={t(STATUS_LABEL[r.status])}
                     />
                   </TableCell>
-                  <TableCell>{(r.databases ?? []).map((d) => d.name).join(', ') || '—'}</TableCell>
-                  <TableCell sx={{ whiteSpace: 'nowrap' }}>{formatBytes(r.total_bytes)}</TableCell>
-                  <TableCell>
+                  <TableCell sx={{ overflowWrap: 'anywhere' }}>{(r.databases ?? []).map((d) => d.name).join(', ') || '—'}</TableCell>
+                  <TableCell align="right" sx={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums' }}>{formatBytes(r.total_bytes)}</TableCell>
+                  <TableCell sx={{ overflowWrap: 'anywhere' }}>
                     {[r.error, ...(r.warnings ?? [])].filter(Boolean).join(' · ') || '—'}
                   </TableCell>
                 </TableRow>

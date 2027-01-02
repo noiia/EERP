@@ -67,6 +67,14 @@ describe('Till', () => {
   }
   const basket = [{ product: boot.products[0]!, variant: null, quantity: 2 }]
 
+  it('renders a till-shaped skeleton while loading instead of a bare progressbar', () => {
+    render(<Till marketId="m1" client={client as unknown as PosClient} openStore={() => new Promise(() => {})} />)
+    const status = screen.getByRole('status', { name: 'Loading' })
+    expect(status).toHaveAttribute('aria-busy', 'true')
+    expect(status.querySelectorAll('.MuiSkeleton-root').length).toBeGreaterThanOrEqual(10)
+    expect(screen.queryByRole('progressbar')).toBeNull()
+  })
+
   it('shows a refused sync as a persistent banner while sales keep working', async () => {
     await store.openSession({ id: 's1', market_id: 'm1', opened_at: 'x', opening_float: 0 })
     client.sync.mockRejectedValue(new PosApiError('number 3, expected 1', 409, 'CHAIN_ERROR'))
@@ -75,6 +83,31 @@ describe('Till', () => {
     await unlock()
     expect(await screen.findByRole('button', { name: 'New collection' })).toBeInTheDocument()
     expect(screen.getByText(/Sync refused:/)).toBeInTheDocument()
+    // Device, connectivity and pending sync are text, not colour or a bare number.
+    expect(screen.getByText('T07')).toBeInTheDocument()
+    expect(screen.getByText('Online')).toBeInTheDocument()
+    expect(screen.getByText('Not sent yet: 1')).toBeInTheDocument()
+  })
+
+  it('names the connectivity state in text when offline', async () => {
+    await lockedOffline()
+    await unlock()
+    expect(await screen.findByRole('button', { name: 'New collection' })).toBeInTheDocument()
+    Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false })
+    act(() => { window.dispatchEvent(new Event('offline')) })
+    expect(await screen.findByText('Offline')).toBeInTheDocument()
+    expect(screen.getByRole('status', { name: 'Offline' })).toBeInTheDocument()
+  })
+
+  it('keeps till dialogs above the till layer', async () => {
+    await lockedOffline()
+    await unlock()
+    fireEvent.click(await screen.findByRole('button', { name: 'New collection' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Open a session' })
+    let modal: HTMLElement | null = dialog
+    while (modal && getComputedStyle(modal).position !== 'fixed') modal = modal.parentElement
+    expect(modal).not.toBeNull()
+    expect(Number(getComputedStyle(modal!).zIndex)).toBeGreaterThan(1301)
   })
 
   it('resumes this market\'s interrupted card sale: basket restored, straight to Payment', async () => {

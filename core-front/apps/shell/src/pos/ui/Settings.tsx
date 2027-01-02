@@ -173,7 +173,7 @@ export function Settings({ store, boot, device, online, onBoot, onBack, onLeave,
           <Typography>{boot.market.reader_id ? `${t('Reader')}: ${boot.market.reader_id}` : t('No reader paired')}</Typography>
           {canPair && (online ? (
             <Stack direction="row" spacing={1}>
-              <TextField label={t('Pairing code')} value={code} onChange={(e) => setCode(e.target.value)} />
+              <TextField label={t('Pairing code')} value={code} onChange={(e) => setCode(e.target.value)} sx={{ '& .MuiOutlinedInput-root': { minHeight: TOUCH } }} />
               <Button variant="contained" sx={{ minHeight: TOUCH }} disabled={!code.trim()} onClick={() => void pair()}><T text="Pair" /></Button>
             </Stack>
           ) : <Typography color="text.secondary"><T text="Connect to pair a reader" /></Typography>)}

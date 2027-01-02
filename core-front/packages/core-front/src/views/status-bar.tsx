@@ -52,7 +52,9 @@ export function StatusBar({ field, value, steps, onSelect, disabled }: StatusBar
       sx={{ display: 'flex', alignItems: 'center', gap: 0.5, ml: 'auto' }}
     >
       {items.map((option, i) => {
-        const done = currentIndex >= 0 && i < currentIndex
+        // Steps before the current one are not "done": order alone never
+        // implies completion (DESIGN.md). Only the current step is
+        // emphasized; every other step stays quiet.
         const isCurrent = i === currentIndex
         const clickable = onSelect && !isCurrent
         return (
@@ -60,8 +62,8 @@ export function StatusBar({ field, value, steps, onSelect, disabled }: StatusBar
             key={option}
             sx={{
               // Below layout.mobileBreakpoint, only the CURRENT step earns
-              // screen space — the rest (done/upcoming) hide entirely rather
-              // than crowd a narrow toolbar; at/above it every step shows.
+              // screen space — the rest hide entirely rather than crowd a
+              // narrow toolbar; at/above it every step shows.
               display: isCurrent ? 'flex' : 'none',
               [mobileMediaQuery]: { display: 'flex' },
               alignItems: 'center',
@@ -83,9 +85,9 @@ export function StatusBar({ field, value, steps, onSelect, disabled }: StatusBar
             <Chip
               size="small"
               label={t(option)}
-              color={isCurrent ? 'primary' : done ? 'success' : 'default'}
-              variant={isCurrent || done ? 'filled' : 'outlined'}
-              icon={done ? <FontAwesomeIcon icon={byPrefixAndName.fas['check']} size="xs" /> : undefined}
+              color={isCurrent ? 'primary' : 'default'}
+              variant={isCurrent ? 'filled' : 'outlined'}
+              sx={isCurrent ? { fontWeight: 700 } : undefined}
               aria-current={isCurrent ? 'step' : undefined}
               aria-haspopup={onSelect && isCurrent ? 'menu' : undefined}
               onClick={

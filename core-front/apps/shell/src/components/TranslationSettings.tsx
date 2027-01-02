@@ -1,11 +1,10 @@
 'use client'
-import { useState } from 'react'
+import { useState, type SyntheticEvent } from 'react'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import Card from '@mui/material/Card'
 import Checkbox from '@mui/material/Checkbox'
 import Chip from '@mui/material/Chip'
-import Container from '@mui/material/Container'
 import Divider from '@mui/material/Divider'
 import FormControl from '@mui/material/FormControl'
 import InputLabel from '@mui/material/InputLabel'
@@ -46,6 +45,32 @@ const SOURCE_VALUE = 'source'
  */
 const EXPORT_LOCALE_SUGGESTIONS = ['de', 'en', 'es', 'fr', 'it', 'ja', 'nl', 'pl', 'pt', 'zh']
 
+/**
+ * Constrain a Select's popup to its field width. MUI sizes the menu paper
+ * from its content (guaranteeing only a minWidth), so a long multi-select
+ * value can make the menu spill far past the field. Measuring the display
+ * element on open and pinning the paper to that width keeps the menu inside
+ * the field at every viewport while leaving selection behavior untouched.
+ */
+function useFieldWidthMenuProps() {
+  const [fieldWidth, setFieldWidth] = useState<number | undefined>(undefined)
+  return {
+    onOpen: (event: SyntheticEvent) => {
+      const width = (event.currentTarget as HTMLElement).clientWidth
+      if (width > 0) setFieldWidth(width)
+    },
+    onClose: () => setFieldWidth(undefined),
+    MenuProps: {
+      slotProps: {
+        paper: {
+          sx: { maxWidth: '100%' },
+          ...(fieldWidth ? { style: { width: fieldWidth, maxWidth: fieldWidth } } : {}),
+        },
+      },
+    },
+  }
+}
+
 /** Trigger a browser download of a generated text file. */
 function downloadTextFile(filename: string, text: string) {
   const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }))
@@ -63,7 +88,9 @@ function LocaleRow({ info, enabled }: { info: LocaleInfo; enabled: boolean }) {
   const addLocale = useI18nStore((s) => s.addLocale)
   const removeLocale = useI18nStore((s) => s.removeLocale)
   const coverage =
-    info.total > 0 ? `${info.translated} / ${info.total} ${t('strings')}` : `${info.translated} ${t('strings')}`
+    info.total > 0
+      ? `${info.translated} / ${info.total} ${t('strings')}`
+      : `${info.translated} ${t('strings')}`
 
   return (
     <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap', py: 1.5 }}>
@@ -73,14 +100,14 @@ function LocaleRow({ info, enabled }: { info: LocaleInfo; enabled: boolean }) {
           <Chip label={info.locale} size="small" variant="outlined" />
         </Stack>
         <Typography variant="body2" color="text.secondary">
-          {coverage} · {t('from')}{' '}
-          {info.modules.join(', ')}
+          {coverage} · {t('from')} {info.modules.join(', ')}
         </Typography>
       </Box>
       {enabled ? (
         <Button
           variant="outlined"
           color="inherit"
+          sx={{ minHeight: 44 }}
           onClick={() => removeLocale(info.locale)}
           aria-label={`Remove ${info.locale}`}
         >
@@ -89,6 +116,7 @@ function LocaleRow({ info, enabled }: { info: LocaleInfo; enabled: boolean }) {
       ) : (
         <Button
           variant="contained"
+          sx={{ minHeight: 44 }}
           onClick={() => addLocale(info.locale)}
           aria-label={`Add ${info.locale}`}
         >
@@ -118,6 +146,8 @@ function ExportSection() {
     .filter((module) => translationRegistry.moduleKeys(module).length > 0)
   const [selectedModules, setSelectedModules] = useState(exportableModules)
   const [target, setTarget] = useState(activeLocale ?? discovered[0] ?? 'fr')
+  const modulesMenu = useFieldWidthMenuProps()
+  const targetMenu = useFieldWidthMenuProps()
 
   function onExport() {
     for (const module of selectedModules) {
@@ -139,10 +169,11 @@ function ExportSection() {
         </Typography>
       </Stack>
       <Box sx={{ display: 'flex', gap: 2, alignItems: 'center', flexWrap: 'wrap' }}>
-        <FormControl sx={{ minWidth: 220 }}>
+        <FormControl sx={{ flex: '1 1 220px', minWidth: 0 }}>
           <InputLabel id="export-modules-label">{t('Modules')}</InputLabel>
           <Select
             multiple
+            {...modulesMenu}
             labelId="export-modules-label"
             label={t('Modules')}
             value={selectedModules}
@@ -160,9 +191,10 @@ function ExportSection() {
             ))}
           </Select>
         </FormControl>
-        <FormControl sx={{ minWidth: 220 }}>
+        <FormControl sx={{ flex: '1 1 220px', minWidth: 0 }}>
           <InputLabel id="export-language-label">{t('Target language')}</InputLabel>
           <Select
+            {...targetMenu}
             labelId="export-language-label"
             label={t('Target language')}
             value={target}
@@ -175,7 +207,12 @@ function ExportSection() {
             ))}
           </Select>
         </FormControl>
-        <Button variant="contained" onClick={onExport} disabled={selectedModules.length === 0}>
+        <Button
+          variant="contained"
+          sx={{ minHeight: 44 }}
+          onClick={onExport}
+          disabled={selectedModules.length === 0}
+        >
           {t('Export')}
         </Button>
       </Box>
@@ -212,6 +249,7 @@ function DefaultLanguageSection({
   const [saved, setSaved] = useState(defaultLocale ?? null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const defaultLanguageMenu = useFieldWidthMenuProps()
 
   const pool = translationRegistry.locales()
   const selectValue = pool.some((info) => info.locale === saved) ? (saved as string) : SOURCE_VALUE
@@ -242,6 +280,7 @@ function DefaultLanguageSection({
       <FormControl sx={{ maxWidth: 320 }} disabled={!canEditDefault || saving}>
         <InputLabel id="default-language-label">{t('Default language')}</InputLabel>
         <Select
+          {...defaultLanguageMenu}
           labelId="default-language-label"
           label={t('Default language')}
           value={selectValue}
@@ -257,10 +296,10 @@ function DefaultLanguageSection({
       </FormControl>
       <Typography variant="body2" color="text.secondary">
         {canEditDefault
-          ? t(
-              'The interface language for every user who has not picked one in Settings → Account.',
-            )
-          : t('Changing the workspace default language requires the settings:i18n:write permission.')}
+          ? t('The interface language for every user who has not picked one in Settings → Account.')
+          : t(
+              'Changing the workspace default language requires the settings:i18n:write permission.',
+            )}
       </Typography>
       {error && <ViewBanner status="error">{error}</ViewBanner>}
     </Stack>
@@ -280,62 +319,60 @@ export default function TranslationSettings({
   const available = translationRegistry.locales()
 
   return (
-    <Container maxWidth="md" sx={{ py: 6 }}>
-      <Stack spacing={3}>
-        <Stack spacing={1}>
-          <Typography variant="h4" component="h1">
-            {t('Translations')}
-          </Typography>
-          <Typography color="text.secondary">
-            {t(
-              'Choose the workspace default language and manage the translations installed modules provide.',
-            )}
-          </Typography>
-        </Stack>
-
-        <DefaultLanguageSection
-          preferredLocale={preferredLocale}
-          defaultLocale={defaultLocale}
-          canEditDefault={canEditDefault}
-        />
-
-        <Divider />
-
-        <Stack spacing={1}>
-          <Typography variant="h6" component="h2">
-            {t('Available translations')}
-          </Typography>
-          <Typography variant="body2" color="text.secondary">
-            {t(
-              'Discovered from the i18n folder of each module (.po files, one per language). Add a translation to offer it as a display language in Settings → Account.',
-            )}
-          </Typography>
-        </Stack>
-
-        {available.length === 0 ? (
-          <Card variant="outlined" sx={{ p: 3 }}>
-            <Typography color="text.secondary">
-              {t('No translations found. Modules ship them as i18n/<locale>.po files.')}
-            </Typography>
-          </Card>
-        ) : (
-          <Card variant="outlined" sx={{ px: 2 }}>
-            <Stack divider={<Divider />}>
-              {available.map((info) => (
-                <LocaleRow
-                  key={info.locale}
-                  info={info}
-                  enabled={enabledLocales.includes(info.locale)}
-                />
-              ))}
-            </Stack>
-          </Card>
-        )}
-
-        <Divider />
-
-        <ExportSection />
+    <Stack spacing={3}>
+      <Stack spacing={1}>
+        <Typography variant="h4" component="h1">
+          {t('Translations')}
+        </Typography>
+        <Typography color="text.secondary">
+          {t(
+            'Choose the workspace default language and manage the translations installed modules provide.',
+          )}
+        </Typography>
       </Stack>
-    </Container>
+
+      <DefaultLanguageSection
+        preferredLocale={preferredLocale}
+        defaultLocale={defaultLocale}
+        canEditDefault={canEditDefault}
+      />
+
+      <Divider />
+
+      <Stack spacing={1}>
+        <Typography variant="h6" component="h2">
+          {t('Available translations')}
+        </Typography>
+        <Typography variant="body2" color="text.secondary">
+          {t(
+            'Discovered from the i18n folder of each module (.po files, one per language). Add a translation to offer it as a display language in Settings → Account.',
+          )}
+        </Typography>
+      </Stack>
+
+      {available.length === 0 ? (
+        <Card variant="outlined" sx={{ p: 3 }}>
+          <Typography color="text.secondary">
+            {t('No translations found. Modules ship them as i18n/<locale>.po files.')}
+          </Typography>
+        </Card>
+      ) : (
+        <Card variant="outlined" sx={{ px: 2 }}>
+          <Stack divider={<Divider />}>
+            {available.map((info) => (
+              <LocaleRow
+                key={info.locale}
+                info={info}
+                enabled={enabledLocales.includes(info.locale)}
+              />
+            ))}
+          </Stack>
+        </Card>
+      )}
+
+      <Divider />
+
+      <ExportSection />
+    </Stack>
   )
 }

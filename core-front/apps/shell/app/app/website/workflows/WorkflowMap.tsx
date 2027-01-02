@@ -122,10 +122,18 @@ export function WorkflowMap({ pages: initial, positions: savedPositions = {}, ca
           borderColor: levelColor(theme, level, system ? theme.palette.divider : theme.palette.primary.main),
           borderWidth: level || focus.nodeId === n.id ? 2 : 1,
           borderStyle: n.missing || system ? 'dashed' : 'solid',
-          background: theme.palette.background.paper,
-          color: theme.palette.text.primary,
+          // Selection fills with the selected tint; focus gets the blue outline
+          // (theme.erp.focus), never a primary shadow, so the two stay distinct.
+          background: focus.nodeId === n.id ? (theme.erp?.selected ?? theme.palette.action.selected) : theme.palette.background.paper,
+          color: focus.nodeId === n.id ? (theme.erp?.['on-selected'] ?? theme.palette.text.primary) : theme.palette.text.primary,
           cursor: n.pageId ? 'pointer' : 'default',
-          boxShadow: focus.nodeId === n.id ? `0 0 0 3px ${theme.palette.primary.main}` : undefined,
+          outline: focus.nodeId === n.id ? `2px solid ${theme.erp?.focus ?? theme.palette.primary.main}` : undefined,
+          outlineOffset: focus.nodeId === n.id ? 2 : undefined,
+          padding: 12,
+          borderRadius: 6,
+          minWidth: 160,
+          maxWidth: 280,
+          boxSizing: 'border-box',
         },
       }
     })
@@ -148,9 +156,12 @@ export function WorkflowMap({ pages: initial, positions: savedPositions = {}, ca
       reconnectable: canEdit && !gate ? 'target' : false,
       deletable: canEdit && removable(e.key),
       markerEnd: { type: MarkerType.ArrowClosed, color: stroke },
-      style: { stroke, strokeWidth: selected ? 3 : level ? 2 : 1.25 },
-      labelStyle: { fill: theme.palette.text.primary },
+      // Dash pattern carries the problem level too, so colour is never the only cue.
+      style: { stroke, strokeWidth: selected ? 3 : level ? 2 : 1.25, strokeDasharray: level === 'error' ? '2 3' : level === 'warning' ? '6 4' : undefined },
+      labelStyle: { fill: theme.palette.text.primary, fontSize: 12 },
       labelBgStyle: { fill: theme.palette.background.paper },
+      labelBgPadding: [4, 6],
+      labelBgBorderRadius: 4,
     }
   }), [wf, levels, focus.edgeId, moved, theme, t, labelSpots])
 
@@ -300,13 +311,13 @@ export function WorkflowMap({ pages: initial, positions: savedPositions = {}, ca
           {(showRemove || showArrange) && (
             <Stack direction="row" spacing={1} sx={{ position: 'absolute', top: 8, right: 8, zIndex: 5, flexWrap: 'wrap', justifyContent: 'flex-end', gap: 1, maxWidth: 'calc(100% - 16px)' }}>
               {showRemove && focusedEdge && (
-                <Button color="error" variant="outlined" size="small" onClick={() => setRemoving(focusedEdge)}
-                  startIcon={<FontAwesomeIcon icon={byPrefixAndName.fas.trash} />} sx={{ bgcolor: 'background.paper', '&:hover': { bgcolor: 'background.paper' } }}>
+                <Button color="error" variant="outlined" onClick={() => setRemoving(focusedEdge)}
+                  startIcon={<FontAwesomeIcon icon={byPrefixAndName.fas.trash} />} sx={{ bgcolor: 'background.paper', minHeight: 36, '@media (pointer: coarse)': { minHeight: 44 }, '&:hover': { bgcolor: 'background.paper' } }}>
                   {t('Remove link')}
                 </Button>
               )}
               {showArrange && (
-                <Button variant="outlined" size="small" onClick={() => void arrangeAutomatically()} sx={{ bgcolor: 'background.paper', '&:hover': { bgcolor: 'background.paper' } }}>
+                <Button variant="outlined" onClick={() => void arrangeAutomatically()} sx={{ bgcolor: 'background.paper', minHeight: 36, '@media (pointer: coarse)': { minHeight: 44 }, '&:hover': { bgcolor: 'background.paper' } }}>
                   {t('Arrange automatically')}
                 </Button>
               )}
@@ -369,7 +380,7 @@ function NodeLabel({ node }: { node: WfNode }) {
   const t = useT()
   const kind = node.id.startsWith('sys:') ? 'sys' : node.id.startsWith('ext:') ? 'ext' : 'page'
   const icon = kind === 'sys' ? 'user' : kind === 'ext' ? 'globe' : node.slug === '' ? 'house' : 'file'
-  const state = kind !== 'page' ? null : node.missing ? { text: t('Page not found'), color: 'error.main' } : !node.published ? { text: t('Unpublished'), color: 'warning.main' } : null
+  const state = kind !== 'page' ? null : node.missing ? { text: t('Page not found'), color: 'error.main', icon: 'circle-exclamation' as const } : !node.published ? { text: t('Unpublished'), color: 'warning.main', icon: 'triangle-exclamation' as const } : null
   return (
     <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start', textAlign: 'left' }}>
       <Box aria-hidden sx={{ color: 'text.secondary', fontSize: 12, pt: 0.25 }}><FontAwesomeIcon icon={byPrefixAndName.fas[icon]} fixedWidth /></Box>
@@ -378,7 +389,7 @@ function NodeLabel({ node }: { node: WfNode }) {
         {kind === 'page' && node.label !== `/${node.slug}` && <Typography variant="caption" color="text.secondary" component="div">/{node.slug}</Typography>}
         {state && (
           <Typography variant="caption" component="div" sx={{ color: state.color, display: 'flex', alignItems: 'center', gap: 0.5 }}>
-            <Box component="span" aria-hidden sx={{ width: 6, height: 6, borderRadius: '50%', bgcolor: state.color }} />{state.text}
+            <Box aria-hidden sx={{ display: 'flex' }}><FontAwesomeIcon icon={byPrefixAndName.fas[state.icon]} fixedWidth /></Box>{state.text}
           </Typography>
         )}
       </Box>
@@ -395,14 +406,20 @@ function MapLegend({ canEdit, canArrange }: { canEdit: boolean; canArrange: bool
   const row = (mark: ReactNode, text: string) => (
     <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>{mark}<Typography variant="caption" color="text.secondary">{text}</Typography></Stack>
   )
+  const levelMark = (icon: 'triangle-exclamation' | 'circle-exclamation', color: string) => (
+    <Box aria-hidden sx={{ width: 18, height: 12, display: 'flex', alignItems: 'center', justifyContent: 'center', color, flexShrink: 0 }}>
+      <FontAwesomeIcon icon={byPrefixAndName.fas[icon]} fixedWidth />
+    </Box>
+  )
   return (
     <Box>
       <Typography variant="subtitle2" component="h2" sx={{ mb: 1 }}>{t('Legend')}</Typography>
       <Stack spacing={0.75}>
         {row(swatch('primary.main', 'solid'), t('A page of the site'))}
         {row(swatch('divider', 'dashed'), t('Login, sign-up, account, or another site'))}
-        {row(swatch('warning.main', 'solid'), t('Needs attention'))}
-        {row(swatch('error.main', 'solid'), t('Broken'))}
+        {row(levelMark('triangle-exclamation', 'warning.main'), t('Needs attention'))}
+        {row(levelMark('circle-exclamation', 'error.main'), t('Broken'))}
+        {row(<Box aria-hidden sx={{ width: 18, height: 12, borderRadius: 0.5, border: 1.5, borderStyle: 'solid', borderColor: 'primary.main', bgcolor: 'action.selected', outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 1, flexShrink: 0 }} />, t('Selected page'))}
       </Stack>
       <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 1.5, mb: 0 }}>
         {[t('Click a page to open it in the builder.'),

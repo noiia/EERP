@@ -39,7 +39,7 @@ export function LinkPicker({ id, label, href, next, onChange }: {
     onChange(k === 'login' || k === 'signup' || k === 'account' ? SYSTEM_PAGES[k] : '', '')
   }
   return (
-    <Stack spacing={1}>
+    <Stack spacing={2}>
       <TextField id={id} select size="small" label={t(label)} value={kind} onChange={(e) => pick(e.target.value as LinkKind)}>
         {KINDS.map(([k, l]) => <MenuItem key={k} value={k}>{t(l)}</MenuItem>)}
       </TextField>

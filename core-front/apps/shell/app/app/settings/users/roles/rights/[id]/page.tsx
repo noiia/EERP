@@ -29,10 +29,10 @@ export default async function RoleViewPermissionPage({
   } as unknown as EntityActions<AnyRecord>
 
   return (
-    // maxWidth={false}: the page's width bound is RootLayout's pageInsetX/pageInsetY
-    // inset, not MUI's own default "lg" cap — see [...module]/page.tsx's note. The
-    // form itself still self-limits via layout.formMaxWidth regardless.
-    <Container maxWidth={false} sx={{ py: 4 }}>
+    // maxWidth={false} + disableGutters: the single page inset is RootLayout's,
+    // and FormRenderer already sizes itself full width inside it — this record
+    // page inherits that sizing, with no second gutter or width cap of its own.
+    <Container maxWidth={false} disableGutters>
       <Stack spacing={3}>
         <Typography variant="h4" component="h1">
           <T text={id === 'new' ? 'New view right' : 'Edit view right'} />

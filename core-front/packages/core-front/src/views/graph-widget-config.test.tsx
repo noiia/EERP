@@ -1,5 +1,6 @@
+import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { WidgetConfigDialog } from './graph-widget-config'
 import type { ViewDescriptor } from './descriptor'
 
@@ -60,6 +61,26 @@ describe('WidgetConfigDialog: stat', () => {
     expect(screen.getByRole('button', { name: 'Add' })).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: 'Add' }))
     expect(onSubmit).not.toHaveBeenCalled()
+  })
+
+  it('an invalid mean stays local to the dialog and clears when switched to count', async () => {
+    render(
+      <WidgetConfigDialog open descriptor={descriptor} initial={null} onClose={vi.fn()} onSubmit={vi.fn()} />,
+    )
+    await pickWidgetType('stat')
+    await pickSelect('Field', 'Name')
+    await pickSelect('Aggregate', 'mean')
+    const dialog = screen.getByRole('dialog')
+    expect(within(dialog).getByText('Mean, median and sum need a number field.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Add' })).toBeDisabled()
+    // The just-used menu may still be open in jsdom; close it, then pick by role.
+    if (screen.queryByRole('listbox')) fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' })
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Aggregate' }))
+    fireEvent.click(await screen.findByRole('option', { name: 'count' }))
+    await waitFor(() =>
+      expect(screen.queryByText('Mean, median and sum need a number field.')).not.toBeInTheDocument(),
+    )
+    expect(screen.getByRole('button', { name: 'Add' })).toBeEnabled()
   })
 
   it('count works on any field, including non-numeric ones', async () => {
@@ -392,6 +413,37 @@ describe('WidgetConfigDialog: cancel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(onClose).toHaveBeenCalled()
     expect(onSubmit).not.toHaveBeenCalled()
+  })
+})
+
+describe('WidgetConfigDialog: closing focus', () => {
+  function Harness() {
+    const [open, setOpen] = useState(false)
+    return (
+      <>
+        <button type="button" onClick={() => setOpen(true)}>
+          Open widget dialog
+        </button>
+        <WidgetConfigDialog
+          open={open}
+          descriptor={descriptor}
+          initial={null}
+          onClose={() => setOpen(false)}
+          onSubmit={vi.fn()}
+        />
+      </>
+    )
+  }
+
+  it('returns focus to the opener when cancelled', async () => {
+    render(<Harness />)
+    const opener = screen.getByRole('button', { name: 'Open widget dialog' })
+    opener.focus()
+    fireEvent.click(opener)
+    await screen.findByRole('dialog')
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(document.activeElement).toBe(opener)
   })
 })
 

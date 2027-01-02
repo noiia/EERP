@@ -90,7 +90,10 @@ function Picker({ initial, editing, onClose, onInsert }: DiagramPickerProps) {
           source: source.path,
           projectId: project.id,
           kind,
-          title: title.trim() || t(diagramLabels[kind]),
+          // An untouched title keeps the embedded payload verbatim (no trim or
+          // label fallback); only a new or edited title is normalized.
+          title:
+            saved && title === saved.title ? saved.title : title.trim() || t(diagramLabels[kind]),
           residual,
         }
       : null
@@ -308,18 +311,18 @@ function Picker({ initial, editing, onClose, onInsert }: DiagramPickerProps) {
               </Stack>
               <Box
                 ref={preview}
-                sx={{
-                  bgcolor: '#f1f5f9',
+                sx={(theme) => ({
+                  bgcolor: theme.erp?.subtle ?? theme.palette.action.hover,
                   border: 1,
                   borderColor: 'divider',
-                  borderRadius: 2,
+                  borderRadius: '8px',
                   p: 2,
                   minHeight: 280,
                   maxHeight: '55vh',
                   overflow: 'auto',
                   display: 'grid',
                   placeItems: 'center',
-                }}
+                })}
               >
                 {loading ? (
                   <CircularProgress aria-label={t('Loading diagram')} />

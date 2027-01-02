@@ -2,14 +2,18 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
+import Card from '@mui/material/Card'
 import Drawer from '@mui/material/Drawer'
+import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
-import useMediaQuery from '@mui/material/useMediaQuery'
 import {
+  byPrefixAndName,
+  FontAwesomeIcon,
   layout,
   onChatFrame,
   onLiveReconnect,
   T,
+  usePhone,
   useRecordLabelStore,
   useSessionStore,
   useT,
@@ -48,8 +52,11 @@ const SIDEBAR_WIDTH = 260
 export function TeamsWorkspace({ teamId, view }: { teamId?: string; view: WorkspaceView }) {
   const t = useT()
   const me = useSessionStore((s) => s.identity?.userId)
-  const phone = useMediaQuery(`(max-width:${layout.phoneMaxWidth - 0.05}px)`)
+  // The one shared phone switch (599.95 px): temporary drawer below 600 px.
+  const phone = usePhone()
   const [drawer, setDrawer] = useState(false)
+  const openerRef = useRef<HTMLButtonElement>(null)
+  const drawerWasOpen = useRef(false)
   const [team, setTeam] = useState<Team | null>(null)
   const [members, setMembers] = useState<Member[]>([])
   const [channels, setChannels] = useState<Channel[]>([])
@@ -82,14 +89,18 @@ export function TeamsWorkspace({ teamId, view }: { teamId?: string; view: Worksp
     setTodosRead((s) => (s.has(scope) ? s : new Set(s).add(scope)))
   const reloadTodos = useCallback(() => {
     listPersonalTodoLists()
-      .then(setMyTodos)
-      .catch(() => setMyTodos([]))
-      .finally(() => markRead('me'))
+      .then((lists) => {
+        setMyTodos(lists)
+        markRead('me')
+      })
+      .catch(() => {})
     if (teamId)
       listTeamTodoLists(teamId)
-        .then(setTeamTodos)
-        .catch(() => setTeamTodos([]))
-        .finally(() => markRead(teamId))
+        .then((lists) => {
+          setTeamTodos(lists)
+          markRead(teamId)
+        })
+        .catch(() => {})
     else setTeamTodos([])
   }, [teamId])
 
@@ -159,12 +170,25 @@ export function TeamsWorkspace({ teamId, view }: { teamId?: string; view: Worksp
     [reload],
   )
 
-  // Close the drawer after navigating from it.
-  useEffect(() => setDrawer(false), [view.kind, view.id])
+  const closeDrawer = useCallback(() => {
+    drawerWasOpen.current = false
+    setDrawer(false)
+    openerRef.current?.focus()
+  }, [])
+
+  // Close the drawer after navigating from it, returning focus to the opener.
+  // teamId belongs here: switching team alone (same kind/id) must close it too.
+  useEffect(() => {
+    if (!drawerWasOpen.current) return
+    drawerWasOpen.current = false
+    setDrawer(false)
+    openerRef.current?.focus()
+  }, [teamId, view.kind, view.id])
 
   const direct = view.kind === 'direct' ? directs.find((d) => d.id === view.id) : undefined
-  const todo =
-    view.kind === 'todo' ? (teamId ? teamTodos : myTodos).find((l) => l.id === view.id) : undefined
+  const todo = (view.kind === 'todo' ? [...myTodos, ...teamTodos] : []).find(
+    (l) => l.id === view.id,
+  )
   const channel = view.kind === 'channel' ? channels.find((c) => c.id === view.id) : undefined
   const candidates = (
     direct
@@ -249,30 +273,62 @@ export function TeamsWorkspace({ teamId, view }: { teamId?: string; view: Worksp
       />
     )
   } else if (view.kind === 'todo') {
+    // The workspace cancels the .erp-page inset for full-bleed panes; this
+    // placeholder is not one, so restore the page inset here and present the
+    // message as a structured empty state.
     main = (
-      <Typography color="text.secondary" sx={{ p: 3 }}>
-        <T
-          text={
-            !view.id
-              ? 'Create a list with the + next to To do lists.'
-              : todosRead.has(teamId ?? 'me')
-                ? 'This list no longer exists.'
-                : 'Loading…'
-          }
-        />
-      </Typography>
+      <Box
+        data-testid="teams-todo-empty"
+        sx={{
+          px: { xs: layout.pageInsetPhone, sm: layout.pageInsetTablet, lg: layout.pageInsetX },
+          py: { xs: layout.pageInsetPhone, sm: layout.pageInsetTablet, lg: layout.pageInsetY },
+        }}
+      >
+        <Card variant="outlined" sx={{ p: 4 }}>
+          <Stack spacing={1}>
+            <Typography variant="h2" component="h2">
+              <T text="To do lists" />
+            </Typography>
+            <Typography color="text.secondary">
+              <T
+                text={
+                  !view.id
+                    ? 'Create a list with the + next to To do lists.'
+                    : todosRead.has(teamId ?? 'me')
+                      ? 'This list no longer exists.'
+                      : 'Loading…'
+                }
+              />
+            </Typography>
+          </Stack>
+        </Card>
+      </Box>
     )
   } else {
     main = (
-      <Typography color="text.secondary" sx={{ p: 3 }}>
-        <T
-          text={
-            view.kind === 'direct'
-              ? 'Start a conversation with the + next to Direct messages.'
-              : 'This team has no channel yet.'
-          }
-        />
-      </Typography>
+      <Box
+        sx={{
+          px: { xs: layout.pageInsetPhone, sm: layout.pageInsetTablet, lg: layout.pageInsetX },
+          py: { xs: layout.pageInsetPhone, sm: layout.pageInsetTablet, lg: layout.pageInsetY },
+        }}
+      >
+        <Card variant="outlined" sx={{ p: 4 }}>
+          <Stack spacing={1}>
+            <Typography variant="h2" component="h2">
+              <T text={view.kind === 'direct' ? 'Direct messages' : 'Channels'} />
+            </Typography>
+            <Typography color="text.secondary">
+              <T
+                text={
+                  view.kind === 'direct'
+                    ? 'Start a conversation with the + next to Direct messages.'
+                    : 'This team has no channel yet.'
+                }
+              />
+            </Typography>
+          </Stack>
+        </Card>
+      </Box>
     )
   }
 
@@ -300,9 +356,10 @@ export function TeamsWorkspace({ teamId, view }: { teamId?: string; view: Worksp
   return (
     <Box
       sx={{
-        // Full bleed: cancel the ERP page inset and fill the viewport under the top bar.
-        mx: { xs: `calc(-1 * ${layout.pageInsetPhone})`, sm: `calc(-1 * ${layout.pageInsetX})` },
-        my: { xs: `calc(-1 * ${layout.pageInsetPhone})`, sm: `calc(-1 * ${layout.pageInsetY})` },
+        // Full bleed: cancel the ERP page inset (xs/sm/lg, mirroring layout.tsx)
+        // and fill the viewport under the top bar.
+        mx: { xs: `calc(-1 * ${layout.pageInsetPhone})`, sm: `calc(-1 * ${layout.pageInsetTablet})`, lg: `calc(-1 * ${layout.pageInsetX})` },
+        my: { xs: `calc(-1 * ${layout.pageInsetPhone})`, sm: `calc(-1 * ${layout.pageInsetTablet})`, lg: `calc(-1 * ${layout.pageInsetY})` },
         height: `calc(100dvh - ${TOP_BAR}px)`,
         display: 'flex',
         flexDirection: phone ? 'column' : 'row',
@@ -311,17 +368,39 @@ export function TeamsWorkspace({ teamId, view }: { teamId?: string; view: Worksp
     >
       {phone ? (
         <>
-          <Box sx={{ borderBottom: 1, borderColor: 'divider', px: 1 }}>
-            <Button onClick={() => setDrawer(true)} aria-label={t('Open the sidebar')}>
-              ☰ {team?.name ?? t('Teams')}
+          <Box
+            sx={{ borderBottom: 1, borderColor: 'divider', px: 1, minHeight: TOP_BAR, display: 'flex', alignItems: 'center' }}
+          >
+            <Button
+              ref={openerRef}
+              onClick={() => {
+                drawerWasOpen.current = true
+                setDrawer(true)
+              }}
+              aria-label={t('Open the sidebar')}
+              aria-expanded={drawer}
+              aria-controls="teams-sidebar-drawer"
+              sx={{ height: 44, minWidth: 44, justifyContent: 'flex-start', gap: 1 }}
+            >
+              <FontAwesomeIcon icon={byPrefixAndName.fas.bars} aria-hidden />
+              {team?.name ?? t('Teams')}
             </Button>
           </Box>
           <Drawer
+            id="teams-sidebar-drawer"
+            variant="temporary"
             open={drawer}
-            onClose={() => setDrawer(false)}
+            onClose={closeDrawer}
             slotProps={{
               paper: {
-                sx: { width: SIDEBAR_WIDTH, top: TOP_BAR, height: `calc(100% - ${TOP_BAR}px)` },
+                // Inline style, not sx: the theme's MuiDrawer.paper rule sets
+                // width 360 on side anchors with higher specificity than an
+                // sx class, which would override the 260 px Teams width.
+                style: { width: `min(${SIDEBAR_WIDTH}px, calc(100vw - 32px))` },
+                sx: {
+                  top: TOP_BAR,
+                  height: `calc(100% - ${TOP_BAR}px)`,
+                },
               },
             }}
           >

@@ -42,6 +42,15 @@ describe('PdfThumbnail', () => {
     expect(pdf.destroyed).toBeGreaterThan(0)
   })
 
+  it('stays contained and marks itself busy until the page is drawn', async () => {
+    const { container } = render(<PdfThumbnail url="/a.pdf" width={100} />)
+    const box = container.firstElementChild as HTMLElement
+    expect(box).toHaveAttribute('aria-busy', 'true')
+    expect(box).toHaveStyle({ maxWidth: '100%' })
+    await waitFor(() => expect(box).toHaveAttribute('aria-busy', 'false'))
+    expect(container.querySelector('canvas')).toHaveStyle({ display: 'block' })
+  })
+
   it('keeps the PDF icon when the document cannot be read', async () => {
     pdf.fail = true
     const { container } = render(<PdfThumbnail url="/gone.pdf" width={100} />)

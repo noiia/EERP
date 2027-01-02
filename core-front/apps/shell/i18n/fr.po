@@ -8,6 +8,15 @@ msgstr ""
 msgid "Menu"
 msgstr "Menu"
 
+msgid "Module pages"
+msgstr "Pages du module"
+
+msgid "Breadcrumb trail"
+msgstr "Fil d'Ariane"
+
+msgid "Account menu"
+msgstr "Menu du compte"
+
 msgid "Settings"
 msgstr "Paramètres"
 
@@ -705,11 +714,26 @@ msgstr "Valeur"
 msgid "Remove filter"
 msgstr "Retirer le filtre"
 
+msgid "Delete saved filter"
+msgstr "Supprimer le filtre enregistré"
+
+msgid "Unapply saved filter"
+msgstr "Désappliquer le filtre enregistré"
+
 msgid "Add filter"
 msgstr "Ajouter un filtre"
 
 msgid "No table is declared for publication."
 msgstr "Aucune table n'est déclarée pour la publication."
+
+msgid "No fields are declared for publication."
+msgstr "Aucun champ n'est déclaré pour la publication."
+
+msgid "No website users yet."
+msgstr "Aucun utilisateur du site pour le moment."
+
+msgid "No outgoing emails."
+msgstr "Aucun courriel sortant."
 
 msgid "Path — the website lives under the ERP address"
 msgstr "Chemin — le site vit sous l'adresse de l'ERP"
@@ -1101,6 +1125,15 @@ msgstr "Nombre maximum d'enregistrements"
 
 msgid "No records"
 msgstr "Aucun enregistrement"
+
+msgid "No matches"
+msgstr "Aucune correspondance"
+
+msgid "Remove a filter to see more records."
+msgstr "Retirez un filtre pour voir plus d'enregistrements."
+
+msgid "Try a different search."
+msgstr "Essayez une autre recherche."
 
 msgid "Picture position"
 msgstr "Position de l'image"
@@ -1573,6 +1606,12 @@ msgstr "Fichier servi (pour cette adresse)"
 msgid "Location"
 msgstr "Emplacement"
 
+msgid "Latitude"
+msgstr "Latitude"
+
+msgid "Longitude"
+msgstr "Longitude"
+
 msgid "Service zone"
 msgstr "Zone de service"
 
@@ -1668,6 +1707,18 @@ msgstr "Se connecter avec"
 
 msgid "the company directory"
 msgstr "l'annuaire de l'entreprise"
+
+msgid "Show password"
+msgstr "Afficher le mot de passe"
+
+msgid "Hide password"
+msgstr "Masquer le mot de passe"
+
+msgid "Met"
+msgstr "Remplie"
+
+msgid "Not met"
+msgstr "Non remplie"
 
 msgid "Single sign-on failed. Try again or use another method."
 msgstr "La connexion unique a échoué. Réessayez ou utilisez une autre méthode."
@@ -2370,6 +2421,9 @@ msgstr "Détails de la carte"
 
 msgid "Legend"
 msgstr "Légende"
+
+msgid "Selected page"
+msgstr "Page sélectionnée"
 
 msgid "A page of the site"
 msgstr "Une page du site"
@@ -3619,6 +3673,9 @@ msgstr "Aucun jalon pour l'instant."
 msgid "Risks to export"
 msgstr "Risques à exporter"
 
+msgid "Select at least one risk to export."
+msgstr "Sélectionnez au moins un risque à exporter."
+
 msgid "Clear selection"
 msgstr "Effacer la sélection"
 
@@ -4354,6 +4411,12 @@ msgstr "Mode du chemin critique"
 msgid "Near-critical within (days)"
 msgstr "Quasi critique sous (jours)"
 
+msgid "Leave empty to use the default."
+msgstr "Laissez vide pour utiliser la valeur par défaut."
+
+msgid "Enter a number of 0 or more days."
+msgstr "Entrez un nombre de 0 jour ou plus."
+
 msgid "Show tasks"
 msgstr "Tâches affichées"
 
@@ -4404,6 +4467,21 @@ msgstr "Société"
 
 msgid "The companies hosted on this workspace and their profiles."
 msgstr "Les sociétés hébergées sur cet espace de travail et leurs profils."
+
+msgid "Hex"
+msgstr "Hexa"
+
+msgid "Enter a hex color, e.g. #1E293B"
+msgstr "Saisissez une couleur hexadécimale, par ex. #1E293B"
+
+msgid "Primary action"
+msgstr "Action principale"
+
+msgid "Secondary"
+msgstr "Secondaire"
+
+msgid "Secondary text"
+msgstr "Texte secondaire"
 
 msgid "Global settings"
 msgstr "Paramètres généraux"
@@ -4458,6 +4536,163 @@ msgstr "Rechercher des applications, des pages et des paramètres…"
 
 msgid "Type an application name followed by \":\" to search inside it."
 msgstr "Tapez le nom d’une application suivi de « : » pour chercher à l’intérieur."
+
+msgid "Resize chatter panel"
+msgstr "Redimensionner le panneau d’activité"
+
+msgid "No installed applications."
+msgstr "Aucune application installée."
+
+msgid "Using module settings"
+msgstr "Utilise les réglages du module"
+
+msgid "Overrides module settings"
+msgstr "Remplace les réglages du module"
+
+msgid "Inherits module default"
+msgstr "Hérite de la valeur par défaut du module"
+
+msgid "Enter a value between 16 and 2000."
+msgstr "Entrez une valeur entre 16 et 2000."
+
+msgid "0 – 720 hours"
+msgstr "0 – 720 heures"
+
+msgid "Enter a whole number from 0 to 720 hours."
+msgstr "Entrez un nombre entier de 0 – 720 heures."
+
+msgid "1 – 168 hours"
+msgstr "1 – 168 heures"
+
+msgid "Enter a whole number from 1 to 168 hours."
+msgstr "Entrez un nombre entier de 1 – 168 heures."
+
+msgid "Enter a whole number from {min} to {max} {unit}."
+msgstr "Entrez un nombre entier de {min} – {max} {unit}."
+
+msgid "{min} – {max} {unit}"
+msgstr "{min} – {max} {unit}"
+
+msgid "Current favicon"
+msgstr "Favicon actuel"
+
+msgid "No favicon uploaded"
+msgstr "Aucun favicon"
+
+msgid "No favicon uploaded — the company logo is used."
+msgstr "Aucun favicon — le logo de l'entreprise est utilisé."
+
+msgid "Enter a host name."
+msgstr "Entrez un nom d'hôte."
+
+msgid "Enter a bare host name, such as www.example.com."
+msgstr "Entrez un nom d'hôte brut, par exemple www.example.com."
+
+msgid "The website and ERP hosts must differ."
+msgstr "Les hôtes du site et de l'ERP doivent être différents."
+
+msgid "Each contact must be a mailto:, tel: or https:// address."
+msgstr "Chaque contact doit être une adresse mailto:, tel: ou https://."
+
+msgid "Choose an expiry date in the future, at most a year away."
+msgstr "Choisissez une date d'expiration dans le futur, à un an maximum."
+
+msgid "Enter an https:// URL."
+msgstr "Entrez une URL https://."
+
+msgid "Enter a comma-separated list of language tags, such as en, fr."
+msgstr "Entrez une liste de balises de langue séparées par des virgules, par exemple en, fr."
+
+msgid "Enter a valid email address."
+msgstr "Entrez une adresse e-mail valide."
+
+msgid "Keep this field to {max} characters."
+msgstr "Limitez ce champ à {max} caractères."
+
+msgid "Keep the free text to {max} characters."
+msgstr "Limitez le texte libre à {max} caractères."
+
+msgid "Keep the extra lines to {max} characters."
+msgstr "Limitez les lignes supplémentaires à {max} caractères."
+
+msgid "Enter a positive rate, or clear the field to use the live rate."
+msgstr "Entrez un taux positif, ou effacez le champ pour utiliser le taux en vigueur."
+
+msgid "Enter a three-letter ISO code, other than the workspace currency or one already offered."
+msgstr "Entrez un code ISO de trois lettres, autre que la devise de l'espace de travail ou une devise déjà proposée."
+
+msgid "Risks"
+msgstr "Risques"
+
+msgid "Max criticity"
+msgstr "Criticité maximale"
+
+msgid "No active projects"
+msgstr "Aucun projet actif"
+
+#: src/teams/AccessDialog.tsx src/teams/ShareDialog.tsx src/teams/GroupsDialog.tsx
+msgid "selected person"
+msgstr "personne sélectionnée"
+
+#: src/teams/AccessDialog.tsx src/teams/ShareDialog.tsx src/teams/GroupsDialog.tsx
+msgid "selected people"
+msgstr "personnes sélectionnées"
+
+#: src/teams/AccessDialog.tsx
+msgid "selected group"
+msgstr "groupe sélectionné"
+
+#: src/teams/AccessDialog.tsx
+msgid "selected groups"
+msgstr "groupes sélectionnés"
+
+#: src/teams/AccessDialog.tsx src/teams/MembersDialog.tsx
+msgid "member"
+msgstr "membre"
+
+#: src/teams/AccessDialog.tsx src/teams/MembersDialog.tsx
+msgid "members"
+msgstr "membres"
+
+#: src/teams/TodoPane.tsx
+msgid "Overdue"
+msgstr "En retard"
+
+#: src/teams/TodoPane.tsx
+msgid "Personal list"
+msgstr "Liste personnelle"
+
+#: src/teams/TodoPane.tsx
+msgid "Team list"
+msgstr "Liste d'équipe"
+
+#: src/pos/ui/Till.tsx
+msgid "Online"
+msgstr "En ligne"
+
+#: src/pos/ui/Till.tsx
+msgid "Offline"
+msgstr "Hors ligne"
+
+#: src/pos/ui/Till.tsx
+msgid "Syncing"
+msgstr "Synchronisation"
+
+#: src/pos/ui/Till.tsx
+msgid "Sync failed"
+msgstr "Échec de la synchronisation"
+
+#: src/pos/ui/Till.tsx src/pos/ui/Settings.tsx
+msgid "Not sent yet"
+msgstr "Non envoyé"
+
+#: src/pos/ui/Collection.tsx
+msgid "Edit quantity"
+msgstr "Modifier la quantité"
+
+#: src/pos/ui/Payment.tsx
+msgid "Card payment successful"
+msgstr "Paiement par carte réussi"
 
 msgid "Taxes are computed by ascending rank: each rank applies to the base plus the taxes of the previous ranks, and taxes sharing a rank share the same base."
 msgstr "Les taxes sont calculées par rang croissant : chaque rang s’applique à la base augmentée des taxes des rangs précédents, et les taxes partageant un rang partagent la même base."

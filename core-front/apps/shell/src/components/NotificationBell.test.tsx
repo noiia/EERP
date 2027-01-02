@@ -22,17 +22,39 @@ describe('NotificationBell', () => {
     useNotificationStore.setState({ items: [], unread: 0, hasNew: false, loaded: true })
   })
 
-  it('shows the unread count and breathes only for a new arrival, until opened', () => {
+  it('shows the unread count and a static new indicator only for a new arrival, until opened', () => {
     useNotificationStore.getState().setFeed([n({ id: 'a' })], 1)
     render(<NotificationBell />)
     expect(screen.getByRole('button', { name: /notifications/i })).toHaveTextContent('1')
     expect(screen.queryByTestId('notification-dot')).toBeNull()
 
     act(() => useNotificationStore.getState().upsert({ ...n({ id: 'b', title: 'Seed done' }) }))
-    expect(screen.getByTestId('notification-dot')).toHaveClass('erp-breathe')
+    // Reduced motion preserves feedback: the dot stays, but it never pulses.
+    expect(screen.getByTestId('notification-dot')).not.toHaveClass('erp-breathe')
 
     fireEvent.click(screen.getByRole('button', { name: /notifications/i }))
     expect(screen.queryByTestId('notification-dot')).toBeNull()
+  })
+
+  it('clears the new indicator only after opening, not on hover', () => {
+    useNotificationStore.getState().setFeed([n({ id: 'a' })], 1)
+    render(<NotificationBell />)
+    act(() => useNotificationStore.getState().upsert({ ...n({ id: 'b', title: 'Seed done' }) }))
+    fireEvent.mouseEnter(screen.getByRole('button', { name: /notifications/i }))
+    expect(screen.getByTestId('notification-dot')).toBeInTheDocument()
+  })
+
+  it('restores trigger focus when Escape closes the panel', async () => {
+    useNotificationStore.getState().setFeed([n({ id: 'a' })], 1)
+    render(<NotificationBell />)
+    const trigger = screen.getByRole('button', { name: /notifications/i })
+    trigger.focus()
+    fireEvent.click(trigger)
+    expect(screen.getByTestId('notification-panel')).toBeInTheDocument()
+    fireEvent.keyDown(screen.getByTestId('notification-panel'), { key: 'Escape', code: 'Escape' })
+    // The exit transition keeps the paper mounted briefly; focus returns on unmount.
+    await waitFor(() => expect(screen.queryByTestId('notification-panel')).toBeNull())
+    expect(trigger).toHaveFocus()
   })
 
   it('lists running activities with progress, then the rest', () => {
@@ -125,11 +147,14 @@ describe('NotificationBell: reading and layout', () => {
       const panel = screen.getByTestId('notification-panel')
       expect(panel).toHaveAttribute('data-layout', 'phone')
       // In front of the page as a dialog (centered by its container, not by a
-      // transform the open animation would overwrite), over a blurred backdrop.
+      // transform the open animation would overwrite), over a plain scrim:
+      // data behind an overlay is never blurred (DESIGN.md Elevation).
       expect(screen.getByRole('dialog')).toContainElement(panel)
       // 90vw × 90vh, which getComputedStyle resolves against the window.
       expect(panel).toHaveStyle({ width: `${window.innerWidth * 0.9}px`, height: `${window.innerHeight * 0.9}px` })
-      expect(screen.getByTestId('notification-backdrop')).toBeInTheDocument()
+      const backdrop = screen.getByTestId('notification-backdrop')
+      expect(backdrop).toBeInTheDocument()
+      expect(backdrop.style.backdropFilter).toBe('')
     } finally {
       window.matchMedia = real
     }
@@ -139,6 +164,17 @@ describe('NotificationBell: reading and layout', () => {
     render(<NotificationBell />)
     fireEvent.click(screen.getByRole('button', { name: /notifications/i }))
     expect(screen.getByTestId('notification-panel')).toHaveAttribute('data-layout', 'anchored')
+  })
+
+  it('keeps the anchored panel capped and scrollable when content overflows', () => {
+    render(<NotificationBell />)
+    fireEvent.click(screen.getByRole('button', { name: /notifications/i }))
+    const panel = screen.getByTestId('notification-panel')
+    expect(panel).toHaveStyle({ width: '360px', maxHeight: '480px', overflowY: 'auto' })
+    // jsdom normalizes calc() order in computed style; read the declared rule.
+    const cls = [...panel.classList].find((c) => c.startsWith('css-'))
+    const css = [...document.querySelectorAll('style')].map((s) => s.textContent).join('')
+    expect(css).toMatch(new RegExp(`\\.${cls}\\{[^}]*max-width:calc\\(100vw - 32px\\)`))
   })
 })
 

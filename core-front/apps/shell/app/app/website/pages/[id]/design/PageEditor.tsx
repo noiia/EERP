@@ -21,7 +21,7 @@ import { alpha, useTheme, type Theme } from '@mui/material/styles'
 import { BannerScope, BannerSlot, byPrefixAndName, createPictureClient, erpPath, FontAwesomeIcon, IntentLink, useT, ViewBanner } from '@eerp/core-front'
 import type { PublishedTable } from '@/lib/website-settings'
 import { previewBlock } from '@/website/editor-actions'
-import { addBlock, applyGeometry, GRID, removeBlock, rowsPx, updateConfig } from '@/website/layout-ops'
+import { addBlock, applyGeometry, geometryChanged, GRID, removeBlock, rowsPx, updateConfig } from '@/website/layout-ops'
 import { SITE_PHONE_TYPE, SiteTheme } from '@/website/SiteTheme'
 import { stackOrder, type Block } from '@/website/types'
 import { BLOCK_LABELS, BlockIcon, BlockPalette, blockCaption } from './BlockPalette'
@@ -108,6 +108,18 @@ export function PageEditor({ pageId, slug, title, layout: initial, background, p
   const [viewport, setViewport] = useState<Viewport>('desktop')
   const [pub, setPub] = useState(published) // updated in place when a block publishes fields
   const [pubVersion, setPubVersion] = useState(0)
+  // Draft history: snapshots of the unsaved layout, so a move, add, delete or
+  // settings edit can be undone without touching the saved page. Save never
+  // clears it (undoing past a save simply makes the draft dirty again).
+  const [past, setPast] = useState<string[]>([])
+  const [future, setFuture] = useState<string[]>([])
+  const [settingsOpen, setSettingsOpen] = useState(false) // narrow: page settings in the drawer
+  const lastRecordAtRef = useRef(0)
+  const dragStartRef = useRef<Block[] | null>(null)
+  // Element id to focus once the next layout render has mounted its frame.
+  // Focusing synchronously in a delete/undo handler would target a frame
+  // that is about to unmount, dropping focus to the body.
+  const pendingFocusIdRef = useRef<string | null>(null)
   const dirty = JSON.stringify(layout) !== savedJSON
   const phone = narrow || viewport === 'phone' // the stacked projection: a real phone, or its preview
   const bgUrl = useBackgroundUrl(pageId, !!background?.on)
@@ -125,6 +137,32 @@ export function PageEditor({ pageId, slug, title, layout: initial, background, p
     return () => window.removeEventListener('beforeunload', guard)
   }, [dirty])
 
+  useEffect(() => {
+    const id = pendingFocusIdRef.current
+    if (!id) return
+    // A restored block's frame may mount a tick after this effect (the grid
+    // mounts its children from its own state), so retry until it appears
+    // instead of giving up on the first miss.
+    let cancelled = false
+    let attempts = 0
+    const tryFocus = () => {
+      if (cancelled) return
+      const el = document.getElementById(id)
+      if (el) {
+        pendingFocusIdRef.current = null
+        el.focus({ preventScroll: true })
+        return
+      }
+      if (++attempts > 20) {
+        pendingFocusIdRef.current = null
+        return
+      }
+      setTimeout(tryFocus, 0)
+    }
+    tryFocus()
+    return () => { cancelled = true }
+  }, [layout])
+
   async function onSave() {
     if (saving) return
     setSaving(true)
@@ -135,17 +173,108 @@ export function PageEditor({ pageId, slug, title, layout: initial, background, p
     setError(null)
     setSavedJSON(JSON.stringify(layout))
   }
-  // Shortcuts: Ctrl/Cmd+S saves, Esc closes the block settings (not while a menu,
-  // a list or a dialog is open, nor in a field — Esc belongs to those first).
+  /** Records `prev` (the layout before a draft edit) on the undo stack. A
+   * coalesced burst (typing in the settings, one drag) records once, at its
+   * start, so undo returns to before the burst rather than a keystroke ago. */
+  function recordHistory(prev: Block[], coalesce = false) {
+    const now = Date.now()
+    if (coalesce && now - lastRecordAtRef.current < 1000) return
+    // Only coalesced (burst) records move the window: a discrete edit (add,
+    // delete, drag stop) must not swallow a settings edit that follows it
+    // within a second, which would merge two changes into one undo step.
+    if (coalesce) lastRecordAtRef.current = now
+    const json = JSON.stringify(prev)
+    setPast((p) => (p[p.length - 1] === json ? p : [...p.slice(-49), json]))
+    setFuture([])
+  }
+  /** The next block in `before` layout order after `removedId` that survives
+   * in `after`, else the previous such block. */
+  const survivingNeighbor = (before: Block[], after: Block[], removedId: string): Block | undefined => {
+    const idx = before.findIndex((b) => b.id === removedId)
+    if (idx < 0) return undefined
+    const surviving = new Set(after.map((b) => b.id))
+    for (let i = idx + 1; i < before.length; i++) if (surviving.has(before[i].id)) return before[i]
+    for (let i = idx - 1; i >= 0; i--) if (surviving.has(before[i].id)) return before[i]
+    return undefined
+  }
+  const restore = (json: string) => {
+    const restored = JSON.parse(json) as Block[]
+    lastRecordAtRef.current = 0
+    const reAdded = restored.find((b) => !layout.some((prev) => prev.id === b.id))
+    setLayout(restored)
+    if (reAdded) {
+      // Undoing a delete (or redoing an add) brings a block back: select it
+      // and focus its frame once it has mounted.
+      setSelected(reAdded.id)
+      pendingFocusIdRef.current = `editor-frame-${reAdded.id}`
+    } else if (selected && !restored.some((b) => b.id === selected)) {
+      // The selected block leaves with this restore (e.g. redoing a delete):
+      // move selection and focus to a surviving neighbour instead of the
+      // frame that is about to unmount.
+      const neighbor = survivingNeighbor(layout, restored, selected)
+      setSelected(neighbor?.id ?? null)
+      pendingFocusIdRef.current = neighbor ? `editor-frame-${neighbor.id}` : 'page-editor-save'
+    }
+  }
+  const undo = () => {
+    if (!past.length) return
+    const prev = past[past.length - 1]
+    setFuture((f) => [...f, JSON.stringify(layout)])
+    setPast(past.slice(0, -1))
+    restore(prev)
+  }
+  const redo = () => {
+    if (!future.length) return
+    const next = future[future.length - 1]
+    setPast((p) => [...p, JSON.stringify(layout)])
+    setFuture(future.slice(0, -1))
+    restore(next)
+  }
+
+  /** Drag/resize stop: record the snapshot captured at the start, but only if
+   * the final geometry differs from it. Decided against the captured snapshot
+   * (not the current `layout`, which `onLayoutChange` already mutated), so a
+   * drag ending back in place records nothing and undo never lands on an
+   * intermediate position. */
+  const onGeometryStop = (rgl: readonly { i: string; x: number; y: number; w: number; h: number }[]) => {
+    const before = dragStartRef.current
+    dragStartRef.current = null
+    if (before && geometryChanged(before, rgl)) recordHistory(before)
+  }
+
+  // Focus bookkeeping: selecting a block focuses its frame, and deselecting
+  // (Esc, panel close) returns focus to the frame instead of dropping it.
+  const selectedRef = useRef<string | null>(null)
+  selectedRef.current = selected
+  const deselectRef = useRef<() => void>(() => {})
+  deselectRef.current = () => {
+    const id = selectedRef.current
+    setSelected(null)
+    if (id) document.getElementById(`editor-frame-${id}`)?.focus({ preventScroll: true })
+  }
+
+  // Shortcuts: Ctrl/Cmd+S saves, Ctrl/Cmd+Z / Ctrl/Cmd+Shift+Z / Ctrl/Cmd+Y
+  // undo and redo draft edits (not in a field, where the native undo belongs),
+  // Esc closes the block settings (not while a menu, a list or a dialog is
+  // open, nor in a field — Esc belongs to those first).
   const saveRef = useRef(onSave)
   saveRef.current = onSave
+  const undoRef = useRef(undo)
+  undoRef.current = undo
+  const redoRef = useRef(redo)
+  redoRef.current = redo
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
         e.preventDefault()
         void saveRef.current()
+      } else if ((e.metaKey || e.ctrlKey) && (e.key.toLowerCase() === 'z' || e.key.toLowerCase() === 'y')
+        && !(e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable="true"]'))) {
+        e.preventDefault()
+        if (e.key.toLowerCase() === 'y' || e.shiftKey) redoRef.current()
+        else undoRef.current()
       } else if (e.key === 'Escape' && !(e.target instanceof Element && e.target.closest('input, textarea, [role="menu"], [role="listbox"], [role="dialog"]'))) {
-        setSelected(null)
+        deselectRef.current()
       }
     }
     window.addEventListener('keydown', onKey)
@@ -165,20 +294,31 @@ export function PageEditor({ pageId, slug, title, layout: initial, background, p
     <Box data-testid="block-settings">
       {block ? (
         <>
-          <InspectorHeader icon={<BlockIcon type={block.type} />} title={t(BLOCK_LABELS[block.type])} caption={blockCaption(block)} onClose={() => setSelected(null)} />
+          <InspectorHeader icon={<BlockIcon type={block.type} />} title={t(BLOCK_LABELS[block.type])} caption={blockCaption(block)} onClose={() => deselectRef.current()} />
           <Box sx={{ p: 2 }}>
             <BlockSettings
               block={block}
               published={pub}
               onPublished={(tb) => { setPub((p) => p.map((x) => (x.table === tb.table ? tb : x))); setPubVersion((v) => v + 1) }}
-              onChange={(config) => setLayout((l) => updateConfig(l, block.id, config))}
-              onDelete={() => { setLayout((l) => removeBlock(l, block.id)); setSelected(null) }}
+              onChange={(config) => { recordHistory(layout, true); setLayout((l) => updateConfig(l, block.id, config)) }}
+              onDelete={() => {
+                recordHistory(layout)
+                const after = removeBlock(layout, block.id)
+                const neighbor = survivingNeighbor(layout, after, block.id)
+                setLayout(after)
+                setSelected(neighbor?.id ?? null)
+                // Focus the neighbour (or a stable toolbar control when no
+                // blocks remain) after the deleted frame unmounts, never
+                // synchronously on the frame being removed.
+                pendingFocusIdRef.current = neighbor ? `editor-frame-${neighbor.id}` : 'page-editor-save'
+              }}
             />
           </Box>
         </>
       ) : (
         <>
-          <InspectorHeader icon={<FontAwesomeIcon icon={byPrefixAndName.fas.file} />} title={t('Page')} caption={`/${slug}`} />
+          <InspectorHeader icon={<FontAwesomeIcon icon={byPrefixAndName.fas.file} />} title={t('Page')} caption={`/${slug}`}
+            onClose={narrow ? () => setSettingsOpen(false) : undefined} />
           <Stack spacing={2} sx={{ p: 2 }}>
             <InspectorSection title={t('Blocks')} hint={t('Select a block on the page or in this list to configure it.')}>
               {layout.length === 0 ? (
@@ -217,7 +357,7 @@ export function PageEditor({ pageId, slug, title, layout: initial, background, p
     const caption = blockCaption(b)
     return {
       id: `editor-frame-${b.id}`,
-      onClick: () => setSelected(b.id),
+      onClick: (e: { currentTarget: HTMLElement }) => { setSelected(b.id); e.currentTarget.focus({ preventScroll: true }) },
       onKeyDown: (e: ReactKeyboardEvent) => {
         if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); setSelected(b.id) }
       },
@@ -271,7 +411,9 @@ export function PageEditor({ pageId, slug, title, layout: initial, background, p
       <Box sx={{ display: 'flex', flex: 1, minHeight: 0 }}>
         <Box sx={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
           <Stack component="header" direction="row" spacing={1} sx={{
-            px: 2, py: 1, alignItems: 'center', flexWrap: 'wrap', rowGap: 1, borderBottom: 1, borderColor: 'divider', bgcolor: 'background.paper',
+            // No side padding: the ERP layout already insets the page once,
+            // so the toolbar aligns with the message slot and the work surface.
+            py: 1, alignItems: 'center', flexWrap: 'wrap', rowGap: 1, borderBottom: 1, borderColor: 'divider', bgcolor: 'background.paper',
           }}>
             <Tooltip title={t('Back to the page form')}>
               <IconButton component={IntentLink} href={erpPath(`/website/pages/${pageId}`)} aria-label={t('Back')} size="small" sx={{ ml: -0.5 }}>
@@ -301,15 +443,28 @@ export function PageEditor({ pageId, slug, title, layout: initial, background, p
                 </ToggleButton>
               </ToggleButtonGroup>
             )}
-            <BlockPalette onAdd={(type) => setLayout((l) => addBlock(l, type))} />
+            <Tooltip title={t('Undo')}>
+              <span><IconButton size="small" aria-label={t('Undo')} disabled={!past.length} onClick={undo}>
+                <FontAwesomeIcon icon={byPrefixAndName.fas['arrow-rotate-left']} />
+              </IconButton></span>
+            </Tooltip>
+            <Tooltip title={t('Redo')}>
+              <span><IconButton size="small" aria-label={t('Redo')} disabled={!future.length} onClick={redo}>
+                <FontAwesomeIcon icon={byPrefixAndName.fas['arrow-rotate-right']} />
+              </IconButton></span>
+            </Tooltip>
+            {narrow && (
+              <Button onClick={() => setSettingsOpen(true)}>{t('Settings')}</Button>
+            )}
+            <BlockPalette onAdd={(type) => { recordHistory(layout); setLayout((l) => addBlock(l, type)) }} />
             <Button href={`/${slug}`} target="_blank" rel="noopener" endIcon={<FontAwesomeIcon icon={byPrefixAndName.fas['arrow-up-right-from-square']} />}>
               {t('View on site')}
             </Button>
-            <Button variant="contained" onClick={() => void onSave()} disabled={saving}
+            <Button id="page-editor-save" variant="contained" onClick={() => void onSave()} disabled={saving}
               startIcon={<FontAwesomeIcon icon={byPrefixAndName.fas['floppy-disk']} />}>{t('Save')}</Button>
           </Stack>
           {/* One slot, one inset: every banner the editor raises has the same width. */}
-          <BannerSlot sx={{ mx: 2, mt: 1 }} />
+          <BannerSlot sx={{ mt: 1 }} />
           <ViewBanner status="error" open={error !== null} onClose={() => setError(null)}>{error}</ViewBanner>
           {/* The pasteboard: a recessed surface, so the page reads as an object being edited. */}
           <Box onClick={(e) => { if (e.target === e.currentTarget) setSelected(null) }} sx={{
@@ -346,6 +501,10 @@ export function PageEditor({ pageId, slug, title, layout: initial, background, p
                       resizeConfig={{ enabled: true, handles: ['se', 'e', 's'] }}
                       compactor={layout.some((b) => b.type === 'section') ? OVERLAP : verticalCompactor}
                       onLayoutChange={(rgl) => setLayout((l) => applyGeometry(l, rgl))}
+                      onDragStart={() => { dragStartRef.current = layout }}
+                      onResizeStart={() => { dragStartRef.current = layout }}
+                              onDragStop={onGeometryStop}
+                      onResizeStop={onGeometryStop}
                     >
                       {painted.map((b) => framed(b))}
                     </ReactGridLayout>
@@ -359,10 +518,12 @@ export function PageEditor({ pageId, slug, title, layout: initial, background, p
           // Fixed below the top bar (dense Toolbar = 48px), so the settings stay beside
           // whatever the user scrolled to. Not `sticky`: the ERP layout's overflowX box
           // is a scroll container that never scrolls, which would pin it to the page top.
-          // The empty spacer keeps the canvas from running under it.
+          // The empty spacer keeps the canvas from running under it; `right` matches
+          // the ERP layout's page inset, so the fixed panel's edge lands exactly on
+          // the spacer's edge instead of overlapping the canvas by the inset.
           <Box sx={{ width: PANEL_WIDTH, flexShrink: 0 }}>
             <Box component="aside" aria-label={t('Settings')} sx={{
-              position: 'fixed', top: 48, right: 0, bottom: 0, width: PANEL_WIDTH, overflowY: 'auto',
+              position: 'fixed', top: 48, right: { sm: '16px', lg: '24px' }, bottom: 0, width: PANEL_WIDTH, overflowY: 'auto',
               zIndex: (th) => th.zIndex.drawer, borderLeft: 1, borderColor: 'divider', bgcolor: 'background.paper',
             }}>
               {settings}
@@ -371,7 +532,11 @@ export function PageEditor({ pageId, slug, title, layout: initial, background, p
         )}
       </Box>
       {narrow && (
-        <Drawer anchor="bottom" open={block != null} onClose={() => setSelected(null)} slotProps={{ paper: { sx: { maxHeight: '80vh' } } }}>
+        // Space ran out: the inspector reflows into a bottom drawer instead of
+        // reserving 340px beside a phone-width canvas. It opens for a selected
+        // block, and for the page settings via the toolbar's Settings button.
+        <Drawer anchor="bottom" open={block != null || settingsOpen} onClose={() => { setSelected(null); setSettingsOpen(false) }}
+          slotProps={{ paper: { sx: { maxHeight: '80vh' } } }}>
           {settings}
         </Drawer>
       )}
