@@ -43,7 +43,7 @@ describe('FolderPanel', () => {
     render(<FolderPanel teamId="t1" channelId="c1" folderId={null} role="owner" onLinked={() => {}} />)
     fireEvent.click(screen.getByRole('button', { name: 'Link a folder' }))
     const item = await screen.findByText('Contracts')
-    expect(document.activeElement).toBe(item.closest('[role="button"]'))
+    await waitFor(() => expect(document.activeElement).toBe(item.closest('[role="button"]')))
   })
 
   it('shows Go’s message when linking fails', async () => {
